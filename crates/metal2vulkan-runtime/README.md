@@ -4448,6 +4448,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   not its library: the library keeps each module in an allocation of its own, which its functions
   share, so while the library lives each module is held once, and once the guest releases it a
   state keeps its functions' modules alone. A render state keeps its functions the same way.
+- `Device::forget_idle_contents(idle)` (x86Sim's, no Metal counterpart) forgets the map's entries,
+  compute and render, that no state's creation looked up or kept for `idle`, and answers how many:
+  for a long-lived consumer whose programs come and go, whose map otherwise holds the contents of
+  programs that ended, with their `VkPipeline`s, up to the 1,024 for the device's life. Each goes
+  once no state holds it, as one the cap forgot; a later state of its content compiles it again,
+  from the cache directory's lowerings where it holds them.
 - A content the map does not hold is lowered from the device's stage entries (the translator's
   `StageEntries`), which every compute and render creation of the device reads: a module is
   decoded once for the device and a stage specialized once for its function, constants, links
