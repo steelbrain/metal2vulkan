@@ -797,8 +797,8 @@ pub(super) fn slot_address(
     if !biased(cx) {
         return Ok(word);
     }
-    let bias = k64(fb, super::SLOT_ADDRESS_BIAS)?;
-    fb.binary(BinOp::IAdd, word, bias)
+    let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
+    psb::add_slot_offset(fb, word, bias)
 }
 
 /// Buffer slot `slot`'s Metal address less [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), a
