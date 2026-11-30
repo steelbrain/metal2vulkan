@@ -396,6 +396,9 @@ fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
         let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
         let (a, plan, module) =
             compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        // The first byte of a slot has biased offset 0x80000000. A native 64-bit
+        // immediate add can read 4 GiB below the buffer on the Windows Radeon driver.
+        assert!(super::engine_handles::count(&a, crate::spv::Op::IAddCarry as u16) > 0);
         assert!(a.interface.descriptors.is_empty(), "{stem}");
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
