@@ -91,8 +91,9 @@ A shader takes a texture slot's ID from the slot's push field (`PushField::SlotG
 argument buffer's texture's ID from the member's 8 bytes, with no table between. It indexes the
 arrays with the low word, answers `is_null_texture` by whether the index is 0, and,
 where it checks a `read` itself (a device without `robustImageAccess2`), takes an out-of-bounds
-alpha of 1 from bit 12 of the word. A texture buffer held as words takes its format, its texels per
-word, whether a texel is two words and its padding from bits 0-10 of its word. A slot's `read` through a sampler (MSL 4.1) takes the border
+alpha of 1 from bit 12 of the word. A texture buffer whose word names a format the device holds
+as words takes its format, its texels per word, whether a texel is two words and its padding from
+bits 0-10 of its word. A slot's `read` through a sampler (MSL 4.1) takes the border
 texel an index outside the level reads on a border axis from bits 0-11 of the word, for the
 sampler's border color. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
@@ -155,21 +156,26 @@ texture buffer is sampled or read through a sampler:
 
 | Bits | Field |
 |---|---|
-| 0-1 | held as words: the texels the view's last word holds past `width`, 0 to 3; otherwise 0 |
-| 2-7 | held as words: the format's code, 1 to 39 (below); 0 where the format's own view holds the texels |
-| 8-9 | held as words: the base-2 logarithm of the texels one word holds, 0, 1 or 2; otherwise 0 |
-| 10 | held as words: a texel is two words, the low word first; otherwise 0 |
+| 0-1 | a format with a word layout: the texels the last word holds past `width`, 0 to 3; otherwise 0 |
+| 2-7 | a format with a word layout: its code, 1 to 39 (below); otherwise 0 |
+| 8-9 | a format with a word layout: the base-2 logarithm of the texels one word holds, 0, 1 or 2; otherwise 0 |
+| 10 | a format with a word layout: a texel is two words, the low word first; otherwise 0 |
 | 11 | 0 |
 | 12 | the format has no alpha, as in the texture word |
 | 13-15 | 0 |
 | 16-31 | the `MTLPixelFormat` raw value |
 
-A texture buffer is held as words where its format is a colour format whose Vulkan format Vulkan
-does not require as a storage texel buffer (its mandatory format tables), or that has no Vulkan
-format of its own, by the format alone and on every device (`metal::format::texel_buffer_words`).
-Its view is then of `R32_UINT`, its texels packed in the buffer's bytes as Metal lays them out: a
-texel of `b` bytes, `w` texels wide, views `⌈w · b / 4⌉` words, and its width is the words times
-its texels per word, halved where a texel is two words, less its padding. The codes, from 1:
+A format has a word layout where it is a colour format whose Vulkan format Vulkan does not
+require as a storage texel buffer (its mandatory format tables), or that has no Vulkan format of
+its own, and the word carries its fields on every device (`metal::format::texel_buffer_words`),
+so the word is the same on every device. A device holds a texture buffer of such a format as words
+where it lacks the format's own Vulkan format, held directly, as a uniform texel buffer, a storage
+texel buffer or a storage texel buffer written without a format (`metal::format::texel_buffer_form`);
+a module holds that answer for the profile it is compiled for. The view is then of `R32_UINT`, its
+texels packed in the buffer's bytes as Metal lays them out: a texel of `b` bytes, `w` texels wide,
+views `⌈w · b / 4⌉` words, and its width is the words times its texels per word, halved where a
+texel is two words, less its padding. Elsewhere the view is of the format's own Vulkan format,
+`w` texels, and the shader reads its width from it. The codes, from 1:
 `A8Unorm`, `R8Unorm`, `R8Unorm_sRGB`, `R8Snorm`, `R8Uint`, `R8Sint`, `R16Unorm`, `R16Snorm`,
 `R16Uint`, `R16Sint`, `R16Float`, `RG8Unorm`, `RG8Unorm_sRGB`, `RG8Snorm`, `RG8Uint`, `RG8Sint`,
 `B5G6R5Unorm`, `A1BGR5Unorm`, `ABGR4Unorm`, `BGR5A1Unorm`, `RG16Unorm`, `RG16Snorm`, `RG16Uint`,

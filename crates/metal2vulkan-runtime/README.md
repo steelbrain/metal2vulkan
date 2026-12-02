@@ -1993,16 +1993,20 @@ made, with no lock, and never rewritten for layouts.
   the multiple of 256 every buffer starts at. Metal documents the alignment for the row's bytes
   too; a texture buffer's one row reads no other, so any `bytes_per_row` that covers the row is
   taken (`Refusal::BufferTextureLayout` below it, or for texels past the buffer). The view is of a
-  buffer of both usages, so its format takes both. A colour format whose Vulkan format Vulkan
-  requires as a storage texel buffer (and with it a uniform one) is the view's own format. Any
-  other colour format with a word layout, 39 of them (docs/RESOURCE-ID.md, the texture buffer
-  word), is held as words on every device: the view is of `R32_UINT` over the same bytes, its last
-  word ending inside the buffer's block past the last texel, and shaders convert each texel
-  themselves; a texel of one or two bytes shares its word with its neighbours, and a write of it
-  is an atomic AND that clears its bits and an atomic OR that sets them, which keep the
-  neighbours' bits. Any other format is one the device holds directly, of one colour texel an
-  element, whose buffer features hold both texel buffers (`Gap::TextureFormat` otherwise). A
-  width whose view's elements pass `maxTexelBufferElements` is `Limit::TextureSize`. Its view is
+  buffer of both usages, so its format takes both. One answer per format per device decides its
+  form (`metal::format::texel_buffer_form`): where the device holds the format directly, of one
+  colour texel an element, as a uniform texel buffer, a storage texel buffer and a storage texel
+  buffer written without a format, the view is of the format's own Vulkan format. Where it lacks
+  any of the three and the format has a word layout, 39 formats (docs/RESOURCE-ID.md, the texture
+  buffer word), the texture buffer is held as words: the view is of `R32_UINT` over the same
+  bytes, its last word ending inside the buffer's block past the last texel, and shaders convert
+  each texel themselves; a texel of one or two bytes shares its word with its neighbours, and a
+  write of it is an atomic AND that clears its bits and an atomic OR that sets them, which keep
+  the neighbours' bits. A format without a word layout (those Vulkan requires as a storage texel
+  buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
+  otherwise. The resource ID's word is the same on every device either way: it carries the
+  format's code wherever the format has a word layout, and the shader holds the device's answer.
+  A width whose view's elements pass `maxTexelBufferElements` is `Limit::TextureSize`. Its view is
   the element of the uniform texel-buffer array at its index
   where shaders read it, and of the storage one where they write it (the known gaps say where a
   write or a read through it without a format is refused). Its texels are the
@@ -2258,6 +2262,13 @@ made, with no lock, and never rewritten for layouts.
   `RGB10A2` and `BGR10A2`, it holds no word layout, and refuses each as `Gap::TextureFormat` where
   the device does not hold the format directly as both texel buffers. Its refusal of a compressed
   or a depth or stencil texture buffer matches Metal, which ends the process for one.
+- A texture buffer held as words costs a shader more than the format's own view: each access
+  converts its texel in an out-of-line routine, and a write of a texel of one or two bytes is
+  two device-scope atomics on its word. An `R8Unorm` texture buffer of 2^24 texels written one
+  texel a thread took 7.3 times the GPU time of the format's own view on an RTX 3090 (p50 658 us
+  against 90.3 us; harness row `texel_buffer_r8_write`, job m3-max-80580). A device holds a format
+  so only where it lacks the format's own view for one of a texture buffer's accesses;
+  `metal::format::texel_buffer_form` says which formats a device's profile holds so.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
@@ -2346,11 +2357,14 @@ made, with no lock, and never rewritten for layouts.
   writes the texture buffer's storage element without a format, outside Vulkan's valid usage
   (`VUID-vkCmdDispatch-OpTypeImage-07029`), as such a read is (`-07030`), and Vulkan does not
   define what it does. The UHD Graphics 630's Windows
-  driver (101.2145) answers neither bit for any format: there a texture buffer a function writes
-  or reads through `access::read_write` is refused, but at a slot a texture atomic updates and one
-  held as words, and one it reads through `access::read` runs. No second form is built for it; that changes on a
-  second device above the floor whose formats lack those buffer features, or on a guest's walk
-  that meets the refusal on any device.
+  driver (101.2145) answers neither bit for any format: there it holds every format with a word
+  layout as words, and a texture buffer of a format without one (those Vulkan requires as a
+  storage texel buffer) that a function writes or reads through `access::read_write` is refused,
+  but at a slot a texture atomic updates, and one it reads through `access::read` runs. A device
+  that holds a format with a word layout as its own view, which takes the write bit, and lacks
+  the read bit refuses a read of it through `access::read_write` alike. No further form is built
+  for these; that changes on a second device above the floor whose formats lack those buffer
+  features, or on a guest's walk that meets the refusal on any device.
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`

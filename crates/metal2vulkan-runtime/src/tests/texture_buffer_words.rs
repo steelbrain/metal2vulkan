@@ -1,8 +1,9 @@
-//! Texture buffers of the formats the runtime holds as words, under a device cfg on every device
-//! of the cfg's kind: `A8Unorm`, the four 8-bit sRGB formats, `RGB9E5Float`, the four packed
-//! 16-bit formats, `BGR10A2Unorm` and the four extended-range formats. Metal makes a texture
-//! buffer of each, for reading, writing and both (an Apple M3 Max under macOS 27.0.1, jobs
-//! m3-max-79872 and m3-max-79879).
+//! Texture buffers of formats a device may hold as words, under a device cfg on every device of
+//! the cfg's kind: `A8Unorm`, the four 8-bit sRGB formats, `RGB9E5Float`, the four packed 16-bit
+//! formats, `BGR10A2Unorm` and the four extended-range formats. Metal makes a texture buffer of
+//! each, for reading, writing and both (an Apple M3 Max under macOS 27.0.1, jobs m3-max-79872 and
+//! m3-max-79879). Each device holds each as words or as its own view
+//! (`metal::format::texel_buffer_form`), which each format's line names.
 //!
 //! The owned fixture `tb_word_formats` reads, writes, and reads then writes (`access::read_write`)
 //! texture buffers of five texels, one format at a time, with eight threads: thread `t` reads
@@ -30,6 +31,7 @@ mod on_device {
         FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, StageSource, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
+    use metal2vulkan::metal::format as formats;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
     /// The texels of each texture buffer.
@@ -418,8 +420,8 @@ mod on_device {
 
     /// The `f32` lanes of a Shared buffer, as the host reads them.
     fn floats(buffer: &Buffer) -> Vec<f32> {
-        (bytes(buffer).chunks_exact(4))
-            .map(|c| f32::from_le_bytes(c.try_into().expect("four bytes")))
+        (bytes(buffer).as_chunks::<4>().0.iter())
+            .map(|&c| f32::from_le_bytes(c))
             .collect()
     }
 
@@ -576,8 +578,8 @@ mod on_device {
             }
         }
         let widths = bytes(&widths);
-        let widths: Vec<u32> = (widths.chunks_exact(4).take(3))
-            .map(|c| u32::from_le_bytes(c.try_into().expect("four bytes")))
+        let widths: Vec<u32> = (widths.as_chunks::<4>().0.iter().take(3))
+            .map(|&c| u32::from_le_bytes(c))
             .collect();
         if widths != [5, 5, 5] {
             wrong.push(format!("widths {widths:?}"));
@@ -585,8 +587,8 @@ mod on_device {
         wrong
     }
 
-    /// Every format the runtime holds as words, read, written, and read then written as a
-    /// texture buffer, answers what the CPU decodes of its bytes.
+    /// Every format a device may hold as words, read, written, and read then written as a
+    /// texture buffer, answers what the CPU decodes of its bytes, in the form the device holds it.
     #[test]
     fn every_device_reads_and_writes_texture_buffers_of_formats_held_as_words() {
         let name = "tb_word_formats.ll";
@@ -602,13 +604,19 @@ mod on_device {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut failed = Vec::new();
+            let profile = device.translator().profile();
             for case in cases() {
+                let form = match formats::texel_buffer_form(case.format, profile) {
+                    Some(formats::TexelBufferForm::Words(_)) => "words",
+                    Some(formats::TexelBufferForm::View(_)) => "own view",
+                    None => "refused",
+                };
                 let wrong = run(&device, &library, &case);
                 match wrong.is_empty() {
-                    true => println!("{name}: {:?}: every answer the CPU's", case.format),
+                    true => println!("{name}: {:?} ({form}): every answer the CPU's", case.format),
                     false => {
                         for w in &wrong {
-                            println!("{name}: {:?}: {w}", case.format);
+                            println!("{name}: {:?} ({form}): {w}", case.format);
                         }
                         failed.push(case.format);
                     }

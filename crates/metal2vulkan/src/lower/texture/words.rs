@@ -1,14 +1,17 @@
-//! Texture buffers held as words (`metal::format::texel_buffer_words`).
+//! Texture buffers held as words (`metal::format::texel_buffer_form`).
 //!
-//! Under the identity domains a texture buffer of a colour format whose Vulkan format Vulkan does
-//! not require as a storage texel buffer is a view of its bytes as `R32_UINT` on every device, and
-//! its resource ID's word says so: its format's code, its texels per word, whether a texel is two
-//! words, and the texels its last word holds past its width
-//! (`resource_word::TextureWord::of_texture_buffer`). A texture-buffer slot's read, write and width
-//! query test the code ([`Words`]): where it is 0 the access is the texture's own view's, as it is
-//! for every other texture buffer; elsewhere a read or write calls one of the module's routines
-//! ([`Routine`]), defined once and kept out of line (`DontInline`), which takes the texel's word
-//! from the view's element and converts it by the code. The width is the view's words times the
+//! Under the identity domains a texture buffer of a colour format the device does not hold
+//! directly for every access a texture buffer makes is a view of its bytes as `R32_UINT`. Its
+//! resource ID's word carries, on every device, its format's code wherever the format has a word
+//! layout, its texels per word, whether a texel is two words, and the texels its last word holds
+//! past its width (`resource_word::TextureWord::of_texture_buffer`); the module takes the codes its
+//! device holds as words from its profile (`metal::format::texel_buffer_word_codes`), and declares
+//! nothing of this where there are none. A texture-buffer slot's read, write and width query test
+//! the code against those ([`Words`]): where the device does not hold it as words the access is the
+//! texture's own view's, as it is for every other texture buffer; elsewhere a read or write calls
+//! one of the module's routines ([`Routine`]), defined once and kept out of line (`DontInline`),
+//! which takes the texel's word from the view's element and converts it by the code, its cases
+//! the profile's codes alone. The width is the view's words times the
 //! texels per word, halved where a texel is two words, less the padding. The routine tests the
 //! texel against that width itself: a read outside it is Metal's out-of-bounds texel (zero, alpha
 //! 1 for a format without alpha, bit 12 of the word), a write outside it is dropped, as Metal
@@ -49,7 +52,8 @@ use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::Coherence;
 use crate::metal::format::{
-    texel_words, ExtendedRange, FieldKind, TexelField, WordLayout, WORD_FORMATS,
+    texel_buffer_word_codes, texel_words, ExtendedRange, FieldKind, TexelField, TexelWords,
+    WordLayout, WORD_FORMATS,
 };
 use crate::metal::resource_word::TextureWord;
 use crate::pipeline::artifact::PrecisionNote;
@@ -105,6 +109,17 @@ pub struct WordsPlan {
     /// An access is of an argument buffer's texture buffer, whose handle then carries its word's
     /// low bits ([`HANDLE_WORD`]).
     pub heap: bool,
+    /// The codes the profile holds as words: bit `c` for code `c`
+    /// (`metal::format::texel_buffer_word_codes`).
+    pub codes: u64,
+}
+
+/// The formats of `codes` ([`WordsPlan::codes`]) with their word layouts.
+fn held(codes: u64) -> impl Iterator<Item = TexelWords> {
+    WORD_FORMATS
+        .iter()
+        .filter_map(|&pf| texel_words(pf))
+        .filter(move |w| codes >> w.code & 1 == 1)
 }
 
 /// Under the identity domains, where a function reaches an argument buffer's texture buffer held as
@@ -177,6 +192,10 @@ pub(super) fn wrap(
     if !crate::lower::access::identity(cx.profile) || dim != ImageDim::Buffer {
         return Ok(s);
     }
+    let codes = texel_buffer_word_codes(cx.profile);
+    if codes == 0 {
+        return Ok(s);
+    }
     let (storage, _) = super::image_access(cx, image)?;
     let nonuniform = image.heap();
     let class = class.filter(|c| *c != TexelClass::Uint64);
@@ -213,6 +232,14 @@ pub(super) fn wrap(
         false => plan.uniform = true,
     }
     plan.heap |= nonuniform;
+    plan.codes = codes;
+    // The conversions the routine's cases take: an 8-bit sRGB colour's and an extended-range
+    // texel's are the device's.
+    let srgb = held(codes).any(|w| match w.layout {
+        WordLayout::Fields { fields, .. } => fields.iter().flatten().any(|f| f.srgb),
+        _ => false,
+    });
+    let extended = held(codes).any(|w| matches!(w.layout, WordLayout::Extended(_)));
     if let Some(r) = routine {
         plan.routines.insert(r);
         match r {
@@ -220,13 +247,17 @@ pub(super) fn wrap(
                 class: TexelClass::Float,
                 ..
             } => {
-                cx.precision.insert(PrecisionNote::SrgbTexelDecode);
-                cx.precision.insert(PrecisionNote::DevicePackConversion);
+                if srgb {
+                    cx.precision.insert(PrecisionNote::SrgbTexelDecode);
+                }
+                if extended {
+                    cx.precision.insert(PrecisionNote::DevicePackConversion);
+                }
             }
             Routine::Write { class, .. } => {
                 // A texel of one or two bytes is written by two device-scope atomics.
                 crate::lower::sync::memory_model::note_device_scope(cx);
-                if class == TexelClass::Float {
+                if class == TexelClass::Float && (srgb || extended) {
                     cx.precision.insert(PrecisionNote::DevicePackConversion);
                 }
             }
@@ -319,7 +350,7 @@ pub(super) fn declare(
                     storage,
                     nonuniform,
                 };
-                define_read(mb, class, array, (coherence, volatile))?
+                define_read(mb, (class, plan.codes), array, (coherence, volatile))?
             }
             Routine::Write { class, nonuniform } => {
                 let Some(g) = d.storage else { continue };
@@ -328,7 +359,7 @@ pub(super) fn declare(
                     storage: true,
                     nonuniform,
                 };
-                define_write(mb, class, array, (coherence, volatile))?
+                define_write(mb, (class, plan.codes), array, (coherence, volatile))?
             }
         };
         d.routines.insert(r, f);
@@ -366,10 +397,7 @@ pub(super) fn emit(
     w: &Words,
 ) -> BResult<Option<SValue>> {
     let (element, word) = element_word(cx, fb, w.image)?;
-    let field = ku(fb, TextureWord::TEXEL_BUFFER_WORDS)?;
-    let code = fb.binary(BinOp::BitwiseAnd, word, field)?;
-    let zero = ku(fb, 0)?;
-    let held = fb.binary(BinOp::INotEqual, code, zero)?;
+    let held = held_test(fb, word, cx.decl.families.texture.words.codes)?;
     let routine = match w.routine {
         Some(r) => match cx.decl.families.texture.words.routines.get(&r) {
             Some(f) => Some(*f),
@@ -444,6 +472,34 @@ pub(super) fn emit(
     };
     let Merged(m) = fb.if_(cx, held, words, Some(other))?;
     Ok(m.first().copied())
+}
+
+/// Whether word `word` (`u32`) names a format of `codes` ([`WordsPlan::codes`]): where `codes` are
+/// every format's, whether its code is not 0; else the code's bit of `codes`.
+fn held_test(fb: &mut FunctionBuilder<'_>, word: SValue, codes: u64) -> BResult<SValue> {
+    let every = held(u64::MAX).fold(0u64, |all, w| all | 1 << w.code);
+    let zero = ku(fb, 0)?;
+    if codes == every {
+        let field = ku(fb, TextureWord::TEXEL_BUFFER_WORDS)?;
+        let code = fb.binary(BinOp::BitwiseAnd, word, field)?;
+        return fb.binary(BinOp::INotEqual, code, zero);
+    }
+    // The code's bit: of the low half of `codes` below 32, of the high half from 32.
+    let shift = ku(fb, TextureWord::TEXEL_BUFFER_CODE_SHIFT)?;
+    let code = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
+    let field = ku(fb, 63)?;
+    let code = fb.binary(BinOp::BitwiseAnd, code, field)?;
+    let thirty_two = ku(fb, 32)?;
+    let low = fb.binary(BinOp::ULessThan, code, thirty_two)?;
+    let lo = ku(fb, codes as u32)?;
+    let hi = ku(fb, (codes >> 32) as u32)?;
+    let half = fb.select(low, lo, hi)?;
+    let place = ku(fb, 31)?;
+    let at = fb.binary(BinOp::BitwiseAnd, code, place)?;
+    let bit = fb.binary(BinOp::ShiftRightLogical, half, at)?;
+    let one = ku(fb, 1)?;
+    let bit = fb.binary(BinOp::BitwiseAnd, bit, one)?;
+    fb.binary(BinOp::INotEqual, bit, zero)
 }
 
 /// The fields of word `word` (`u32`) a routine reads.
@@ -527,10 +583,10 @@ fn prologue(
     })
 }
 
-/// Define the read routine of `class` through `array`.
+/// Define the read routine of `class` through `array`, a case for each format of `codes`.
 fn define_read(
     mb: &mut ModuleBuilder,
-    class: TexelClass,
+    (class, codes): (TexelClass, u64),
     array: Array,
     (coherence, volatile): (Coherence, bool),
 ) -> BResult<FuncId> {
@@ -577,8 +633,7 @@ fn define_read(
     let place = fb.binary(BinOp::ShiftLeftLogical, sub, place_log)?;
     let t = fb.binary(BinOp::ShiftRightLogical, lo, place)?;
     let mut cases: Vec<(Vec<u32>, ArmFn<'_, ()>)> = Vec::new();
-    for &pf in &WORD_FORMATS {
-        let Some(w) = texel_words(pf) else { continue };
+    for w in held(codes) {
         if layout_class(w.layout) != Some(class) {
             continue;
         }
@@ -613,10 +668,11 @@ fn define_read(
     fb.finish()
 }
 
-/// Define the write routine of `class` through storage array `array`.
+/// Define the write routine of `class` through storage array `array`, a case for each format of
+/// `codes`.
 fn define_write(
     mb: &mut ModuleBuilder,
-    class: TexelClass,
+    (class, codes): (TexelClass, u64),
     array: Array,
     (coherence, volatile): (Coherence, bool),
 ) -> BResult<FuncId> {
@@ -640,8 +696,7 @@ fn define_write(
     let p = prologue(&mut fb, array, (element, word, x))?;
     let mem = coherence.texel(&mut fb)?.with_volatile(volatile);
     let mut cases: Vec<(Vec<u32>, ArmFn<'_, ()>)> = Vec::new();
-    for &pf in &WORD_FORMATS {
-        let Some(w) = texel_words(pf) else { continue };
+    for w in held(codes) {
         if layout_class(w.layout) != Some(class) {
             continue;
         }

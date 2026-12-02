@@ -7087,54 +7087,44 @@ struct TexelForm {
     reads: bool,
 }
 
-/// What a texture buffer of `pf` holds on the device of `core`. A colour format Vulkan does not
-/// require as a storage texel buffer is held as words on every device
-/// (`metal::format::texel_buffer_words`): its view is `R32_UINT`, which Vulkan requires as both
-/// texel buffers, and shaders convert its texels; its storage element is declared with that
-/// format, so neither its writes nor its reads ask a format's bits for a storage texel buffer
-/// without a format. Any other is a format the device
-/// holds directly, of one color texel an element, whose buffer features hold both the uniform and
-/// the storage texel buffer, as its one view is of a buffer of both usages and its format takes
-/// both (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`).
+/// What a texture buffer of `pf` holds on the device of `core`, as
+/// `metal::format::texel_buffer_form` decides for the device: the format's own view, of one color
+/// texel an element, which the device holds directly as a uniform texel buffer, a storage texel
+/// buffer and a storage texel buffer written without a format, as its one view is of a buffer of
+/// both usages and its format takes both (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`);
+/// else words, a view of `R32_UINT`, which Vulkan requires as both texel buffers, whose texels
+/// shaders convert, and whose storage element is declared with that format, so neither its writes
+/// nor its reads ask a format's bits for a storage texel buffer without a format; else, for a
+/// format with no word layout, its own view of the two texel buffers alone, whose write without a
+/// format a dispatch then refuses ([`TexelForm`]'s `writes`).
 ///
-/// Err: [`Gap::TextureFormat`] for any other.
+/// Err: [`Gap::TextureFormat`] for any other format.
 fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
     TextureWord::of(pf, TextureSwizzleChannels::DEFAULT).ok_or_else(gap)?;
-    if let Some(words) = formats::texel_buffer_words(pf) {
-        return Ok(TexelForm {
+    let profile = core.translator.profile();
+    match formats::texel_buffer_form(pf, profile).ok_or_else(gap)? {
+        formats::TexelBufferForm::Words(words) => Ok(TexelForm {
             format: words.element_format().into(),
             bytes: words.bytes,
             element: words.element_bytes(),
             words: Some(words),
             writes: true,
             reads: true,
-        });
+        }),
+        formats::TexelBufferForm::View(format) => {
+            let block = format.block().ok_or_else(gap)?;
+            let supports = |use_| profile.supports_format(format, use_);
+            Ok(TexelForm {
+                format: format.into(),
+                bytes: block.size,
+                element: block.size,
+                words: None,
+                writes: supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
+                reads: supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
+            })
+        }
     }
-    let profile = core.translator.profile();
-    let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-    let mapping =
-        formats::vk_format(pf, &formats::texture_usages(pf, usage), profile).map_err(|_| gap())?;
-    let block = mapping.format.block().ok_or_else(gap)?;
-    let format: vk::Format = mapping.format.into();
-    let supports = |use_| profile.supports_format(mapping.format, use_);
-    let color = block.depth.is_none() && block.stencil.is_none();
-    if mapping.emulation != FormatEmulation::Direct
-        || !color
-        || formats::block_extent(pf).is_some()
-        || !supports(FormatUsage::UniformTexelBuffer)
-        || !supports(FormatUsage::StorageTexelBuffer)
-    {
-        return Err(gap());
-    }
-    Ok(TexelForm {
-        format,
-        bytes: block.size,
-        element: block.size,
-        words: None,
-        writes: supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
-        reads: supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
-    })
 }
 
 /// The usage a texture buffer of `d` takes, where `d` is Metal's texture buffer: a width of texels

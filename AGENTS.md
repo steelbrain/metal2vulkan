@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for thirteen only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for fourteen only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -95,7 +95,13 @@ order, and a lower one never overrides a higher one.
    not one (another colour, a depth or stencil, a resolve) renders it through an optimal image of
    the runtime's with a counted copy into the plane at the pass's end and, where its load action
    is Load, a counted copy in at its begin; those copies and that image's memory are recorded as a
-   known gap), and Shared memory's host coherence (decided by the host-coherent flag of the memory type
+   known gap), texture buffer formats (ruled 12-02; for each format, does the device serve it
+   natively for every access a texture buffer makes, as a uniform texel buffer, as a storage texel
+   buffer, and as a storage write without a format? A device that does makes a texture buffer of
+   it the format's own view; where any of the three is missing, that format's texture buffer is
+   held as words, an `R32_UINT` view whose texels shaders convert, one answer per format per
+   device; the words' cost, 7.3 times the own view's GPU time for an `R8Unorm` texture buffer
+   written on an RTX 3090, is recorded as a known gap), and Shared memory's host coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
    first: a device whose type has it makes no flush or invalidate call; on a device whose type is
    the cached type without coherence, the Shared memory a submission's command buffers and Managed
