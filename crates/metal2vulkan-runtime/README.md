@@ -3531,20 +3531,22 @@ begin with the device's pipeline cache header (whole, the `pipelineCacheUUID` a 
 changes included), or that the driver refuses, is removed, and the empty cache stays. Once pipeline
 creation has been quiet for 20 ms (no creation running and none ending) after a creation, the reaper
 looks at the cache: it reads the cache's size (`vkGetPipelineCacheData` with no buffer), and where
-it grew by more than an eighth since the last write, writes the cache's data over the blob: a
+its size at least doubled since the last write, writes the cache's data over the blob: a
 temporary file renamed over it, never appended to. So it writes at most once a quiet period, a run
-that makes no new pipeline writes nothing, and a device's writes over its life come to a few times
-the blob's final size. The look's reads run under a lock every creation holds shared, which the look
-takes exclusive by a try, so none of them runs during a creation (which Vulkan allows, and during
-which Intel's Windows driver 101.2145 for the UHD 630 has faulted reading the data): a look that
-finds a creation begun since creation was quiet is skipped until creation is quiet again
+that makes no new pipeline writes nothing, and the data of a device's writes over its life, the
+drop's below among them, comes to at most three times the data it leaves, where the cache stayed
+within its bound (below). A crash loses the pipelines made since the last write, at most those
+made since the cache's size last doubled; a later run compiles them again. The look's reads run
+under a lock every creation holds shared, which the look takes exclusive by a try, so none of
+them runs during a creation (which Vulkan allows, and during which Intel's Windows driver
+101.2145 for the UHD 630 has faulted reading the data): a look that finds a creation begun since
+creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
 The device's drop writes the blob once more where the size changed at all, and so does a quiesce
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
-exit). A crash between writes loses only the pipelines made since the last; no creation waits for
-a write.
+exit). No creation waits for a write.
 
 The cache holds at most 128 MiB when the reaper looks: one long recorded session's 448 pipelines
 write 62.6 MB of data on KosmicKrisp (the Mac host's driver) and 1.5-11.1 MB on NVIDIA's, RADV's
@@ -3556,8 +3558,7 @@ generations; a directory keeps at most four blobs, one per kind of device or dri
 the blobs take at most 512 MiB of disk. A write of data past 128 MiB, the teardown's of a cache
 that grew past it after the reaper's last look, is skipped and counted in
 `Metrics::pipeline_cache_writes_skipped`; the blob keeps what it held. Each write is the whole
-blob: a cold run with the bound lifted on KosmicKrisp wrote its blob 9 times, 271.9 MB in all, for
-a 62.6 MB blob (m3-max-68006). A full cache costs host memory from device start: on KosmicKrisp,
+blob. A full cache costs host memory from device start: on KosmicKrisp,
 seeding from a 59.6 MiB blob raised the process's footprint by 119.3 MiB before any make, about
 twice the blob (m3-max-67977), so a cache at the bound is expected to hold about 256 MiB there.
 `Gauges::pipeline_cache_bytes` is the cache's size at the reaper's last look, and is zero once the

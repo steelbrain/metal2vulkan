@@ -463,7 +463,7 @@ pub struct DeviceOptions {
     /// of the `VkPipelineCache` every `VkPipeline` of the device is made through, at most 128 MiB:
     /// the device's cache takes it in off every guest thread, and it is
     /// replaced, never appended to, once pipeline creation has been quiet for 20 ms after the
-    /// cache grew by more than an eighth, and at the device's drop where the cache changed. A
+    /// cache's size at least doubled, and at the device's drop where the cache changed. A
     /// file that does not check, or a failed read or write, is a miss and never fails a call.
     /// `None` keeps nothing on disk, so every boot lowers every function and compiles every
     /// pipeline cold: a consumer should pass a directory. Metal keeps its compiled shaders in a

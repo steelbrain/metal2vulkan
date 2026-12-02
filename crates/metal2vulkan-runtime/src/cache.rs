@@ -21,14 +21,16 @@
 //!
 //! The reaper writes the cache's data over the blob, a temporary file renamed over it and never
 //! appended to, once creation is quiet (no creation running and none for [`QUIET_NANOS`]) after a
-//! creation: at most once a quiet period, and only where the size the driver gives grew by more
-//! than an eighth since the last write, so a run that makes nothing new writes nothing and a
-//! device's writes over its life come to a few times the blob's size. The reaper's end, at a
-//! quiesce or at the device's teardown, writes it once more where the size changed at all, so a
-//! process that ends after a quiesce, with no drop, keeps what it made: where a creation still
-//! runs, it waits for it until the quiesce's deadline, past which it is skipped and counted
+//! creation: at most once a quiet period, and only where the size the driver gives at least
+//! doubled since the last write, so a run that makes nothing new writes nothing. The reaper's end,
+//! at a quiesce or at the device's teardown, writes it once more where the size changed at all,
+//! so a process that ends after a quiesce, with no drop, keeps what it made: where a creation
+//! still runs, it waits for it until the quiesce's deadline, past which it is skipped and counted
 //! (`Metrics::pipeline_cache_writes_skipped`). The device's drop writes it where it changed since.
-//! A crash between writes loses only the pipelines made since the last. No guest call waits for a
+//! So the data of a device's writes over its life comes to at most three times the data it
+//! leaves, where the cache stays within its bound: the looks' to at most twice the last one's,
+//! and the last write's to what it leaves. A crash between writes loses the pipelines made since
+//! the last, at most those made since the cache's size last doubled. No guest call waits for a
 //! write.
 //!
 //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
@@ -1682,7 +1684,7 @@ impl Caches {
 
     /// On the reaper, creation quiet: where no creation began since, holds [`Caches::creations`]
     /// exclusive while it reads the cache's size, and past the bound starts a fresh cache, else
-    /// reads its data where it grew by more than an eighth since the last write; then lets
+    /// reads its data where it at least doubled since the last write; then lets
     /// creations go on, writes the blob, and destroys each replaced cache no creation holds. Where
     /// a creation began since creation was quiet, the look is skipped and counted
     /// (`Metrics::pipeline_cache_looks_skipped`), and the reaper looks again once creation is quiet
@@ -1751,7 +1753,7 @@ impl Caches {
         let written = lock(&self.pipelines).written;
         let path = self
             .blob_to_write()
-            .filter(|_| size > written + written / 8)?;
+            .filter(|_| size > written && size >= written.saturating_mul(2))?;
         // SAFETY: the cache is the device's.
         let data = unsafe { device.get_pipeline_cache_data(current.0) }.ok()?;
         Some((path, data, size))

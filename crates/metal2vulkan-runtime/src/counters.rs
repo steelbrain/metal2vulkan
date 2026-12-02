@@ -3011,7 +3011,7 @@ pub struct Metrics {
     pub pipeline_cache_writes_skipped: u64,
     /// Bytes written to the cache directory ([`DeviceOptions::pipeline_cache_dir`]): lowered
     /// kernels, and the device's pipeline cache blob each time it is written: once creation is
-    /// quiet where the cache grew by more than an eighth since the last write, and at the
+    /// quiet where the cache's size at least doubled since the last write, and at the
     /// device's drop where it changed.
     ///
     /// [`DeviceOptions::pipeline_cache_dir`]: crate::DeviceOptions::pipeline_cache_dir
