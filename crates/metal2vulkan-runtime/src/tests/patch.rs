@@ -24,6 +24,9 @@
 //!   where the kernel offers the counter (Linux), with the build profile and the validation
 //!   layer the device tests load: a patch draw that changes nothing records what a plain draw
 //!   records.
+//! - the owned fixture `engine/rvc_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
+//!   rasterization disabled: each patch of each instance of a draw from a base instance of 3,
+//!   direct and indirect, writes its patch id, its instance id and the draw's base instance.
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
@@ -568,6 +571,85 @@ BUFFER_META"#;
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: two patches drawn from indirect arguments, the second culled");
+        });
+    }
+
+    /// A post-tessellation function reads the draw's `[[base_instance]]` beside its
+    /// `[[instance_id]]` (the owned fixture `engine/rvc_draw_bases.ll`'s
+    /// `draw_bases_after_tessellation`, its state's rasterization disabled): two triangle patches
+    /// of two instances from base instance 3, drawn directly and from
+    /// `MTLDrawPatchIndirectArguments`, every factor 1. Each patch `pid` of instance `iid` writes
+    /// `pid`, `iid`, the base instance and 1 to slot `(iid % 4) * 8 + pid % 8`, as an Apple M3 Max
+    /// writes them (instance ids 3 and 4, base instance 3 for each patch), and no other slot is
+    /// written.
+    #[test]
+    fn every_device_reads_a_patch_draw_s_base_instance_after_tessellation() {
+        let Some(engine) = library(&engine_dir().join("rvc_draw_bases.ll")) else {
+            return;
+        };
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            (engine.function("draw_bases_after_tessellation")).expect("the function"),
+        )));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.rasterization_enabled = false;
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        // One in half precision.
+        const ONE: u16 = 0x3c00;
+        let (count, instances, base) = (2u32, 2u32, 3u32);
+        each_device("draw_patches_base_instance", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let factors = buffers.of(
+                &device,
+                &[factors([ONE; 3], ONE), factors([ONE; 3], ONE)].concat(),
+            );
+            let words: Vec<u8> = [count, instances, 0, base]
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect();
+            let arguments = buffers.of(&device, &words);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            for indirect in [false, true] {
+                let out = buffers.of(&device, &[0u8; 32 * 16]);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&out), 0, 0));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+                if indirect {
+                    draw(encoder.draw_patches_indirect(3, None, &arguments, 0));
+                } else {
+                    draw(encoder.draw_patches(3, 0, count, None, instances, base));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let contents = out.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 32 slots of four words, which the finished draw wrote
+                // and whose writes reach the host.
+                let words =
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 32 * 4) };
+                let mut want = [0u32; 32 * 4];
+                for iid in base..base + instances {
+                    for pid in 0..count {
+                        let slot = ((iid % 4) * 8 + pid % 8) as usize;
+                        want[slot * 4..slot * 4 + 4].copy_from_slice(&[pid, iid, base, 1]);
+                    }
+                }
+                assert_eq!(words, want, "{name}: indirect {indirect}: the slots");
+            }
+            println!("{name}: each patch of each instance read the draw's base instance");
         });
     }
 
