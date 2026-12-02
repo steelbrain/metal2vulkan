@@ -40,9 +40,9 @@
 //! theirs on every device the floor admits. A fragment function that reads `[[primitive_id]]`
 //! behind the evaluation stage reads the varying the evaluation stage writes, Metal's patch index
 //! (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the draw's patches from 0 and
-//! restarts in each instance, where Metal's is the patch's position, patch start included, in
-//! every instance. One compiled to read Vulkan's is `NeedsInput(PrimitiveId)`
-//! ([`check_fragment`]).
+//! restarts in each instance, where Metal's, without a patch index buffer, is the patch's
+//! position, patch start included, in every instance. One compiled to read Vulkan's is
+//! `NeedsInput(PrimitiveId)` ([`check_fragment`]).
 //!
 //! In the address form the control stage binds no buffer: link numbers none for it, places its
 //! push range ([`control::Control::push_bytes`]) 8-aligned for the address, and states its push
@@ -173,7 +173,8 @@ pub struct ControlPlan {
     /// domains' form).
     pub addressed: bool,
     /// Whether the synthesized stages hand the evaluation stage the draw's base instance (a
-    /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]` there).
+    /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]`
+    /// there).
     pub base_instance: bool,
 }
 

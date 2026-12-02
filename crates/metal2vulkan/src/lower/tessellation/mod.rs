@@ -52,10 +52,13 @@
 //!
 //! A fragment function's `[[primitive_id]]` behind the function is the flat varying it writes at
 //! each return under `LoweringInputs::primitive_id_varying`: Metal's patch index, its patch input
-//! (`stage_io::PrimitiveIdStore::Patch`). Metal's value there is the patch's position in its
-//! draw, patch start included, the same in every instance and at every triangle the tessellator
-//! makes of the patch (measured on an Apple M3 Max); Vulkan's `PrimitiveId` counts the draw's
-//! patches from 0 and restarts in each instance.
+//! (`stage_io::PrimitiveIdStore::Patch`). Without a patch index buffer, Metal's value there is the
+//! patch's position in its draw, patch start included, the same in every instance and at every
+//! triangle the tessellator makes of the patch (measured on an Apple M3 Max); Vulkan's
+//! `PrimitiveId` counts the draw's patches from 0 and restarts in each instance. With a patch
+//! index buffer the varying would carry the buffer's index for the patch, Metal's patch index
+//! there, where Metal's `[[primitive_id]]` stays the patch's position (measured on an Apple M3
+//! Max); the runtime draws no patches through a patch index buffer.
 //!
 //! # Without `tessellationShader`
 //!

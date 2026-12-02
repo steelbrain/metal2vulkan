@@ -4633,9 +4633,10 @@ cache is answered compile-required on both.
   Its `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` are patch inputs the control stage
   writes from the vertex stage's position, `InstanceIndex` and `BaseInstance` (the draw's
   `baseInstance`, its first instance, direct or indirect). A fragment function's
-  `[[primitive_id]]` behind it is Metal's, the patch's position in its draw, `patchStart`
-  included, the same in every instance (measured on an Apple M3 Max): a flat varying the
-  evaluation stage writes from its patch index. The partition modes, windings and
+  `[[primitive_id]]` behind it is a flat varying the evaluation stage writes from its patch
+  index: Metal's, the patch's position in its draw, `patchStart` included, the same in every
+  instance (measured on an Apple M3 Max), as a draw without a patch index buffer, the only patch
+  draw the runtime records, has it. The partition modes, windings and
   maximum factors are the control stage's own, each as Metal states it (the translator's control
   stage), with its precision notes.
 - Refused at creation for a post-tessellation vertex function, naming what is not built: a

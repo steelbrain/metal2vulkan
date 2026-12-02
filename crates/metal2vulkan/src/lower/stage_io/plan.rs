@@ -1504,10 +1504,11 @@ fn first_vertex(cx: &mut SelectCx<'_>) -> super::FirstVertex {
 /// vertex (the `BaseVertex` builtin with `shaderDrawParameters`, lane 0 of
 /// `PushField::BaseVertexInstance` without, as for `[[base_vertex]]`), and
 /// `PushField::VerticesPerPrimitive`. A post-tessellation vertex function writes Metal's patch
-/// index, its patch input (`lower::tessellation`), which Metal's `[[primitive_id]]` behind it is:
-/// the patch's position in its draw, patch start included, the same in every instance and at
-/// every triangle the tessellator makes of the patch (measured on an Apple M3 Max, two draws of
-/// two patches from patch 0 over two instances and from patch 2). A form that reads its draw's indices at their address ([`captured_index_type`]) draws them as
+/// index, its patch input (`lower::tessellation`), which Metal's `[[primitive_id]]` behind it is
+/// without a patch index buffer: the patch's position in its draw, patch start included, the
+/// same in every instance and at every triangle the tessellator makes of the patch (measured on
+/// an Apple M3 Max, two draws of two patches from patch 0 over two instances and from patch 2).
+/// A form that reads its draw's indices at their address ([`captured_index_type`]) draws them as
 /// `index count` vertices from vertex 0: its first vertex is 0
 /// ([`super::FirstVertex::Zero`]). The private list form draws its list from its first vertex,
 /// as a draw without indices does.

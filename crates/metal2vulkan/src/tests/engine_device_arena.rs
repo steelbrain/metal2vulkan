@@ -18,11 +18,11 @@
 //! `engine_access_size`; the second's entry weight (`spirv::roll::entry_weight`) less the first's
 //! is what one access costs, its index arithmetic (a `mul` and a `urem` of the thread ID), the
 //! clamp of a run-time index to its array (the array is a GEP into an array field,
-//! `memory::provenance`), its containment and the add that keeps its value live included. The shapes: a word load and a word
-//! store at a run-time index, a `float4` load (four words) at a run-time index, and a word load
-//! at a constant index. Each word is an access chain from the slot's words, placed once
-//! (`EmitCx::arena_slot`), and a load or store, so each shape stays within its bound on every
-//! identity profile. The table of the first profile is printed.
+//! `memory::provenance`), its containment and the add that keeps its value live included. The
+//! shapes: a word load and a word store at a run-time index, a `float4` load (four words) at a
+//! run-time index, and a word load at a constant index. Each word is an access chain from the
+//! slot's words, placed once (`EmitCx::arena_slot`), and a load or store, so each shape stays
+//! within its bound on every identity profile. The table of the first profile is printed.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 

@@ -745,7 +745,7 @@ BUFFER_META"#;
                     );
                 }
             }
-            println!("{name}: every fragment of each patch read the patch's position as its primitive id");
+            println!("{name}: each patch's fragments read its position as their primitive id");
         });
     }
 

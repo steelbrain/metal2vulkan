@@ -247,17 +247,17 @@ pub struct LoweringInputs {
     /// `n · i` of a list's primitive `i` and `i` of a strip's, so every fragment reads its
     /// primitive's index in its instance, Metal's
     /// `[[primitive_id]]` (Metal probes on the M3 Max, macOS 27.0.1). A post-tessellation vertex
-    /// function writes Metal's patch index there, the patch's position in its draw, patch start
-    /// included, in every instance (`lower::tessellation`), where Vulkan's `PrimitiveId` counts
-    /// the draw's patches from 0 in each instance.
+    /// function writes Metal's patch index there (`lower::tessellation`): without a patch index
+    /// buffer the patch's position in its draw, patch start included, in every instance, where
+    /// Vulkan's `PrimitiveId` counts the draw's patches from 0 in each instance.
     ///
     /// A fragment function reads `[[primitive_id]]` from the varying under this field, as it does
     /// without it on a device that cannot declare a fragment `PrimitiveId`.
     /// `Device::compile_render_pipeline` sets it for a `Function` vertex stage whose pipeline's
     /// fragment function reads `[[primitive_id]]`, on a device that cannot declare it and for a
-    /// post-tessellation vertex function. Link refuses a vertex function compiled without it behind a
-    /// fragment function that reads the varying, and a fragment function that reads Vulkan's
-    /// `PrimitiveId` behind a vertex function that writes the varying, as
+    /// post-tessellation vertex function. Link refuses a vertex function compiled without it
+    /// behind a fragment function that reads the varying, and a fragment function that reads
+    /// Vulkan's `PrimitiveId` behind a vertex function that writes the varying, as
     /// `NeedsInput(PrimitiveId)`. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub primitive_id_varying: bool,

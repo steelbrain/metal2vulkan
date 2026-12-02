@@ -11,8 +11,8 @@
 //! reads the base-instance patch input the control stage writes with `shaderDrawParameters` and
 //! the push field without it. On the CPU interpreter, each vertex of a draw from a large first
 //! vertex and instance reads the draw's bases, the narrow entry their low 16 bits. No GPU is
-//! used; the runtime's device test `every_device_reads_a_patch_draw_s_base_instance_after_tessellation`
-//! draws the stored form.
+//! used; the runtime's device test
+//! `every_device_reads_a_patch_draw_s_base_instance_after_tessellation` draws the stored form.
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
 

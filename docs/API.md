@@ -1094,12 +1094,15 @@ indirect and indexed forms), with the factors from a tessellation factor buffer.
 orders the triangles (`PrecisionNote::TessellationTriangleOrder` where it is not Apple's).
 
 A device without `tessellationShader` refuses the function (`Unsupported{Tessellation}`, naming
-the feature). A fragment function's `[[primitive_id]]` behind it is Metal's: the patch's position
-in its draw, `patchStart` included, the same in every instance and for every triangle of the
-patch (measured on an Apple M3 Max). The evaluation stage writes that patch index to a flat
-varying the fragment stage reads (`IoRole::PrimitiveId`), on every device: Vulkan's
-`PrimitiveId` there counts the draw's patches from 0 and restarts in each instance. A fragment
-function compiled to read Vulkan's `PrimitiveId` behind it is `NeedsInput(PrimitiveId)`.
+the feature). A fragment function's `[[primitive_id]]` behind it is Metal's patch index, which
+the evaluation stage writes to a flat varying the fragment stage reads (`IoRole::PrimitiveId`), on
+every device. Without a patch index buffer that is Metal's value: the patch's position in its
+draw, `patchStart` included, the same in every instance and for every triangle of the patch
+(measured on an Apple M3 Max), where Vulkan's `PrimitiveId` counts the draw's patches from 0 and
+restarts in each instance. With a patch index buffer it would be the buffer's index for the
+patch, where Metal's `[[primitive_id]]` stays the patch's position (measured on an Apple M3 Max);
+the runtime refuses a patch draw through a patch index buffer. A fragment function compiled to
+read Vulkan's `PrimitiveId` behind it is `NeedsInput(PrimitiveId)`.
 
 ### Mesh pipelines
 
