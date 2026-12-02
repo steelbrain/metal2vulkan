@@ -49,12 +49,12 @@
 //! family reads the entry's element, which indexes the sampler array of each sampling's use, and
 //! its state word (`metal::sampler::SamplerWord`) where the sampling reads the sampler's state.
 //!
-//! Every other use of a handle value here (a store, a compare, `ptrtoint`, a load through a
-//! handle) is refused. A static handle parked in a forwarding private cell is its index there
-//! (`access::cell`); one loaded from any other thread or threadgroup memory stays
-//! `Lowering(Access)`, and a heap handle merged with static candidates, or one loaded from a
-//! buffer whose member is not known, is `ArgumentBufferTextures` (`memory::handles::domain`,
-//! `member_access`).
+//! Every other use of a handle value here (a store, a compare, `ptrtoint`, a load through a handle)
+//! is refused. A static handle parked in a forwarding private cell is its index there, and a heap
+//! handle parked in a slot no load reads writes nothing (`access::cell`); one loaded from any other
+//! thread or threadgroup memory stays `Lowering(Access)`, and a heap handle merged with static
+//! candidates, or one loaded from a buffer whose member is not known, is `ArgumentBufferTextures`
+//! (`memory::handles::domain`, `member_access`).
 //!
 //! The read sampler (`get_read_sampler`) is no handle value: it has no handle index, so a merge or
 //! copy of it is refused here (`Lowering(Sampler)`). Its strategy yields no value, so it is never
