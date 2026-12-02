@@ -1127,10 +1127,11 @@ fn address_field(slot: SlotRef) -> PushField {
 }
 
 /// The bias of a buffer slot's `SlotGuestBase` word under the identity domains, 2^31: the runtime
-/// pushes the slot's address less it. An access adds its 32-bit byte offset plus the bias to the
-/// word, zero-extended ([`psb::prepare_direct`]), which is the address plus the offset read as
-/// signed in one 32-bit add, and every other read of the word adds the bias back
-/// ([`pointer::slot_address`]).
+/// pushes the slot's address less it. An access adds its 32-bit byte offset plus the bias, one
+/// 32-bit add, to the word as an unsigned value: into the word's low half, with the carry into its
+/// high half ([`psb::prepare_direct`]), which is the address plus the offset read as signed. Every
+/// other read of the word adds the bias back the same way ([`pointer::slot_address`]). Neither is
+/// a 64-bit add of a constant.
 pub(crate) const SLOT_ADDRESS_BIAS: u64 = 1 << 31;
 
 /// Whether profile `p` takes the identity domains, where a pointer is a device address used
