@@ -117,6 +117,7 @@ mod private_arena;
 mod private_sinks;
 mod push_window;
 mod quad_control;
+mod query_only_textures;
 mod raster;
 mod read_write_tier;
 mod readback;

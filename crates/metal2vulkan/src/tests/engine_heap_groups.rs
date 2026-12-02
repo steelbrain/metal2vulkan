@@ -1,20 +1,32 @@
 //! Heap groups: the loads of one argument-buffer member share a heap group, so a read of the
 //! member types its queries (never the MSL type name); a group only queried is declared `Float`
 //! with `RuntimeFact::HeapNumericType`. Under the identity domains such a group, a 2D texture's or
-//! a cube array's alike, is `Unsupported{IdentityDomains}`, not implemented, naming that fact. No
-//! device is opened.
+//! a cube array's alike, states no such fact: it queries the element its resource ID names, which
+//! the CPU interpreter answers with that element's size. No device is opened.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::engine_word_phases::identity_profiles;
+use std::collections::BTreeMap;
+
+use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
 use crate::device::DevicePolicy;
-use crate::error::{Error, Feature, Needs};
 use crate::library::FunctionArtifact;
+use crate::lower::dispatch::region_bytes;
+use crate::lower::select::Plan;
+use crate::metal::resource_word::TextureWord;
+use crate::metal::{PixelFormat, TextureSwizzleChannels};
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::sym::{HandleClass, ImageHandleClass, ResourceKind, SampledType};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble, profile, AssembleError};
+use crate::pipeline::interface::PushLoc;
+use crate::pipeline::link::{link, LinkInputs};
+use crate::pipeline::sym::{
+    HandleClass, ImageHandleClass, PushField, ResourceKind, SampledType, SlotClass,
+};
+use crate::pipeline::testing::{
+    compile, compile_kept, link_and_validate, llvm_assemble, profile, AssembleError,
+};
+use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Resources};
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
@@ -199,13 +211,25 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
 !14 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texturecube_array<float, sample>", !"air.arg_name", !"t"}
 "#;
 
-/// Under the identity domains, an argument buffer's texture that a kernel only queries is
-/// refused, whatever its shape: its group has no texel class, and the identity domains source no
-/// `RuntimeFact::HeapNumericType`. Each kernel of [`QUERY_ONLY_KERNELS`] is
-/// `Unsupported{IdentityDomains}`, not implemented, naming that fact of its member's shape, on
-/// every profile the identity domains derive.
+/// Where the interpreter holds the argument buffer and the output.
+const ARGS: u64 = 0x1_0000_0000;
+const OUT: u64 = 0x2_0000_0000;
+
+/// The element of the sampled-image array the argument buffer's resource ID names.
+const ELEMENT: u32 = 3;
+
+/// Threads of the one threadgroup.
+const THREADS: u32 = 4;
+
+/// Under the identity domains an argument buffer's texture that a kernel only queries is the
+/// element its resource ID names, whatever that texture's numeric type, as a slot's is: its group
+/// is declared `Float` with no `RuntimeFact::HeapNumericType`, and each kernel of
+/// [`QUERY_ONLY_KERNELS`] compiles and passes L3 on every profile the identity domains derive. On
+/// the CPU interpreter, with the resource ID of an `R32Uint` texture at element 3 in the argument
+/// buffer, `abq_2d` writes the width of the 2D image there (12) and `abq_cube_array` the cube
+/// count of the cube array there (2), from each thread, and nothing past them.
 #[test]
-fn a_query_only_argument_buffer_texture_is_refused_naming_its_numeric_type() {
+fn a_query_only_argument_buffer_texture_answers_its_elements_size() {
     let Some(bc) = assemble("query_only", QUERY_ONLY_KERNELS) else {
         return;
     };
@@ -214,25 +238,93 @@ fn a_query_only_argument_buffer_texture_is_refused_naming_its_numeric_type() {
         !profiles.is_empty(),
         "no profile the identity domains derive"
     );
-    let form = "state of a bound texture or sampler beyond its resource ID (HeapNumericType {";
+    let word = TextureWord::of(PixelFormat::R32Uint, TextureSwizzleChannels::DEFAULT)
+        .expect("a word")
+        .0;
+    let id = u64::from(ELEMENT) | u64::from(word) << 32;
+    let args = id.to_le_bytes().to_vec();
+    let out = vec![0xA5; 4 * THREADS as usize + 4];
     for (stem, p) in profiles {
-        for (entry, shape) in [
-            ("abq_2d", "dim: D2, arrayed: false"),
-            ("abq_cube_array", "dim: Cube, arrayed: true"),
+        for (entry, image, want) in [
+            ("abq_2d", ([12, 5, 1], 1, 3), 12u32),
+            ("abq_cube_array", ([4, 4, 1], 12, 1), 2),
         ] {
-            let Err(Error::Unsupported(u)) = compile(&bc, entry, &p) else {
-                panic!("{stem}: {entry}: not refused");
-            };
-            assert_eq!(
-                (u.feature, u.needs),
-                (Feature::IdentityDomains, Needs::NotImplemented),
-                "{stem}: {entry}"
-            );
-            let symbol = u.symbol.map(|s| s.to_string()).unwrap_or_default();
+            let what = format!("{stem}: {entry}");
+            let (a, plan, module) =
+                compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             assert!(
-                symbol.starts_with(form) && symbol.contains(shape),
-                "{stem}: {entry}: {symbol}"
+                !(a.facts.iter()).any(|f| matches!(f, RuntimeFact::HeapNumericType { .. })),
+                "{what}: {:?}",
+                a.facts
             );
+            let linked =
+                link(&[&a], &LinkInputs::standalone(), &p).unwrap_or_else(|e| panic!("{e}"));
+            let mut sampled = (linked.table.bindings.iter()).filter(|(_, b)| **b == (1, 0));
+            let (&class, _) = sampled
+                .next()
+                .unwrap_or_else(|| panic!("{what}: no sampled class"));
+            assert!(sampled.next().is_none(), "{what}: two sampled classes");
+            assert!(
+                matches!(
+                    class.kind,
+                    ResourceKind::Heap(HandleClass::Image(ImageHandleClass {
+                        sampled_type: SampledType::Float,
+                        ..
+                    }))
+                ),
+                "{what}: {class:?}"
+            );
+            let mut images: Vec<Image> = (0..ELEMENT)
+                .map(|e| Image::new(class, [1, 1, 1], 1, 1, 1).at_element(e))
+                .collect();
+            let (extent, layers, levels) = image;
+            images.push(Image::new(class, extent, layers, levels, 1).at_element(ELEMENT));
+            let res = Resources {
+                buffers: [(ARGS, &args), (OUT, &out)]
+                    .map(|(address, bytes)| Buffer {
+                        slot: None,
+                        address: Some(address),
+                        bytes: bytes.clone(),
+                    })
+                    .to_vec(),
+                push: push(&plan, &what, [(ARGS, args.len()), (OUT, out.len())]),
+                spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
+            };
+            let (got, _) = run_with_images(&module, &Config::default(), res, images)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let mut expect: Vec<u8> = (0..THREADS).flat_map(|_| want.to_le_bytes()).collect();
+            expect.extend_from_slice(&[0xA5; 4]);
+            assert_eq!(got.buffers[1], expect, "{what}");
         }
     }
+}
+
+/// The push bytes of identity plan `plan`, buffer slot `i` bound at the start of `slots[i]`
+/// (its address and length), over one threadgroup of [`THREADS`].
+fn push(plan: &Plan, what: &str, slots: [(u64, usize); 2]) -> Vec<u8> {
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{what}: {f:?} spilled");
+        };
+        let o = offset as usize;
+        match f.field {
+            PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
+                let (at, _) = slots[s.index as usize];
+                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
+            }
+            PushField::SlotBounds(s) => {
+                let (_, len) = slots[s.index as usize];
+                push[o..o + 8].copy_from_slice(&bounds_word(len, 0));
+            }
+            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes()),
+            PushField::DispatchRegion => {
+                let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
+                push[o..o + 32].copy_from_slice(&region);
+            }
+            other => panic!("{what}: unexpected push field {other:?}"),
+        }
+    }
+    push
 }
