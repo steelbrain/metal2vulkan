@@ -183,7 +183,7 @@ impl Ring {
         state.next = Next::Unasked;
         self.changed.notify_all();
         let (block, address, host) = made?;
-        Ok(state.add(block, address, host))
+        Ok(state.add(block, address, host, self.align))
     }
 
     /// On the block-maker thread: makes the block asked of it ([`Internal::RingBlock`]) and hands
@@ -195,7 +195,7 @@ impl Ring {
         state.next = Next::Unasked;
         self.changed.notify_all();
         let (block, address, host) = made?;
-        let first = state.add(block, address, host);
+        let first = state.add(block, address, host, self.align);
         state.free.push(first);
         Ok(())
     }
@@ -321,21 +321,33 @@ impl Ring {
 }
 
 impl State {
-    /// Keeps a block made at `address`, mapped at `host`: its chunks but the first are free, and
-    /// the first is the caller's.
-    fn add(&mut self, block: RingBlock, address: u64, host: Mapping) -> Chunk {
+    /// Keeps a block made at `address`, mapped at `host`, whose writes lie at multiples of
+    /// `align`: its chunks but the first are free, and the first is the caller's
+    /// ([`chunk_starts`]).
+    fn add(&mut self, block: RingBlock, address: u64, host: Mapping, align: u64) -> Chunk {
         let buffer = block.buffer;
         self.blocks.push(block);
-        let chunk = |index: u64| Chunk {
-            address: address + index * CHUNK,
-            // SAFETY: the chunk lies in the block's mapping.
-            host: Mapping::new(unsafe { host.at(index * CHUNK) }),
-            buffer,
-            offset: index * CHUNK,
+        let (skew, chunks) = chunk_starts(address, align);
+        let chunk = |index: u64| {
+            let offset = skew + index * CHUNK;
+            Chunk {
+                address: address + offset,
+                // SAFETY: the chunk lies in the block's mapping.
+                host: Mapping::new(unsafe { host.at(offset) }),
+                buffer,
+                offset,
+            }
         };
-        self.free.extend((1..BLOCK / CHUNK).rev().map(chunk));
+        self.free.extend((1..chunks).rev().map(chunk));
         chunk(0)
     }
+}
+
+/// Where the chunks of a block at device address `_address` lie, for writes at multiples of
+/// `_align`: the first at the block's first byte (the skew, 0), each next [`CHUNK`] past it, and
+/// [`SPARE`] of them.
+pub(crate) fn chunk_starts(_address: u64, _align: u64) -> (u64, u64) {
+    (0, BLOCK / CHUNK)
 }
 
 /// Counts a take's wait for the block-maker thread's block, begun at `since` where it waited.

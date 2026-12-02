@@ -7,7 +7,49 @@
 //! without the ring's lock, and takes that meet while it is made make one block between them. An
 //! ask made once the ring has the block-maker thread's answer to the last, before the thread is
 //! done with it, is answered too. Every wait of these tests is bounded: a lost step fails with
-//! its message.
+//! its message. And with no device: a block whose device address Vulkan places off the ring's
+//! alignment starts every chunk on it.
+
+use crate::ring::{chunk_starts, BLOCK, CHUNK, SPARE};
+
+/// A block whose device address is a multiple of `placed` alone (Vulkan places a buffer's address
+/// at a multiple of its memory requirements' alignment and of its usages' offset alignments,
+/// which may be 4): every chunk starts at a multiple of the ring's alignment in the device address
+/// space, at a multiple of `placed` in the block's buffer (so of the device's
+/// `minStorageBufferOffsetAlignment`, which `placed` holds), and lies whole in the block; a block
+/// at a multiple of the alignment holds [`SPARE`] chunks from its first byte, and any other one
+/// fewer.
+#[test]
+fn a_block_placed_off_the_ring_s_alignment_starts_every_chunk_on_it() {
+    let base = 1u64 << 32;
+    for align in [16u64, 64, 256] {
+        for placed in [1u64, 2, 4, 8, 16, 64, 256] {
+            let address = base + placed;
+            let (skew, chunks) = chunk_starts(address, align);
+            let at = format!("align {align}, a block at {address:#x}");
+            for index in 0..chunks {
+                let offset = skew + index * CHUNK;
+                assert_eq!(
+                    (address + offset) % align,
+                    0,
+                    "{at}: chunk {index}'s address"
+                );
+                assert_eq!(
+                    offset % placed.min(align),
+                    0,
+                    "{at}: chunk {index}'s offset"
+                );
+            }
+            assert!(skew + chunks * CHUNK <= BLOCK, "{at}: past the block");
+            let whole = SPARE as u64;
+            let expected = match address % align {
+                0 => (0, whole),
+                _ => (skew, whole - 1),
+            };
+            assert_eq!((skew, chunks), expected, "{at}");
+        }
+    }
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
