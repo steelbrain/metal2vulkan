@@ -1789,6 +1789,44 @@ impl Device {
         })
     }
 
+    /// The cause a texture of `d` over `buffer` at `offset`, rows `bytes_per_row` apart, would
+    /// count its copies under, as [`texture`](Self::texture) decides it: its checks
+    /// ([`check_over`]), then its linear image's fit, of the plan with the feedback usage and, where
+    /// that does not fit, without it ([`in_place_fit`]); `None` where it lies in place.
+    fn over_cause(
+        &self,
+        d: &TextureDescriptor,
+        buffer: &Buffer,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Option<OverCause>, Error> {
+        let (shape, mut plan, usage) = self.prepare(d)?;
+        let core = self.core();
+        let laid = match check_over(core, d, &shape, &mut plan, buffer, offset, bytes_per_row)? {
+            Ok(laid) => laid,
+            Err(cause) => return Ok(Some(cause)),
+        };
+        let over = over_bind(
+            core,
+            d,
+            usage,
+            &plan,
+            buffer,
+            (offset, bytes_per_row),
+            Some(laid),
+        );
+        let fit = without_loop_where_unfit(&mut plan, |plan| {
+            // SAFETY: the device is live, and `plan` was checked against its image format query;
+            // the buffer's block is the device's.
+            unsafe { in_place_fit(core, d, &shape, plan, over.bind) }
+        });
+        match fit {
+            Ok(()) => Ok(None),
+            Err(Unmade::Unfit(cause)) => Ok(Some(cause)),
+            Err(Unmade::Failed(error)) => Err(error),
+        }
+    }
+
     /// A texture of `descriptor`, reached as `reach` says, its image made as `source` says.
     fn texture(
         &self,
@@ -1878,58 +1916,38 @@ impl Device {
                 (Bind::Pooled, None)
             }
             Source::Over(buffer, offset, bytes_per_row) => {
-                // The bytes shaders reach: a Managed buffer's device copy, where it has one.
-                let (memory, class, at) = match buffer.held() {
-                    (_, Some(copy)) => (copy.memory(), MemoryClass::Private, copy.offset()),
-                    (block, None) => (&block.memory, block.memory.class, buffer.offset()),
-                };
+                let over = over_bind(
+                    core,
+                    &d,
+                    usage,
+                    &plan,
+                    buffer,
+                    (offset, bytes_per_row),
+                    laid,
+                );
                 // The host reaches the image's memory too: general, from preinitialized, the
                 // layout of bytes the host wrote. Over a dma-buf's import the image is made with
                 // the import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and
                 // its acquire names the general layout (`Image::homing`).
                 home = vk::ImageLayout::GENERAL;
-                let (memory_type, handle) = match laid {
-                    Some(Laid::DmaBuf { memory_type }) => {
-                        acquired = Some(memory.range(at + offset));
-                        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-                        (memory_type, Some(handle))
-                    }
-                    _ => {
-                        first = vk::ImageLayout::PREINITIALIZED;
-                        (core.memory_type(class), None)
-                    }
-                };
-                let rows = u64::from(d.height) * bytes_per_row;
-                let reach = (usage.contains(TextureUsage::RENDER_TARGET))
-                    .then(|| render_reach(rows, buffer.length() - offset));
-                resolve_reach =
-                    (plan.linear_resolves).then(|| render_reach(rows, buffer.length() - offset));
-                let bind = Bind::InPlace {
-                    memory: memory.device_memory(),
-                    base: memory.base(),
-                    memory_type,
-                    handle,
-                    block_len: memory.len,
-                    at: at + offset,
-                    bytes_per_row,
-                    reach,
-                };
+                if let Bind::InPlace { handle: None, .. } = over.bind {
+                    first = vk::ImageLayout::PREINITIALIZED;
+                }
+                (acquired, resolve_reach) = (over.acquired, over.resolve_reach);
                 let under = Under::Buffer {
                     _buffer: buffer.clone(),
                 };
-                (bind, Some(under))
+                (over.bind, Some(under))
             }
         };
-        // SAFETY: the device is live, and `plan` was checked against its image format query; a
-        // heap's or a buffer's block is the device's, and the texture holds it.
-        let mut made = unsafe { make(core, &d, &shape, &plan, bind) };
         // Where the linear image with the feedback usage does not lie as the texture's bytes do,
         // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
-        if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_loop {
-            plan.linear_loop = false;
-            // SAFETY: as above; the plan without the usages its query was asked with first.
-            made = unsafe { make(core, &d, &shape, &plan, bind) };
-        }
+        let mut made = without_loop_where_unfit(&mut plan, |plan| {
+            // SAFETY: the device is live, and `plan` was checked against its image format query
+            // (a retry's without the usages its query was asked with first); a heap's or a
+            // buffer's block is the device's, and the texture holds it.
+            unsafe { make(core, &d, &shape, plan, bind) }
+        });
         // Where the device's linear image does not take the texture's layout, an image of its own
         // that the submissions copy the bytes into and back.
         if let (Err(Unmade::Unfit(cause)), Some(named)) = (&made, &mut named) {
@@ -3501,6 +3519,197 @@ unsafe fn make(
     objects
 }
 
+/// Makes `attempt` of `plan`, and where its linear image in place does not lie as the texture's
+/// bytes do with the feedback usage (`Plan::linear_loop`), of the plan without it, as a draw then
+/// reads the texture through its shadow.
+fn without_loop_where_unfit<T>(
+    plan: &mut Plan,
+    mut attempt: impl FnMut(&Plan) -> Result<T, Unmade>,
+) -> Result<T, Unmade> {
+    let made = attempt(plan);
+    if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_loop {
+        plan.linear_loop = false;
+        return attempt(plan);
+    }
+    made
+}
+
+/// The linear image of a texture over a buffer in place, from `info`: linear, of the plan's linear
+/// usage, made preinitialized; made for `handle`, where the memory is an import's
+/// (`VUID-vkBindImageMemory-memory-02989`), through `external`, so undefined
+/// (`VUID-VkImageCreateInfo-pNext-01443`).
+fn linear_info<'a>(
+    info: vk::ImageCreateInfo<'a>,
+    plan: &Plan,
+    handle: Option<vk::ExternalMemoryHandleTypeFlags>,
+    external: &'a mut vk::ExternalMemoryImageCreateInfo<'a>,
+) -> vk::ImageCreateInfo<'a> {
+    let info = info
+        .tiling(vk::ImageTiling::LINEAR)
+        .usage(plan.linear_usage());
+    match handle {
+        Some(handle) => {
+            external.handle_types = handle;
+            info.initial_layout(vk::ImageLayout::UNDEFINED)
+                .push_next(external)
+        }
+        None => info.initial_layout(vk::ImageLayout::PREINITIALIZED),
+    }
+}
+
+/// Why the device's linear image `image` of `bind`, a [`Bind::InPlace`], does not lie as the
+/// texture's bytes do, with its memory `requirements` and an allocation of its own required
+/// (`own`): its rows at another pitch, a render target's subresource past its reach, its place off
+/// its memory alignment, or its other memory requirements (another memory type, an allocation of
+/// its own, a size past the block); `None` where it lies there.
+///
+/// # Safety
+///
+/// `image` is the device's, linear, of one level and layer of a color format.
+unsafe fn unfit(
+    device: &ash::Device,
+    image: vk::Image,
+    requirements: &vk::MemoryRequirements,
+    own: bool,
+    bind: Bind,
+) -> Option<OverCause> {
+    let Bind::InPlace {
+        base,
+        memory_type,
+        block_len,
+        at,
+        bytes_per_row,
+        reach,
+        ..
+    } = bind
+    else {
+        return None;
+    };
+    let color = vk::ImageSubresource {
+        aspect_mask: vk::ImageAspectFlags::COLOR,
+        mip_level: 0,
+        array_layer: 0,
+    };
+    // SAFETY: the caller's contract.
+    let layout = unsafe { device.get_image_subresource_layout(image, color) };
+    let memory_fits = !own
+        && requirements.memory_type_bits & (1 << memory_type) != 0
+        && at
+            .checked_add(requirements.size)
+            .is_some_and(|end| end <= block_len);
+    if layout.offset != 0 || layout.row_pitch != bytes_per_row {
+        Some(OverCause::Pitch)
+    } else if !in_reach(layout.size, reach) {
+        Some(OverCause::RenderReach)
+    } else if !(base + at).is_multiple_of(requirements.alignment) {
+        Some(OverCause::Alignment)
+    } else if !memory_fits {
+        Some(OverCause::ImageMemory)
+    } else {
+        None
+    }
+}
+
+/// Why the device's linear image of `bind`, a [`Bind::InPlace`], does not lie as the texture's
+/// bytes do, as [`make`] finds it ([`unfit`]): the image is made as `make` makes it, read and
+/// destroyed, never bound. `Ok` where it lies there.
+///
+/// # Safety
+///
+/// As [`make`].
+unsafe fn in_place_fit(
+    core: &Core,
+    d: &TextureDescriptor,
+    shape: &Shape,
+    plan: &Plan,
+    bind: Bind,
+) -> Result<(), Unmade> {
+    let Bind::InPlace { handle, .. } = bind else {
+        return Ok(());
+    };
+    let device = &core.device;
+    let mut list = plan.format_list();
+    let mut external = vk::ExternalMemoryImageCreateInfo::default();
+    let info = linear_info(
+        image_info(d, shape, plan, &mut list),
+        plan,
+        handle,
+        &mut external,
+    );
+    // SAFETY: the caller's contract: the device makes such an image.
+    let image =
+        unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
+    let mut dedicated = vk::MemoryDedicatedRequirements::default();
+    let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
+    let of = vk::ImageMemoryRequirementsInfo2::default().image(image);
+    // SAFETY: the image is the device's.
+    unsafe { device.get_image_memory_requirements2(&of, &mut needs) };
+    let requirements = needs.memory_requirements;
+    let own = dedicated.requires_dedicated_allocation != vk::FALSE;
+    // SAFETY: the image is the device's, linear, of one level and layer of a color format (a
+    // texture over a buffer's, `over_texel`).
+    let cause = unsafe { unfit(device, image, &requirements, own, bind) };
+    // SAFETY: nothing else holds the image, which is bound to nothing.
+    unsafe { device.destroy_image(image, None) };
+    match cause {
+        Some(cause) => Err(Unmade::Unfit(cause)),
+        None => Ok(()),
+    }
+}
+
+/// A texture over a buffer in place, as [`over_bind`] lays it.
+struct OverBind {
+    bind: Bind,
+    /// Over a dma-buf's import, the import's buffer and the image's offset in it, which its move
+    /// home acquires.
+    acquired: Option<(vk::Buffer, u64)>,
+    /// Where its linear image takes the attachment usage for resolves, the bytes from its first
+    /// texel a resolve into it may reach ([`render_reach`]).
+    resolve_reach: Option<u64>,
+}
+
+/// Where a texture of `d` and `usage` over `buffer` at `offset`, rows `bytes_per_row` apart, lies
+/// in place in the memory `laid` names ([`check_over`]): its linear image's [`Bind::InPlace`] in
+/// the bytes shaders reach, a Managed buffer's device copy where it has one, in the memory type
+/// of their memory, or the import's type and for its handle over a dma-buf's import.
+fn over_bind(
+    core: &Core,
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+    plan: &Plan,
+    buffer: &Buffer,
+    (offset, bytes_per_row): (u64, u64),
+    laid: Option<Laid>,
+) -> OverBind {
+    let (memory, class, at) = match buffer.held() {
+        (_, Some(copy)) => (copy.memory(), MemoryClass::Private, copy.offset()),
+        (block, None) => (&block.memory, block.memory.class, buffer.offset()),
+    };
+    let (memory_type, handle, acquired) = match laid {
+        Some(Laid::DmaBuf { memory_type }) => {
+            let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+            (memory_type, Some(handle), Some(memory.range(at + offset)))
+        }
+        _ => (core.memory_type(class), None, None),
+    };
+    let rows = u64::from(d.height) * bytes_per_row;
+    let reach = render_reach(rows, buffer.length() - offset);
+    OverBind {
+        bind: Bind::InPlace {
+            memory: memory.device_memory(),
+            base: memory.base(),
+            memory_type,
+            handle,
+            block_len: memory.len,
+            at: at + offset,
+            bytes_per_row,
+            reach: (usage.contains(TextureUsage::RENDER_TARGET)).then_some(reach),
+        },
+        acquired,
+        resolve_reach: plan.linear_resolves.then_some(reach),
+    }
+}
+
 /// Where shaders reach a texture the device makes.
 enum Reach {
     /// At its own index, given exactly where its usage reaches shaders.
@@ -3634,21 +3843,7 @@ impl Made {
         let info = image_info(d, shape, plan, &mut list);
         let mut external = vk::ExternalMemoryImageCreateInfo::default();
         let info = match bind {
-            Bind::InPlace { handle, .. } => {
-                let info = info
-                    .tiling(vk::ImageTiling::LINEAR)
-                    .usage(plan.linear_usage());
-                match handle {
-                    // Made for the import's handle (`VUID-vkBindImageMemory-memory-02989`), so
-                    // undefined (`VUID-VkImageCreateInfo-pNext-01443`).
-                    Some(handle) => {
-                        external = external.handle_types(handle);
-                        info.initial_layout(vk::ImageLayout::UNDEFINED)
-                            .push_next(&mut external)
-                    }
-                    None => info.initial_layout(vk::ImageLayout::PREINITIALIZED),
-                }
-            }
+            Bind::InPlace { handle, .. } => linear_info(info, plan, handle, &mut external),
             Bind::Pooled | Bind::Heap { .. } => info,
         };
         let started = crate::host_time();
@@ -3680,40 +3875,12 @@ impl Made {
             false => None,
         };
         let (backing, memory, offset) = if let Bind::InPlace {
-            memory,
-            base,
-            memory_type,
-            handle: _,
-            block_len,
-            at,
-            bytes_per_row,
-            reach,
+            memory, base, at, ..
         } = bind
         {
-            let color = vk::ImageSubresource {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                mip_level: 0,
-                array_layer: 0,
-            };
+            let own = dedicated.requires_dedicated_allocation != vk::FALSE;
             // SAFETY: the image is the device's, linear, of one level and layer of a color format.
-            let layout = unsafe { device.get_image_subresource_layout(image, color) };
-            let memory_fits = dedicated.requires_dedicated_allocation == vk::FALSE
-                && bits & (1 << memory_type) != 0
-                && at
-                    .checked_add(requirements.size)
-                    .is_some_and(|end| end <= block_len);
-            let unfit = if layout.offset != 0 || layout.row_pitch != bytes_per_row {
-                Some(OverCause::Pitch)
-            } else if !in_reach(layout.size, reach) {
-                Some(OverCause::RenderReach)
-            } else if !(base + at).is_multiple_of(requirements.alignment) {
-                Some(OverCause::Alignment)
-            } else if !memory_fits {
-                Some(OverCause::ImageMemory)
-            } else {
-                None
-            };
-            if let Some(cause) = unfit {
+            if let Some(cause) = unsafe { unfit(device, image, &requirements, own, bind) } {
                 return Err(Unmade::Unfit(cause));
             }
             (Backing::InBlock, memory, base + at)
@@ -6487,6 +6654,33 @@ impl Buffer {
         self.texture_over(descriptor, Reach::Index(index), offset, bytes_per_row)
     }
 
+    /// No Metal counterpart, as Metal makes every texture over a buffer in place: whether
+    /// [`Buffer::new_texture`] of `descriptor` at `offset`, rows `bytes_per_row` apart, over this
+    /// buffer makes the texture in place, answered as `new_texture` decides it: `None` where it
+    /// does, else the cause its copies count under ([`OverCause`], one of
+    /// [`Metrics::over_copies`](crate::Metrics::over_copies)'s causes), from the device's queries
+    /// and its layout. The call makes and destroys one unbound linear image to read the device's
+    /// layout (two, where the first, made for a draw's reads through the attachment feedback loop,
+    /// does not lie in place), the image `new_texture` would bind; it makes no texture, binds
+    /// nothing and records nothing. The answer is a prediction that holds for the life of the
+    /// buffer's block: the same call over the same buffer answers the same, and `new_texture` makes
+    /// the form it answers. A texture buffer (`MTLTextureTypeTextureBuffer`), a view of the
+    /// buffer's bytes, is never copied: `None`, its descriptor unchecked.
+    ///
+    /// Err: as [`Buffer::new_texture`], but for its index's refusals.
+    pub fn texture_copy_cause(
+        &self,
+        descriptor: &TextureDescriptor,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Option<OverCause>, Error> {
+        let d = self.over_descriptor(descriptor);
+        if d.texture_type == TextureType::TextureBuffer {
+            return Ok(None);
+        }
+        self.device().over_cause(&d, self, offset, bytes_per_row)
+    }
+
     /// A surface plane's texture over this buffer, as [`Buffer::new_texture`] makes it, but that
     /// with no index a plane shaders read or write is reached through its views alone
     /// ([`Device::new_texture_for_views`]).
@@ -6511,6 +6705,19 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
+        let d = self.over_descriptor(descriptor);
+        if d.texture_type == TextureType::TextureBuffer {
+            return self
+                .device()
+                .texel_texture(&d, reach, self, offset, bytes_per_row);
+        }
+        let over = Source::Over(self, offset, bytes_per_row);
+        self.device().texture(&d, reach, over)
+    }
+
+    /// `descriptor` of a texture over this buffer: of the buffer's storage mode, whatever the
+    /// descriptor's.
+    fn over_descriptor(&self, descriptor: &TextureDescriptor) -> TextureDescriptor {
         let mut d = *descriptor;
         d.storage_mode = match self.held() {
             (_, Some(_)) => StorageMode::Managed,
@@ -6519,13 +6726,7 @@ impl Buffer {
                 MemoryClass::Private => StorageMode::Private,
             },
         };
-        if d.texture_type == TextureType::TextureBuffer {
-            return self
-                .device()
-                .texel_texture(&d, reach, self, offset, bytes_per_row);
-        }
-        let over = Source::Over(self, offset, bytes_per_row);
-        self.device().texture(&d, reach, over)
+        d
     }
 }
 

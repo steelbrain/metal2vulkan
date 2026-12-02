@@ -5943,6 +5943,7 @@ method	metal2vulkan-runtime::Buffer::gpu_address	pub fn gpu_address(&self) -> u6
 method	metal2vulkan-runtime::Buffer::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::offset	pub fn offset(&self) -> u64
+method	metal2vulkan-runtime::Buffer::texture_copy_cause	pub fn texture_copy_cause(&self, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
 method	metal2vulkan-runtime::ClearColor::new	pub fn new(red: f64, green: f64, blue: f64, alpha: f64) -> ClearColor
 method	metal2vulkan-runtime::ColorAttachmentDescriptor::new	pub fn new(pixel_format: metal::PixelFormat) -> ColorAttachmentDescriptor
 method	metal2vulkan-runtime::ColorAttachmentDescriptor::specialized	#[must_use] pub fn specialized(&self) -> ColorAttachmentDescriptor

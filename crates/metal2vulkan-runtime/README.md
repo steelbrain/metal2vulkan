@@ -2004,6 +2004,21 @@ made, with no lock, and never rewritten for layouts.
   linear images' memory to 4,096; ANV (Mesa 26.2.6) on the Iris Xe of RPL-P lays each row at the row
   itself with its memory aligned to the texel, so it answers the texel's bytes (4 for `RGBA8Unorm`,
   1 for `R8Unorm`), below Metal's 16. The answer promises nothing for widths not tried.
+- `Buffer::texture_copy_cause(descriptor, offset, bytes_per_row)` answers, with no texture made,
+  whether `Buffer::new_texture` of the same arguments over the buffer makes the texture in place:
+  `None` where it does, else the `OverCause` its copies count under. It takes `new_texture`'s own
+  checks and makes the linear image `new_texture` would bind, reads its layout and memory
+  requirements and destroys it, never bound, so the answer is the form `new_texture` makes, for the
+  life of the buffer's block. A texture at offset 32 with rows 3648 bytes apart (`R8Unorm` 3648
+  wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on the Iris Xe (ANV, Mesa
+  26.2.6), which lays those rows at 3648 and aligns their memory to the texel. The RTX 3090
+  (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712 and 3840, the row
+  rounded up to 128 and 256 bytes, so they copy for the pitch (`over_copies_pitch`); lavapipe (Mesa
+  26.2.6) lays them at 3648 but aligns their memory to 64 bytes, which 32 is not a multiple of, so
+  it copies for the place (`over_copies_alignment`). Each device's alignment was the same for every
+  width from 1 to 4096, height of 1, 2038 and 2048 and usage `minimum_linear_texture_alignment`
+  asks (probe jobs m3-max-79849 on the RTX 3090, m3-max-79850 on the Iris Xe, m3-max-79851 on
+  lavapipe and m3-max-79852 on the RX 7900 XTX, over a Shared buffer).
 - The staging region is 16 MiB of the Shared type in an allocation of its own, made by the
   block-maker thread as its first work and kept for the device's life, so no copy allocates
   memory. Its bytes are never zeroed:
