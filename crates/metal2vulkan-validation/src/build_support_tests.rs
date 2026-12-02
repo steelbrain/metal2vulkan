@@ -17,7 +17,9 @@ fn write(root: &Path, path: &str, text: &str) {
 }
 
 fn fingerprint(root: &Path) -> String {
-    format!("{:x}", product_hash(root).finalize())
+    (product_hash(root).finalize().iter())
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn files(root: &Path) -> BTreeSet<PathBuf> {
