@@ -7,8 +7,9 @@
 //! retiring nothing, a state with no versions read as older once, an earlier version's pipeline
 //! data removed at open, torn files removed, a blob that does
 //! not check refused, a blob named by its device's whole pipeline cache header, at most four
-//! blobs kept, and stores in threads and processes sharing one directory without losing a count
-//! or reading a file another was writing.
+//! blobs kept, a killed blob write's temporary file removed once a minute old, and stores in
+//! threads and processes sharing one directory without losing a count or reading a file another
+//! was writing.
 
 use crate::cache::{
     blob_name, checksum, frame, prune_blobs, read_record, record_bytes, unframe, usable_header,
@@ -906,6 +907,37 @@ fn a_directory_keeps_at_most_four_blobs_the_oldest_removed() {
     assert_eq!(blobs(), kept, "its own and those three: four");
     assert!(scratch.0.join(&temp).exists(), "the temporary file stays");
     assert!(scratch.0.join("state").exists(), "the state stays");
+}
+
+/// A killed write's temporary file beside a blob (its process ended between the write and the
+/// rename) is removed at a device's seed once it is older than a minute, whichever blob it was
+/// for; one younger, which a write in another process may still rename, stays, as does a
+/// temporary file of anything else.
+#[test]
+fn a_directory_removes_a_killed_blob_write_s_temporary_file() {
+    let scratch = Scratch::new("stale-temps");
+    fs::create_dir_all(&scratch.0).expect("the directory");
+    let own = blob_name(&header(1, 2, [9; 16]));
+    let other = blob_name(&header(1, 2, [3; 16]));
+    let old = std::time::SystemTime::now() - Duration::from_secs(600);
+    let killed = |name: &str| {
+        let file = fs::File::create(scratch.0.join(name)).expect("a temporary file");
+        file.set_modified(old).expect("its time");
+    };
+    let stale = [format!("{own}.4321.7.tmp"), format!("{other}.4321.8.tmp")];
+    for name in &stale {
+        killed(name);
+    }
+    let foreign = "state.4321.0.tmp";
+    killed(foreign);
+    let fresh = format!("{own}.4322.0.tmp");
+    fs::write(scratch.0.join(&fresh), b"half").expect("a write's temporary file");
+    prune_blobs(&scratch.0, &own);
+    for name in &stale {
+        assert!(!scratch.0.join(name).exists(), "{name} removed");
+    }
+    assert!(scratch.0.join(&fresh).exists(), "a young one stays");
+    assert!(scratch.0.join(foreign).exists(), "another file's stays");
 }
 
 /// The lowerings waiting for the reaper: a file that would take a queue holding files past its
