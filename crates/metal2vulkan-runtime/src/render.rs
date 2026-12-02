@@ -114,6 +114,23 @@ pub struct RenderPipelineState {
     pub(crate) inner: Arc<RenderInner>,
 }
 
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+impl RenderPipelineState {
+    /// For the tests: the bytes of the library the state keeps of its vertex function and of its
+    /// fragment function, 0 for a stage the consumer compiled or none.
+    pub(crate) fn kept_library_bytes(&self) -> [usize; 2] {
+        let bytes = |stage: Option<&StageSource>| match stage {
+            Some(StageSource::Function(f)) => f.function.library().bytes().len(),
+            _ => 0,
+        };
+        let descriptor = &self.inner.descriptor;
+        [
+            bytes(Some(&descriptor.vertex)),
+            bytes(descriptor.fragment.as_ref()),
+        ]
+    }
+}
+
 pub(crate) struct RenderInner {
     /// What the state's content compiles to, shared with every state of that content.
     pub(crate) compiled: Arc<RenderCompiled>,

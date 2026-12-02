@@ -64,6 +64,7 @@ mod imported_aliases;
 mod indirect;
 mod interpolation;
 mod kept;
+mod kept_libraries;
 mod kernel_map;
 mod kernel_variants;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
