@@ -326,6 +326,12 @@ cargo test --workspace --all-features --doc
   (`scripts/api-docs`), packaging, the suites, doctests, and on Linux clippy of the published
   crates and devtools for `x86_64-pc-windows-gnullvm` and `x86_64-pc-windows-msvc`, the device
   tests and public case qualification on lavapipe.
+- On Linux, CI's steps that execute on a device (the `m2v_cpu_icd` device tests, the conformance
+  replay and public case qualification) run on lavapipe in the image `scripts/lavapipe-image`
+  builds from `scripts/lavapipe-image/pin` (the Arch Linux bootstrap tarball's sha256, one Arch
+  Linux Archive date and each package's exact version), and when the conformance ledger's llvmpipe
+  rows are re-recorded on another lavapipe, the pin and the ledger's `# llvmpipe:` line move in the
+  same commit.
 
 When chasing a hang, read the whole nextest output; do not pipe it through `head` or `grep`.
 

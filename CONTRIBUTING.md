@@ -68,6 +68,11 @@ limits only with `--cfg m2v_gpu_hazards` too ([docs/VALIDATION.md](docs/VALIDATI
 validation layer under `metal2vulkan-runtime`'s device tests"). On a machine that has no layer,
 `METAL2VULKAN_TEST_UNVALIDATED=1` runs them without it, and the run says so.
 
+CI runs the device tests, the conformance replay and public case qualification on lavapipe in the
+container image `scripts/lavapipe-image` builds from one Arch Linux Archive date, pinned by
+`scripts/lavapipe-image/pin`, and re-recording the conformance ledger's llvmpipe rows on another
+lavapipe moves that pin and the ledger's `# llvmpipe:` line in the same commit.
+
 To build the command:
 
 ```sh
