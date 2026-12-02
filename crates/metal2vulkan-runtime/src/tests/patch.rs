@@ -461,6 +461,62 @@ BUFFER_META"#;
         });
     }
 
+    /// A control point's attribute on a layout of the `Constant` step function (rate 0) reads the
+    /// layout's one element at the attribute's offset for every control point of every patch, as
+    /// Metal reads it (an Apple M3 Max reads element 0 for each control point): [`patches`] with
+    /// the `half2` that shifts the third control point's x from buffer 2 at offset 4, 8-byte
+    /// elements. Element 0's `half2` there is 0, and element `e`'s is `e` (`e` up to 5, every
+    /// control point of both patches), with 5 at offset 0, so a control point that reads another
+    /// element, or the element's first bytes, moves the first patch off the top half of clip
+    /// space. The patches draw as [`every_device_draws_patches_from_their_factors`]'s.
+    #[test]
+    fn every_device_reads_a_constant_layout_s_one_element_at_each_control_point() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let mut d = patches(&libraries);
+        let v = d.vertex_descriptor.as_mut().expect("a vertex descriptor");
+        v.attributes
+            .insert(1, VertexAttributeDescriptor::new(VertexFormat::Half2, 4, 2));
+        let mut constant = VertexBufferLayoutDescriptor::new(Some(8));
+        constant.step_function = VertexStepFunction::Constant;
+        constant.step_rate = 0;
+        v.layouts.insert(2, constant);
+        // half 0, 1, 2, 3, 4 and 5.
+        let halves: [u16; 6] = [0, 0x3c00, 0x4000, 0x4200, 0x4400, 0x4500];
+        let shifts: Vec<u8> = halves
+            .iter()
+            .flat_map(|h| [FIVE.to_le_bytes(), [0; 2], h.to_le_bytes(), [0; 2]].concat())
+            .collect();
+        each_device("draw_patches_constant_points", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (points, tints, factors) = patch_buffers(&device, &mut buffers);
+            let shifts = buffers.of(&device, &shifts);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+            draw(encoder.set_vertex_buffer(Some(&shifts), 0, 2));
+            draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+            draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
+            assert_eq!(read(&color, 4), want, "{name}: the texels");
+            println!("{name}: every control point read the Constant layout's one element");
+        });
+    }
+
     /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`
     /// reads `MTLDrawPatchIndirectArguments` (two patches from patch 0, one instance, base
     /// instance 0), 4 bytes into its buffer, as `vkCmdDrawIndirect`'s command, the patch count

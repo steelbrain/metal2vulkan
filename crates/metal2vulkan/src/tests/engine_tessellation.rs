@@ -320,6 +320,51 @@ fn control_points_and_patch_inputs_are_pulled() {
     }
 }
 
+/// A control point's attribute on a layout of the `Constant` step function (rate 0) reads the
+/// layout's one element, at the attribute's offset, for every control point of every patch, as
+/// Metal reads it (an Apple M3 Max reads element 0 for each control point): `tess_triangle_points`
+/// with the control points' `half2 uv` from buffer 2 at offset 4 compiles, pulls it with no stride
+/// of buffer 2 (none is pushed or depended on), and passes L3.
+#[test]
+fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
+    let Some(bc) = fixture() else { return };
+    let mut d = descriptor();
+    d.attributes
+        .insert(1, VertexAttributeDescriptor::new(VertexFormat::Half2, 4, 2));
+    let mut constant = VertexBufferLayoutDescriptor::new(Some(8));
+    constant.step_function = VertexStepFunction::Constant;
+    constant.step_rate = 0;
+    d.layouts.insert(2, constant);
+    let classes = BTreeMap::from([
+        (0, IoNumeric::Float),
+        (1, IoNumeric::Float),
+        (2, IoNumeric::Uint),
+        (5, IoNumeric::Float),
+    ]);
+    let proj = patch_fetch_projection(Some(&d), &classes).expect("projection");
+    let (with, _) = profiles();
+    for (stem, p) in &with {
+        let a = compile(&bc, "tess_triangle_points", p, Some(proj.clone()))
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let pulled: Vec<u32> = a.interface.io.pulled.iter().map(|x| x.index).collect();
+        assert_eq!(pulled, [0, 1, 5], "{stem}");
+        let strides = |buffer| {
+            (
+                a.interface
+                    .push
+                    .fields
+                    .iter()
+                    .any(|f| f.field == PushField::VertexBufferStride(buffer)),
+                a.facts
+                    .contains(&RuntimeFact::VertexBufferStride { layout: buffer }),
+            )
+        };
+        assert_eq!(strides(0), (true, true), "{stem}: buffer 0");
+        assert_eq!(strides(2), (false, false), "{stem}: buffer 2");
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+    }
+}
+
 /// A post-tessellation function's pulled decode records the notes a vertex function's and a
 /// kernel's stage-in decode record, under the same rule (`fetch::decode_notes`): the per-patch
 /// `float4 tint` given a `Half4` format records `PrecisionNote::DeviceNanEncoding` (Metal widens
