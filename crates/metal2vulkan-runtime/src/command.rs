@@ -1121,6 +1121,21 @@ impl Building {
     /// it gets none, counts it untimed.
     fn begin(&mut self) -> Result<vk::CommandBuffer, Error> {
         let core = self.device.core();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            let ordering = Ordering::Relaxed;
+            let fail = |left: u32| left.checked_sub(1);
+            if core
+                .fail_begins
+                .try_update(ordering, ordering, fail)
+                .is_ok()
+            {
+                return Err(Error::Vulkan {
+                    call: "vkBeginCommandBuffer",
+                    result: vk::Result::ERROR_OUT_OF_HOST_MEMORY,
+                });
+            }
+        }
         let recorder = match self.gpu.recorder.take() {
             Some(recorder) => recorder,
             None => core.recorders.take(&core.device)?,

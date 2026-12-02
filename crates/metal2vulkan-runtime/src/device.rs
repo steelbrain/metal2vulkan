@@ -305,6 +305,11 @@ pub(crate) struct Core {
     /// of device memory, before the driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_private: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more begins of a command buffer's recording
+    /// (`command::Building::begin`) fail as `vkBeginCommandBuffer` out of host memory, before the
+    /// driver is called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_begins: std::sync::atomic::AtomicU32,
     /// For the device tests: where nonzero, the private arena's budget in place of the device's
     /// ([`Core::arena_budget`]), so a small dispatch splits.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -871,6 +876,8 @@ impl Device {
             granularity,
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_private: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_begins: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             arena_budget: std::sync::atomic::AtomicU64::new(0),
             arena: Mutex::new(Weak::new()),

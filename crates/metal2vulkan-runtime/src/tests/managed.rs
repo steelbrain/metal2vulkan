@@ -37,7 +37,10 @@
 //! buffer's bytes outside that range, and the one that takes the capture the new bytes. A reader
 //! of the buffer and a write of the texture on one queue run in the order they are committed,
 //! whichever was encoded first, and a reader of another queue encoded before the write and
-//! committed once it completed reads what it wrote.
+//! committed once it completed reads what it wrote. A fill of the buffer encoded right after an
+//! event signal reaches a later reader of the texture, and a copy of the buffer that fails at its
+//! command buffer's begin leaves the copy back a write of the texture owes to the same copy
+//! encoded again.
 
 use crate::capture::{merge, taker, Captured};
 use crate::submit::put_ahead;
@@ -1951,5 +1954,110 @@ pub(crate) mod on_device {
             false,
             true,
         );
+    }
+
+    /// A fill of a Managed buffer encoded right after an event signal, in the segment the signal
+    /// begins, owes the texture over it in an image of its own ([`over_texture`]) its copy in from
+    /// that segment's submission on: W reads the texture, signals an event, then fills the whole
+    /// buffer; R, committed once W completed, reads the texture and finds the fill, as Metal's
+    /// texture over a buffer shares the buffer's storage. The segment that signals goes in a
+    /// submission of its own ahead of the fill's, and W, which keeps the texture, reads it in
+    /// both. The form and what W and R read are printed.
+    #[test]
+    fn every_device_reads_a_managed_buffer_s_fill_after_a_signal_through_a_texture_over_it() {
+        let test = "managed fill after a signal";
+        each_device_in_both_forms(test, |name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, bytes, texture, form) = over_texture(name, &device, cpu.id, true);
+            let mut arena = Arena::new(&device);
+            let (w_read, r_read) = (arena.buffer(), arena.buffer());
+            let event = (device.new_event()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(16).expect("a queue");
+            let writer = queue.command_buffer().expect("a command buffer");
+            read_over(&writer, &texture, &w_read);
+            (writer.encode_signal_event(&event, 1)).expect("a signal");
+            let mut blit = writer.blit_command_encoder().expect("an encoder");
+            (blit.fill_buffer(&managed, 0..OVER_LEN, 0x5A)).expect("a fill");
+            blit.end_encoding();
+            writer.commit().expect("a commit");
+            finished(name, &writer);
+            let reader = queue.command_buffer().expect("a command buffer");
+            read_over(&reader, &texture, &r_read);
+            reader.commit().expect("a commit");
+            finished(name, &reader);
+            let rows = over_rows(&bytes);
+            let filled = vec![0x5A; rows.len()];
+            let (w_bytes, r_bytes) = (read(&w_read, rows.len()), read(&r_read, rows.len()));
+            println!(
+                "{test}: {name}: {form}; W read the buffer's bytes {}, R read the fill {} (its \
+                 first texels {:?})",
+                w_bytes == rows,
+                r_bytes == filled,
+                &r_bytes[..8]
+            );
+            assert!(w_bytes == rows, "{name}: W reads the buffer's bytes");
+            assert!(r_bytes == filled, "{name}: R reads the fill");
+            drop((texture, managed, w_read, r_read, arena));
+            drop((writer, reader, queue, event));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A blit copy whose command buffer cannot begin fails before it takes anything owed: W
+    /// copies a pattern into the texture over a Managed buffer in an image of its own
+    /// ([`over_texture`]) and signals an event; the copy of the whole buffer that follows, in the
+    /// segment the signal begins, fails once at the begin of its command buffer
+    /// (`Core::fail_begins`) with [`Error::Vulkan`], and the same copy encoded again reads W's
+    /// pattern in the texture's rows: the copy back W's write owes is still owed to it. The form
+    /// and what the copy read are printed.
+    #[test]
+    fn every_device_keeps_a_copy_back_owed_past_a_copy_that_could_not_begin() {
+        let test = "managed copy back past a failed begin";
+        each_device_in_both_forms(test, |name, _, device| {
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, bytes, texture, form) = over_texture(name, &device, cpu.id, true);
+            let mut arena = Arena::new(&device);
+            let pattern = arena.buffer();
+            write(&pattern, 0, &vec![0x3C; over_rows(&bytes).len()]);
+            let copied = (device.new_buffer(cpu.id, OVER_LEN, OVER_LEN, Some(0)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let event = (device.new_event()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(16).expect("a queue");
+            let writer = queue.command_buffer().expect("a command buffer");
+            write_over(&writer, &texture, &pattern);
+            (writer.encode_signal_event(&event, 1)).expect("a signal");
+            let mut blit = writer.blit_command_encoder().expect("an encoder");
+            let core = device.core();
+            core.fail_begins
+                .store(1, std::sync::atomic::Ordering::Relaxed);
+            let failed = blit.copy_from_buffer_to_buffer(&managed, 0, &copied, 0, OVER_LEN);
+            assert_eq!(
+                core.fail_begins.load(std::sync::atomic::Ordering::Relaxed),
+                0,
+                "{name}: the copy's begin failed"
+            );
+            assert!(
+                matches!(failed, Err(Error::Vulkan { .. })),
+                "{name}: the copy fails at its begin: {failed:?}"
+            );
+            (blit.copy_from_buffer_to_buffer(&managed, 0, &copied, 0, OVER_LEN)).expect("a copy");
+            blit.end_encoding();
+            writer.commit().expect("a commit");
+            finished(name, &writer);
+            assert_eq!(writer.error(), None, "{name}");
+            let written = over_filled(&bytes, 0x3C);
+            let got = read(&copied, OVER_LEN as usize);
+            println!(
+                "{test}: {name}: {form}; the copy read W's pattern {} (its first texels {:?})",
+                got == written,
+                &got[..8]
+            );
+            assert!(got == written, "{name}: the copy reads W's pattern");
+            drop((texture, managed, pattern, copied, arena));
+            drop((writer, queue, event));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 }
