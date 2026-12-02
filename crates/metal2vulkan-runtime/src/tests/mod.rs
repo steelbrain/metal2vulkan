@@ -21,6 +21,7 @@ pub(crate) mod command;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod completion_orders;
 mod compute;
+mod copy_cause;
 mod copy_out;
 mod copy_over;
 mod cube_reads;
