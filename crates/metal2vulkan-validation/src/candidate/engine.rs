@@ -1539,19 +1539,20 @@ pub fn execute_prepared(
         )
         .into());
     }
-    super::validate_host()?;
     let PreparedCase {
         device, checked, ..
     } = prepared;
     let case = &checked.primary.case;
     let store = CorpusStore::new(root);
-    // Only the case's Metal shard is read: every row of the case is there.
+    // Only the case's Metal shard is read: every row of the case is there. Whether the case needs
+    // Metal qualification is the same on every host, so it is answered before the host's own gate.
     let metal = MetalObservation::current(
         store.read_metal_of_case(case)?,
         case,
         metal_environment_id,
         ORACLE_ABI,
     )?;
+    super::validate_host()?;
     // The device half runs in a device worker: a driver fault ends the worker, and comes back as
     // `ExecutorError::DeviceCrash`, never as this process's death.
     let restricted_to = super::requested_restriction();
