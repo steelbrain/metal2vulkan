@@ -167,6 +167,9 @@ jobs:
       - name: Private intra-doc links (no new breakage)
         env:
           RUSTDOCFLAGS: -Dwarnings
+          # The count below reads lines that begin `error: `. Under the workflow's
+          # CARGO_TERM_COLOR=always each one begins with a colour code instead, so it counted none.
+          CARGO_TERM_COLOR: never
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/private-doc-links.log"
