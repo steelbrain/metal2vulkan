@@ -635,14 +635,17 @@ struct Exported {
 /// commands and the other API, whose writes [`crate::Block::external_writes_done`] announces,
 /// change its bytes. So such a texture is copied in once after each event that changes its bytes,
 /// by the upload that leads the next submission that leans on the leading copy for it, and a
-/// submission that only reads it copies nothing. The events: the texture's making; an acquire or a
-/// zero fill of the block, which go ahead of every command buffer committed after them; and a
-/// submitted command's write of memory its texels lie in, a write through an address once an
-/// address of the block went out (every such texture), or another texture's copy back over those
-/// bytes. An address goes out by a public call alone: [`crate::Buffer::gpu_address`] of a buffer
-/// whose bytes shaders reach in the block, and a texture buffer's storage element at an index over such bytes. A surface's block in the copy form is
-/// the surface's own, so its address goes out only through its buffer
-/// ([`crate::Surface::buffer`]). Within a segment the Shared rules stand.
+/// submission that only reads it copies nothing. The events: the texture's making; the other
+/// API's writes, which `external_writes_done` marks on the host side for every command buffer
+/// committed after the call; a zero fill of the block, which goes ahead of every command buffer
+/// committed after it; and a submitted command's write of memory its texels lie in, a write
+/// through an address once an address of the block went out (every such texture), or another
+/// texture's copy back over those bytes. The acquire and release that hand the block over in each
+/// submission part that uses it (`crate::handed`) change no byte and are no event. An address
+/// goes out by a public call alone: [`crate::Buffer::gpu_address`] of a buffer whose bytes
+/// shaders reach in the block, and a texture buffer's storage element at an index over such
+/// bytes. A surface's block in the copy form is the surface's own, so its address goes out only
+/// through its buffer ([`crate::Surface::buffer`]). Within a segment the Shared rules stand.
 #[derive(Default)]
 pub(crate) struct ExportedOvers {
     entries: Vec<Exported>,
@@ -669,8 +672,9 @@ impl ExportedOvers {
         });
     }
 
-    /// Work ahead of every command buffer numbered `number` or later changed the bytes `range`
-    /// of block `block`: each texture over them owes its copy in.
+    /// An event ahead of every command buffer numbered `number` or later changed the bytes
+    /// `range` of block `block` (a zero fill the upload records, or the other API's writes that
+    /// [`crate::Block::external_writes_done`] marks): each texture over them owes its copy in.
     pub(crate) fn owe(&mut self, block: BlockId, range: (u64, u64), number: u64) {
         let span = Span {
             block,

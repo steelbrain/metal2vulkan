@@ -737,9 +737,10 @@ impl Work {
         self.lock().exported.add(texture, copy, addressed);
     }
 
-    /// Work recorded into the upload changed `range` of `block`'s bytes, ahead of every command
-    /// buffer committed from now on: the textures over them owe their copies in
-    /// ([`ExportedOvers`]).
+    /// The bytes `range` of `block` changed ahead of every command buffer committed from now on,
+    /// by work recorded into the upload (a zero fill) or by the other API's writes, which
+    /// [`Block::external_writes_done`](crate::Block::external_writes_done) marks: the textures
+    /// over them owe their copies in ([`ExportedOvers`]).
     pub(crate) fn exported_changed(&self, block: BlockId, range: (u64, u64)) {
         let mut state = self.lock();
         let number = state.next_seq + 1;

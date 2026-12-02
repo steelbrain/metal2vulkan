@@ -1292,10 +1292,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   than one holds). On a Radeon 780M (1002:1900) under AMD's Windows driver (26.11.2, LLPC), in a
   guest session, all 998 of the consumer's host-pointer imports took the pages in place, none
   refused, and its 97 copies were the read-only ones.
-- An exported surface takes the copy form, its planes copied at each acquire and release, in
-  four cases the build found. A copy form's planes are textures over a buffer in the exported
-  block, which is Private, so the CPU's `replace_region` and `get_bytes` on them are refused
-  (`Refusal::TextureBytesPrivate`):
+- An exported surface takes the copy form, its planes copied into their images after each change
+  of the block's bytes and back after each write of a plane, in four cases the build found. A
+  copy form's planes are textures over a buffer in the exported block, which is Private, so the
+  CPU's `replace_region` and `get_bytes` on them are refused (`Refusal::TextureBytesPrivate`):
   - A dma-buf surface on a device without `VK_EXT_image_drm_format_modifier`, or whose
     `DRM_FORMAT_MOD_LINEAR` entry lacks a plane's format or one of its four usages
     (`SurfaceCopy::NoModifier`, `SurfaceCopy::Tiling`): the device offers no in-place form for it.
@@ -1304,8 +1304,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     dma-buf handle with `LINEAR` tiling for every usage, though the `LINEAR` format features of
     R8, RG8, R16 and RG16 hold sampling, the colour attachment, both copies and storage (jobs
     m3-max-66247 and m3-max-66261). So neither in-place form exists there; the Radeon 780M and the
-    RX 7900 XTX answer that query alike. Each plane is copied in once a change of its bytes, an
-    acquire among them (the exported block's rule, Textures over a buffer).
+    RX 7900 XTX answer that query alike. Each plane is copied in once a change of its bytes, the
+    other API's writes that `external_writes_done` marks among them (the exported block's rule,
+    Textures over a buffer).
   - A dma-buf surface on NVIDIA (`SurfaceCopy::Tiling`): on the RTX 3090 and the RTX 5080 Laptop
     GPU (NVIDIA 620.70.06) the `DRM_FORMAT_MOD_LINEAR` modifier's features carry
     `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, not the colour attachment feature, for
@@ -1459,9 +1460,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - A texture over a buffer in an exported block is the counted copy of a texture over a buffer on
   every device (`Metrics::over_copies`). The runtime makes no image in an exported block's memory,
   which is dedicated to its buffer. A decoded picture in an exported block is then one copy a
-  plane into the plane's image, made by the first submission that uses the picture after its
-  acquire; later submissions that only read it copy nothing, and a picture the decoder writes
-  over before any use is not copied. In the video decodes we replay
+  plane into the plane's image, made by the first submission that uses the picture after the
+  consumer's `external_writes_done`; later submissions that only read it copy nothing, and a
+  picture the decoder writes over before any use is not copied. In the video decodes we replay
   (two planes a picture: 3,110,400 bytes for an 8-bit 1920x1080 picture, 24,883,200 for a 16-bit
   3840x2160 one), that is 2 copies and about 8.6 MB a picture used, and a picture's copies take
   0.288 ms of GPU time on the Radeon 780M, 0.294 ms on the RX 550, 0.520 ms on the Iris Xe
@@ -1943,8 +1944,9 @@ made, with no lock, and never rewritten for layouts.
     a held group.
   - Over a buffer in an exported block (`Device::new_exported_block`), the Shared rules inside a
     segment, and the leading copy only once after each event that changes the bytes: the
-    texture's making, the block's acquire (`Block::external_writes_done`, which
-    `Surface::external_writes_done` makes in the copy form) or a zero fill of its range
+    texture's making, the mark of the other API's writes (`Block::external_writes_done`, which
+    `Surface::external_writes_done` makes in the copy form; the acquire and release each
+    submission part makes change no byte) or a zero fill of its range
     (`Device::zero_block_range`), each ahead of every command buffer committed after it, and a
     submitted command's write of the texture's bytes or another texture's copy back over them. A
     write through an address outside the command's bound slots and declared resources changes
