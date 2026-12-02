@@ -625,6 +625,99 @@ fn typed_allocas_and_the_private_arena() {
     assert!(!plan.priv_arena.null_word);
 }
 
+/// A GEP into an array field of a stack allocation, whose run-time index steps over the array its
+/// own type path names and whose only use is a load's address, has its offsets bounded to the
+/// array. A flattened index (the array's address, then a run-time pointer index), a GEP whose
+/// result another GEP offsets, a run-time lane of a vector field and the same path over a device
+/// pointer are no GEPs into an array field, and their offsets stay unknown; so does one over a
+/// base that may be null, which is one by structure. A run-time index at a struct level has no IR
+/// form (a struct index is a constant).
+#[test]
+fn a_gep_into_an_array_field_is_bounded_to_the_array() {
+    let mut k = Kernel::new();
+    k.param(AddrSpace::Device, buffer(0, AddrSpace::Device, None));
+    let mut ptrs = Vec::new();
+    let e = k.build(|fb| {
+        let i1 = fb.module().int(1);
+        let i32t = fb.module().int(32);
+        let i64t = fb.module().int(64);
+        let f = fb.module().float();
+        let f4 = fb.module().vector(f, 4);
+        let weights = fb.module().array(f, 4);
+        let p0 = fb.module().ptr(AddrSpace::Thread);
+        // { float4, float[4], thread pointer }: the weights at [16, 32).
+        let st = fb.module().struct_ty(&[f4, weights, p0]);
+        let one32 = fb.module().const_int(i32t, 1);
+        let zero32 = fb.module().const_int(i32t, 0);
+        let (z, one) = (
+            fb.module().const_int(i64t, 0),
+            fb.module().const_int(i64t, 1),
+        );
+        let a = fb.push(
+            p0,
+            InstKind::Alloca {
+                ty: st,
+                count: one32,
+                align: align(16),
+            },
+        );
+        let i = load(fb, i64t, fb.arg(0));
+        let bounded = gep(fb, st, a, &[z, one32, i]);
+        let _ = load(fb, f, bounded);
+        let field = gep(fb, st, a, &[z, one32, z]);
+        let flat = gep(fb, f, field, &[i]);
+        let _ = load(fb, f, flat);
+        let fed = gep(fb, st, a, &[z, one32, i]);
+        let after = gep(fb, f, fed, &[one]);
+        let _ = load(fb, f, after);
+        let lane = gep(fb, st, a, &[z, zero32, i]);
+        let _ = load(fb, f, lane);
+        let device = gep(fb, st, fb.arg(0), &[z, one32, i]);
+        let _ = load(fb, f, device);
+        let c = fb.module().const_int(i1, 0);
+        let null = Value::Const(fb.module().constant(p0, Const::Null));
+        let maybe = fb.push(
+            p0,
+            InstKind::Select {
+                c,
+                t: a,
+                f: null,
+                fmf: FastMath::NONE,
+            },
+        );
+        let nullable = gep(fb, st, maybe, &[z, one32, i]);
+        let _ = load(fb, f, nullable);
+        ptrs.extend([bounded, flat, fed, after, lane, device, nullable]);
+        fb.ret(None);
+    });
+    let plan = ok(&e);
+    let gep_id = |v: Value| match v {
+        Value::Inst(id) => id,
+        other => panic!("not an instruction: {other:?}"),
+    };
+    let [bounded, flat, fed, after, lane, device, nullable] = ptrs[..] else {
+        unreachable!()
+    };
+    // Element 0 at 16, element 3 at 28.
+    assert_eq!(
+        plan.offset(bounded),
+        Some(OffsetRange::Span { lo: 16, hi: 28 })
+    );
+    assert!(plan.is_array_gep(gep_id(bounded)));
+    for (what, v) in [
+        ("flattened", flat),
+        ("fed", fed),
+        ("offset after", after),
+        ("vector lane", lane),
+        ("device", device),
+    ] {
+        assert_eq!(plan.offset(v), Some(OffsetRange::Top), "{what}");
+        assert!(!plan.is_array_gep(gep_id(v)), "{what}");
+    }
+    assert_eq!(plan.offset(nullable), Some(OffsetRange::Top));
+    assert!(plan.is_array_gep(gep_id(nullable)));
+}
+
 /// A private pointer that may be null (a select of an alloca's address and null) puts its alloca
 /// in the private arena, and the arena keeps its first word for null: the alloca lies past it.
 #[test]

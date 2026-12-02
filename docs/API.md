@@ -2942,6 +2942,20 @@ named states the rule in full.
   0xcc)`, `crates/metal2vulkan-conformance/probes/swizzled_view_stores.m`) and Metal's validation
   refuses the write, the view reporting no `ShaderWrite` usage.
 
+**Thread memory**
+
+- **An index past the end of an array field of a local struct does not reach its neighbouring
+  fields; undefined in MSL.** Where a function indexes an array of its own thread-space variable
+  (a field of a struct, or the whole variable) at an index only the run knows, through a
+  `getelementptr` whose run-time index steps over that array's elements and whose address is
+  only loaded from or stored to, the translator takes the access to stay inside the array, as the
+  Metal Shading Language leaves an index past an array's end undefined. So a struct that holds
+  such an array beside pointers or texture and sampler handles keeps them apart from it, and is
+  translated where it was refused. In the private arena the index is clamped to the array's last
+  element (a read past the end reads the last element, a write writes it); in a variable of its
+  own a read past the end reads zero and a write is dropped. Metal's own access past the end
+  reaches whatever bytes follow the array: a neighbouring field or another variable.
+
 **Queues and command buffers**
 
 - **The runtime schedules a command buffer once its submit thread is free**

@@ -26,7 +26,8 @@
 //! It is open too when its slots are not disciplined: two pointer slots overlap, one slot is
 //! accessed as two pointer types, a pointer access at an unknown offset meets any data access, a
 //! data access (a load or store of a non-pointer, a memory intrinsic's bytes) overlaps a pointer
-//! slot, or a data access's bytes are not translation-time constants; unless it is a pool
+//! slot, or a data access's bytes are not translation-time constants (a GEP into an array field
+//! reaches its array's bytes, `provenance`'s **Array fields**); unless it is a pool
 //! (below). And every alloca is open when some
 //! access goes through a thread-space pointer that may be `Dynamic` (it may alias any alloca). A
 //! verification that opens allocas or makes pools reruns the fixpoint with them open or pooled; a

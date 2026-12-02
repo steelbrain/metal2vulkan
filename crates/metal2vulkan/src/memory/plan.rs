@@ -372,6 +372,10 @@ pub struct MemoryPlan {
     pub needs: MemNeeds,
     /// Which allocas forward the pointers stored into them (pointer cells).
     pub cells: CellFacts,
+    /// The GEPs into array fields, sorted, each with its extent (`provenance::array_geps`):
+    /// provenance bounds their offsets to their arrays, so lowering keeps each run-time index of
+    /// one into the private arena inside its array ([`MemoryPlan::is_array_gep`]).
+    pub array_geps: Vec<(InstId, i64)>,
     /// The entry's bindings by parameter and layouts' members by offset, indexed once.
     pub abi: AbiIndex,
     /// The `<64 x T>` instructions that are simdgroup matrices' fragments, sorted
@@ -559,6 +563,15 @@ impl MemoryPlan {
             + self.layouts.retained_bytes()
             + self.cells.retained_bytes()
             + self.abi.retained_bytes()
+            + self.array_geps.capacity() * std::mem::size_of::<(InstId, i64)>()
+    }
+
+    /// Whether `getelementptr` `id` is a GEP into an array field (`provenance::array_geps`),
+    /// whose offsets provenance bounds to its array.
+    pub fn is_array_gep(&self, id: InstId) -> bool {
+        self.array_geps
+            .binary_search_by_key(&id, |(g, _)| *g)
+            .is_ok()
     }
 
     /// `(slot index, exact byte offset)` when `v` is a buffer pointer whose only root is one
@@ -820,6 +833,7 @@ impl Planner<'_> {
             },
             cells: prov.cells,
             abi: prov.abi,
+            array_geps: prov.array_geps,
             fragment_values,
         })
     }

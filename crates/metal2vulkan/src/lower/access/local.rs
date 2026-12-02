@@ -15,8 +15,11 @@
 //!   constant `getelementptr` of one adds the plan's exact displacement); a `[[threadgroup(n)]]`
 //!   parameter is its region's offset, an `OpSpecConstantOp` of the specialized lengths before it;
 //! - a GEP adds its datalayout offsets in wrapping `u32` arithmetic, with the buffer family's
-//!   index rule (`access::gep_offset`); `bitcast`, `addrspacecast`, and `freeze` copy the offset,
-//!   and `select` selects it (a constant side is its global's offset);
+//!   index rule (`access::gep_offset`); a GEP into an array field (`memory::provenance`'s **Array
+//!   fields**) in the private arena first takes each run-time index as `min(index, len − 1)`, its
+//!   array's last element, so no run leaves the array whose bytes provenance bounds the GEP to
+//!   (an index past the array is undefined in Metal); `bitcast`, `addrspacecast`, and `freeze`
+//!   copy the offset, and `select` selects it (a constant side is its global's offset);
 //! - a constant `getelementptr` of a threadgroup global or of a closed constant global is the
 //!   global's offset plus the plan's exact displacement;
 //! - `icmp` of two pointers into one arena or one typed object compares their offsets, which are
@@ -237,12 +240,15 @@ pub enum LocalStrategy {
         home: Home,
         offset: u32,
     },
-    /// `getelementptr` on an offset: `base + konst + Σ index · stride` (wrapping `u32`).
+    /// `getelementptr` on an offset: `base + konst + Σ index · stride` (wrapping `u32`). A GEP
+    /// into an array field in the private arena takes each index as `min(index, limit)`, its
+    /// array's last element (`limits`, one a term).
     Gep {
         home: Home,
         base: LocalPtr,
         konst: u32,
         terms: GepTerms,
+        limits: Option<Box<[u32]>>,
     },
     /// `bitcast`, `addrspacecast`, or `freeze` of a pointer.
     Copy {
@@ -339,6 +345,9 @@ impl LocalStrategy {
                     "access.payload.alloca",
                 ],
             ),
+            L::Gep {
+                limits: Some(_), ..
+            } => "access.private.gep.array",
             L::Gep { home, .. } => by_home(
                 *home,
                 [
@@ -428,8 +437,9 @@ impl LocalStrategy {
     pub fn words(&self) -> u32 {
         match self {
             LocalStrategy::Alloca { .. } | LocalStrategy::Copy { .. } => 4,
-            LocalStrategy::Gep { terms, .. } => {
-                12u32.saturating_add(16u32.saturating_mul(terms.len() as u32))
+            LocalStrategy::Gep { terms, limits, .. } => {
+                let each = if limits.is_some() { 24u32 } else { 16 };
+                12u32.saturating_add(each.saturating_mul(terms.len() as u32))
             }
             LocalStrategy::Select { .. } | LocalStrategy::Compare { .. } => 6,
             LocalStrategy::NullCompare { .. } => 2,
@@ -1454,6 +1464,23 @@ fn shape_of(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Sh, Error>
     }
 }
 
+/// The last element of the array each run-time index of a GEP into an array field steps over, in
+/// the order of its offset's terms (`access::gep_offset`), as a `u32` index.
+fn array_limits(
+    cx: &mut SelectCx<'_>,
+    src_ty: TypeId,
+    indices: &[Value],
+) -> Result<Box<[u32]>, Error> {
+    let (_, terms) = super::gep_offset_indexed(cx, src_ty, indices)?;
+    terms
+        .iter()
+        .map(|t| match t.over {
+            Indexed::Array(len) => Ok(u32::try_from(len.saturating_sub(1)).unwrap_or(u32::MAX)),
+            _ => Err(cx.invariant("a GEP into an array field steps over no array")),
+        })
+        .collect()
+}
+
 /// The dynamic indices of the `getelementptr` that defines typed access pointer `ptr`, one per
 /// dynamic level of `path` in order, where they line up one to one with those levels; `None` where
 /// they do not (or `ptr` is no `getelementptr`), and the access recovers each index from its
@@ -1744,11 +1771,22 @@ pub fn select(
             use_home(cx, home, m)?;
             let base = local_ptr(cx, *base, home)?;
             let (konst, terms) = super::gep_offset(cx, *src_ty, indices)?;
+            // Provenance bounds a GEP into an array field to its array (`memory::provenance`):
+            // in the private arena, whose objects lie side by side, each index is clamped to its
+            // array's last element so no run reaches past the field. A typed object's access
+            // checks its levels itself (`memory::alloca`).
+            let limits = match home {
+                Home::Arena(Arena::Private) if cx.memory.is_array_gep(at) => {
+                    Some(array_limits(cx, *src_ty, indices)?)
+                }
+                _ => None,
+            };
             LocalStrategy::Gep {
                 home,
                 base,
                 konst,
                 terms,
+                limits,
             }
         }
         InstKind::Cast {
@@ -2406,16 +2444,24 @@ pub fn emit(
     let r = match s {
         LocalStrategy::Alloca { offset, .. } => k32(fb, *offset)?,
         LocalStrategy::Gep {
-            base, konst, terms, ..
+            base,
+            konst,
+            terms,
+            limits,
+            ..
         } => {
             let mut off = ptr_value(cx, fb, *base)?;
             if *konst != 0 {
                 let c = k32(fb, *konst)?;
                 off = fb.binary(BinOp::IAdd, off, c)?;
             }
-            for (v, stride, form) in terms {
+            for (k, (v, stride, form)) in terms.iter().enumerate() {
                 let x = cx.operand(fb, *v)?;
                 let mut x = index_u32(fb, x, *form)?;
+                if let Some(limit) = limits.as_ref().and_then(|l| l.get(k)) {
+                    let l = k32(fb, *limit)?;
+                    x = fb.glsl(GlslOp::UMin, &[x, l])?;
+                }
                 if *stride != 1 {
                     let s = k32(fb, *stride)?;
                     x = fb.binary(BinOp::IMul, x, s)?;
