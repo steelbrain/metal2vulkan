@@ -11,6 +11,7 @@
 //! against the codes:
 //!
 //! - in bounds, a read is the texel's value: exact where the format's decode is exact in `f32`,
+//!   within one `f32` ulp for an extended-range format's (`PrecisionNote::DevicePackConversion`),
 //!   within the stated tolerance for the sRGB transfer, and a write stores the code whose value
 //!   it was given; neighbouring threads write neighbouring texels, which share a word where a
 //!   texel is smaller than one, and every one keeps its code;
@@ -47,6 +48,9 @@ mod on_device {
     enum Decode {
         /// Exact in `f32`: the CPU's value is the device's, bit for bit.
         Exact,
+        /// An extended-range code's value by the device's arithmetic
+        /// (`PrecisionNote::DevicePackConversion`): within one `f32` ulp of the CPU's.
+        Ulp,
         /// Through the sRGB transfer: within `SRGB_TOLERANCE` of the CPU's value.
         Srgb,
     }
@@ -345,7 +349,7 @@ mod on_device {
                 bytes: 4,
                 texels: words_le(&xr_codes.map(|(r, g, b)| bgr10xr(r, g, b)), 4),
                 alpha: false,
-                decode: Decode::Exact,
+                decode: Decode::Ulp,
                 value: |b| {
                     let w = le(b);
                     [xr(w, 20), xr(w, 10), xr(w, 0), 1.0]
@@ -371,7 +375,7 @@ mod on_device {
                     8,
                 ),
                 alpha: true,
-                decode: Decode::Exact,
+                decode: Decode::Ulp,
                 value: |b| {
                     let w = le(b);
                     [xr(w, 38), xr(w, 22), xr(w, 6), xr(w, 54)]
@@ -453,6 +457,7 @@ mod on_device {
     fn differs(got: &[f32], want: [f64; 4], decode: Decode) -> Option<String> {
         let agree = got.iter().zip(want).all(|(&g, w)| match decode {
             Decode::Exact => g.to_bits() == (w as f32).to_bits(),
+            Decode::Ulp => (g.to_bits() as i64 - (w as f32).to_bits() as i64).abs() <= 1,
             Decode::Srgb => (g - w as f32).abs() <= SRGB_TOLERANCE,
         });
         (!agree).then(|| format!("read {got:?}, the CPU's {want:?}"))

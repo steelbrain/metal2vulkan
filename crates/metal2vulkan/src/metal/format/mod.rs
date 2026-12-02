@@ -36,9 +36,14 @@ pub(crate) mod extended_srgb;
 mod footprint;
 mod packed_codes;
 pub(crate) mod padded_srgb;
+mod texel_words;
 mod word;
 pub use footprint::{footprint, Footprint};
 pub(crate) use packed_codes::packed_codes;
+pub use texel_words::{
+    required_storage_texel_buffer, texel_buffer_words, texel_words, word_format, FieldKind,
+    TexelField, TexelWords, WordLayout, WORD_FORMATS,
+};
 pub use word::{WordAttachment, WordField};
 
 /// How a Metal pixel format is represented on a device, for a set of usages.

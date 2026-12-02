@@ -29,8 +29,7 @@
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
 //!   texels past the buffer, a descriptor of more than one row, level, slice or sample, a swizzle
 //!   with writes) and what the runtime does not build (a texture buffer made other than over a
-//!   buffer, a swizzled one, a view of one, a format held through a component mapping) are each
-//!   refused typed.
+//!   buffer, a swizzled one, a view of one, a two-plane format) are each refused typed.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every texture
 //! buffer's view freed with it. `llvm-as` assembles the functions; without it the tests skip
@@ -802,11 +801,11 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                 refused(data.new_texture(&swizzled, Some(1), 0, 16)),
                 Error::Refused(Refusal::TextureSwizzleWithWrites)
             ));
-            // A format held through a component mapping.
+            // A format of two planes, which no texel buffer holds.
             assert!(matches!(
-                device.minimum_texture_buffer_alignment(PixelFormat::A8Unorm),
+                device.minimum_texture_buffer_alignment(PixelFormat::RGB10A82PXR10),
                 Err(Error::Unsupported(Gap::TextureFormat {
-                    pixel_format: PixelFormat::A8Unorm
+                    pixel_format: PixelFormat::RGB10A82PXR10
                 }))
             ));
             // A view of one.

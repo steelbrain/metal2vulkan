@@ -41,7 +41,7 @@ pub fn emit(
 
 /// The value of strategy `s` (`None` for one without a result), emitted into the open block.
 /// `grads` are the gradients a switch-at-use hoisted for its sampling arms.
-fn value(
+pub(super) fn value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &TextureStrategy,
@@ -91,6 +91,7 @@ fn value(
         TextureStrategy::AbsentArgument(a) => {
             return Ok(null_value(cx, fb, &a.value)?.first().copied());
         }
+        TextureStrategy::Words(w) => return super::words::emit(cx, fb, w),
     }))
 }
 
@@ -691,10 +692,16 @@ pub(crate) struct HeapElement {
 
 /// The element of heap handle `h` (as the function's handle-table search yields it): the handle
 /// masked to its element where the search carries anything beside it
-/// (`memory::handles::Lookup::element_mask`), else the handle itself.
+/// (`memory::handles::Lookup::element_mask`), or, under the identity domains, where the handle
+/// carries its word's low bits (`words::HANDLE_WORD`), else the handle itself.
 fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<SValue> {
     let form = cx.plan.families.access.lookup();
-    let Some(element) = form.element_mask() else {
+    let carried = cx.plan.families.access.identity && cx.plan.families.texture.words.heap;
+    let element = match carried {
+        true => Some(crate::pipeline::link::IDENTITY_TEXTURES - 1),
+        false => form.element_mask(),
+    };
+    let Some(element) = element else {
         return Ok(h);
     };
     let mask = u32s(fb, 1, element)?;
@@ -1558,7 +1565,7 @@ fn x_channel_write(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
 /// `x` (a `uvec4`, the `RGB9E5Float` word in its first lane): each of red, green and blue its
 /// mantissa `m` times `2^(e - 24)` for the word's exponent `e`, exact in `f32` and in `half` (nine
 /// significant bits, from `2^-24` to 65408), and alpha 1, as Metal reads the texel.
-fn shared_exponent_texel(
+pub(super) fn shared_exponent_texel(
     fb: &mut FunctionBuilder<'_>,
     form: TexelForm,
     x: SValue,

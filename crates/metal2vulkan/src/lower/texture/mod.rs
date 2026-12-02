@@ -174,6 +174,7 @@ pub(crate) mod heap_raw;
 mod slice;
 mod slot;
 mod status;
+mod words;
 
 pub(crate) use absent::absent_arm;
 pub use absent::ABSENT_ARM;
@@ -187,6 +188,7 @@ pub(crate) use emit::{
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
 pub use status::StatusUse;
+pub(crate) use words::{HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 use crate::lower::access::handle::HandleTarget;
 use crate::memory::handles::{Candidate, HeapGroups};
@@ -678,6 +680,9 @@ pub enum TextureStrategy {
     /// An operation on the absent handle: a texture or sampler a function constant removed
     /// (`memory::handles::Candidate::Absent`).
     AbsentArgument(AbsentArgument),
+    /// Under the identity domains, a texture buffer slot's read, write or width query, whose
+    /// texture may be held as words (`words`).
+    Words(Box<words::Words>),
 }
 
 /// An operation on the absent handle, alone or as a switch-at-use's arm. Metal gives a read through
@@ -909,6 +914,7 @@ impl TextureStrategy {
             TextureStrategy::ImageblockSlice(_) => "texture.imageblock_slice",
             TextureStrategy::ExtendedSample(e) => e.name(),
             TextureStrategy::AbsentArgument(_) => AbsentArgument::NAME,
+            TextureStrategy::Words(w) => w.name(),
         })
     }
 
@@ -966,6 +972,7 @@ impl TextureStrategy {
             TextureStrategy::ExtendedSample(e) => e.words(),
             // The zero, a constant.
             TextureStrategy::AbsentArgument(_) => 0,
+            TextureStrategy::Words(w) => w.native.base_words() + words::SITE_WORDS,
         }
     }
 }
@@ -1004,6 +1011,8 @@ pub struct TexturePlan {
     /// nil texture's arm), sorted (`absent_arm`), whose words the census counts under
     /// [`ABSENT_ARM`]: computed after the body's selection.
     pub absent_arm: Vec<ValueId>,
+    /// The texture buffers held as words the function's accesses reach (`words`).
+    pub words: words::WordsPlan,
 }
 
 impl TexturePlan {
@@ -1077,6 +1086,8 @@ pub struct Declared {
     /// The tests of the `OffsetBaseAxes` specialization constant of each slot whose accesses
     /// place a texel offset by Metal's rule on an axis that may repeat or mirror.
     pub offset_base: BTreeMap<u32, OffsetBase>,
+    /// The arrays and routines of the texture buffers held as words (`words`).
+    pub words: words::WordsDecl,
 }
 
 /// A slot's `OffsetBaseAxes` specialization as `OpSpecConstantOp` tests, fixed at pipeline
@@ -1364,6 +1375,30 @@ pub fn declare(
     }
     for &half in &plan.families.texture.heap_raw {
         d.heap_raw.insert(half, heap_raw::define(mb, half)?);
+    }
+    // The texture buffers held as words: the unsigned integer texel-buffer arrays and the
+    // routines. Their storage accesses take the function's coherence, and are volatile where a
+    // storage texture buffer slot is.
+    let w = &plan.families.texture.words;
+    if w.uniform || w.storage {
+        let volatile = plan.families.texture.slots.values().any(|s| {
+            s.volatile
+                && s.decl.is_some_and(|d| {
+                    d.dim == crate::spirv::ir::Dim::Buffer
+                        && d.usage == crate::spirv::ir::ImageUsage::Storage
+                })
+        });
+        let coherence = crate::lower::sync::memory_model::coherence(plan);
+        let stage = plan.stage;
+        let mut array = |mb: &mut ModuleBuilder, class, decl| {
+            let g = heap_array(mb, stage, class, decl)?;
+            if volatile && volatile_decorated(plan) {
+                mb.volatile(g)?;
+            }
+            Ok(g)
+        };
+        let operands = (coherence, volatile && !volatile_decorated(plan));
+        d.words = words::declare(mb, w, &mut d.heap, &mut array, operands)?;
     }
     Ok(d)
 }
@@ -1913,7 +1948,14 @@ pub fn routine_words(
             heap_raw::ROUTINE_WORDS * texture.heap_raw.len() as u64,
         )
     });
-    flags.into_iter().chain(raw)
+    // The routines of the texture buffers held as words, once each.
+    let words = (!texture.words.routines.is_empty()).then(|| {
+        (
+            words::CENSUS_NAME,
+            words::ROUTINE_WORDS * texture.words.routines.len() as u64,
+        )
+    });
+    flags.into_iter().chain(raw).chain(words)
 }
 
 /// The census name of the words a heap texel class costs: where no other flag is carried, the masks
@@ -2661,6 +2703,20 @@ fn select_image(
             cx.families.arith.converts(form);
         }
     }
+    let s = select_image_op(cx, (at, inst), t, ops, (image, texel), m)?;
+    words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)
+}
+
+/// [`select_image`]'s strategy of `t`'s operation on `image`, of texel `texel` where it has one.
+fn select_image_op(
+    cx: &mut SelectCx<'_>,
+    (at, inst): (InstId, &Inst),
+    t: &crate::air::intrinsics::Texture,
+    ops: &Operands<'_>,
+    (image, texel): (ImageRef, Option<(TexelForm, TexelClass)>),
+    m: &mut Meter,
+) -> Result<TextureStrategy, Error> {
+    let shape = t.image;
     match t.op {
         TexOp::IsNull => {
             let index = match image {

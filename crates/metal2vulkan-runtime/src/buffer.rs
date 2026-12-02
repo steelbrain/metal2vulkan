@@ -711,6 +711,16 @@ pub(crate) trait BufferObject {
         (&inner.block, inner.copy.as_ref())
     }
 
+    /// The bytes from the buffer's first byte to the end of the block shaders reach it in: its
+    /// block's, or a Managed buffer's device copy's.
+    fn device_tail(&self) -> u64 {
+        let inner = self.object();
+        match &inner.copy {
+            Some(copy) => copy.block.memory.len.saturating_sub(copy.offset),
+            None => inner.block.memory.len.saturating_sub(inner.offset),
+        }
+    }
+
     /// The `VkBuffer` shaders reach the buffer through and the buffer's offset in it.
     fn device_range(&self) -> (vk::Buffer, u64) {
         let inner = self.object();

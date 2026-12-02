@@ -1046,7 +1046,9 @@ pub fn emit(
 /// below the set-1 image arrays' length (`pipeline::link::IDENTITY_TEXTURES`, a power of two), the
 /// element of those arrays (0, nil, the null descriptor), with the word's missing-alpha bit
 /// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) moved to `HANDLE_ALPHA_ONE` where the function's
-/// handles carry it (`memory::handles::Lookup::Flagged`'s `alpha`). The program writes the ID, so
+/// handles carry it (`memory::handles::Lookup::Flagged`'s `alpha`), and the word's low bits
+/// above the index where the function reaches an argument buffer's texture buffer held as words
+/// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
 /// the mask keeps any value it holds inside the arrays: a bad ID reads the element at its masked
 /// index. The admission allows no other form (`select::identity_admits`).
 fn emit_identity_handle(
@@ -1074,6 +1076,20 @@ fn emit_identity_handle(
         other => {
             return Err(cx.fail(format!("an identity handle of the {other:?} form")));
         }
+    };
+    // Where the function reaches an argument buffer's texture buffer held as words, the word's low
+    // bits, which the heap accesses mask off.
+    let h = match cx.plan.families.texture.words.heap {
+        true => {
+            use crate::lower::texture::{HANDLE_WORD, HANDLE_WORD_SHIFT};
+            let word = fb.composite_extract(id, &[1])?;
+            let bits = k32(fb, HANDLE_WORD)?;
+            let low = fb.binary(BinOp::BitwiseAnd, word, bits)?;
+            let shift = k32(fb, HANDLE_WORD_SHIFT)?;
+            let carried = fb.binary(BinOp::ShiftLeftLogical, low, shift)?;
+            fb.binary(BinOp::BitwiseOr, h, carried)?
+        }
+        false => h,
     };
     cx.define(vid, h);
     Ok(())

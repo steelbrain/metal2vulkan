@@ -262,3 +262,25 @@ fn committed_profiles_cover_the_vulkan_1_2_required_formats() {
     assert!(failures.is_empty(), "{failures:#?}");
     assert!(gaps.is_empty(), "{gaps:#?}");
 }
+
+/// `metal::format::required_storage_texel_buffer`, which decides the texture buffers a runtime
+/// holds as words, is the tables' storage texel buffer bit: the formats Vulkan requires it of
+/// and no other.
+#[test]
+fn the_required_storage_texel_buffers_are_the_tables() {
+    let docs: Vec<(String, Value)> = committed_profiles()
+        .into_iter()
+        .map(|(stem, text)| (stem, serde_json::from_str(&text).expect("JSON")))
+        .collect();
+    let (unconditional, _) = reference(&docs);
+    let mut required = 0;
+    for (&format, p) in &unconditional {
+        let storage = p
+            .buffer
+            .contains(vk::FormatFeatureFlags2::STORAGE_TEXEL_BUFFER);
+        let named = crate::metal::format::required_storage_texel_buffer(format);
+        assert_eq!(named, storage, "{format:?}");
+        required += usize::from(storage);
+    }
+    assert_eq!(required, 20);
+}

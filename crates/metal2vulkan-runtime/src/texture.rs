@@ -7075,8 +7075,10 @@ struct TexelForm {
     format: vk::Format,
     /// A texel's bytes.
     bytes: u32,
-    /// The translator's `TextureWord` of the format, with each channel's own swizzle.
-    word: u32,
+    /// The bytes of one element of its view: a texel's, or a word's where it is held as words.
+    element: u32,
+    /// How it holds its texels as words, where it does (`metal::format::texel_buffer_words`).
+    words: Option<formats::TexelWords>,
     /// The format's storage texel buffers are written through an image declared without a
     /// format.
     writes: bool,
@@ -7085,17 +7087,30 @@ struct TexelForm {
     reads: bool,
 }
 
-/// What a texture buffer of `pf` holds on the device of `core`: a format the device holds
-/// directly, of one color texel an element, whose buffer features hold both the uniform and the
-/// storage texel buffer, as its one view is of a buffer of both usages and its format takes both
-/// (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`).
+/// What a texture buffer of `pf` holds on the device of `core`. A colour format Vulkan does not
+/// require as a storage texel buffer is held as words on every device
+/// (`metal::format::texel_buffer_words`): its view is `R32_UINT`, which Vulkan requires as both
+/// texel buffers, and shaders convert its texels; its storage element is declared with that
+/// format, so neither its writes nor its reads ask a format's bits for a storage texel buffer
+/// without a format. Any other is a format the device
+/// holds directly, of one color texel an element, whose buffer features hold both the uniform and
+/// the storage texel buffer, as its one view is of a buffer of both usages and its format takes
+/// both (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`).
 ///
 /// Err: [`Gap::TextureFormat`] for any other.
 fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
-    let word = TextureWord::of(pf, TextureSwizzleChannels::DEFAULT)
-        .ok_or_else(gap)?
-        .0;
+    TextureWord::of(pf, TextureSwizzleChannels::DEFAULT).ok_or_else(gap)?;
+    if let Some(words) = formats::texel_buffer_words(pf) {
+        return Ok(TexelForm {
+            format: words.element_format().into(),
+            bytes: words.bytes,
+            element: words.element_bytes(),
+            words: Some(words),
+            writes: true,
+            reads: true,
+        });
+    }
     let profile = core.translator.profile();
     let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
     let mapping =
@@ -7115,7 +7130,8 @@ fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
     Ok(TexelForm {
         format,
         bytes: block.size,
-        word,
+        element: block.size,
+        words: None,
         writes: supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
         reads: supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
     })
@@ -7165,21 +7181,34 @@ fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
     Ok(usage)
 }
 
-/// Whether the device of `core` holds a texture buffer of `d`'s width: no more texels than its
+/// The elements of the view of a texture buffer of `d`'s width in `form`: its texels, or where
+/// `form` holds the format as words, whole words, the last holding its padding texels
+/// (`TextureWord::of_texture_buffer`), and two a texel of eight bytes; no more than the device's
 /// `maxTexelBufferElements`.
 ///
-/// Err: [`Limit::TextureSize`] for a wider one.
-fn texel_width(core: &Core, d: &TextureDescriptor) -> Result<(), Error> {
+/// Err: [`Limit::TextureSize`] for a wider one, naming the widest in texels.
+fn texel_width(core: &Core, d: &TextureDescriptor, form: &TexelForm) -> Result<u32, Error> {
     let max = core.texels.max_elements;
-    if d.width > max {
-        return Err(Error::Limit(Limit::TextureSize {
-            extent: [d.width, 1, 1],
-            layers: 1,
-            max_extent: [max, 1, 1],
-            max_layers: 1,
-        }));
+    let elements = match form.words {
+        Some(words) => words.elements(d.width).map(|(n, _)| n),
+        None => Some(d.width),
+    };
+    match elements {
+        Some(n) if n <= max => Ok(n),
+        _ => {
+            let max_width = match form.words {
+                Some(words) if words.wide() => max / 2,
+                Some(words) => max.saturating_mul(words.texels_per_word()),
+                None => max,
+            };
+            Err(Error::Limit(Limit::TextureSize {
+                extent: [d.width, 1, 1],
+                layers: 1,
+                max_extent: [max_width, 1, 1],
+                max_layers: 1,
+            }))
+        }
     }
-    Ok(())
 }
 
 impl Device {
@@ -7203,7 +7232,7 @@ impl Device {
     ) -> Result<u64, Error> {
         let core = self.core();
         let form = texel_form(core, pixel_format)?;
-        Ok(core.texels.alignment(u64::from(form.bytes)))
+        Ok(core.texels.alignment(u64::from(form.element)))
     }
 
     /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
@@ -7217,7 +7246,7 @@ impl Device {
         let core = self.core();
         texel_shape(d)?;
         let form = texel_form(core, d.pixel_format)?;
-        texel_width(core, d)?;
+        texel_width(core, d, &form)?;
         let texel = u64::from(form.bytes);
         Ok(SizeAndAlign {
             size: u64::from(d.width) * texel,
@@ -7289,7 +7318,7 @@ impl Device {
             Reach::Views => None,
         };
         let form = texel_form(core, d.pixel_format)?;
-        let alignment = core.texels.alignment(u64::from(form.bytes));
+        let alignment = core.texels.alignment(u64::from(form.element));
         if !offset.is_multiple_of(alignment) {
             return refused(Refusal::TextureBufferAlignment {
                 pixel_format: d.pixel_format,
@@ -7306,10 +7335,16 @@ impl Device {
                 len,
             });
         }
-        texel_width(core, &d)?;
-        // The bytes shaders reach: a Managed buffer's device copy, where it has one.
+        let elements = texel_width(core, &d, &form)?;
+        let range = match form.words {
+            Some(_) => u64::from(elements) * u64::from(form.element),
+            None => row,
+        };
+        // The bytes shaders reach: a Managed buffer's device copy, where it has one. A view of
+        // words ends on the word after the last texel's, inside the buffer's block.
         let (of, base) = buffer.device_range();
-        if !(base + offset).is_multiple_of(alignment) {
+        let tail = buffer.device_tail();
+        if !(base + offset).is_multiple_of(alignment) || offset + range > tail {
             return Err(Error::Unsupported(Gap::TextureOverBuffer {
                 pixel_format: d.pixel_format,
             }));
@@ -7318,10 +7353,10 @@ impl Device {
             .buffer(of)
             .format(form.format)
             .offset(base + offset)
-            .range(row);
+            .range(range);
         // SAFETY: the buffer is the device's, of both texel-buffer usages, whose format features
-        // the format holds (`texel_form`); the range lies in its bytes, at the alignment both
-        // usages take, its texels no more than `maxTexelBufferElements`.
+        // the format holds (`texel_form`); the range lies in its block's bytes, at the alignment
+        // both usages take, its elements no more than `maxTexelBufferElements`.
         let view = unsafe { core.device.create_buffer_view(&info, None) }
             .map_err(Error::vulkan("vkCreateBufferView"))?;
         core.counters.rise(Gauge::Textures);
@@ -7392,7 +7427,11 @@ impl Device {
                 block: [1, 1],
             }),
             index,
-            word: form.word,
+            word: TextureWord::of_texture_buffer(d.pixel_format, d.width)
+                .ok_or(Error::Unsupported(Gap::TextureFormat {
+                    pixel_format: d.pixel_format,
+                }))?
+                .0,
             id: core.ids.take(),
             heap,
             place,
