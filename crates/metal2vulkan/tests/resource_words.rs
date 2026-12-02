@@ -24,6 +24,7 @@ use metal2vulkan::metal::{
 const HEADER: &str = "\
 # gpuResourceID high words (docs/RESOURCE-ID.md): one Metal descriptor per line, raw Metal values.
 # texture\tpixelFormat\tswizzleRed\tswizzleGreen\tswizzleBlue\tswizzleAlpha\tword
+# texturebuffer\tpixelFormat\twidth\tword
 # sampler\tminFilter\tmagFilter\tmipFilter\tsAddressMode\ttAddressMode\trAddressMode\tborderColor\tnormalizedCoordinates\tlodMinClamp\tlodMaxClamp\tlodAverage\tmaxAnisotropy\tcompareFunction\treductionMode\tword
 # lodMinClamp and lodMaxClamp are a float's IEEE-754 bits; booleans are 0 or 1; words are hex.
 ";
@@ -176,10 +177,31 @@ fn samplers(out: &mut String) {
     });
 }
 
-/// The file: the header, then the texture and sampler lines, each line once.
+/// The texture buffer lines: every pixel format with a texture buffer word at width 1, and at
+/// widths 2 to 4 too where its word changes with the width (a texture buffer held as words of
+/// more than one texel a word, whose padding the word carries).
+fn texture_buffers(out: &mut String) {
+    for &pf in PixelFormat::ALL {
+        let Some(TextureWord(first)) = TextureWord::of_texture_buffer(pf, 1) else {
+            continue;
+        };
+        let _ = writeln!(out, "texturebuffer\t{}\t1\t{first:#010x}", pf.as_raw());
+        let words: Vec<_> = (2..=4)
+            .filter_map(|w| Some((w, TextureWord::of_texture_buffer(pf, w)?.0)))
+            .collect();
+        if words.iter().any(|&(_, word)| word != first) {
+            for (w, word) in words {
+                let _ = writeln!(out, "texturebuffer\t{}\t{w}\t{word:#010x}", pf.as_raw());
+            }
+        }
+    }
+}
+
+/// The file: the header, then the texture, texture buffer and sampler lines, each line once.
 fn generate() -> String {
     let mut lines = String::new();
     textures(&mut lines);
+    texture_buffers(&mut lines);
     samplers(&mut lines);
     let mut seen = BTreeSet::new();
     let mut out = String::from(HEADER);
@@ -221,6 +243,11 @@ fn word_of(fields: &[&str]) -> u32 {
             let s = |f: &str| raw(TextureSwizzle::ALL, TextureSwizzle::as_raw, f);
             let channels = TextureSwizzleChannels::new(s(r), s(g), s(b), s(a));
             TextureWord::of(pf, channels).expect("a word").0
+        }
+        ["texturebuffer", pf, width] => {
+            let pf = raw(PixelFormat::ALL, PixelFormat::as_raw, pf);
+            let width = width.parse().expect("width");
+            TextureWord::of_texture_buffer(pf, width).expect("a word").0
         }
         ["sampler", min, mag, mip, sa, ta, ra, border, normalized, lo, hi, average, aniso, compare, reduction] =>
         {

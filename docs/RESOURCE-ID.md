@@ -29,8 +29,8 @@ texture writes its sampled-image element and leaves its storage-image element nu
 render target made for neither shader reads nor writes leaves both null; a draw that reads it as an
 attachment of its own pass (`[[color(n)]]`) reads the runtime's second element at its index plus
 65,536, which no resource ID reaches. A texture no shader reaches, a depth or stencil target made
-for neither, has no index. A texture view takes its own index of the texture class. A texture
-buffer has no index: it is a typed refusal under these domains.
+for neither, has no index. A texture view takes its own index of the texture class, and so does
+a texture buffer, whose elements are the texel-buffer arrays' (below).
 
 A slot reaches its texture's elements only where the texture's usage holds what the function's
 access there asks: `ShaderRead` for a `sample` or `read` slot, a size query alone included,
@@ -91,7 +91,8 @@ A shader takes a texture slot's ID from the slot's push field (`PushField::SlotG
 argument buffer's texture's ID from the member's 8 bytes, with no table between. It indexes the
 arrays with the low word, answers `is_null_texture` by whether the index is 0, and,
 where it checks a `read` itself (a device without `robustImageAccess2`), takes an out-of-bounds
-alpha of 1 from bit 12 of the word. A slot's `read` through a sampler (MSL 4.1) takes the border
+alpha of 1 from bit 12 of the word. A texture buffer held as words takes its format, its texels per
+word, whether a texel is two words and its padding from bits 0-10 of its word. A slot's `read` through a sampler (MSL 4.1) takes the border
 texel an index outside the level reads on a border axis from bits 0-11 of the word, for the
 sampler's border color. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
@@ -146,6 +147,37 @@ Every pixel format's raw value is above 0, so a texture's word is never 0. The p
 (`Invalid`, `Unspecialized`) and the formats the translator holds no texture of or only copies have
 no word.
 
+## The texture buffer word
+
+`metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer(pixelFormat, width)`: the
+texture word of its format under each channel's own swizzle, with bits 0-11 replaced, as no
+texture buffer is sampled or read through a sampler:
+
+| Bits | Field |
+|---|---|
+| 0-1 | held as words: the texels the view's last word holds past `width`, 0 to 3; otherwise 0 |
+| 2-7 | held as words: the format's code, 1 to 39 (below); 0 where the format's own view holds the texels |
+| 8-9 | held as words: the base-2 logarithm of the texels one word holds, 0, 1 or 2; otherwise 0 |
+| 10 | held as words: a texel is two words, the low word first; otherwise 0 |
+| 11 | 0 |
+| 12 | the format has no alpha, as in the texture word |
+| 13-15 | 0 |
+| 16-31 | the `MTLPixelFormat` raw value |
+
+A texture buffer is held as words where its format is a colour format whose Vulkan format Vulkan
+does not require as a storage texel buffer (its mandatory format tables), or that has no Vulkan
+format of its own, by the format alone and on every device (`metal::format::texel_buffer_words`).
+Its view is then of `R32_UINT`, its texels packed in the buffer's bytes as Metal lays them out: a
+texel of `b` bytes, `w` texels wide, views `⌈w · b / 4⌉` words, and its width is the words times
+its texels per word, halved where a texel is two words, less its padding. The codes, from 1:
+`A8Unorm`, `R8Unorm`, `R8Unorm_sRGB`, `R8Snorm`, `R8Uint`, `R8Sint`, `R16Unorm`, `R16Snorm`,
+`R16Uint`, `R16Sint`, `R16Float`, `RG8Unorm`, `RG8Unorm_sRGB`, `RG8Snorm`, `RG8Uint`, `RG8Sint`,
+`B5G6R5Unorm`, `A1BGR5Unorm`, `ABGR4Unorm`, `BGR5A1Unorm`, `RG16Unorm`, `RG16Snorm`, `RG16Uint`,
+`RG16Sint`, `RG16Float`, `RGBA8Unorm_sRGB`, `BGRA8Unorm`, `BGRA8Unorm_sRGB`, `RGB10A2Unorm`,
+`RGB10A2Uint`, `BGR10A2Unorm`, `RG11B10Float`, `RGB9E5Float`, `RGBA16Unorm`, `RGBA16Snorm`,
+`BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `BGRA10_XR_sRGB` (`metal::format::WORD_FORMATS`). A
+format keeps its code. A texture buffer whose words overflow a `u32` has no word.
+
 ## The sampler word
 
 `metal2vulkan::metal::sampler::SamplerWord::of(descriptor)`. Each field holds its
@@ -177,7 +209,8 @@ Vulkan sampler applies them.
 
 [`crates/metal2vulkan/tests/resource_words.tsv`](../crates/metal2vulkan/tests/resource_words.tsv)
 holds one descriptor per line with its word, in tab-separated raw Metal values; its header names
-the columns. A texture line is a pixel format and its four swizzle sources; a sampler line is every
+the columns. A texture line is a pixel format and its four swizzle sources; a texture buffer line a
+pixel format and a width; a sampler line is every
 `MTLSamplerDescriptor` field above, with `lodMinClamp` and `lodMaxClamp` as the float's IEEE-754
 bits. Words are hexadecimal.
 

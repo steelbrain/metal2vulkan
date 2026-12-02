@@ -900,7 +900,10 @@ pub enum PrecisionNote {
     /// (`lower::texture::heap_storage_conversions`). Both are recorded outright, on every device:
     /// Metal's table rounds the transfer to a twelve-bit step, up to half a step (`1 / 8190`) from
     /// it, where MoltenVK's `Pow` read within `1.83e-7` of the transfer through the alias.
-    /// Validation derives no tolerance from it: the class is unbounded.
+    /// Validation derives no tolerance from it: the class is unbounded. A `float` read of a texture
+    /// buffer held as words (`metal::format::texel_buffer_words`) decodes an 8-bit sRGB colour
+    /// code the same way, by the MSL transfer through the device's division and `Pow`, and records
+    /// the note outright: the routine reads every format the texture buffer's word may name.
     SrgbTexelDecode,
     /// A vertex or fragment function keeps more private memory (its `alloca`s, a call stack among
     /// them, or constants held as `Private` variables) than the floor, 16 KiB a thread, on a device
@@ -1704,8 +1707,14 @@ pub enum PrecisionNote {
     /// buffer that decodes a texture the heap holds by its raw texels alone
     /// (`lower::texture::heap_raw`) records it as a specialized note: it holds where a texture
     /// the stage's handles can name is one (`SpecKey::HeapRawTextures`, which a plan gives),
-    /// unless the stage records it outright for another conversion. Validation derives no
-    /// tolerance from it.
+    /// unless the stage records it outright for another conversion. A texture buffer held as
+    /// words (`metal::format::texel_buffer_words`) converts its extended-range texels the same
+    /// way, and encodes a write's 8-bit sRGB colour by `unorm4x8_srgb`'s pack; its `float` read and
+    /// write record the note outright, the routine converting every format the texture buffer's
+    /// word may name. Its other conversions are exact: a normalized code to its correctly rounded
+    /// quotient, a value to the exact product's code rounded to nearest even, a half or small
+    /// float exactly, and a write's half or small float toward zero, as Metal's kernel writes.
+    /// Validation derives no tolerance from it.
     DevicePackConversion,
     /// A tessellation pipeline drawn through the device's tessellation stages (a device with
     /// `tessellationShader`), on every device (no Vulkan query tells Apple's tessellator apart):

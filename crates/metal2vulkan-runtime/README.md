@@ -1992,11 +1992,18 @@ made, with no lock, and never rewritten for layouts.
   `…TexelBufferOffsetSingleTexelAlignment` says one texel suffices), at most 256, so it divides
   the multiple of 256 every buffer starts at. Metal documents the alignment for the row's bytes
   too; a texture buffer's one row reads no other, so any `bytes_per_row` that covers the row is
-  taken (`Refusal::BufferTextureLayout` below it, or for texels past the buffer). The format is one
-  the device holds directly, of one colour texel an element, whose buffer features hold both the
-  uniform and the storage texel buffer (`Gap::TextureFormat` otherwise): the view is of a buffer
-  of both usages, so its format takes both. A width past `maxTexelBufferElements` is
-  `Limit::TextureSize`. Its view is the element of the uniform texel-buffer array at its index
+  taken (`Refusal::BufferTextureLayout` below it, or for texels past the buffer). The view is of a
+  buffer of both usages, so its format takes both. A colour format whose Vulkan format Vulkan
+  requires as a storage texel buffer (and with it a uniform one) is the view's own format. Any
+  other colour format with a word layout, 39 of them (docs/RESOURCE-ID.md, the texture buffer
+  word), is held as words on every device: the view is of `R32_UINT` over the same bytes, its last
+  word ending inside the buffer's block past the last texel, and shaders convert each texel
+  themselves; a texel of one or two bytes shares its word with its neighbours, and a write of it
+  is an atomic AND that clears its bits and an atomic OR that sets them, which keep the
+  neighbours' bits. Any other format is one the device holds directly, of one colour texel an
+  element, whose buffer features hold both texel buffers (`Gap::TextureFormat` otherwise). A
+  width whose view's elements pass `maxTexelBufferElements` is `Limit::TextureSize`. Its view is
+  the element of the uniform texel-buffer array at its index
   where shaders read it, and of the storage one where they write it (the known gaps say where a
   write or a read through it without a format is refused). Its texels are the
   buffer's bytes: the host, a blit or a shader writing the buffer writes them, `replace_region`
@@ -2234,28 +2241,23 @@ made, with no lock, and never rewritten for layouts.
   of `TextureViewKind::TextureBuffer`, and a blit copy of one is `Gap::TextureCopy` between
   textures and `Gap::TextureBytes` with a buffer: no copy reads a buffer view, and none is built
   as the buffer copy it would be.
-- A texture buffer's format needs both the uniform and the storage texel buffer in its buffer
-  features: its view is of a buffer of both usages, and without `VK_KHR_maintenance5`, which the
-  floor does not require, the view takes its buffer's usage. A format that lacks one is
-  `Gap::TextureFormat` (`BGRA8Unorm` on KosmicKrisp, whose storage texel buffers lack it). The
-  texture-buffer answer, a heap's size and alignment of one included, follows the format's
+- A texture buffer's answer, a heap's size and alignment of one included, follows the format's
   texel-buffer features, so devices differ by that query, not by form: `BGRA4Unorm`
-  (`A4R4G4B4_UNORM_PACK16`) is one on the Iris Xe's ANV, whose buffer features hold both, and
-  `Gap::TextureFormat` on RADV, NVIDIA and lavapipe, whose hold no storage texel buffer of it.
+  (`A4R4G4B4_UNORM_PACK16`), which has no word layout, is one on the Iris Xe's ANV, whose buffer
+  features hold both texel buffers, and `Gap::TextureFormat` on RADV, NVIDIA and lavapipe, whose
+  hold no storage texel buffer of it.
 - Metal makes a texture buffer of formats the runtime refuses. Plain Metal on an Apple M3 Max under
   macOS 27.0.1 (jobs m3-max-79872 and m3-max-79879), asked for each of the 300 formats the runtime
   names, over a buffer and from the device, for reading, writing and both, made one of 99, ended the
   process for 125 (the compressed formats, the depth and stencil ones, and 36 that device does not
-  take) and answered nil for 71 (the two-plane ones among them). Of the public formats it makes, the
-  runtime refuses as `Gap::TextureFormat` `A8Unorm`, which it holds in `R8_UNORM` through a
-  component mapping, and `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `BGRA10_XR_sRGB`, which it
-  converts, on every device; `R8Unorm_sRGB`, `RG8Unorm_sRGB`, `RGBA8Unorm_sRGB`, `BGRA8Unorm_sRGB`,
-  `RGB9E5Float`, `A1BGR5Unorm` and `ABGR4Unorm` wherever their buffer features lack a texel buffer,
-  which is on every RADV, ANV, NVIDIA and lavapipe profile committed; `B5G6R5Unorm` and
-  `BGR5A1Unorm` on those but ANV; and `BGR10A2Unorm` on the NVIDIA and lavapipe ones. These sets are
-  read from the runtime's rule and the committed device profiles, not from a run on a card. Its
-  refusal of a compressed or a depth or stencil texture buffer matches Metal, which ends the process
-  for one.
+  take) and answered nil for 71 (the two-plane ones among them). The runtime makes a texture buffer
+  of each format with a word layout and of each Vulkan requires as a storage texel buffer, on every
+  device. Of the rest Metal makes, the two-plane `RGB10A8_2P` ones, the `YCBCR` ones, the `RGBX`
+  ones, the `Bfloat` ones, `BGRA4Unorm`, `ARGB8Unorm`, `ARGB8Unorm_sRGB`, and the `_X4`, `_X6`,
+  `_X8`, `_X12`, `_PACKED`, `_PQ`, `_HLG` and `_sRGB` forms of `R10`, `RG10`, `R12`, `RG12`,
+  `RGB10A2` and `BGR10A2`, it holds no word layout, and refuses each as `Gap::TextureFormat` where
+  the device does not hold the format directly as both texel buffers. Its refusal of a compressed
+  or a depth or stencil texture buffer matches Metal, which ends the process for one.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
@@ -2331,7 +2333,8 @@ made, with no lock, and never rewritten for layouts.
   read-write tiers, so documented Metal defines no answer for that read; no Vulkan query tells
   the driver's answer apart, and the runtime follows the per-format bit on every device.
 - A texture buffer's storage texel buffer is declared without a format too, but at a slot a
-  texture atomic updates (`R32ui` or `R32i`), and its answers are its format's buffer features,
+  texture atomic updates (`R32ui` or `R32i`) and where the texture buffer is held as words
+  (`R32ui`, which asks neither bit below), and its answers are its format's buffer features,
   of which Vulkan requires neither `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT` nor the
   read bit, whatever the device's features and the format. A draw or dispatch whose function
   writes it at a slot declared without a format where they lack the write bit, or reads it there
@@ -2344,8 +2347,8 @@ made, with no lock, and never rewritten for layouts.
   (`VUID-vkCmdDispatch-OpTypeImage-07029`), as such a read is (`-07030`), and Vulkan does not
   define what it does. The UHD Graphics 630's Windows
   driver (101.2145) answers neither bit for any format: there a texture buffer a function writes
-  or reads through `access::read_write` is refused, but at a slot a texture atomic updates, and
-  one it reads through `access::read` runs. No second form is built for it; that changes on a
+  or reads through `access::read_write` is refused, but at a slot a texture atomic updates and one
+  held as words, and one it reads through `access::read` runs. No second form is built for it; that changes on a
   second device above the floor whose formats lack those buffer features, or on a guest's walk
   that meets the refusal on any device.
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
