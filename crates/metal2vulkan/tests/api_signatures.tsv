@@ -580,6 +580,7 @@ enum	metal2vulkan-runtime::CompareFunction	#[derive(Clone, Copy, Debug, PartialE
 enum	metal2vulkan-runtime::ConsumerFeature	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ConsumerFeature
 enum	metal2vulkan-runtime::Dispatch	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Dispatch
 enum	metal2vulkan-runtime::DispatchType	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum DispatchType
+enum	metal2vulkan-runtime::DrawInputCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum DrawInputCause
 enum	metal2vulkan-runtime::DrawKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum DrawKind
 enum	metal2vulkan-runtime::Error	#[derive(Debug)] #[non_exhaustive] pub enum Error
 enum	metal2vulkan-runtime::ExportHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum ExportHandle
@@ -8398,6 +8399,19 @@ variant	metal2vulkan-runtime::Dispatch::Threadgroups	Threadgroups([u32; 3])
 variant	metal2vulkan-runtime::Dispatch::Threads	Threads([u32; 3])
 variant	metal2vulkan-runtime::DispatchType::Concurrent	Concurrent
 variant	metal2vulkan-runtime::DispatchType::Serial	Serial
+variant	metal2vulkan-runtime::DrawInputCause::ArgumentBlock	ArgumentBlock
+variant	metal2vulkan-runtime::DrawInputCause::ArgumentBlockAddress	ArgumentBlockAddress
+variant	metal2vulkan-runtime::DrawInputCause::ConstexprSampler	ConstexprSampler
+variant	metal2vulkan-runtime::DrawInputCause::DescriptorSet	DescriptorSet
+variant	metal2vulkan-runtime::DrawInputCause::DynamicStride	DynamicStride
+variant	metal2vulkan-runtime::DrawInputCause::HandleTranslation	HandleTranslation
+variant	metal2vulkan-runtime::DrawInputCause::PointerTranslation	PointerTranslation
+variant	metal2vulkan-runtime::DrawInputCause::PushBytes	PushBytes
+variant	metal2vulkan-runtime::DrawInputCause::PushField	PushField
+variant	metal2vulkan-runtime::DrawInputCause::RuntimeFact	RuntimeFact { fact: &'static str }
+variant	metal2vulkan-runtime::DrawInputCause::Slot	Slot
+variant	metal2vulkan-runtime::DrawInputCause::Stage	Stage
+variant	metal2vulkan-runtime::DrawInputCause::UnnormalizedSampler	UnnormalizedSampler
 variant	metal2vulkan-runtime::DrawKind::AttachmentFormats	AttachmentFormats
 variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead
 variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
@@ -8732,7 +8746,7 @@ variant	metal2vulkan-runtime::RenderPassKind::StoreAction	StoreAction
 variant	metal2vulkan-runtime::RenderPassKind::TextureType	TextureType
 variant	metal2vulkan-runtime::RenderPipelineKind::DepthStencilFormats	DepthStencilFormats
 variant	metal2vulkan-runtime::RenderPipelineKind::DeviceFeature	DeviceFeature
-variant	metal2vulkan-runtime::RenderPipelineKind::DrawInput	DrawInput
+variant	metal2vulkan-runtime::RenderPipelineKind::DrawInput	DrawInput { cause: DrawInputCause }
 variant	metal2vulkan-runtime::RenderPipelineKind::DynamicState	DynamicState
 variant	metal2vulkan-runtime::RenderPipelineKind::SampleCount	SampleCount
 variant	metal2vulkan-runtime::RenderPipelineKind::Specialization	Specialization

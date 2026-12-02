@@ -77,7 +77,7 @@ use crate::counters::{Counters, FirstUse, Gauge, Metric};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::encoder::BUFFER_SLOTS;
-use crate::error::{Error, Gap, Refusal, RenderPipelineKind, StageGap};
+use crate::error::{DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap};
 use crate::hazard::Access;
 use crate::kernel_map::KernelKey;
 use crate::pass::Pass;
@@ -771,7 +771,7 @@ impl crate::Device {
             compiled.numbered.clone(),
             &compiled.constexprs,
             sampler_ids,
-            draw_input,
+            constexpr_unstated,
         )?;
         Ok(RenderPipelineState {
             inner: Arc::new(RenderInner {
@@ -794,11 +794,16 @@ fn lines_by_device_rule(fixed: &Fixed) -> bool {
 /// through ([`RenderCompiled::numbered`]).
 type Numbering = (Vec<NumberedSampler>, Vec<(usize, CombinedSampler)>);
 
-/// [`Gap::RenderPipeline`] of [`RenderPipelineKind::DrawInput`].
-fn draw_input() -> Error {
+/// [`Gap::RenderPipeline`] of [`RenderPipelineKind::DrawInput`] for `cause`.
+fn draw_input(cause: DrawInputCause) -> Error {
     Error::Unsupported(Gap::RenderPipeline {
-        kind: RenderPipelineKind::DrawInput,
+        kind: RenderPipelineKind::DrawInput { cause },
     })
+}
+
+/// [`draw_input`] of a constexpr sampler whose use the translator states no device sampler for.
+fn constexpr_unstated() -> Error {
+    draw_input(DrawInputCause::ConstexprSampler)
 }
 
 /// The samplers a state of `pipeline` numbers and the constexpr samplers its functions sample
@@ -806,26 +811,37 @@ fn draw_input() -> Error {
 /// fetching the colours of `arrays` through elements holding 2D array views ([`Draws::arrays`]).
 ///
 /// Err: [`Gap::RenderPipeline`] of [`RenderPipelineKind::DrawInput`] for a pipeline that reads
-/// what a draw does not supply: a function table, a pointer or handle translation table, a parameter block
-/// longer than a ring chunk, push bytes past the device's push `window`
-/// (`DeviceProfile::push_window`), a push field or bind-time fact the encoder does not fill, or an
-/// unnormalized constexpr sampler.
+/// what a draw does not supply, its [`DrawInputCause`] naming what: a function table, a pointer or
+/// handle translation table, a parameter block longer than a ring chunk, push bytes past the
+/// device's push `window` (`DeviceProfile::push_window`), a push field or bind-time fact the
+/// encoder does not fill, or an unnormalized constexpr sampler.
 fn draws(
     pipeline: &RenderPipeline,
     (nonzero_first_instance, window): (bool, u32),
     arrays: u8,
 ) -> Result<(Draws, Numbering), Error> {
     let translated = &pipeline.interface;
-    if translated.needs_pointer_translation
-        || translated.needs_handle_translation
-        || !pipeline.layout.sets.iter().all(of_the_device)
-    {
-        return Err(draw_input());
+    let unsupplied = [
+        (
+            translated.needs_pointer_translation,
+            DrawInputCause::PointerTranslation,
+        ),
+        (
+            translated.needs_handle_translation,
+            DrawInputCause::HandleTranslation,
+        ),
+        (
+            !pipeline.layout.sets.iter().all(of_the_device),
+            DrawInputCause::DescriptorSet,
+        ),
+    ];
+    if let Some(&(_, cause)) = unsupplied.iter().find(|(reads, _)| *reads) {
+        return Err(draw_input(cause));
     }
     let table = |stage| match stage {
         Stage::Vertex => Ok(VERTEX),
         Stage::Fragment => Ok(FRAGMENT),
-        _ => Err(draw_input()),
+        _ => Err(draw_input(DrawInputCause::Stage)),
     };
     // The slot's address, rounded down to a multiple of its argument's alignment.
     let mut aligned = Vec::new();
@@ -883,8 +899,12 @@ fn draws(
             // draw takes by bits through its push field (`Draws::stencil_bit`).
             RuntimeFact::StencilBitDraws => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one a draw does
-            // not supply.
-            _ => return Err(draw_input()),
+            // not supply, and the refusal names it.
+            fact => {
+                return Err(draw_input(DrawInputCause::RuntimeFact {
+                    fact: fact.name(),
+                }));
+            }
         }
     }
     let mut buffers = Vec::new();
@@ -911,7 +931,7 @@ fn draws(
                 }
             }
             (SlotClass::Sampler, SlotInterface::Sampler(_)) => {}
-            _ => return Err(draw_input()),
+            _ => return Err(draw_input(DrawInputCause::Slot)),
         }
     }
     // The samplers a state numbers: the vertex function's, then the fragment function's.
@@ -939,7 +959,7 @@ fn draws(
             let offset = match placed.loc {
                 PushLoc::Push { offset } => DrawPlace::Push(offset),
                 PushLoc::ArgumentTable { offset } => DrawPlace::Block(at, offset),
-                _ => return Err(draw_input()),
+                _ => return Err(draw_input(DrawInputCause::PushField)),
             };
             let value = match placed.field {
                 // The function's parameter block's address, which a draw writes once the block is
@@ -949,7 +969,9 @@ fn draws(
                         address = Some(pushed);
                         continue;
                     }
-                    DrawPlace::Block(..) => return Err(draw_input()),
+                    DrawPlace::Block(..) => {
+                        return Err(draw_input(DrawInputCause::ArgumentBlockAddress));
+                    }
                 },
                 PushField::SlotGuestBase(SlotRef {
                     stage,
@@ -1012,15 +1034,15 @@ fn draws(
                 }
                 PushField::ConstexprSampler(sampler) => {
                     let SamplerRef::Constexpr(words) = sampler.sampler else {
-                        return Err(draw_input());
+                        return Err(draw_input(DrawInputCause::ConstexprSampler));
                     };
                     let first = firsts[at];
                     let place = (numbered[first..].iter())
                         .position(|&n| n == NumberedSampler::Constexpr(words))
-                        .ok_or_else(draw_input)?
+                        .ok_or_else(|| draw_input(DrawInputCause::ConstexprSampler))?
                         + first;
                     if sampler.unnormalized {
-                        return Err(draw_input());
+                        return Err(draw_input(DrawInputCause::UnnormalizedSampler));
                     }
                     constexprs.push((place, sampler));
                     FieldValue::ConstexprSampler(place)
@@ -1034,7 +1056,8 @@ fn draws(
                         .map(|pulled| pulled.stride);
                     match stride {
                         Some(VertexStride::Static(stride)) => FieldValue::Word(stride),
-                        _ => return Err(draw_input()),
+                        Some(_) => return Err(draw_input(DrawInputCause::DynamicStride)),
+                        None => return Err(draw_input(DrawInputCause::PushField)),
                     }
                 }
                 PushField::SlotBounds(SlotRef {
@@ -1076,9 +1099,9 @@ fn draws(
                         stencil_bit = Some(pushed);
                         FieldValue::Word(EVERY_FRAGMENT)
                     }
-                    DrawPlace::Block(..) => return Err(draw_input()),
+                    DrawPlace::Block(..) => return Err(draw_input(DrawInputCause::PushField)),
                 },
-                _ => return Err(draw_input()),
+                _ => return Err(draw_input(DrawInputCause::PushField)),
             };
             fields.push((offset, at, value));
         }
@@ -1087,14 +1110,15 @@ fn draws(
         // fields as a second placement of the vertex stage's, after the vertex function's.
         match (placement.argument_table_size, address) {
             (0, None) => {}
-            (len @ 1.., Some(address)) if u64::from(len) <= CHUNK && blocks[at].is_none() => {
-                blocks[at] = Some((len, address))
+            (len @ 1.., Some(_)) if u64::from(len) > CHUNK => {
+                return Err(draw_input(DrawInputCause::ArgumentBlock));
             }
-            _ => return Err(draw_input()),
+            (len @ 1.., Some(address)) if blocks[at].is_none() => blocks[at] = Some((len, address)),
+            _ => return Err(draw_input(DrawInputCause::ArgumentBlockAddress)),
         }
     }
     if push_len > window {
-        return Err(draw_input());
+        return Err(draw_input(DrawInputCause::PushBytes));
     }
     let bindings = (pipeline.vertex_input.bindings.iter())
         .map(|binding| (binding.binding, binding.buffer_index))

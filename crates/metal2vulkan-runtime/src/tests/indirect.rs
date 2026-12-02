@@ -175,12 +175,13 @@ mod on_device {
     use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, FunctionDescriptor, Gap,
-        HostBytes, IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer,
-        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind, Library,
-        MemoryClass, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
-        RenderPipelineDescriptor, RenderPipelineKind, RenderPipelineState, Resource, ResourceUsage,
-        StageSource, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
+        CullMode, Device, DeviceOptions, DispatchType, DrawInputCause, DrawKind, Error,
+        FunctionDescriptor, Gap, HostBytes, IndexBuffer, IndexClass, IndexType,
+        IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
+        IndirectCommandsKind, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineKind, RenderPipelineState,
+        Resource, ResourceUsage, StageSource, TextureDescriptor, TextureType, TextureUsage,
+        VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::metal::VertexFormat;
@@ -1257,7 +1258,9 @@ mod on_device {
                 matches!(
                     refused,
                     Some(Error::Unsupported(Gap::RenderPipeline {
-                        kind: RenderPipelineKind::DrawInput
+                        kind: RenderPipelineKind::DrawInput {
+                            cause: DrawInputCause::DynamicStride
+                        }
                     }))
                 ),
                 "{name}: a stride per bind: {refused:?}"

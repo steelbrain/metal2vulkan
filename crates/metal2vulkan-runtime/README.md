@@ -4628,7 +4628,7 @@ cache is answered compile-required on both.
   other than the sample and
   amplification counts, dynamic state beyond Vulkan 1.3's (a vertex buffer layout whose stride is
   set per bind among it), a feature or extension device creation does not enable, and a function
-  that reads what a draw does not supply (`DrawInput`: a function table, a pointer or handle translation table,
+  that reads what a draw does not supply (`DrawInput`, its `DrawInputCause` naming what: a function table, a pointer or handle translation table,
   a parameter block past the push range, a push field or bind-time fact the encoder does not fill,
   an unnormalized constexpr sampler). Of the replay streams' contents that translate, every one
   reads only its slots' addresses, resource IDs and constexpr sampler indices. The
@@ -5589,7 +5589,7 @@ command buffer reads: a render pass's end orders its writes before every later c
   draws too: its vertex function reads the execution range.
 - A state made with `supportIndirectCommandBuffers` whose vertex descriptor has a layout of
   `MTLBufferLayoutStrideDynamic` that its vertex function reads is refused at its making
-  (`Gap::RenderPipeline`, `RenderPipelineKind::DrawInput`): its shader fetch would read the
+  (`Gap::RenderPipeline`, `RenderPipelineKind::DrawInput` of `DrawInputCause::DynamicStride`): its shader fetch would read the
   stride each bind sets (`setVertexBuffer:offset:attributeStride:atIndex:`, a command's included)
   from a push field the encoder does not fill.
 - An execution over a range a buffer holds takes a preprocess region for the buffer's whole

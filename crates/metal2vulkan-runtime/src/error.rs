@@ -1717,14 +1717,84 @@ pub enum RenderPipelineKind {
     /// A Vulkan feature or extension the translator's pipeline needs (its `Requirements`) that
     /// device creation does not enable.
     DeviceFeature,
-    /// A function that reads what a draw does not supply yet: a function table, a table the
-    /// binder builds, a parameter block longer than a parameter ring chunk (64 KiB), a push field
-    /// or bind-time fact the render encoder does not fill, or an unnormalized constexpr sampler.
-    /// Among the push fields: the stride of a vertex buffer layout of
-    /// `MTLBufferLayoutStrideDynamic` that the vertex function fetches in the shader, as a state
-    /// made for indirect command buffers (`supportIndirectCommandBuffers`) fetches every
-    /// `[[stage_in]]` attribute.
-    DrawInput,
+    /// A function that reads what a draw does not supply yet, `cause` naming what: a function
+    /// table, a table the binder builds, a parameter block longer than a parameter ring chunk
+    /// (64 KiB), a push field or bind-time fact the render encoder does not fill, or an
+    /// unnormalized constexpr sampler, among the rest [`DrawInputCause`] lists.
+    DrawInput {
+        /// What the function reads, named where the runtime found it.
+        cause: DrawInputCause,
+    },
+}
+
+/// What a render pipeline state's functions read that a draw does not supply yet
+/// ([`RenderPipelineKind::DrawInput`]), named where the runtime finds it in the translator's
+/// render pipeline. Metal supplies each: every variant names its Metal counterpart.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DrawInputCause {
+    /// A buffer a function reaches through the translator's root table of addresses
+    /// (`PipelineInterface::needs_pointer_translation`), which the runtime does not build: a draw
+    /// pushes each buffer's own device address. Metal's counterpart is a device pointer the
+    /// function reads, which Metal reaches at its `gpuAddress`.
+    PointerTranslation,
+    /// A texture or sampler a function resolves through the translator's handle table
+    /// (`PipelineInterface::needs_handle_translation`), which the runtime does not build: a draw
+    /// pushes each one's resource ID. Metal's counterpart is a texture or sampler the function
+    /// reads, which Metal resolves by its `gpuResourceID`.
+    HandleTranslation,
+    /// A descriptor set of the pipeline's layout that is not the device's: a binding of set 1
+    /// that is not one of the device's texture and sampler arrays, or a binding of another set.
+    /// Metal has no counterpart: it binds every argument by its index.
+    DescriptorSet,
+    /// A slot, fact, sampler or pushed parameter of a stage other than the vertex and fragment
+    /// stages, the only stages a draw binds (a post-tessellation function's control stage states
+    /// its parameters as the vertex stage's). Metal has no counterpart: a render pipeline state's
+    /// functions are its vertex and fragment functions.
+    Stage,
+    /// A fact of the module the encoder does not supply: a `RuntimeFact` the runtime does not
+    /// name, an address alignment of a slot that is not a buffer or that is not a power of two, or
+    /// a layer index the translator's variant drops (`RuntimeFact::RenderTargetArrayLength` with
+    /// `layer_dropped`). Metal's counterpart is the draw's state the fact stands for.
+    RuntimeFact {
+        /// The fact's name (`RuntimeFact::name`), such as `"ResourcePresence"`.
+        fact: &'static str,
+    },
+    /// An argument slot the encoder does not bind: a visible or intersection function table at a
+    /// buffer index, or a slot whose class and argument differ. Metal's counterpart is
+    /// `setVertexVisibleFunctionTable:atBufferIndex:`, `setFragmentVisibleFunctionTable:atBufferIndex:`
+    /// and their intersection function table siblings.
+    Slot,
+    /// A pushed parameter the encoder does not fill: a `PushField` or a placement the runtime does
+    /// not name, one of a stage that does not take it, or one that a draw writes only into its
+    /// push constants (the parameter block's address, the stencil bit) placed in the parameter
+    /// block. Metal's counterpart is the draw's state the parameter stands for.
+    PushField,
+    /// The stride of a vertex buffer layout of `MTLBufferLayoutStrideDynamic` that the vertex
+    /// function fetches in the shader, a push field the encoder does not fill: a state made for
+    /// indirect command buffers (`supportIndirectCommandBuffers`) fetches every `[[stage_in]]`
+    /// attribute so. Metal's counterpart is `setVertexBuffer:offset:attributeStride:atIndex:`.
+    DynamicStride,
+    /// A `constexpr sampler` the state does not hold: one Metal's numbering of the stage's
+    /// samplers does not list, a constexpr sampler field that names a sampler of another kind, or
+    /// one whose use the translator states no device sampler for. Metal's counterpart is the
+    /// sampler the function's source declares.
+    ConstexprSampler,
+    /// A `constexpr sampler` of unnormalized coordinates (`coord::pixel`). Metal's counterpart is
+    /// the sampler the function's source declares.
+    UnnormalizedSampler,
+    /// A function's parameter block longer than one chunk of the runtime's parameter ring
+    /// (64 KiB). Metal's counterpart is the function's arguments, which Metal binds however many
+    /// there are.
+    ArgumentBlock,
+    /// A function's parameter block with no address among its pushed parameters, an address with
+    /// no block, or a second block of one stage. Metal's counterpart is the function's arguments,
+    /// which Metal binds however many there are.
+    ArgumentBlockAddress,
+    /// Pushed parameters past the device's push window (`DeviceProfile::push_window`, its
+    /// `maxPushConstantsSize` up to 256 bytes). Metal's counterpart is the function's arguments,
+    /// which Metal binds however many there are.
+    PushBytes,
 }
 
 /// What a kernel reads that the compute encoder does not supply yet ([`Gap::KernelInput`]),
