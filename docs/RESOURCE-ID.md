@@ -33,10 +33,11 @@ for neither, has no index. A texture view takes its own index of the texture cla
 buffer has no index: it is a typed refusal under these domains.
 
 A slot reaches its texture's elements only where the texture's usage holds what the function's
-access there asks, as Metal's validation asks it: `ShaderRead` for a `sample` or `read` slot, a
-size query alone included, `ShaderWrite` for a `write` or `read_write` slot, and both for a
-`read_write` slot the function reads (Metal's unknown usage takes every access; a view's usage is
-its texture's). A runtime refuses a dispatch or draw
+access there asks: `ShaderRead` for a `sample` or `read` slot, a size query alone included,
+`ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write` slot the function
+reads (Metal's unknown usage takes every access; a view's usage is its texture's). Metal's
+validation asks the same, but asks both at every `read_write` slot, by the declared access, one
+the function only writes included. A runtime refuses a dispatch or draw
 whose function uses a slot whose texture lacks it (the runtime's
 `Refusal::TextureUsageAtSlot`): such a slot would read element 0's or a null element's zeros and
 drop its writes, where plain Metal reads and writes the texture.

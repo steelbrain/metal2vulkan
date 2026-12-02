@@ -2081,19 +2081,22 @@ made, with no lock, and never rewritten for layouts.
   copies it has retired, and a view's image views once the view is gone. `Gauges::textures`
   counts images and views until then, `Gauges::descriptor_slots` the indices held.
 - Texture slots and usage. A function's access at a texture slot asks a usage of the texture bound
-  there, as Metal's validation asks it, by the access the function declares: `ShaderRead` for a
-  `sample` or `read` slot, whatever the function does there (a size query alone included),
-  `ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write` slot it reads. The
-  usage is the texture's: Metal's unknown usage takes every access, and a view's is its texture's, a
-  view made with a swizzle included (Known gaps of textures: its write runs, where Metal's
-  validation stops it). Any texture binds, as Metal's does; a dispatch or a draw whose function uses
-  a slot whose texture lacks the usage is `Refusal::TextureUsageAtSlot` (the stage, the slot and the
-  usage), found when the pipeline state or a binding changes, and records nothing. Without the usage
-  the slot reaches no element of the texture's: a texture no shader reaches has no index, a colour
-  target made for neither shader reads nor writes has null elements, and one not made for shader
-  writes has no storage element. Plain Metal reads and writes such a texture all the same; its
-  validation asserts (M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422). A `read_write` slot
-  the function only writes asks `ShaderWrite` alone, as its write reaches the storage element alone.
+  there: `ShaderRead` for a `sample` or `read` slot, whatever the function does there (a size query
+  alone included), `ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write`
+  slot it reads, a texture atomic included. Metal's validation asks the same, but asks both at every
+  `read_write` slot, by the declared access, one the function only writes or only asks the size of
+  included (M3 Max, macOS 27.0.1, job m3-max-80068); the runtime asks `ShaderWrite` alone at such a
+  slot, as its write reaches the storage element alone, so a texture of `ShaderWrite` alone runs
+  there, as plain Metal runs it. The usage is the texture's: Metal's unknown usage takes every
+  access, and a view's is its texture's, a view made with a swizzle included (Known gaps of
+  textures: its write runs, where Metal's validation stops it). Any texture binds, as Metal's does;
+  a dispatch or a draw whose function uses a slot whose texture lacks the usage is
+  `Refusal::TextureUsageAtSlot` (the stage, the slot and the usage), found when the pipeline state
+  or a binding changes, and records nothing. Without the usage the slot reaches no element of the
+  texture's: a texture no shader reaches has no index, a colour target made for neither shader reads
+  nor writes has null elements, and one not made for shader writes has no storage element. Plain
+  Metal reads and writes such a texture all the same; its validation asserts (M3 Max, macOS 27.0.1,
+  jobs m3-max-78392 and m3-max-78422).
 
 ### Known gaps of textures
 
