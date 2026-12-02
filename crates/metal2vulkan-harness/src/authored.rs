@@ -308,9 +308,10 @@ pub enum OwnRow {
     /// entries for; a pass that draws under a `Counting` visibility mode into a target of 4
     /// samples and resolves it into a texture over a Shared buffer (a resolve image, where the
     /// device's linear image of the texture takes no attachment usage); a texture over a buffer in
-    /// an exported block, which the device holds in an image of its own, read by a blit; and an
-    /// indirect command buffer, executed whole in a pass of its own with a state made for
-    /// indirect command buffers, its commands as the commit resets them (each drawing nothing).
+    /// an exported block, which the device holds in an image of its own, read by a blit; a texture
+    /// in a heap of a Shared block, read by a blit, where the device places one; and an indirect
+    /// command buffer, executed whole in a pass of its own with a state made for indirect command
+    /// buffers, its commands as the commit resets them (each drawing nothing).
     /// Its gauges, with the bytes of the preprocess regions the executions hold, are read as
     /// [`ChurnAllDay`](Self::ChurnAllDay)'s are.
     ChurnRest,

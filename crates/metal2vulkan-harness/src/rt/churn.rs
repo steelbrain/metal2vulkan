@@ -141,7 +141,8 @@ pub(super) fn rest(device: &rt::Device) -> Result<OwnReport> {
     let mut row = Rest::new(device)?;
     let made = "a compute state of one of 40 contents, a draw under a Counting visibility mode \
                 into 4 samples resolved into a texture over a Shared buffer, a texture over an \
-                exported block read by a blit, and an indirect command buffer executed whole";
+                exported block and one in a Shared heap, each read by a blit, and an indirect \
+                command buffer executed whole";
     let report = churn(device, made, &REST, |at| row.iteration(at))?;
     Ok(left_out(report, row.out))
 }
@@ -821,6 +822,9 @@ struct Rest<'a> {
     /// The pitch of the texture over a Shared buffer ([`linear_pitch`]).
     pitch: u64,
     export: Option<rt::ExportHandle>,
+    /// The size and alignment of [`heap_texture`] in a Shared heap, where the device places
+    /// one.
+    shared_heap: Option<rt::SizeAndAlign>,
     /// The state the indirect command buffers' executions draw with, where the device makes
     /// them: `icb_indexed_vertex` and `icb_indexed_fragment` of the owned fixture
     /// `engine/icb_merged_indexed.ll` into an `RGBA32Uint` target, made for indirect command
@@ -853,6 +857,11 @@ impl<'a> Rest<'a> {
             Some(_) => Some(indirect_state(device)?),
             None => None,
         };
+        let not_placed =
+            |why: &rt::Error| matches!(why, rt::Error::Unsupported(rt::Gap::HeapTexture { .. }));
+        let sized = device.heap_texture_size_and_align(&heap_texture());
+        let what = "a texture in a Shared heap";
+        let shared_heap = or_out(sized, not_placed, &mut out, what)?;
         Ok(Rest {
             device,
             authored: rt::Library::from_air(&library_air()?)?,
@@ -864,6 +873,7 @@ impl<'a> Rest<'a> {
             scratch: shared(device, &[0; (SIDE * SIDE * 4) as usize])?,
             pitch: linear_pitch(device)?,
             export,
+            shared_heap,
             indirect,
             out,
         })
@@ -924,6 +934,24 @@ impl<'a> Rest<'a> {
             }
             None => None,
         };
+        // A texture in a heap of a Shared block of its own, which starts at a multiple of its
+        // length rounded up to a power of two, so at the texture's alignment.
+        let in_heap = match self.shared_heap {
+            Some(fit) => {
+                let len = fit.size.max(fit.align);
+                let block = (device.take_block(rt::MemoryClass::Shared, len)).map_err(error)?;
+                let heap = rt::HeapRange {
+                    block: block.id,
+                    offset: 0,
+                    len,
+                };
+                let index = Some(self.indices.next()?);
+                let texture =
+                    (device.new_heap_texture(&heap_texture(), index, heap, 0)).map_err(error)?;
+                Some((texture, block))
+            }
+            None => None,
+        };
         // An indirect command buffer, its commands as the next commit resets them (each drawing
         // nothing), executed whole into a target of its own.
         let commands = match &self.indirect {
@@ -957,7 +985,11 @@ impl<'a> Rest<'a> {
             (encoder.execute_commands_in_buffer(commands, 0..COMMANDS)).map_err(error)?;
             encoder.end_encoding();
         }
-        if let Some((texture, ..)) = &copied {
+        let read = [
+            copied.as_ref().map(|c| &c.0),
+            in_heap.as_ref().map(|h| &h.0),
+        ];
+        if read.iter().any(Option::is_some) {
             let mut blit = command_buffer.blit_command_encoder().map_err(error)?;
             let row = u64::from(SIDE * 4);
             let from = rt::TexturePlace {
@@ -971,16 +1003,33 @@ impl<'a> Rest<'a> {
                 bytes_per_image: row * u64::from(SIDE),
             };
             let size = [SIDE, SIDE, 1];
-            (blit.copy_from_texture_to_buffer(texture, from, size, &self.scratch.0, layout))
-                .map_err(error)?;
+            for texture in read.into_iter().flatten() {
+                (blit.copy_from_texture_to_buffer(texture, from, size, &self.scratch.0, layout))
+                    .map_err(error)?;
+            }
             blit.end_encoding();
         }
         completed(&command_buffer)?;
         drop(command_buffer);
         let before = shown(device.counters().gauges());
-        drop((commands, copied, over, under, under_block, samples, kernel));
+        drop((
+            commands,
+            copied,
+            in_heap,
+            over,
+            under,
+            under_block,
+            samples,
+            kernel,
+        ));
         Ok(before)
     }
+}
+
+/// The texture [`OwnRow::ChurnRest`](crate::authored::OwnRow::ChurnRest) places in a Shared
+/// heap: `SIDE` by `SIDE`, `RGBA8Unorm`, of shader-read usage.
+fn heap_texture() -> rt::TextureDescriptor {
+    texture_descriptor(rt::TextureUsage::SHADER_READ, rt::StorageMode::Shared)
 }
 
 /// An indirect command buffer of [`COMMANDS`] indexed draws that inherit the pipeline state and
