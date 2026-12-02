@@ -13,9 +13,11 @@ use std::sync::Mutex;
 /// The most idle pools the device keeps; one given back past them is destroyed.
 pub(crate) const IDLE_MAX: usize = 64;
 
-/// For the device tests: the idle pools that keep their memory through the reset that idles them;
-/// today every idle pool keeps it.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+/// The most idle pools that keep their memory through the reset that idles them; past them, the
+/// reset releases it. The most recorders idle at once in steady play of three recorded streams
+/// were 36 (every one the play on an RTX 5080 made, idle at each frame's end, job m3-max-79136),
+/// 31 (RX 7900 XTX, m3-max-79135) and 28 (Iris Xe, m3-max-79134), outside the moments a play's
+/// work drained; 48 is the most and a third.
 pub(crate) const WARM: usize = 48;
 
 /// A command pool and the command buffers allocated from it so far, the first `used` of them
@@ -170,23 +172,36 @@ pub(crate) fn end(
     unsafe { device.end_command_buffer(buffer) }.map_err(Error::vulkan("vkEndCommandBuffer"))
 }
 
-/// The device's idle recorders.
+/// The device's idle recorders: those whose pools kept their memory at the reset that idled them,
+/// at most [`WARM`], taken first, and the rest, whose pools released it, at most [`IDLE_MAX`] in
+/// all.
 pub(crate) struct Recorders {
     family: u32,
-    idle: Mutex<Vec<Recorder>>,
+    idle: Mutex<Idle>,
+}
+
+/// The idle recorders, by whether their pools kept their memory.
+#[derive(Default)]
+struct Idle {
+    warm: Vec<Recorder>,
+    cold: Vec<Recorder>,
 }
 
 impl Recorders {
     pub(crate) fn new(family: u32) -> Recorders {
         Recorders {
             family,
-            idle: Mutex::new(Vec::new()),
+            idle: Mutex::new(Idle::default()),
         }
     }
 
-    /// An idle recorder, or a new one.
+    /// An idle recorder, one whose pool kept its memory first, or a new one.
     pub(crate) fn take(&self, device: &ash::Device) -> Result<Recorder, Error> {
-        if let Some(recorder) = lock(&self.idle).pop() {
+        let popped = {
+            let mut idle = lock(&self.idle);
+            idle.warm.pop().or_else(|| idle.cold.pop())
+        };
+        if let Some(recorder) = popped {
             return Ok(recorder);
         }
         let info = vk::CommandPoolCreateInfo::default()
@@ -206,25 +221,40 @@ impl Recorders {
     /// Takes back a recorder whose work has completed, or that never submitted: its pool is reset
     /// for the next one, or, past [`IDLE_MAX`], given to the reaper to destroy.
     ///
-    /// The reset keeps the pool's memory for its next command buffer. Releasing it at every reset
-    /// made the UHD Graphics 630's Windows driver take about 170 us more per command buffer (a
-    /// burst of 2,000 command buffers 19.6 ms against 360 ms, job m3-max-46545).
+    /// While fewer than [`WARM`] idle recorders kept their memory, the reset keeps the pool's
+    /// memory for its next command buffer, and the recorder its hazard table: releasing the
+    /// memory at every reset made the UHD Graphics 630's Windows driver take about 170 us more per
+    /// command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms, job
+    /// m3-max-46545). Past them, which only a burst reaches, the reset releases the pool's memory
+    /// to the driver (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`) and the recorder drops its
+    /// hazard table, so the burst's recorders hold neither while idle. The reset runs outside the
+    /// lock, after a read of the count that another thread's give-back can pass meanwhile: a
+    /// recorder whose reset kept its memory then goes among the released ones, and holds it until
+    /// its next use.
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
+        let warm = lock(&self.idle).warm.len() < WARM;
+        let flags = match warm {
+            true => vk::CommandPoolResetFlags::empty(),
+            false => vk::CommandPoolResetFlags::RELEASE_RESOURCES,
+        };
         // SAFETY: no command buffer of the pool is pending. A failed reset (a lost device) leaves
         // the pool to be destroyed.
-        let reset = unsafe {
-            core.device
-                .reset_command_pool(recorder.pool, vk::CommandPoolResetFlags::empty())
-        };
+        let reset = unsafe { core.device.reset_command_pool(recorder.pool, flags) };
+        recorder.used = 0;
+        match warm {
+            true => recorder.hazards.clear(),
+            false => recorder.hazards = Hazards::default(),
+        }
         let mut idle = lock(&self.idle);
-        if reset.is_ok() && idle.len() < IDLE_MAX {
-            recorder.used = 0;
-            recorder.hazards.clear();
-            idle.push(recorder);
-        } else {
+        if reset.is_err() || idle.warm.len() + idle.cold.len() >= IDLE_MAX {
             drop(idle);
             core.reaper
                 .give(Job::Free(Free::CommandPool(recorder.pool)));
+            return;
+        }
+        match warm && idle.warm.len() < WARM {
+            true => idle.warm.push(recorder),
+            false => idle.cold.push(recorder),
         }
     }
 
@@ -234,8 +264,11 @@ impl Recorders {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn idle(&self) -> [(usize, usize); 2] {
         let idle = lock(&self.idle);
-        let tables = idle.iter().filter(|r| r.hazards.holds_table()).count();
-        [(idle.len(), tables), (0, 0)]
+        let tables = |recorders: &[Recorder]| {
+            let tables = recorders.iter().filter(|r| r.hazards.holds_table()).count();
+            (recorders.len(), tables)
+        };
+        [tables(&idle.warm), tables(&idle.cold)]
     }
 
     /// At teardown: destroys every idle recorder.
@@ -244,7 +277,7 @@ impl Recorders {
             .idle
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for recorder in idle.drain(..) {
+        for recorder in idle.warm.drain(..).chain(idle.cold.drain(..)) {
             // SAFETY: the device is idle; destroying the pool frees its command buffers.
             unsafe { device.destroy_command_pool(recorder.pool, None) };
         }

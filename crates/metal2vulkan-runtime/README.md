@@ -349,6 +349,13 @@ in its memory.
   the device's parameter writes fall back, down to what the writes since need and a block's
   chunks ahead of them: an idle device keeps the first block and the one ahead of it, and a ring
   in steady use frees no block it would make again.
+- A Metal command buffer, and an upload, records with a recorder: a command pool and its command
+  buffers, with the hazard table of what the command buffer's work touched. A recorder whose work
+  completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
+  past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
+  one keeps its pool's memory and its table for its next use; past them, which only a burst
+  reaches, the reset releases both, so a burst's recorders hold neither while idle. A take takes
+  one that kept its memory first.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
