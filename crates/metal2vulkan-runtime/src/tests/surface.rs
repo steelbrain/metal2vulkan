@@ -994,7 +994,8 @@ mod on_device {
     /// one, `external_writes_done`, rt reads it through the planes by a blit) and 8 encode
     /// pictures (rt writes one into the planes by a blit, the other device reads it through the
     /// handle), each read exact. Printed for each kind: each picture's barriers, runtime command
-    /// buffers, submissions, acquires and releases (`Metrics`), counted around rt's calls alone.
+    /// buffers, submissions, acquires and releases (`Metrics`), counted around rt's calls alone;
+    /// and the same counts of the surface's make and its ready wait, which submits its making.
     #[test]
     fn every_device_counts_a_picture_loop_s_hand_overs() {
         each_device("surface_loop", |name, instance, device| {
@@ -1046,11 +1047,13 @@ mod on_device {
                     start_multiple: row.start_multiple,
                     planes: &specs,
                 };
+                let before = counted(&counters.metrics());
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
                 let form = export.form;
                 (surface.wait_until_ready())
                     .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                let making = since(before);
                 let layout = export.planes.clone();
                 let total = export.export.size;
                 let other = Device::new(&physical, Default::default())
@@ -1138,9 +1141,9 @@ mod on_device {
                     }
                 }
                 println!(
-                    "surface-loop: {label}: form {form:?}; per picture [barriers, runtime command \
-                     buffers, submissions, acquires, releases]: decode {decode:?}; encode \
-                     {encode:?}"
+                    "surface-loop: {label}: form {form:?}; [barriers, runtime command buffers, \
+                     submissions, acquires, releases]: making {making:?}; per picture: decode \
+                     {decode:?}; encode {encode:?}"
                 );
                 drop(other);
                 drop(surface);
