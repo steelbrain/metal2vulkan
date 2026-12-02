@@ -6194,6 +6194,15 @@ pub(crate) trait TextureObject {
         Some((&named.buffer, copy))
     }
 
+    /// For the device tests: the attachment views it keeps, each its level and first layer in the
+    /// image and its layer count, in no order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn attachment_views(&self) -> Vec<(u32, u32, u32)> {
+        (lock(&self.object().attachments).iter())
+            .map(|a| (a.level, a.layer, a.layers))
+            .collect()
+    }
+
     /// For the device tests: the bytes its image's memory requirements name.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn image_size(&self) -> u64 {

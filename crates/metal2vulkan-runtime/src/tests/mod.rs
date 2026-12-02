@@ -5,6 +5,7 @@ mod alpha_test;
 mod argument_sampling;
 mod argument_tier;
 mod arrays;
+mod attachment_views;
 mod barycentrics;
 mod bicubic;
 mod bicubic_draw;
