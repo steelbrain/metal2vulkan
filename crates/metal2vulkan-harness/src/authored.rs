@@ -309,7 +309,9 @@ pub enum OwnRow {
     /// samples and resolves it into a texture over a Shared buffer (a resolve image, where the
     /// device's linear image of the texture takes no attachment usage); a texture over a buffer in
     /// an exported block, which the device holds in an image of its own, read by a blit; and an
-    /// indirect command buffer. Its gauges are read as
+    /// indirect command buffer, executed whole in a pass of its own with a state made for
+    /// indirect command buffers, its commands as the commit resets them (each drawing nothing).
+    /// Its gauges, with the bytes of the preprocess regions the executions hold, are read as
     /// [`ChurnAllDay`](Self::ChurnAllDay)'s are.
     ChurnRest,
 }
@@ -413,6 +415,13 @@ pub fn library_air() -> Result<Vec<u8>> {
 /// `llvm-as`.
 pub fn render_library_air() -> Result<Vec<u8>> {
     assemble("examples/runtime_examples.ll")
+}
+
+/// The indirect command buffers' library's AIR bitcode: the owned fixture
+/// `engine/icb_merged_indexed.ll`, whose `icb_indexed_vertex` and `icb_indexed_fragment` draw
+/// the commands a kernel encodes, assembled by `llvm-as`.
+pub fn icb_library_air() -> Result<Vec<u8>> {
+    assemble("engine/icb_merged_indexed.ll")
 }
 
 /// The public fixture at `file`, LLVM text, assembled by `llvm-as`.

@@ -167,7 +167,8 @@
 //! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
 //! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
 //! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
-//! occlusion pools and indirect command buffers.
+//! occlusion pools and indirect command buffers; and the bytes of the preprocess regions
+//! executions of indirect command buffers hold, 0 once their command buffers completed.
 
 use std::ptr::NonNull;
 

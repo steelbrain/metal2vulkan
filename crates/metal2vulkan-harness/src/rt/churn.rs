@@ -20,7 +20,7 @@
 //! [`OwnRow::ChurnRest`]: crate::authored::OwnRow::ChurnRest
 
 use super::{error, named};
-use crate::authored::{library_air, render_library_air};
+use crate::authored::{icb_library_air, library_air, render_library_air};
 use crate::plan::{self, Constant};
 use crate::run::OwnReport;
 use crate::Result;
@@ -73,8 +73,10 @@ pub(super) fn recorded(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
     recorded
 }
 
-/// The kinds the churn rows make that the harness's gauges leave out.
-fn kinds(g: rt::Gauges) -> [(&'static str, u64); 11] {
+/// The kinds the churn rows make that the harness's gauges leave out, and the bytes of the
+/// preprocess regions executions of indirect command buffers hold, given back as each command
+/// buffer completes.
+fn kinds(g: rt::Gauges) -> [(&'static str, u64); 12] {
     [
         ("imports", g.imports),
         ("exports", g.exports),
@@ -87,7 +89,17 @@ fn kinds(g: rt::Gauges) -> [(&'static str, u64); 11] {
         ("textures_copied_over", g.textures_copied_over),
         ("occlusion_pools", g.occlusion_pools),
         ("indirect_command_buffers", g.indirect_command_buffers),
+        ("preprocess_used_bytes", g.preprocess_used_bytes),
     ]
+}
+
+/// [`recorded`] and the bytes of the idle preprocess regions kept for the next executions, which
+/// the first iteration's line shows: they fall to zero once idle for the runtime's idle age, at a
+/// time a settled read does not fix, so they are no record.
+fn shown(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
+    let mut shown = recorded(gauges);
+    shown.push(("preprocess_idle_bytes", gauges.preprocess_idle_bytes));
+    shown
 }
 
 /// The kinds of [`OwnRow::ChurnAllDay`](crate::authored::OwnRow::ChurnAllDay)'s group.
@@ -103,12 +115,13 @@ const ALL_DAY: [&str; 8] = [
 ];
 
 /// The kinds of [`OwnRow::ChurnRest`](crate::authored::OwnRow::ChurnRest)'s group.
-const REST: [&str; 5] = [
+const REST: [&str; 6] = [
     "stage_entries",
     "resolve_images",
     "textures_copied_over",
     "occlusion_pools",
     "indirect_command_buffers",
+    "preprocess_idle_bytes",
 ];
 
 /// [`OwnRow::ChurnAllDay`](crate::authored::OwnRow::ChurnAllDay).
@@ -128,7 +141,7 @@ pub(super) fn rest(device: &rt::Device) -> Result<OwnReport> {
     let mut row = Rest::new(device)?;
     let made = "a compute state of one of 40 contents, a draw under a Counting visibility mode \
                 into 4 samples resolved into a texture over a Shared buffer, a texture over an \
-                exported block read by a blit, and an indirect command buffer";
+                exported block read by a blit, and an indirect command buffer executed whole";
     let report = churn(device, made, &REST, |at| row.iteration(at))?;
     Ok(left_out(report, row.out))
 }
@@ -715,7 +728,7 @@ impl<'a> AllDay<'a> {
         }
         completed(&command_buffer)?;
         drop(command_buffer);
-        let before = recorded(device.counters().gauges());
+        let before = shown(device.counters().gauges());
         // Each surface goes before the plane kept past it and the views of its planes.
         for (surface, export, buffer, views, kept) in videos {
             drop((buffer, surface, export));
@@ -808,7 +821,11 @@ struct Rest<'a> {
     /// The pitch of the texture over a Shared buffer ([`linear_pitch`]).
     pitch: u64,
     export: Option<rt::ExportHandle>,
-    indirect: bool,
+    /// The state the indirect command buffers' executions draw with, where the device makes
+    /// them: `icb_indexed_vertex` and `icb_indexed_fragment` of the owned fixture
+    /// `engine/icb_merged_indexed.ll` into an `RGBA32Uint` target, made for indirect command
+    /// buffers.
+    indirect: Option<rt::RenderPipelineState>,
     out: Vec<String>,
 }
 
@@ -832,7 +849,10 @@ impl<'a> Rest<'a> {
             )
         };
         let what = "indirect command buffers";
-        let indirect = or_out(indirect(device), extension, &mut out, what)?.is_some();
+        let indirect = match or_out(indirect(device), extension, &mut out, what)? {
+            Some(_) => Some(indirect_state(device)?),
+            None => None,
+        };
         Ok(Rest {
             device,
             authored: rt::Library::from_air(&library_air()?)?,
@@ -904,9 +924,15 @@ impl<'a> Rest<'a> {
             }
             None => None,
         };
-        let commands = match self.indirect {
-            true => Some(indirect(device).map_err(error)?),
-            false => None,
+        // An indirect command buffer, its commands as the next commit resets them (each drawing
+        // nothing), executed whole into a target of its own.
+        let commands = match &self.indirect {
+            Some(state) => {
+                let commands = indirect(device).map_err(error)?;
+                let target = device.new_texture_for_views(&indirect_target());
+                Some((commands, target.map_err(error)?, state))
+            }
+            None => None,
         };
         let command_buffer = self.queue.command_buffer().map_err(error)?;
         let mut pass = rt::RenderPassDescriptor::default();
@@ -923,6 +949,14 @@ impl<'a> Rest<'a> {
         (encoder.set_visibility_result_mode(counting, 0)).map_err(error)?;
         (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, 0)).map_err(error)?;
         encoder.end_encoding();
+        if let Some((commands, target, state)) = &commands {
+            let mut pass = rt::RenderPassDescriptor::default();
+            attach(&mut pass, 0, target);
+            let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(error)?;
+            (encoder.set_render_pipeline_state(state)).map_err(error)?;
+            (encoder.execute_commands_in_buffer(commands, 0..COMMANDS)).map_err(error)?;
+            encoder.end_encoding();
+        }
         if let Some((texture, ..)) = &copied {
             let mut blit = command_buffer.blit_command_encoder().map_err(error)?;
             let row = u64::from(SIDE * 4);
@@ -943,18 +977,55 @@ impl<'a> Rest<'a> {
         }
         completed(&command_buffer)?;
         drop(command_buffer);
-        let before = recorded(device.counters().gauges());
+        let before = shown(device.counters().gauges());
         drop((commands, copied, over, under, under_block, samples, kernel));
         Ok(before)
     }
 }
 
 /// An indirect command buffer of [`COMMANDS`] indexed draws that inherit the pipeline state and
-/// bind two vertex buffers each.
+/// bind three vertex buffers and one fragment buffer each, as [`indirect_state`]'s functions read.
 fn indirect(device: &rt::Device) -> std::result::Result<rt::IndirectCommandBuffer, rt::Error> {
     let mut d = rt::IndirectCommandBufferDescriptor::new();
     d.command_types = rt::IndirectCommandType::DRAW_INDEXED;
     d.inherit_pipeline_state = true;
-    d.max_vertex_buffer_bind_count = 2;
+    d.max_vertex_buffer_bind_count = 3;
+    d.max_fragment_buffer_bind_count = 1;
     device.new_indirect_command_buffer(&d, COMMANDS)
+}
+
+/// `icb_indexed_vertex` and `icb_indexed_fragment` of the owned fixture
+/// `engine/icb_merged_indexed.ll` into one `RGBA32Uint` attachment, made for indirect command
+/// buffers, its main pipelines finished.
+fn indirect_state(device: &rt::Device) -> Result<rt::RenderPipelineState> {
+    let library = rt::Library::from_air(&icb_library_air()?)?;
+    let function = |name| -> Result<rt::StageSource> {
+        Ok(rt::StageSource::Function(rt::FunctionDescriptor::new(
+            library.function(name)?,
+        )))
+    };
+    let mut d = rt::RenderPipelineDescriptor::new(function("icb_indexed_vertex")?);
+    d.fragment = Some(function("icb_indexed_fragment")?);
+    d.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(
+        rt::PixelFormat::RGBA32Uint,
+    ));
+    d.support_indirect_command_buffers = true;
+    let state = (device.new_render_pipeline_state(&d, |samplers| Ok(vec![0; samplers.len()])))
+        .map_err(error)?;
+    state.finish_pipeline().map_err(error)?;
+    Ok(state)
+}
+
+/// The target of an indirect command buffer's execution: `SIDE` by `SIDE` `RGBA32Uint`, a render
+/// target, Private.
+fn indirect_target() -> rt::TextureDescriptor {
+    let mut d = rt::TextureDescriptor::new(
+        rt::TextureType::Type2D,
+        rt::PixelFormat::RGBA32Uint,
+        SIDE,
+        SIDE,
+    );
+    d.usage = rt::TextureUsage::RENDER_TARGET;
+    d.storage_mode = rt::StorageMode::Private;
+    d
 }
