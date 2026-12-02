@@ -2105,6 +2105,20 @@ made, with no lock, and never rewritten for layouts.
   features: its view is of a buffer of both usages, and without `VK_KHR_maintenance5`, which the
   floor does not require, the view takes its buffer's usage. A format that lacks one is
   `Gap::TextureFormat` (`BGRA8Unorm` on KosmicKrisp, whose storage texel buffers lack it).
+- Metal makes a texture buffer of formats the runtime refuses. Plain Metal on an Apple M3 Max under
+  macOS 27.0.1 (jobs m3-max-79872 and m3-max-79879), asked for each of the 300 formats the runtime
+  names, over a buffer and from the device, for reading, writing and both, made one of 99, ended the
+  process for 125 (the compressed formats, the depth and stencil ones, and 36 that device does not
+  take) and answered nil for 71 (the two-plane ones among them). Of the public formats it makes, the
+  runtime refuses as `Gap::TextureFormat` `A8Unorm`, which it holds in `R8_UNORM` through a
+  component mapping, and `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` and `BGRA10_XR_sRGB`, which it
+  converts, on every device; `R8Unorm_sRGB`, `RG8Unorm_sRGB`, `RGBA8Unorm_sRGB`, `BGRA8Unorm_sRGB`,
+  `RGB9E5Float`, `A1BGR5Unorm` and `ABGR4Unorm` wherever their buffer features lack a texel buffer,
+  which is on every RADV, ANV, NVIDIA and lavapipe profile committed; `B5G6R5Unorm` and
+  `BGR5A1Unorm` on those but ANV; and `BGR10A2Unorm` on the NVIDIA and lavapipe ones. These sets are
+  read from the runtime's rule and the committed device profiles, not from a run on a card. Its
+  refusal of a compressed or a depth or stencil texture buffer matches Metal, which ends the process
+  for one.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
