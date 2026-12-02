@@ -5,7 +5,9 @@
 //! a device, a kernel past the bound is refused until its helper fills its entry, then made from
 //! that entry alone, leaving the device's own pipeline cache as it was and its content holding no
 //! shader module, and a breach refuses it with no helper asked again, a memory breach on a device
-//! given its ceiling or a lower one, and a helper that ended before its reply once kept.
+//! given its ceiling or a lower one, and a helper that ended before its reply once kept; a helper
+//! killed mid-reply ends its fill at once, and the memory or time breach kept for the kill refuses
+//! every make at once, on threads at once.
 
 use crate::stage::{keep_entry, read_entry, read_frame, write_frame, Entry, Framing, StageBounds};
 use crate::StageBreach;
@@ -584,6 +586,103 @@ mod on_device {
             refused_as_ended(name, &device);
             assert_eq!(device.counters().metrics().stage_fills, 0, "{name}");
             println!("{name}: a helper's own end before its reply kept, the make refused twice");
+        }
+    }
+
+    /// A helper killed mid-make, as the consumer's memory cap or its time limit kills one while
+    /// it writes its reply, ends the fill at once: the reply cut short is
+    /// [`crate::StageFill::Ended`]. The breach the consumer keeps for that kill,
+    /// [`StageBreach::Memory`] or [`StageBreach::Time`], then answers every make of the pipeline
+    /// with its typed refusal ([`Gap::StageSize`]) as the call returns: four makes on threads of
+    /// their own at once, and a later device's on the same directory, with no helper asked again
+    /// and no fill counted. Every call is given the tests' patience on a thread of its own, so
+    /// one that waits for good fails the test rather than hanging it.
+    #[test]
+    fn a_helper_killed_mid_make_leaves_every_make_its_refusal_at_once() {
+        use crate::tests::command::on_device::PATIENCE;
+        use std::io::{Read, Write};
+        use std::sync::{mpsc, Arc};
+        let Some(descriptor) = tiled() else {
+            return;
+        };
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let descriptor = Arc::new(descriptor);
+        // The make on a thread of its own, its answer given the tests' patience.
+        let bounded = |what: &str, device: &Device| {
+            let (answer, answered) = mpsc::channel();
+            let (device, descriptor) = (device.clone(), Arc::clone(&descriptor));
+            std::thread::spawn(move || {
+                let made = (device
+                    .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
+                .err();
+                let _ = answer.send(made);
+            });
+            answered
+                .recv_timeout(PATIENCE)
+                .unwrap_or_else(|_| panic!("{what}: no answer within the tests' patience"))
+        };
+        for (name, physical) in &devices {
+            for breach in [StageBreach::Memory, StageBreach::Time] {
+                let scratch = Scratch::new("stage-killed");
+                let device = on(name, physical, Some(&scratch.0), 0);
+                if !crate::tests::keeps_a_blob(name, &device) {
+                    break;
+                }
+                let request = match bounded(name, &device) {
+                    Some(Error::StageUnfilled(request)) => request,
+                    other => panic!("{name}: {other:?}"),
+                };
+                // The helper reads the request whole and is killed partway through its reply.
+                let (mut helper_in, to_helper) = std::io::pipe().expect("a pipe");
+                let (from_helper, mut helper_out) = std::io::pipe().expect("a pipe");
+                std::thread::spawn(move || {
+                    let mut request = Vec::new();
+                    helper_in.read_to_end(&mut request).expect("the request");
+                    let mut reply = Vec::new();
+                    crate::stage::write_frame(&mut reply, &[0x5a; 4096]).expect("a frame");
+                    let _ = helper_out.write_all(&reply[..reply.len() / 2]);
+                });
+                let (filled, fill) = mpsc::channel();
+                let (filler, asked) = (device.clone(), request.clone());
+                std::thread::spawn(move || {
+                    let _ = filled.send(filler.fill_stage(&asked, to_helper, from_helper));
+                });
+                let filled = fill.recv_timeout(PATIENCE);
+                let filled = filled.unwrap_or_else(|_| panic!("{name}: the fill never ended"));
+                assert_eq!(filled.err(), Some(crate::StageFill::Ended), "{name}");
+                device.record_stage_breach(&request, breach);
+                let refused = |what: &str, device: &Device| {
+                    let refused = bounded(what, device);
+                    assert!(
+                        matches!(
+                            refused,
+                            Some(Error::Unsupported(Gap::StageSize {
+                                cause: StageGap::Breach(kept),
+                                ..
+                            })) if kept == breach
+                        ),
+                        "{what}: {refused:?}"
+                    );
+                };
+                // Each of the four is bounded on a thread of its own, so the scope's join ends.
+                std::thread::scope(|scope| {
+                    for at in 0..4 {
+                        let (refused, device) = (&refused, &device);
+                        scope.spawn(move || refused(&format!("{name}: make {at}"), device));
+                    }
+                });
+                drop(device);
+                let device = on(name, physical, Some(&scratch.0), 0);
+                refused(&format!("{name}: a later device, {breach:?}"), &device);
+                assert_eq!(device.counters().metrics().stage_fills, 0, "{name}");
+                println!(
+                    "{name}: a helper killed mid-reply ended the fill at once; its {breach:?} \
+                     breach refused four makes at once and a later device's"
+                );
+            }
         }
     }
 

@@ -1058,7 +1058,10 @@ impl crate::Device {
     /// [`Error::StageUnfilled`], whose request the consumer's helper fills before it makes the
     /// state again ([`Device::fill_stage`](crate::Device::fill_stage)), or [`Gap::StageSize`], for
     /// the main pipeline of a kernel past the stage bound; [`Error::Vulkan`] where a shader module
-    /// cannot be made.
+    /// cannot be made. Every error is the call's answer as it returns on the calling thread: no
+    /// refusal waits for the consumer's helper, which the consumer runs between this call and the
+    /// next. Metal's `completionHandler:` forms are not built: a consumer makes them over this
+    /// call, and hands its handler this call's one answer.
     pub fn new_compute_pipeline_state(
         &self,
         descriptor: &ComputePipelineDescriptor,
