@@ -3029,8 +3029,10 @@ attributes #1 = { convergent nounwind willreturn }
     /// fresh cache, and the next write replaces the blob with the fresh cache's data alone. The
     /// replacement counts once in `Metrics::pipeline_caches_replaced`. Then a creation grows the
     /// cache while another holds creation open, so no look comes before the teardown, and with
-    /// the bound lowered past the cache the teardown's write is skipped, counted once in
-    /// `Metrics::pipeline_cache_writes_skipped`, and the blob keeps the fresh cache's data.
+    /// the bound lowered past the cache the teardown's writes are skipped, each counted in
+    /// `Metrics::pipeline_cache_writes_skipped`: the reaper's last write, which waits for the
+    /// creation held open (ended on the test's thread once the reaper is stopping, the device
+    /// dropped on another), and the drop's. The blob keeps the fresh cache's data.
     #[test]
     fn every_device_replaces_its_pipeline_cache_past_its_bound() {
         let (Some(first), Some(second), Some(third), Some(fourth)) = (
@@ -3111,16 +3113,25 @@ attributes #1 = { convergent nounwind willreturn }
             );
             caches.set_bound(1);
             drop((a, b, c, d));
-            drop(device);
-            drop(open);
+            // The teardown's last write waits for the creation held open, so the device's last
+            // handle goes on another thread, and the creation ends here once the reaper stops.
+            std::thread::scope(|scope| {
+                let teardown = scope.spawn(move || drop(device));
+                within("the reaper's stop", || core.reaper.stopping());
+                drop(open);
+                teardown.join().expect("the teardown");
+            });
             assert_eq!(
                 counters.metrics().pipeline_cache_writes_skipped,
-                0,
-                "{name}"
+                1,
+                "{name}: the reaper's last write skipped past the bound"
             );
             drop(core);
             let skipped = counters.metrics().pipeline_cache_writes_skipped;
-            assert_eq!(skipped, 1, "{name}: the teardown's write skipped");
+            assert_eq!(
+                skipped, 2,
+                "{name}: the drop's write skipped past the bound too"
+            );
             let kept = std::fs::metadata(&blob).map_or(0, |meta| meta.len());
             assert_eq!(kept, 24 + now, "{name}: the blob keeps the fresh cache");
             within("the teardown", || counters.gauges() == Gauges::default());

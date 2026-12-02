@@ -1195,7 +1195,10 @@ impl Pending {
 }
 
 /// A creation through the device's `VkPipelineCache`, from [`creation`] until it is dropped,
-/// holding [`Caches::creations`] shared: let go last, after the cache.
+/// holding [`Caches::creations`] shared: let go last, after the cache. It borrows the core and
+/// lives on its creating thread for that one create alone (`pipeline::made_through_cache`), so it
+/// never outlives that thread's create, and the teardown's last write, which waits for it, waits
+/// for no thread that drops the device's last handle.
 pub(crate) struct Creation<'a> {
     core: &'a Core,
     cache: Option<Arc<PipelineCache>>,
