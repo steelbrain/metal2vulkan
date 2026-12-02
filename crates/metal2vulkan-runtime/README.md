@@ -353,9 +353,13 @@ in its memory.
   buffers, with the hazard table of what the command buffer's work touched. A recorder whose work
   completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
   past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
-  one keeps its pool's memory and its table for its next use; past them, which only a burst
-  reaches, the reset releases both, so a burst's recorders hold neither while idle. A take takes
-  one that kept its memory first.
+  one keeps its pool's memory and its table for its next use; past them the reset releases both,
+  so those recorders hold neither while idle (what memory the driver gets back is not measured).
+  A take takes one that kept its memory first. The 48 is the most recorders measured idle at once
+  in a steady play, 36, plus a third: 36 on an RTX 5080, 31 on a Radeon RX 7900 XTX and 28 on an
+  Iris Xe (jobs m3-max-79136, m3-max-79135, m3-max-79134), so in those plays no recorder of steady
+  use took the releasing reset. Its CPU cost per frame is not resolved: on the Iris Xe the
+  instructions per frame moved less than the plays' own spread of 22% (job m3-max-79308).
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and
