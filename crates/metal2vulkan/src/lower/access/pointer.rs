@@ -43,8 +43,11 @@
 //! ([`PointerValue::ToInt`], [`PointerValue::StorePointer`]). Without root entries an escaping
 //! slot root stays static (`memory::plan`), so `ptrtoint` of a static fat pointer (or of the null
 //! constant) is its Metal address as above, truncated to the integer's width (a `bool` its low
-//! bit), and a stored one is that address as an 8-byte leaf through a static-root destination
-//! (stored pointers are guest addresses). On Profile A's resident table such a pointer is wide.
+//! bit), and a stored one is that address as an 8-byte leaf (stored pointers are guest addresses)
+//! through its destination, as `dynamic` stores a wide pointer's: a static-root pointer, a wide
+//! pointer (a pointer loaded from memory or made from an integer, at the address it holds), or a
+//! pointer cell in an arena (an open cell, whose bytes are read at an offset only the run knows).
+//! On Profile A's resident table such a pointer is wide.
 //!
 //! **Handles of the other families.** A command buffer, pipeline state, acceleration structure, or
 //! function table loaded from an argument buffer, or any access-family instruction on one, is
@@ -73,9 +76,10 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::{BinOp, ConstBits, Constant, ConvOp, Type as SType};
 
+use super::dynamic::Source;
 use super::emit::fat_part;
 use super::local::{self, Home, LocalPtr};
-use super::{blob, buffer_roots, dynamic, operand, psb, refuse, statics, Access, AccessPlan};
+use super::{blob, buffer_roots, dynamic, operand, psb, refuse, statics, AccessPlan};
 
 /// Bytes a `u32` offset tells apart.
 const SPAN: i128 = 1 << 32;
@@ -135,9 +139,10 @@ pub enum PointerValue {
     /// `ptrtoint` of a static fat pointer or the null constant to `i<bits>` (Profile F).
     ToInt { of: Addr, bits: u8, words: bool },
     /// A static fat pointer or the null constant stored as its 8-byte Metal address through a
-    /// static-root destination (Profile F).
+    /// static-root pointer, a wide pointer, or an arena's pointer cell (Profile F and the identity
+    /// domains).
     StorePointer {
-        to: Box<Access>,
+        to: Box<Source>,
         value: Addr,
         words: bool,
     },
@@ -166,10 +171,7 @@ impl PointerValue {
     pub(super) fn volatile(self) -> Result<PointerValue, Error> {
         match self {
             PointerValue::StorePointer { to, value, words } => Ok(PointerValue::StorePointer {
-                to: Box::new(Access {
-                    volatile: true,
-                    ..*to
-                }),
+                to: Box::new((*to).volatile()),
                 value,
                 words,
             }),
@@ -178,7 +180,9 @@ impl PointerValue {
     }
 
     /// The census name (`access.pointer.<op>`) in the finished plan `slots`: a pointer store
-    /// qualified by the reach of its destination ([`BufferReach`](super::BufferReach)).
+    /// through a static-root pointer qualified by the reach of its destination
+    /// ([`BufferReach`](super::BufferReach)); through a wide pointer or an arena cell it is named
+    /// apart.
     pub fn name(&self, slots: &AccessPlan) -> Cow<'static, str> {
         match self {
             PointerValue::CompareOffsets { .. } => "access.pointer.compare_offsets".into(),
@@ -189,9 +193,11 @@ impl PointerValue {
                 "access.pointer.compare_addresses.words".into()
             }
             PointerValue::ToInt { .. } => "access.pointer.ptrtoint".into(),
-            PointerValue::StorePointer { to, .. } => {
-                to.reach(slots).qualify("access.pointer.store_pointer")
-            }
+            PointerValue::StorePointer { to, .. } => match &**to {
+                Source::Static(a) => a.reach(slots).qualify("access.pointer.store_pointer"),
+                Source::Wide(_) => "access.pointer.store_pointer.wide".into(),
+                Source::Arena(_) => "access.pointer.store_pointer.arena".into(),
+            },
         }
     }
 
@@ -473,8 +479,9 @@ fn address_leaf(cx: &SelectCx<'_>, ty: TypeId, align: Option<Align>) -> Result<L
 }
 
 /// A store of pointer `val` (taking the static form) through `ptr`: a leaf store of its
-/// address through a static-root destination. A destination in the blob, an arena, or behind a
-/// wide pointer is refused (on Profile A's resident table a wide one makes `val` wide too).
+/// address through a static-root destination, at the address a wide one holds, or into an arena's
+/// pointer cell (`dynamic::store_destination`). A destination in the blob, a typed object or a
+/// constant global is refused (on Profile A's resident table a wide one makes `val` wide too).
 fn store_pointer(
     cx: &mut SelectCx<'_>,
     val: Value,
@@ -487,11 +494,18 @@ fn store_pointer(
         .value_ty(val)
         .ok_or_else(|| cx.invariant("a stored pointer without a type"))?;
     let leaf = address_leaf(cx, ty, align)?;
-    let (targets, null, in_blob) = buffer_roots(cx, ptr, m)?;
-    if in_blob {
-        return Err(refuse());
-    }
-    let to = super::access_with_leaf(cx, ptr, None, leaf, targets, null, false)?;
+    let to = match cx.memory.repr(ptr) {
+        Some(Repr::BufPtr { wide: false, .. }) => {
+            let (targets, null, in_blob) = buffer_roots(cx, ptr, m)?;
+            if in_blob {
+                return Err(refuse());
+            }
+            Source::Static(super::access_with_leaf(
+                cx, ptr, None, leaf, targets, null, false,
+            )?)
+        }
+        _ => dynamic::store_destination(cx, ptr, leaf)?,
+    };
     let words = !cx.profile.fields().leaf.int64;
     Ok(PointerValue::StorePointer {
         to: Box::new(to),
@@ -1050,9 +1064,14 @@ pub fn emit(
         PointerValue::StorePointer { to, value, words } => {
             let a = emit_address(cx, fb, value, *words)?;
             let v = address_value(fb, a)?;
-            let p = cx.operand(fb, to.ptr)?;
-            let m = fat_part(fb, p, 1)?;
-            super::emit::access_at(cx, fb, to, p, m, Some(v))?;
+            match &**to {
+                Source::Static(to) => {
+                    let p = cx.operand(fb, to.ptr)?;
+                    let m = fat_part(fb, p, 1)?;
+                    super::emit::access_at(cx, fb, to, p, m, Some(v))?;
+                }
+                to => dynamic::emit_store_word(cx, fb, to, v)?,
+            }
             return Ok(());
         }
     };

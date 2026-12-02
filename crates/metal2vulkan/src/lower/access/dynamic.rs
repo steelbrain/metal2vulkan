@@ -185,7 +185,7 @@ impl Source {
     }
 
     /// The same access, volatile.
-    fn volatile(self) -> Source {
+    pub(super) fn volatile(self) -> Source {
         match self {
             Source::Static(a) => Source::Static(Access {
                 volatile: true,
@@ -780,14 +780,7 @@ pub fn select(
                 Some(Repr::BufPtr { wide: false, .. }) => {
                     Source::Static(static_access(cx, *ptr, leaf, true, m)?)
                 }
-                Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
-                    ptr: plan_deref(cx, *ptr)?,
-                    value: None,
-                    leaf,
-                    coherence: None,
-                    volatile: false,
-                }),
-                _ => Source::Arena(cell(cx, *ptr, leaf, true)?),
+                _ => store_destination(cx, *ptr, leaf)?,
             };
             DynStrategy::StorePointer { to, value }
         }
@@ -976,6 +969,29 @@ fn stored(cx: &mut SelectCx<'_>, v: Value) -> Result<Side, Error> {
         return Ok(Side::Null);
     }
     plan_entry(cx, v).map(Side::Ptr)
+}
+
+/// Where a stored pointer's 8-byte `leaf` is written through `ptr` when `ptr` is no static-root
+/// buffer pointer: the address a wide pointer holds, or a pointer cell in an arena. Any other
+/// destination (a typed object, a constant global) is refused.
+pub(super) fn store_destination(
+    cx: &mut SelectCx<'_>,
+    ptr: Value,
+    leaf: Leaf,
+) -> Result<Source, Error> {
+    Ok(match cx.memory.repr(ptr) {
+        Some(Repr::BufPtr { wide: false, .. }) => {
+            return Err(cx.invariant("a static-root destination of a stored pointer"))
+        }
+        Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
+            ptr: plan_deref(cx, ptr)?,
+            value: None,
+            leaf,
+            coherence: None,
+            volatile: false,
+        }),
+        _ => Source::Arena(cell(cx, ptr, leaf, true)?),
+    })
 }
 
 /// The 8-byte access of pointer cell `ptr` (a pointer into an arena), a store of one where `write`:
@@ -1525,20 +1541,7 @@ pub fn emit(
         }
         DynStrategy::StorePointer { to, value } => {
             let guest = metal_address(cx, fb, *value)?;
-            match to {
-                Source::Static(a) => {
-                    let p = cx.operand(fb, a.ptr)?;
-                    let m = fb.composite_extract(p, &[1])?;
-                    super::emit::access_at(cx, fb, a, p, m, Some(guest))?;
-                }
-                Source::Wide(a) => {
-                    wide_access(cx, fb, a, Some(guest))?;
-                }
-                Source::Arena(a) => {
-                    local::emit_access(cx, fb, a, Some(guest))?;
-                }
-            }
-            return Ok(());
+            return emit_store_word(cx, fb, to, guest);
         }
         DynStrategy::ToInt { of, bits } => {
             let a = metal_address(cx, fb, *of)?;
@@ -1603,6 +1606,29 @@ pub(super) fn plan_word(
         }),
         _ => return Err(refuse()),
     })
+}
+
+/// Store `word`, a stored pointer's 8-byte leaf value, where `s` writes it.
+pub(super) fn emit_store_word(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Source,
+    word: SValue,
+) -> BResult<()> {
+    match s {
+        Source::Static(a) => {
+            let p = cx.operand(fb, a.ptr)?;
+            let m = fb.composite_extract(p, &[1])?;
+            super::emit::access_at(cx, fb, a, p, m, Some(word))?;
+        }
+        Source::Wide(a) => {
+            wide_access(cx, fb, a, Some(word))?;
+        }
+        Source::Arena(a) => {
+            local::emit_access(cx, fb, a, Some(word))?;
+        }
+    }
+    Ok(())
 }
 
 /// The 8-byte word `s` reads ([`plan_word`]), a `u64`.
