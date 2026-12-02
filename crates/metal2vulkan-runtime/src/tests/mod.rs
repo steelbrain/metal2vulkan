@@ -128,6 +128,7 @@ mod readback;
 pub(crate) mod real_size;
 mod real_size_overs;
 mod real_size_renders;
+mod recorders;
 mod refusal_basis;
 mod render;
 mod resolve;

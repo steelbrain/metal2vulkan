@@ -141,6 +141,12 @@ impl Hazards {
         self.read_wild
     }
 
+    /// For the device tests: whether the sets hold a table of marks.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn holds_table(&self) -> bool {
+        self.marks.capacity() + self.own.capacity() > 0
+    }
+
     /// Starts both sets again, at a barrier.
     pub(crate) fn clear(&mut self) {
         if self.generation == u32::MAX {

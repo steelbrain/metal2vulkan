@@ -11,7 +11,12 @@ use ash::vk;
 use std::sync::Mutex;
 
 /// The most idle pools the device keeps; one given back past them is destroyed.
-const IDLE_MAX: usize = 64;
+pub(crate) const IDLE_MAX: usize = 64;
+
+/// For the device tests: the idle pools that keep their memory through the reset that idles them;
+/// today every idle pool keeps it.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) const WARM: usize = 48;
 
 /// A command pool and the command buffers allocated from it so far, the first `used` of them
 /// recording or recorded, and the hazard sets of the Metal command buffer recording with it,
@@ -221,6 +226,16 @@ impl Recorders {
             core.reaper
                 .give(Job::Free(Free::CommandPool(recorder.pool)));
         }
+    }
+
+    /// For the device tests: the idle recorders whose pools kept their memory at the reset that
+    /// idled them, and those whose pools released it, each with how many of them hold a hazard
+    /// table.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn idle(&self) -> [(usize, usize); 2] {
+        let idle = lock(&self.idle);
+        let tables = idle.iter().filter(|r| r.hazards.holds_table()).count();
+        [(idle.len(), tables), (0, 0)]
     }
 
     /// At teardown: destroys every idle recorder.
