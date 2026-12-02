@@ -1251,6 +1251,8 @@ mod on_device {
                 let written =
                     (0..4 * SPARE).try_for_each(|_| writes.write(&taker, &bytes).map(drop));
                 writes.give_back(&taker);
+                // The core goes before the answer, so the device's teardown waits for no taker.
+                drop(taker);
                 let _ = done.send(written);
             });
             wait_until("the ring's ask of the block-maker thread", || {
