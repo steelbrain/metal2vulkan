@@ -8423,6 +8423,7 @@ variant	metal2vulkan-runtime::Gap::KernelInput	KernelInput { kind: KernelInputKi
 variant	metal2vulkan-runtime::Gap::MemorylessTexture	MemorylessTexture
 variant	metal2vulkan-runtime::Gap::MipmapFilter	MipmapFilter { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::NoStageInRegion	NoStageInRegion
+variant	metal2vulkan-runtime::Gap::OpenClLineTexture	OpenClLineTexture { slot: u32 }
 variant	metal2vulkan-runtime::Gap::OverlappingCopy	OverlappingCopy { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::PartialSimdgroups	PartialSimdgroups { threads_per_threadgroup: [u32; 3], width: u32 }
 variant	metal2vulkan-runtime::Gap::PartialThreadgroups	PartialThreadgroups { threads_per_grid: [u32; 3], threads_per_threadgroup: [u32; 3], site: PartialThreadgroupsSite }

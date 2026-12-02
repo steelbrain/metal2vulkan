@@ -1219,13 +1219,16 @@ pub fn select(
         values: mp.values,
         push: BTreeSet::new(),
         // A call stack's depth, and OpenCL mode, which a compiled kernel's pipeline must match,
-        // and the mode's 1D images, which a 1D texture bound there reads in a variant.
+        // and the mode's 1D images, which a 1D texture bound there reads in a variant. Under the
+        // identity domains no variant is chosen: each 1D image reads the 2D texture Apple's
+        // OpenCL binds for it, and the consumer refuses a 1D texture there, whose read Metal does
+        // not define (Macs answer it differently).
         facts: (e.call_stack.into_iter())
             .map(|stack| RuntimeFact::CallStackDepth { depth: stack.depth })
             .chain(inputs.open_cl_mode.then_some(RuntimeFact::OpenClMode))
             .chain(
-                e.open_cl_1d_images
-                    .iter()
+                (e.open_cl_1d_images.iter())
+                    .filter(|_| !access::identity(p))
                     .map(|&index| RuntimeFact::OpenClLineTexture {
                         slot: SlotRef {
                             stage,
@@ -1831,7 +1834,6 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
             | RuntimeFact::BicubicTexels { .. }
             | RuntimeFact::SparseTexture { .. }
             | RuntimeFact::SrgbTexture { .. }
-            | RuntimeFact::OpenClLineTexture { .. }
             | RuntimeFact::SparseTextureWrites { .. }
             | RuntimeFact::TextureSwizzle { .. }
             | RuntimeFact::ConstantLanes { .. }

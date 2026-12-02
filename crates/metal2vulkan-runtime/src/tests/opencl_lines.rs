@@ -6,6 +6,11 @@
 //! 4 × 1 reads `a` at its thread's `x`, the array `b` at `(x, 1)`, writes their sum to `w` and
 //! `b`'s texel to `o[x]`.
 //!
+//! A 1D or 1D array texture bound at any of its texture slots, which Apple's OpenCL never binds,
+//! is `Gap::OpenClLineTexture` at the dispatch: no reading of it is documented Metal, and the
+//! Macs answer it differently (the M3 Max reads texel 0 at every coordinate, the 5300M the 1D
+//! texture's texels, a UHD Graphics 630 layer 0 of an array).
+//!
 //! The module is LLVM text written here; `llvm-as` assembles it, and without it the test skips
 //! visibly.
 
@@ -16,7 +21,7 @@ mod on_device {
         floats, floats_buffer, kernel_list, library, state, words_buffer,
     };
     use crate::{
-        ComputePipelineState, Device, DispatchType, Error, IndexClass, PixelFormat, Region,
+        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, PixelFormat, Region,
         StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
 
@@ -168,14 +173,16 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
         answer
     }
 
-    /// Over 2D textures of height 1 the kernel reads row 0 of each and writes row 0 of `w`.
+    /// Over 2D textures of height 1 the kernel reads row 0 of each and writes row 0 of `w`; a 1D
+    /// texture, or a 1D array, bound at any of its texture slots is `Gap::OpenClLineTexture`
+    /// naming that slot, and nothing is written.
     #[test]
     fn every_device_reads_an_opencl_1d_image_as_its_2d_texture() {
         let Some(library) = library(&lines()) else {
             return;
         };
         each_device("opencl_lines", |name, _, device| {
-            let _textures = (device.grant_indices(IndexClass::Texture, 1, 3))
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(&device, &library, "__entry_ol");
             let a = texture(name, &device, (TextureType::Type2D, 1, false), 1);
@@ -206,7 +213,29 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
                 })
                 .collect();
             assert_eq!(written, sums, "{name}: w, a + b");
-            println!("{name}: OpenCL 1D images read as 2D textures");
+            // A 1D texture at each slot, the others as before: the dispatch's refusal names it.
+            let line = texture(name, &device, (TextureType::Type1D, 1, false), 4);
+            let lines = texture(name, &device, (TextureType::Type1DArray, 2, false), 5);
+            let line_w = texture(name, &device, (TextureType::Type1D, 1, true), 6);
+            let out = floats_buffer(&device, &[-7.0; 4 * W as usize]);
+            for (slot, bound) in [
+                (0, [&line, &b, &w]),
+                (1, [&a, &lines, &w]),
+                (2, [&a, &b, &line_w]),
+            ] {
+                match dispatch(name, &device, &state, bound, &out) {
+                    Err(Error::Unsupported(Gap::OpenClLineTexture { slot: s })) if s == slot => {}
+                    other => panic!("{name}: a 1D texture at slot {slot}: {other:?}"),
+                }
+            }
+            assert_eq!(
+                floats(&out),
+                [-7.0; 4 * W as usize],
+                "{name}: a refused dispatch writes nothing"
+            );
+            println!(
+                "{name}: OpenCL 1D images read as 2D textures; 1D textures refused at 3 slots"
+            );
         });
     }
 }

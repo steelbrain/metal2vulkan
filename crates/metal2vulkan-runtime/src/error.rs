@@ -1417,6 +1417,21 @@ pub enum Gap {
         /// The function's texture slot.
         slot: u32,
     },
+    /// A dispatch of a kernel of OpenCL mode
+    /// ([`ComputePipelineDescriptor::open_cl_mode_enabled`](crate::ComputePipelineDescriptor::open_cl_mode_enabled))
+    /// whose texture slot `slot` is bound to a 1D or 1D array texture. Apple's OpenCL binds an
+    /// `image1d_t` as a 2D texture of height 1 and an `image1d_array_t` as a 2D array texture of
+    /// that height, and binds a 1D texture for no image, so the kernel reads each 1D image as that
+    /// 2D texture at row 0. What it reads from a 1D texture bound there is outside documented
+    /// Metal, and Macs answer it differently: a Radeon Pro 5300M (macOS 26.7.1) reads the 1D
+    /// texture's texels, an Intel UHD Graphics 630 layer 0 of an array, an M3 Max texel 0 at every
+    /// coordinate. Found when the pipeline state or a binding changes.
+    ///
+    /// Basis: ours (no reading of it is documented Metal).
+    OpenClLineTexture {
+        /// The kernel's texture slot.
+        slot: u32,
+    },
     /// A draw or dispatch whose function writes a texture slot, or reads one through its storage
     /// image (`access::read_write`), bound to a texture made for shader writes with no storage
     /// element, or, at a slot declared without a format (`TextureSlot::declared_format`; a texture
@@ -2957,6 +2972,11 @@ impl fmt::Display for Gap {
             Gap::SwizzledReadWrite { slot } => write!(
                 f,
                 "a read_write texture slot {slot} bound to a swizzled texture is not built"
+            ),
+            Gap::OpenClLineTexture { slot } => write!(
+                f,
+                "an OpenCL-mode kernel's texture slot {slot} bound to a 1D texture, which Apple's \
+                 OpenCL never binds, is not built"
             ),
             Gap::StorageElement {
                 slot: Some(slot),

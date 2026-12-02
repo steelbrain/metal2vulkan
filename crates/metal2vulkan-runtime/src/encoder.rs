@@ -980,7 +980,7 @@ impl ComputeCommandEncoder {
     /// [`Refusal::BufferOffsetAlignment`] for a buffer the kernel reaches bound off the alignment
     /// its function holds it to, which nothing records (a function kernel's argument of 8 or 16
     /// bound at a multiple of 4 runs on its kernel's variant that holds it to 4);
-    /// [`Gap::SwizzledReadWrite`]; [`Gap::BicubicTexels`];
+    /// [`Gap::SwizzledReadWrite`]; [`Gap::OpenClLineTexture`]; [`Gap::BicubicTexels`];
     /// [`Limit::LevelElements`] where no run of level elements holds a texture of several levels
     /// the kernel writes or reads at a level other than the constant 0;
     /// [`Limit::ThreadgroupMemory`], the imageblock's cells at the size
@@ -1101,6 +1101,21 @@ impl ComputeCommandEncoder {
                 }
             }
             let interface = &inner.whole.interface;
+            // A 1D texture bound for a kernel of OpenCL mode, which reads each 1D image as the 2D
+            // texture Apple's OpenCL binds for it and never a 1D one.
+            if interface.open_cl_mode {
+                for &(slot, _) in &interface.textures {
+                    if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                        let line = matches!(
+                            texture.descriptor().texture_type,
+                            crate::TextureType::Type1D | crate::TextureType::Type1DArray
+                        );
+                        if line {
+                            return Err(Error::Unsupported(Gap::OpenClLineTexture { slot }));
+                        }
+                    }
+                }
+            }
             // A bicubic sample's texture, of a format the filter's treatment is known for.
             for field in &interface.fields {
                 if let FieldValue::BicubicTexels(slot) = field.value {

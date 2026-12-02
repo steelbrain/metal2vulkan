@@ -828,7 +828,10 @@ through buffer arguments it reads at any index.
     (`RuntimeFact::OpenClLineTexture`, `VariantKey::open_cl_lines`): each read, sample and size
     query answers the 1D texture's values, of the layer an array access names, as a Radeon Pro
     5300M (macOS 26.7.1) answers (an Intel UHD Graphics 630 reads layer 0 of the array, an M3 Max
-    texel 0 at every coordinate). Apple's OpenCL binds an image of most
+    texel 0 at every coordinate). Under the identity domains no variant is made: the kernel states
+    no `OpenClLineTexture`, reads each 1D image as the 2D texture, and a consumer refuses a 1D
+    texture bound for it (the runtime's `Gap::OpenClLineTexture`), since no reading of one is
+    documented Metal. Apple's OpenCL binds an image of most
     channel orders as a swizzled view (on an M3 Max, macOS 27.0.1, with `CL_UNORM_INT8`: `CL_R`,
     `CL_RG`, `CL_A`, `CL_RA` and `CL_INTENSITY` as `R8Unorm` or `RG8Unorm` views, `CL_BGRA`,
     `CL_ARGB` and `CL_RGB` as `RGBA8Unorm` views). A read (with a sampler or without) answers the

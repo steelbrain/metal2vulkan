@@ -717,6 +717,10 @@ pub(crate) struct Interface {
     /// `read_write` slot it reads), which takes no swizzle: a swizzled texture bound there is
     /// `Gap::SwizzledReadWrite`.
     pub(crate) storage_reads: Vec<u32>,
+    /// Whether the kernel is of OpenCL mode (`RuntimeFact::OpenClMode`), which reads each 1D image
+    /// as the 2D texture Apple's OpenCL binds for it: a 1D or 1D array texture bound at any of its
+    /// texture slots, which Apple's OpenCL never binds, is `Gap::OpenClLineTexture`.
+    pub(crate) open_cl_mode: bool,
     /// Each texture slot whose storage image the kernel declares without a format
     /// (`TextureSlot::declared_format`), whose reads and writes the bound texture's format answers
     /// without one: a slot declared with one (a texture atomic's) takes neither answer.
@@ -1699,6 +1703,7 @@ pub(crate) fn interface(
     let mut private_arena = None;
     let mut imageblock = None;
     let mut own = OwnMemory::Static(pipeline.metal_info.static_threadgroup_memory_length);
+    let mut open_cl_mode = false;
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::LocalSizeConstraint { multiple } => multiples.push(multiple),
@@ -1745,8 +1750,9 @@ pub(crate) fn interface(
             // The stage-in region, which the encoder pushes (`FieldValue::StageInRegion`).
             RuntimeFact::StageInRegion => {}
             // What the translator checks against the descriptor when it compiles, and nothing on
-            // the device reads.
-            RuntimeFact::CallStackDepth { .. } | RuntimeFact::OpenClMode => {}
+            // the device reads; OpenCL mode decides which textures a dispatch takes.
+            RuntimeFact::CallStackDepth { .. } => {}
+            RuntimeFact::OpenClMode => open_cl_mode = true,
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one the encoder
             // does not supply, and the refusal names it.
             fact => {
@@ -1990,6 +1996,7 @@ pub(crate) fn interface(
         views,
         textures,
         storage_reads,
+        open_cl_mode,
         formatless,
         numbered,
         constexprs,
