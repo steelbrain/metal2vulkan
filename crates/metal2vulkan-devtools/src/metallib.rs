@@ -85,7 +85,7 @@ pub fn metallib_2_2(functions: &[MtlbFunction<'_>]) -> Vec<u8> {
     write(functions, &MtlbLinkage::default(), 0, Format::V2_2)
 }
 
-/// The container layout [`write`] writes.
+/// The container layout [`write()`] writes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
     /// Today's toolchain's: format 2.9, `MDSZ` in every entry, an extended header.
