@@ -1466,6 +1466,8 @@ fn select_body(
             charge_facts(cx, fact_bytes, m)?;
         }
     }
+    // Four word stores of one block at consecutive words of one slot, once each is selected.
+    access::quad::plan(cx, body, &mut strategy, m)?;
 
     // Each member-wise phi's value on each edge, assembled from values emission produces.
     {

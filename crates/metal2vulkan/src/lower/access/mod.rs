@@ -17,7 +17,10 @@
 //! carry its bits beside its value (`leaf::carried`), so a load stored unchanged keeps the bits
 //! its arm read, a NaN's payload included. Containment is the
 //! normative check (`memory::contain`) against the storage view's bound size (`OpArrayLength`,
-//! the padded range).
+//! the padded range). Four 4-byte stores of one block at consecutive words of one slot, with
+//! nothing between them that touches memory, are emitted together where the last stands
+//! ([`quad`]): one 16-byte store where each invocation finds their address a multiple of 16 and the
+//! 16 bytes inside the slot, else the four.
 //!
 //! **Slots** ([`finish_slots`]). An accessed slot is a storage view. A storage slot whose range is
 //! not provably within `maxStorageBufferRange` declares `RuntimeFact::BufferRangeLimit`. On
@@ -105,6 +108,7 @@ pub(crate) mod phis;
 pub mod pointer;
 pub(crate) mod psb;
 pub mod pulled;
+pub mod quad;
 pub(crate) mod root_sets;
 pub mod table;
 pub mod tile;
@@ -160,6 +164,12 @@ pub enum AccessStrategy {
     Load(Access),
     /// A leaf store.
     Store(Access),
+    /// Four 4-byte stores of one block at consecutive words of one slot, emitted where the last
+    /// of them stands ([`quad`]): one 16-byte store where its offset is a multiple of 16, else
+    /// the four.
+    Quad(Box<quad::Quad>),
+    /// A store of a [`quad::Quad`] other than its last: nothing here.
+    Joined,
     /// An arena pointer or access (threadgroup and private arenas).
     Local(local::LocalStrategy),
     /// A memory atomic.
@@ -511,6 +521,8 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Pointer(PtrOp::Select { .. }) => "access.pointer_select".into(),
             AccessStrategy::Load(a) => a.name("access.load", slots),
             AccessStrategy::Store(a) => a.name("access.store", slots),
+            AccessStrategy::Quad(q) => q.stores[0].name("access.store_quad", slots),
+            AccessStrategy::Joined => "access.store_joined".into(),
             AccessStrategy::Local(l) => l.name(&slots.local).into(),
             AccessStrategy::Atomic(a) => a.name(slots),
             AccessStrategy::Blob(b) => b.name().into(),
@@ -536,6 +548,8 @@ impl FamilyStrategy for AccessStrategy {
             AccessStrategy::Pointer(PtrOp::Copy { .. }) => 2,
             AccessStrategy::Pointer(PtrOp::Select { .. }) => 6,
             AccessStrategy::Load(a) | AccessStrategy::Store(a) => a.words(),
+            AccessStrategy::Quad(q) => q.words(),
+            AccessStrategy::Joined => 0,
             AccessStrategy::Local(l) => l.words(),
             AccessStrategy::Atomic(a) => a.words(),
             AccessStrategy::Blob(b) => b.words(),

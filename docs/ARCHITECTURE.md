@@ -15,11 +15,15 @@ metallib | AIR bitcode
                     in a nest of at most 25 runs, or a branch and
                     leaves the entry no larger, private arrays
                     allocated as far as bounded indices reach,
-                    linked functions resolved, pointee types erased
+                    linked functions resolved, pointee types erased,
+                    a block's last store moved into both ways of        lower::access::quad
+                    its branch where one opens with the three
+                    stores after it
   ── analyze ─────► MemoryPlan: provenance, one representation          memory
                     per value, slot windows
   ── select ──────► Plan: a strategy per instruction and interface      lower::select, lower::strategy
-                    element, push-constant placement, requirements
+                    element, push-constant placement, requirements,
+                    four word stores at consecutive words one store     lower::access::quad
   ── structurize ─► a structured tree over the AIR CFG                  structurize
   ── emit ────────► a typed SPIR-V module through the builder           structurize::emit, lower::*, spirv::builder
   ── tidy ────────► single-store promotion, dead values removed,        structurize::promote, spirv::{dead, roll,
@@ -72,7 +76,7 @@ rest is `crates/metal2vulkan/src/`.
 | `graph` | The shared RPO, dominator tree, loop forest and SCC |
 | `budget` | `Budget`, `CancelToken`, and the per-attempt `Meter`: deadline, cancellation, work units, the byte ledger and every structural cap |
 | `memory/` | Pointer provenance, the `MemoryPlan`, leaf access emitters, arenas, root and handle lookups, word composition, atomics; `memory::views`, a descriptor slot's views: a storage block or a uniform block |
-| `lower/` | `select` (routing every instruction, intrinsic and parameter into the `Plan`), `strategy`, `push` (push-constant placement), `specialized` (bound-texture values read as push data), and one module per family: `arith` (each float operation in the AIR's order, decorated by its own fast-math flags, so the device's compiler groups and fuses only what they allow; `half_chain`, a fast-math `half` chain held at `float` precision between its roundings where the device has no 16-bit floats), `access`, `texture`, `sampler`, `simd`, `sync`, `fragment`, `stage_io`, `dispatch`, `tessellation`, `mesh`, `raytracing` |
+| `lower/` | `select` (routing every instruction, intrinsic and parameter into the `Plan`), `strategy`, `push` (push-constant placement), `specialized` (bound-texture values read as push data), and one module per family: `arith` (each float operation in the AIR's order, decorated by its own fast-math flags, so the device's compiler groups and fuses only what they allow; `half_chain`, a fast-math `half` chain held at `float` precision between its roundings where the device has no 16-bit floats), `access` (with `quad`: four word stores of one block at consecutive words of one slot are one 16-byte store where each invocation finds their address a multiple of 16), `texture`, `sampler`, `simd`, `sync`, `fragment`, `stage_io`, `dispatch`, `tessellation`, `mesh`, `raytracing` |
 | `structurize/` | The structurizer over the AIR CFG, the emit walk that drives the families, and single-store promotion |
 | `spirv/` | The typed SPIR-V IR and interners, the module and function builders, dead-value removal, the roll pass, the move of loop-invariant loads of uniform views out of their loops (`hoist`), the stores of an undefined value at each loop trip's top that end the structurizer variables no later trip reads (`carry`), the 16-bit holding of `half` values under the 16-bit float controls (`half_hold`), the verifier, requirement derivation and the serializer. `spirv::interp` is a CPU interpreter used only by tests |
 | `spv.rs` | The SPIR-V grammar's opcodes and enumerants the translator names, generated from Khronos's grammar (`scripts/regen-spirv-grammar/`) |

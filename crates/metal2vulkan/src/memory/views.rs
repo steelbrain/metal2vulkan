@@ -21,7 +21,9 @@
 //! uvec4[] }` or `StorageBuffer { uvec2[] }` at the slot's binding, declared where an access of
 //! the slot moves a 16-byte (8-byte) leaf whose AIR alignment is at least 16 (8) at an offset
 //! `residual + m` proven a multiple of 16 (8) (`memory::leaf`'s placement: the residual's alignment
-//! is the bind offset's, and `m`'s is its structure's). The binder's 16-byte-aligned descriptor
+//! is the bind offset's, and `m`'s is its structure's), and the `uvec4` view also where four word
+//! stores of one block at consecutive words of the slot are one 16-byte store at an offset each
+//! invocation finds a multiple of 16 (`lower::access::quad`). The binder's 16-byte-aligned descriptor
 //! bases carry that alignment to the unit index `(residual + m) / 16` or `/ 8`, and such a leaf
 //! lies wholly inside or wholly outside a bound range (every range is a whole number of 16-byte
 //! units), so the word view's containment check of the leaf's bytes is the unit's. `u64[]` views

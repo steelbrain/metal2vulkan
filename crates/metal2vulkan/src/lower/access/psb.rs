@@ -40,7 +40,9 @@
 //! the offset, which a leaf proven a multiple of 8 or 16 takes as it is, with that `Aligned`
 //! operand up to the alignment the address is held to (4 for a slot bound at a multiple of 4
 //! below its argument's alignment, `LoweringInputs::word_bound_buffers`), and any other rounds
-//! down to a multiple of 4.
+//! down to a multiple of 4. A quad of four word stores (`access::quad`) is one `uvec4` store at
+//! `Aligned` 16 where each invocation finds the address's low word a multiple of 16
+//! ([`PsbMem`]'s `sixteen`).
 
 use super::SLOT_ADDRESS_BIAS;
 use crate::device::DeviceProfile;
@@ -634,6 +636,51 @@ impl WordMem for PsbMem {
         let x = fb.convert(ConvOp::UConvert, value, ty)?;
         let access = self.ops.access(fb, unit_access(bytes), true)?;
         fb.store(p, x, access)
+    }
+
+    /// Whether the device address of byte `off` is a multiple of 16: its low word's. A slot's own
+    /// address ([`Reach::Direct`]) is held less 2^31, a multiple of 16, so its low word plus `off`
+    /// tests the same bits; a memory based at the word below one access tests its base plus `off`.
+    fn sixteen(&mut self, fb: &mut FunctionBuilder<'_>, off: Value) -> BResult<Option<Value>> {
+        let low = match self.reach {
+            Reach::Direct(_, base) => u32_op(fb, BinOp::IAdd, base.lo, off)?,
+            Reach::Rounded | Reach::Below => {
+                let u32_ = fb.module().ty(Type::Int {
+                    width: 32,
+                    signed: false,
+                })?;
+                let lo = fb.convert(ConvOp::UConvert, self.base, u32_)?;
+                u32_op(fb, BinOp::IAdd, lo, off)?
+            }
+        };
+        super::quad::multiple_of_16(fb, low).map(Some)
+    }
+
+    /// One `uvec4` store, `Aligned` 16, at the device address of byte `off`, which
+    /// [`WordMem::sixteen`]'s test found a multiple of 16.
+    fn write_sixteen(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        off: Value,
+        value: Value,
+    ) -> BResult<()> {
+        let addr = match self.reach {
+            Reach::Direct(_, base) => {
+                let (x, c) = fb.sum_of(off).unwrap_or((off, 0));
+                let bias = k32(fb, c.wrapping_add(SLOT_ADDRESS_BIAS as u32))?;
+                let biased = u32_op(fb, BinOp::IAdd, x, bias)?;
+                add_slot_offset(fb, base, biased)?
+            }
+            Reach::Rounded | Reach::Below => {
+                let u64_ = u64_ty(fb)?;
+                let d = fb.convert(ConvOp::UConvert, off, u64_)?;
+                fb.binary(BinOp::IAdd, self.base, d)?
+            }
+        };
+        let ty = fb.value_ty(value)?;
+        let p = self.place(fb, addr, ty, false)?;
+        let access = self.ops.access(fb, unit_access(16), true)?;
+        fb.store(p, value, access)
     }
 }
 

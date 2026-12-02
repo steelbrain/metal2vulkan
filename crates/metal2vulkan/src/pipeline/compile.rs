@@ -510,12 +510,10 @@ fn specialize_request(
 ) -> Result<air::Entry, Error> {
     let linked = linked_modules(&decoded.abi, r.linked, m)?;
     let dynamic = dynamic_links(&decoded.module, &linked, &r.dynamic, m)?;
-    Ok(air::specialize_dynamic(
-        decoded,
-        req,
-        (&linked, &dynamic),
-        m,
-    )?)
+    let spec = air::specialize_dynamic(decoded, req, (&linked, &dynamic), m)?;
+    // A block's last store that begins a run of four word stores in the successor its branch
+    // takes moves to both successors (`lower::access::quad::sink`).
+    crate::lower::access::quad::sink(spec, m)
 }
 
 /// Run `f` under `catch_unwind`: a panic is `Internal(Panic)`.
