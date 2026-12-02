@@ -203,8 +203,8 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
                 0,
             ))
             .unwrap_or_else(|error| panic!("{name}: w: {error}"));
-            let written: Vec<f32> = (bytes.chunks_exact(4))
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+            let written: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
+                .map(|c| f32::from_le_bytes(*c))
                 .collect();
             let sums: Vec<f32> = (0..W)
                 .flat_map(|x| {

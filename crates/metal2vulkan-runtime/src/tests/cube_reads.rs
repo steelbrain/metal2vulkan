@@ -372,8 +372,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d_array.v4f32(ptr addrspace(1), p
         let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 16 * at.len() + 16) };
         let (texels, spare) = bytes.split_at(16 * at.len());
         assert_eq!(spare, [SPARE; 16], "{name}: {entry}: the spare bytes");
-        texels
-            .chunks_exact(16)
+        (texels.as_chunks::<16>().0.iter())
             .map(|t| {
                 let word = |k: usize| u32::from_le_bytes([t[k], t[k + 1], t[k + 2], t[k + 3]]);
                 [word(0), word(4), word(8), word(12)]
