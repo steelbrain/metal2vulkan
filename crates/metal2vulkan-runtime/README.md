@@ -2223,7 +2223,8 @@ made, with no lock, and never rewritten for layouts.
   Shared memory type with no allocation of its own; elsewhere its placement is `Gap::HeapTexture`,
   which the consumer counts. lavapipe and the Radeon 780M take it (jobs m3-max-79654 and
   m3-max-79685); the RTX 2080 (NVIDIA 620.70.06) does not, so a Shared heap's texture is that gap
-  there (job m3-max-79682).
+  there (job m3-max-79682), and is expected to be on the RTX 3090, which runs the same driver and
+  was not run.
 - A heap texture whose bytes another resource of its heap wrote moves out of
   `VK_IMAGE_LAYOUT_UNDEFINED` before its next use that writes it (`Metrics::heap_moves`), as
   Vulkan's memory aliasing asks: "each of those image subresources must have its layout
