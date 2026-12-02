@@ -396,12 +396,13 @@ pub struct LoweringInputs {
     /// threads' positions, and its invocations past them run none of the body (they return before
     /// it, or, in a body that holds a workgroup barrier, walk it predicated to each barrier), so
     /// its simdgroup operations run on the live lanes, Metal's partial simdgroup. Every lane read
-    /// ballots its live lanes (`simd::partly_live`). It declares `MultiRegion` and reads the
+    /// ballots its live lanes (`simd::partly_live`). On emulated simdgroups (the input
+    /// `emulated_simdgroups`, a kernel whose lockstep order needs them, or the profile's tier) the
+    /// invocations past Metal's threads walk to each exchange too, and the exchanges take Metal's
+    /// threads as the threadgroup's (`simd::workgroup`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
-    /// function, compute derivatives, an imageblock slice write every invocation shares, emulated
-    /// simdgroups (the input
-    /// `emulated_simdgroups` or a kernel whose lockstep order needs them), `flat_grid`,
-    /// `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
+    /// function, compute derivatives, an imageblock slice write every invocation shares,
+    /// `flat_grid`, `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
     /// `maxComputeSharedMemorySize` the word passes. Any other function compiles as without it,

@@ -829,7 +829,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
                 Ok(ArmEnd::FallThrough(Vec::new()))
             });
             fb.if_(&mut (), ragged, test, None)?;
-        } else if let Some(live) = decl.live(fb, &mut region)? {
+        } else if let Some((live, threads)) = decl.live(fb, &mut region)? {
             let walked = cx
                 .plan
                 .families
@@ -839,6 +839,7 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
                 .is_some_and(|p| p.partial_groups);
             if walked {
                 cx.entry_live = Some(live);
+                cx.entry_threads = Some(threads);
             } else {
                 let past = fb.unary(UnOp::LogicalNot, live)?;
                 let leave: ArmFn<'_, ()> = Box::new(|fb, _| {
@@ -1623,13 +1624,14 @@ impl KernelDecl {
     }
 
     /// Whether the invocation is one of its threadgroup's threads: `lin` below the threads a
-    /// partial object threadgroup runs ([`Self::partial_threads`]), every invocation elsewhere.
-    /// `None` but for an object function of [`DispatchPlan::partial_groups`].
+    /// partial threadgroup runs ([`Self::partial_threads`]), every invocation elsewhere; and
+    /// those threads, `N` where the threadgroup is whole. `None` where
+    /// [`Self::partial_threads`] is.
     pub fn live(
         &self,
         fb: &mut FunctionBuilder<'_>,
         region: &mut RegionFn<'_>,
-    ) -> BResult<Option<SValue>> {
+    ) -> BResult<Option<(SValue, SValue)>> {
         let Some((partial, threads)) = self.partial_threads(fb, region)? else {
             return Ok(None);
         };
@@ -1637,7 +1639,7 @@ impl KernelDecl {
         let lin = self.lin(fb)?;
         let below = fb.binary(BinOp::ULessThan, lin, n)?;
         let yes = Self::flag(fb, true)?;
-        Ok(Some(fb.select(partial, below, yes)?))
+        Ok(Some((fb.select(partial, below, yes)?, n)))
     }
 
     /// Of [`DispatchPlan::grid_edge`], the invocation's position in the grid (a `uvec3`). Under

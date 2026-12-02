@@ -22,7 +22,9 @@
 //! workgroup-uniform control flow. In a block [`super::uniform`] proves uniform every thread of
 //! the threadgroup executes the operation, so the active lanes of a simdgroup are exactly its
 //! lanes below `N` (the last simdgroup of a threadgroup whose size is not a multiple of 32 is
-//! partially occupied, as in Metal). A kernel with an operation in any other block is emitted
+//! partially occupied, as in Metal; in a kernel's partial threadgroup, `N` is the threads Metal
+//! runs in it, and the invocations past them walk to each exchange never live, as
+//! `super::divergent` walks them). A kernel with an operation in any other block is emitted
 //! predicated ([`super::divergent`]): every invocation executes the operation, and the invocations
 //! that do not execute it in the source publish an inactive flag beside their words
 //! (`EmitCx::active`), so the active lanes are the lanes below `N` whose flag is set; a read of a
@@ -208,7 +210,10 @@ pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64 {
 /// scratch must fit `maxComputeSharedMemorySize` (else `ThreadgroupMemorySize`). A function that
 /// exchanges values sets the plan's exchange width and depends on
 /// `RuntimeFact::SimdgroupEmulation`. An entry whose only tangled instructions are emulated sites
-/// and threadgroup barriers the lockstep pass placed keeps no reconvergence mode. `given` is the
+/// and threadgroup barriers the lockstep pass placed keeps no reconvergence mode. A kernel of
+/// partial threadgroups with any of the tier's synchronizations is planned predicated too, its
+/// walk starting from Metal's threads (`Predication::partial_groups`), whose count is the `N` of
+/// its exchanges ([`Emu`]). `given` is the
 /// body's uniformity when the caller already holds it (`simd::partly_live`, which keeps its ledger
 /// bytes); otherwise it is computed and released here.
 ///
@@ -238,16 +243,25 @@ pub fn check(
             &computed
         }
     };
+    // A kernel's partial threadgroups (`LoweringInputs::partial_threadgroups`) walk their
+    // invocations past Metal's threads to each synchronization, as on the subgroup tiers
+    // (`divergent::barriers`): they take part in the exchanges, never live.
+    let partial = cx.stage == Stage::Kernel
+        && cx.families.mesh.partial_groups
+        && strategy.iter().flatten().any(divergent::is_sync);
     // The guards' demotions join `cross` only once nothing refuses.
-    let planned = match divergent_site(cx, strategy, u) {
-        Some(_) => divergent::plan(cx, strategy, u, divergent::SyncSet::Emulated, m).map(Some),
-        None => Ok(None),
+    let planned = match (divergent_site(cx, strategy, u), partial) {
+        (None, false) => Ok(None),
+        _ => divergent::plan(cx, strategy, u, divergent::SyncSet::Emulated, m).map(Some),
     };
     if given.is_none() {
         m.release(u.ledger_bytes());
     }
     let (predication, demoted) = match planned? {
-        Some((p, extra)) => (Some(p), Some(extra)),
+        Some((mut p, extra)) => {
+            p.partial_groups = partial;
+            (Some(p), Some(extra))
+        }
         None => (None, None),
     };
     // An emulated site's result does not depend on subgroup reconvergence, nor does a threadgroup
@@ -431,7 +445,9 @@ pub fn declare(
 /// The emulated tier's exchange state in the open block.
 #[derive(Clone, Copy, Debug)]
 pub struct Emu {
-    /// The threadgroup's threads.
+    /// The threadgroup's threads: `N`, or, in a partial threadgroup's walk, the threads Metal runs
+    /// in it (`EmitCx::entry_threads`), so the lanes past them are outside it as the lanes past
+    /// `N` are.
     n: SValue,
     scratch: Option<GlobalId>,
     /// Words per lane.
@@ -458,7 +474,10 @@ pub(super) fn emu(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     let Some(d) = cx.decl.families.simd.emu else {
         return Err(cx.fail("the emulated simdgroup tier is not declared"));
     };
-    let n = fb.module().const_value(d.threads)?;
+    let n = match cx.entry_threads {
+        Some(threads) => threads,
+        None => fb.module().const_value(d.threads)?,
+    };
     let several = match d.several {
         Some(c) => Some(fb.module().const_value(c)?),
         None => None,

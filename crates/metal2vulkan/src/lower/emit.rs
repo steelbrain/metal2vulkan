@@ -201,6 +201,11 @@ pub struct EmitCx<'a> {
     /// the invocation is one of its partial object threadgroup's threads (`dispatch::emit_entry`).
     /// `None`: every invocation runs the body.
     pub(crate) entry_live: Option<SValue>,
+    /// With [`entry_live`](Self::entry_live): the threads of the invocation's threadgroup, the
+    /// count `entry_live` compares its linear index with (`N` where the threadgroup is whole). The
+    /// emulated simdgroup tier's lanes at or past it are outside the threadgroup
+    /// (`simd::workgroup::Emu`).
+    pub(crate) entry_threads: Option<SValue>,
     /// The memory-plan slots a buffer store emitted so far merges a partial word into, through
     /// the sub-word store's two atomics, which read the word they modify. Whether a store merges
     /// depends on the leaf the lowering chose and on the units the slot's views hold on the
@@ -294,6 +299,7 @@ impl<'a> EmitCx<'a> {
             live: None,
             active: None,
             entry_live: None,
+            entry_threads: None,
             merged: BTreeSet::new(),
             fault: None,
             sampling: Default::default(),
@@ -984,6 +990,7 @@ impl<'a> Emitter<'a> {
                 live: None,
                 active: None,
                 entry_live: None,
+                entry_threads: None,
                 merged: BTreeSet::new(),
                 fault: None,
                 sampling: Default::default(),

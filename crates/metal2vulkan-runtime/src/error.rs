@@ -2058,9 +2058,9 @@ pub enum PartialThreadgroupsSite {
         /// held against.
         max: u32,
     },
-    /// The translator refused the variant for another of the kernel's structures: SIMD groups it
-    /// emulates, compute derivatives, an imageblock slice write every invocation shares, or
-    /// another refusal of the variant's lowering or compile.
+    /// The translator refused the variant for another of the kernel's structures: compute
+    /// derivatives, an imageblock slice write every invocation shares, or another refusal of the
+    /// variant's lowering or compile.
     Translator,
     /// The threadgroup is not whole SIMD groups of the variant, whose tier runs only whole ones.
     SimdGroups {

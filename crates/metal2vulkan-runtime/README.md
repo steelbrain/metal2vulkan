@@ -4158,9 +4158,7 @@ cache is answered compile-required on both.
   refused (`Gap::PartialThreadgroups`) at a threadgroup that is not whole subgroups of a kernel
   that runs only whole subgroups, and for a kernel that observes its threadgroup
   partition and whose partial-threadgroups variant the translator refuses. It refuses the
-  variant of a kernel whose SIMD groups it emulates: one with SIMD-group operations where the
-  device's compute subgroups are neither 32 lanes nor 64 or 128 split into 32-lane clusters. It
-  refuses the variant of a kernel whose barriers in a
+  variant of a kernel whose barriers in a
   loop need a vote word that does not fit beside its threadgroup memory in
   `maxComputeSharedMemorySize`, which `Device::max_threadgroup_memory_length` leaves room for: a
   kernel that takes more threadgroup memory than that answer, as one built for a Mac's 32,768

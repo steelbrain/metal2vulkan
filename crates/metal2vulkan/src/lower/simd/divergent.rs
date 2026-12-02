@@ -48,11 +48,13 @@
 //! threadgroup's threads (`dispatch::KernelDecl::live`, which answers every invocation of a
 //! threadgroup that is not partial), so the invocations past them walk to each barrier as
 //! invocations that returned at entry, executing nothing else of the body: no store, load or
-//! atomic of theirs is made. Outside the emulated tier only the workgroup barriers are synchronizations
-//! ([`SyncSet::WorkgroupBarriers`]): a subgroup operation runs where `live` holds, so it sees the
-//! live invocations that execute it, its tangle in the source under maximal reconvergence. A loop
-//! vote there uses a workgroup word of its own (`RuntimeFact::PredicationVote`), declared when a
-//! synchronization lies in a loop.
+//! atomic of theirs is made. A kernel of the emulated tier is walked so where it holds any of the
+//! tier's synchronizations (`workgroup::check`), and its exchanges take the lanes past its
+//! threadgroup's threads as outside it (`workgroup::Emu`). Outside the emulated tier only the
+//! workgroup barriers are synchronizations ([`SyncSet::WorkgroupBarriers`]): a subgroup operation
+//! runs where `live` holds, so it sees the live invocations that execute it, its tangle in the
+//! source under maximal reconvergence. A loop vote there uses a workgroup word of its own
+//! (`RuntimeFact::PredicationVote`), declared when a synchronization lies in a loop.
 
 use std::collections::BTreeMap;
 

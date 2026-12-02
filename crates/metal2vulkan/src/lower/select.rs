@@ -1736,12 +1736,6 @@ fn finish(
             return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
         }
     }
-    // A kernel's partial threadgroups walk their invocations past the grid on a subgroup tier
-    // (`simd::divergent::barriers`); the emulated tier's exchanges are not walked so, and its
-    // dispatches keep their exact split.
-    if cx.inputs.partial_threadgroups && stage == Stage::Kernel && tier == Tier::Emulated {
-        return Err(Unsupported::not_implemented(Feature::PartialThreadgroups).into());
-    }
     if tier == Tier::Emulated {
         match simd::workgroup::check(
             &mut cx,
