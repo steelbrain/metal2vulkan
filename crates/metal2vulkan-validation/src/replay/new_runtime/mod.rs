@@ -11,6 +11,7 @@
 
 mod aside;
 mod encoders;
+mod exported;
 mod faulted;
 mod guest_ram;
 mod imports;
@@ -22,6 +23,7 @@ pub(super) mod places;
 mod prepass;
 mod render;
 pub(super) mod second;
+mod standin;
 mod states;
 mod surfaces;
 #[cfg(test)]
@@ -30,6 +32,7 @@ mod tiled;
 pub(super) mod unwritten;
 mod videos;
 
+pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
 pub use judged::judged_records;
 
 use super::args::{arg, data, metal, option_sets, refuse, uint, variant, Fields};
@@ -356,6 +359,8 @@ enum Object {
     Event(rt::Event),
     SharedEvent(rt::SharedEvent),
     Fence(rt::Fence),
+    /// An exported surface (`exported`), which the backend's `exported` holds.
+    Surface,
     /// What the runtime does not build yet.
     Skipped,
 }
@@ -648,6 +653,9 @@ pub struct NewRuntime {
     surfaces: surfaces::Surfaces,
     /// The video surfaces, made through the surface call.
     videos: videos::Videos,
+    /// The exported surfaces of the stream's records, the stand-in for the other API that writes
+    /// them, and what the runtime's hand-overs follow from.
+    exported: exported::Exported,
 }
 
 /// The objects `values` name, lists included, and a resource argument's (`{Buffer: object}` or
@@ -976,6 +984,7 @@ impl Drop for NewRuntime {
     /// runtime thread runs on into the process's `exit()`, where the driver tears itself down
     /// beside it. After [`NewRuntime::end`]'s quiesce, this one answers at once.
     fn drop(&mut self) {
+        self.exported.end();
         self.states.finish();
         self.prepass = None;
         self.device.quiesce(QUIESCE);
@@ -1000,6 +1009,7 @@ impl NewRuntime {
             over_frames: over_frames::OverFrames::default(),
             surfaces: surfaces::Surfaces::default(),
             videos: videos::Videos::new(VideoHandle::DmaBuf),
+            exported: exported::Exported::default(),
             device,
             objects: HashMap::new(),
             indices: indices::Indices::default(),
@@ -1117,9 +1127,11 @@ impl NewRuntime {
     }
 
     /// The backend told the consumer's decoder route, the handle its video surfaces are made
-    /// with (`videos`); a dma-buf where it is not told.
+    /// with (`videos`; a dma-buf where it is not told), and its exported surfaces with that
+    /// route's handle and multiples in place of the recorded ones (`exported`).
     pub fn with_video_handle(mut self, handle: VideoHandle) -> Self {
         self.videos = videos::Videos::new(handle);
+        self.exported.with_route(handle);
         self
     }
 
@@ -1137,6 +1149,7 @@ impl NewRuntime {
     /// on an event no played record signals ends unrun), drops every handle the backend holds, the
     /// device's last among them, and reads the gauges once it is torn down ([`Ended`]).
     pub fn end(mut self) -> Ended {
+        self.exported.end();
         self.states.finish();
         self.prepass = None;
         let counters = self.device.counters();
@@ -1965,6 +1978,7 @@ impl NewRuntime {
     fn device_call(&mut self, call: &Call) -> Result<Option<(Object, Made)>, PlayError> {
         match &*call.selector {
             "MTLCreateSystemDefaultDevice" => unaddressed(Object::Device),
+            "m2v.newExportedSurface" => self.new_exported_surface(call),
             "newCommandQueue" => {
                 let queue = self.device.new_command_queue(64).map_err(failed(call))?;
                 unaddressed(Object::Queue(queue))
@@ -2645,6 +2659,7 @@ impl Backend for NewRuntime {
             self.resource_indices.remove(&call.receiver);
             self.surfaces.released(call.receiver);
             self.videos.released(call.receiver);
+            self.exported.released(call.receiver);
             self.substitutes.live.remove(&call.receiver);
             self.tiled.released(call.receiver);
             self.over_frames.released(call.receiver);
@@ -2685,6 +2700,13 @@ impl Backend for NewRuntime {
                 _ => {}
             }
             return Ok(Made::default());
+        }
+        if self.exported.watching() {
+            let command_buffer = match self.objects.get(&call.receiver) {
+                Some(Object::CommandBuffer(_)) => Some(call.receiver),
+                _ => self.owners.get(&call.receiver).copied(),
+            };
+            self.exported.saw(call, command_buffer);
         }
         if !self.surfaces.is_empty() || !self.substitutes.live.is_empty() {
             // Every object the call names, a descriptor's fields among them.
@@ -2821,6 +2843,7 @@ impl Backend for NewRuntime {
                     set_texture_descriptor(call, descriptor)?;
                     None
                 }
+                Object::Surface => self.exported_call(call)?,
                 Object::SharedEvent(event) => match &*call.selector {
                     "setSignaledValue:" => {
                         event.set_signaled_value(uint(call, 0)?);
@@ -2844,6 +2867,7 @@ impl Backend for NewRuntime {
             )));
         }
         self.surface_made(call, &object);
+        self.exported.made(call);
         if matches!(object, Object::Skipped) {
             self.skips.rooted(call.result, &call.selector);
         }
@@ -3351,6 +3375,7 @@ impl Backend for NewRuntime {
         self.surfaces.timed();
         counters.extend(self.surfaces.counted());
         counters.extend(self.videos.counted());
+        counters.extend(self.exported.counted());
         counters.extend(self.guest_ram.counted());
         counters.extend(self.tiled.counted());
         counters
@@ -3509,6 +3534,7 @@ impl Backend for NewRuntime {
         lines.push(self.over_frames.line(&metrics));
         lines.push(self.surfaces.line());
         lines.push(self.videos.line());
+        lines.push(self.exported.line());
         lines.extend(self.substitutes.lines());
         let first: String = (self.substitutes.first_read.iter())
             .map(|object| format!(" #{object}"))

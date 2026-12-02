@@ -7,6 +7,7 @@ mod binds;
 mod compare;
 mod covers;
 mod dumps;
+mod handover;
 mod heaps;
 mod new_runtime;
 mod pixels;

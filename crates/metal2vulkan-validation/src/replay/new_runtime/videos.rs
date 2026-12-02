@@ -257,6 +257,7 @@ impl NewRuntime {
         };
         let made = self.texture_or_substitute(call, d.usage, d, make)?;
         self.videos.counts.textures += 1;
+        self.exported.share(call.result);
         Ok(Some(made))
     }
 
@@ -308,6 +309,9 @@ impl NewRuntime {
         // The consumer's ready point: the other API writes the surface only once its planes'
         // images moved out of the undefined layout, a move that may discard the memory's bytes.
         surface.wait_until_ready().map_err(failed(call))?;
+        // That wait had the making's submission go (`exported`, the hand-overs' inputs).
+        self.exported.making();
+        self.exported.carried();
         match export.form {
             rt::SurfaceForm::InPlace => self.videos.counts.in_place += 1,
             rt::SurfaceForm::Copy(why) => {
@@ -337,6 +341,7 @@ impl NewRuntime {
         };
         video.surface.external_writes_done().map_err(failed(call))?;
         self.videos.counts.acquires += 1;
+        self.exported.handed();
         Ok(None)
     }
 }

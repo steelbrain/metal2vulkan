@@ -11,7 +11,8 @@
 //! over, and no judged metric), with
 //! `--video-handle dma-buf|opaque-fd|opaque-win32` telling the runtime the consumer's decoder
 //! route, the handle its video surfaces are made with (a dma-buf unless it says otherwise; an NT
-//! handle, `opaque-win32`, on a Windows host), and
+//! handle, `opaque-win32`, on a Windows host), and where given, the handle and multiples of the
+//! stream's exported surfaces in place of the recorded ones, and
 //! `--gpu-wait-timeout` bounding each device wait (10 s unless it says otherwise; a CPU device's
 //! work can take longer than a GPU's), `--managed`
 //! telling the runtime how the recording device kept Managed buffers where the stream has no
@@ -102,6 +103,12 @@
 //! `command-replay dump --stream FILE` prints each call record as a line (a blob as its hash),
 //! then `cut SEGMENT OFFSET` where the last segment ends in a record cut short.
 //!
+//! `command-replay snippet video-surfaces --out DIR [--handle dma-buf|opaque-fd|opaque-win32]`
+//! writes the replay matrix's exported-surface snippet (`replay::video_surfaces`, a stream of our
+//! own with our own picture bytes) as `DIR/video-surfaces.0000.m2vr`, its surface of that handle
+//! (a dma-buf on a Unix host unless it says otherwise, an NT handle on a Windows host). The exit
+//! status is 0 where it was written, 2 for a bad command line or a failed write.
+//!
 //! `command-replay shapes --stream FILE` prints, for each selector, how many calls had each shape
 //! of arguments and answers (`Value::shape`: kinds and map keys, no data), most first: what a
 //! stream asks of a player without what it holds.
@@ -114,7 +121,7 @@ use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::replay::{
     compare_dumps, compare_plays, display_library, judged_records, recording_range, segments,
     shown_differences, Backend, CommandBufferList, ManagedCopies, NewRuntime, PlayError, Player,
-    RangeSource, RecordingRange, StreamError, StreamReader, Value, VideoHandle,
+    RangeSource, RecordingRange, StreamError, StreamReader, StreamWriter, Value, VideoHandle,
     FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
 };
 use std::collections::{BTreeMap, HashSet};
@@ -131,7 +138,9 @@ const USAGE: &str = "usage: command-replay play --stream FILE --out DIR --device
                      command-replay compare-dumps --a DIR --b DIR\n       \
                      command-replay compare-plays --a REPORT --b REPORT [--frame F]\n       \
                      command-replay dump \
-                     --stream FILE\n       command-replay shapes --stream FILE";
+                     --stream FILE\n       command-replay shapes --stream FILE\n       \
+                     command-replay snippet video-surfaces --out DIR \
+                     [--handle dma-buf|opaque-fd|opaque-win32]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -144,6 +153,9 @@ fn main() {
         Some("compare-dumps") => with_options(&args[1..], &["a", "b"], compare),
         Some("compare-plays") => with_options(&args[1..], &["a", "b"], compare_two_plays),
         Some("shapes") => with_options(&args[1..], &["stream"], shapes),
+        Some("snippet") if args.get(1).map(String::as_str) == Some("video-surfaces") => {
+            with_options(&args[2..], &["out"], write_video_surfaces)
+        }
         _ => {
             eprintln!("{USAGE}");
             2
@@ -543,8 +555,8 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
         .get("video-handle")
         .map(|name| VideoHandle::parse(name))
     {
-        None => VideoHandle::DmaBuf,
-        Some(Some(handle)) => handle,
+        None => None,
+        Some(Some(handle)) => Some(handle),
         Some(None) => {
             report.line(&format!(
                 "error video-handle: {} is none of dma-buf, opaque-fd and opaque-win32",
@@ -617,7 +629,10 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
                 Some(copies) => backend.with_managed(copies),
                 None => backend,
             };
-            let backend = backend.with_video_handle(video);
+            let backend = match video {
+                Some(handle) => backend.with_video_handle(handle),
+                None => backend,
+            };
             if state_log.is_some() || state_threads > 0 || state_keys.is_some() || state_digests {
                 report.line(&format!(
                     "state makes on {}, {}{}",
@@ -898,6 +913,42 @@ fn run<B: Backend>(
                 PlayError::Stream(_) => 2,
                 _ => 1,
             }
+        }
+    }
+}
+
+/// `snippet video-surfaces`: the exported-surface snippet written as `--out`'s
+/// `video-surfaces.0000.m2vr`; 0 where written, 2 otherwise.
+fn write_video_surfaces(options: &BTreeMap<String, String>) -> i32 {
+    let handle = match options.get("handle").map(|name| VideoHandle::parse(name)) {
+        None if cfg!(windows) => VideoHandle::OpaqueWin32,
+        None => VideoHandle::DmaBuf,
+        Some(Some(handle)) => handle,
+        Some(None) => {
+            eprintln!(
+                "command-replay: --handle {} is none of dma-buf, opaque-fd and opaque-win32",
+                options["handle"]
+            );
+            return 2;
+        }
+    };
+    let dir = PathBuf::from(&options["out"]);
+    let path = dir.join("video-surfaces.0000.m2vr");
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::File::create(&path))
+        .and_then(|file| {
+            let mut writer = StreamWriter::new(std::io::BufWriter::new(file))?;
+            metal2vulkan_validation::replay::video_surfaces(&mut writer, handle)?;
+            writer.finish().map(drop)
+        });
+    match written {
+        Ok(()) => {
+            println!("{}", path.display());
+            0
+        }
+        Err(error) => {
+            eprintln!("command-replay: {}: {error}", path.display());
+            2
         }
     }
 }

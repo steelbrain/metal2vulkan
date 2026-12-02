@@ -888,6 +888,7 @@ impl Report {
         ));
         lines.push(self.texture_writes.line());
         lines.push(self.managed_reads.line());
+        lines.extend(super::handover::line(&self.frames));
         lines.push(format!("total{}", counted(&self.total)));
         lines
     }
@@ -1548,6 +1549,11 @@ impl<'b, B: Backend> Player<'b, B> {
         }
         match &*call.selector {
             "m2v.write" => self.write(stream, &call),
+            // The other API's write lands after the work committed before it (section 7).
+            "m2v.surfaceWritesDone" => {
+                self.drain()?;
+                self.make(stream, call)
+            }
             "m2v.bufferEscaped" => self.escape(&call),
             "m2v.check" => {
                 let recorded = call.answer("sha256").and_then(Value::as_list);
@@ -1879,8 +1885,8 @@ impl<'b, B: Backend> Player<'b, B> {
         }
         if self.outside.contains(&object) {
             return Err(invalid(format!(
-                "gpuResourceID of #{object}, a texture its descriptor marks outside the \
-                 program's IDs"
+                "gpuResourceID of #{object}, a texture outside the program's IDs (its \
+                 descriptor marks it, or it is an exported surface's plane)"
             )));
         }
         // A getter that raised answers nothing.
@@ -2042,6 +2048,8 @@ impl<'b, B: Backend> Player<'b, B> {
             ("newTextureWithDescriptor:", Some(Value::Object(descriptor))) => {
                 self.outside.contains(descriptor)
             }
+            // An exported surface's plane takes no ID of its own (section 7).
+            ("m2v.surfacePlane", _) => true,
             _ => false,
         };
         if marked {

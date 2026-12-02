@@ -248,6 +248,7 @@ impl NewRuntime {
                 self.fresh.retain(|_, user| *user != Some(call.receiver));
                 self.unwritten.committed(call.receiver);
                 self.surfaces.committed(call.receiver);
+                self.exported.committed(call.receiver);
                 self.indices.committed(call.receiver, self.commits);
                 if self.users.remove(&call.receiver).is_some() {
                     self.places.ended(call.receiver, self.commits);
