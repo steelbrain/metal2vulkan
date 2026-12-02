@@ -4,11 +4,12 @@
 // integer arithmetic, sampling through a runtime sampler, through a constexpr one and over a grid
 // more than one deep, products by a constant zero of either sign, many buffers bound for each of
 // many dispatches, many one-wave threadgroups that each do almost nothing, reads of a table of
-// constants, and a grid's cells indexed by row, with the control the harness's tests hold beside
-// it; and one kernel the new runtime's device tests run against Metal's reading of it
-// (row_barrier). Written from scratch for it;
-// `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir harness` compiles it. The harness holds a
-// CPU reference of every workload's result. No translator sweep reads this directory.
+// constants, rows of floats written four at a time into a Shared buffer with their tail guarded,
+// and a grid's cells indexed by row, with the control the harness's tests hold beside it; and one
+// kernel the new runtime's device tests run against Metal's reading of it (row_barrier). Written
+// from scratch for it; `scripts/regen-air-fixtures/regen-air-fixtures.sh --dir harness` compiles
+// it. The harness holds a CPU reference of every workload's result. No translator sweep reads this
+// directory.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -412,4 +413,33 @@ kernel void constant_reads(constant uint4 *table [[buffer(0)]],
         folded = (folded ^ entry.x ^ entry.y) + (entry.z ^ entry.w);
     }
     destination[index] = folded;
+}
+
+// Rows of `shape.x` floats written into a Shared buffer four at a time from a float4, the row's
+// last thread writing what fits: the first float, then the next three where the row holds them,
+// else the next two, else the next one. `shape.y` threads a row. A row starts at a multiple of 16
+// bytes only where its index times `shape.x` is a multiple of 4.
+kernel void row_tail(device const float4 *source [[buffer(0)]],
+                     device float *destination [[buffer(1)]],
+                     constant uint2 &shape [[buffer(2)]],
+                     uint index [[thread_position_in_grid]]) {
+    uint w = shape.x;
+    uint row = index / shape.y;
+    uint col = (index % shape.y) << 2;
+    if (col >= w) {
+        return;
+    }
+    float4 v = source[index];
+    uint i = row * w + col;
+    destination[i] = v.x;
+    if ((col | 3) < w) {
+        destination[i + 1] = v.y;
+        destination[i + 2] = v.z;
+        destination[i + 3] = v.w;
+    } else if ((col | 2) < w) {
+        destination[i + 1] = v.y;
+        destination[i + 2] = v.z;
+    } else if ((col | 1) < w) {
+        destination[i + 1] = v.y;
+    }
 }

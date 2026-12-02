@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 40] = [
+pub const WORKLOADS: [Workload; 46] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -149,6 +149,30 @@ pub const WORKLOADS: [Workload; 40] = [
     Workload {
         name: "vote_loop",
         plan: vote_loop,
+    },
+    Workload {
+        name: "row_tail_224",
+        plan: row_tail_224,
+    },
+    Workload {
+        name: "row_tail_27730",
+        plan: row_tail_27730,
+    },
+    Workload {
+        name: "row_tail_49",
+        plan: row_tail_49,
+    },
+    Workload {
+        name: "row_tail_224_private",
+        plan: row_tail_224_private,
+    },
+    Workload {
+        name: "row_tail_27730_private",
+        plan: row_tail_27730_private,
+    },
+    Workload {
+        name: "row_tail_49_private",
+        plan: row_tail_49_private,
     },
     Workload {
         name: "constant_managed",
@@ -1210,6 +1234,106 @@ fn vote_loop() -> Plan {
         expect: vec![Expect {
             buffer: 1,
             values: Values::Words(ends),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// Rows of 224 `float`s into a `Shared` buffer, four a thread (`row_tail`): every row starts at a
+/// multiple of 16 bytes, and every thread writes four.
+fn row_tail_224() -> Plan {
+    row_tail("row_tail_224", 224, Storage::Shared, 1)
+}
+
+/// Rows of 27,730 `float`s (2 mod 4) into a `Shared` buffer, four a thread (`row_tail`): every
+/// other row starts at a multiple of 16 bytes, the others 8 past one, and a row's last thread
+/// writes two.
+fn row_tail_27730() -> Plan {
+    row_tail("row_tail_27730", 27_730, Storage::Shared, 1)
+}
+
+/// Rows of 49 `float`s into a `Shared` buffer, four a thread (`row_tail`): one row in four starts at
+/// a multiple of 16 bytes, and a row's last thread writes one.
+fn row_tail_49() -> Plan {
+    row_tail("row_tail_49", 49, Storage::Shared, 1)
+}
+
+/// [`row_tail_224`] into a `Private` buffer, 16 times the threads.
+fn row_tail_224_private() -> Plan {
+    row_tail("row_tail_224_private", 224, Storage::Private, 16)
+}
+
+/// [`row_tail_27730`] into a `Private` buffer, 16 times the threads.
+fn row_tail_27730_private() -> Plan {
+    row_tail("row_tail_27730_private", 27_730, Storage::Private, 16)
+}
+
+/// [`row_tail_49`] into a `Private` buffer, 16 times the threads.
+fn row_tail_49_private() -> Plan {
+    row_tail("row_tail_49_private", 49, Storage::Private, 16)
+}
+
+/// `row_tail` over rows of `w` `float`s: about 381,000 threads times `scale` in threadgroups of
+/// 1,024, as many rows as `ceil(w / 4)` threads a row make of them, each thread reading a `float4`
+/// of a `Private` buffer and writing its lanes from column `4 (i mod threads a row)` of its row of
+/// a buffer of `storage` and about 6.1 MB times `scale` that nothing else writes: the first lane,
+/// then the three, two or one more the row holds.
+fn row_tail(name: &str, w: u32, storage: Storage, scale: u32) -> Plan {
+    const THREADS: u32 = 381_952;
+    let per_row = w.div_ceil(4);
+    let rows = scale * THREADS / per_row;
+    let threads = rows * per_row;
+    let input: Vec<f32> = (words(15, 4 * threads as usize).into_iter())
+        .map(|word| (word & 0xFFFF) as f32)
+        .collect();
+    let mut output = vec![0u32; (rows * w) as usize];
+    for index in 0..threads {
+        let (row, col) = (index / per_row, (index % per_row) << 2);
+        let lanes = (w - col).min(4) as usize;
+        let at = (row * w + col) as usize;
+        let from = 4 * index as usize;
+        for lane in 0..lanes {
+            output[at + lane] = input[from + lane].to_bits();
+        }
+    }
+    let length = (4 * u64::from(rows * w)).next_multiple_of(16);
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![
+            private(float_bytes(&input)),
+            BufferPlan {
+                length,
+                storage,
+                contents: None,
+                modified: None,
+            },
+        ],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "row_tail".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![
+                buffer(0, 0),
+                buffer(1, 1),
+                bytes(2, word_bytes(&[w, per_row])),
+            ],
+            grid: Grid::Threads {
+                threads: [u64::from(threads), 1, 1],
+                per_group: [1024, 1, 1],
+            },
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
         }],
         textures: Vec::new(),
         expect_textures: Vec::new(),
