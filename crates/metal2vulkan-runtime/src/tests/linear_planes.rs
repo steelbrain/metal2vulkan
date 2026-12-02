@@ -19,18 +19,24 @@
 //! `DRM_FORMAT_MOD_LINEAR` modifier's for a dma-buf, each read by the test itself), or
 //! `LINEAR_COLOR_ATTACHMENT_NV` in an opaque handle's `LINEAR` tiling on a device that enabled
 //! `linearColorAttachment`. Each format's two bits and each handle's count of forms are printed.
+//!
+//! A guest's pass, from a recording's refused descriptor: a view of the luma plane of an exported
+//! 1920x1080 two-plane surface as colour 0 beside an ordinary chroma texture as colour 1, one
+//! draw writing both, renders on every device, both read back and compared.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::{
-        BufferLayout, ClearColor, CommandQueue, Device, Error, ExportHandle, Gap,
-        LinearPlanePassKind, LoadAction, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType,
-        RenderPassDescriptor, ScissorRect, StorageMode, StoreAction, SurfaceForm, SurfaceSpec,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
+        ExportHandle, FunctionDescriptor, Gap, Library, LinearPlanePassKind, LoadAction,
+        MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, SurfaceForm,
+        SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
+    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
     /// The planes' side.
     const SIDE: u32 = 64;
@@ -468,6 +474,258 @@ mod on_device {
                     }
                 }
             }
+        });
+    }
+
+    /// `cover`, the triangle that covers clip space, and `luma_chroma`, whose fragment writes 1
+    /// to render target 0 and (1, 0) to render target 1.
+    const LUMA_CHROMA: &str = r#"; Owned synthetic shaders.
+source_filename = "linear_planes.metal"
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define <{ <4 x float>, <4 x float> }> @cover(i32 noundef %id) {
+entry:
+  %one = icmp eq i32 %id, 1
+  %two = icmp eq i32 %id, 2
+  %px = select i1 %one, float 3.000000e+00, float -1.000000e+00
+  %py = select i1 %two, float 3.000000e+00, float -1.000000e+00
+  %p0 = insertelement <4 x float> <float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, float %px, i64 0
+  %p = insertelement <4 x float> %p0, float %py, i64 1
+  %o0 = insertvalue <{ <4 x float>, <4 x float> }> undef, <4 x float> %p, 0
+  %o = insertvalue <{ <4 x float>, <4 x float> }> %o0, <4 x float> zeroinitializer, 1
+  ret <{ <4 x float>, <4 x float> }> %o
+}
+
+define <{ <4 x float>, <4 x float> }> @luma_chroma(<4 x float> %pos) {
+entry:
+  %o0 = insertvalue <{ <4 x float>, <4 x float> }> undef, <4 x float> <float 1.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, 0
+  %o = insertvalue <{ <4 x float>, <4 x float> }> %o0, <4 x float> <float 1.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, 1
+  ret <{ <4 x float>, <4 x float> }> %o
+}
+
+!air.vertex = !{!0}
+!air.fragment = !{!6}
+!air.version = !{!12}
+!air.language_version = !{!13}
+!0 = !{ptr @cover, !1, !4}
+!1 = !{!2, !3}
+!2 = !{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}
+!3 = !{!"air.vertex_output", !"generated(5colorDv4_f)", !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}
+!4 = !{!5}
+!5 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"id"}
+!6 = !{ptr @luma_chroma, !7, !10}
+!7 = !{!8, !9}
+!8 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"luma"}
+!9 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"chroma"}
+!10 = !{!11}
+!11 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!12 = !{i32 2, i32 8, i32 0}
+!13 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
+
+    /// `texture`'s `size` texels of `texel` bytes, read through a blit into a Shared buffer.
+    fn read_texels(
+        name: &str,
+        (device, queue): (&Device, &CommandQueue),
+        texture: &Texture,
+        size: [u32; 2],
+        texel: u64,
+    ) -> Vec<u8> {
+        let row = u64::from(size[0]) * texel;
+        let len = row * u64::from(size[1]);
+        let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
+        let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: row,
+            bytes_per_image: 0,
+        };
+        (encoder.copy_from_texture_to_buffer(
+            texture,
+            TexturePlace::default(),
+            [size[0], size[1], 1],
+            &buffer,
+            layout,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+        let contents = buffer.contents().expect("Shared");
+        // SAFETY: the buffer's bytes, which no pending command reaches.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
+    }
+
+    /// Asserts every texel of `got`, of `texel.len()` bytes, is `texel`, naming how many differ
+    /// and the first.
+    fn all_texels(name: &str, what: &str, got: &[u8], texel: &[u8]) {
+        let mut texels = got.chunks_exact(texel.len());
+        let first = texels.position(|t| t != texel);
+        if let Some(at) = first {
+            let wrong = got
+                .chunks_exact(texel.len())
+                .filter(|t| *t != texel)
+                .count();
+            let start = at * texel.len();
+            panic!(
+                "{name}: {what}: {wrong} of {} texels differ, the first at {at}: {:?}, not \
+                 {texel:?}",
+                got.len() / texel.len(),
+                &got[start..start + texel.len()]
+            );
+        }
+    }
+
+    /// A guest's pass, from a recording's refused descriptor: colour 0 a view (its own format,
+    /// level 0, slice 0) of the luma plane of an exported 1920x1080 two-plane surface in the
+    /// opaque handle (`R8Unorm`, then `RG8Unorm` chroma at half size), colour 1 an ordinary
+    /// Private `RG8Unorm` texture of 1920x1080, both loaded and stored, one sample, no depth or
+    /// stencil. Each is cleared alone first (luma 0, chroma (0, 1)); then one draw over the whole
+    /// of both writes luma 1 and chroma (1, 0), and both are read back through a blit, every texel
+    /// compared. Metal runs this pass, so it renders on every device. Printed: the surface's form,
+    /// each plane format's `LINEAR` colour attachment bits, whether the device enabled
+    /// `VK_NV_linear_color_attachment`, and whether the luma plane is marked (in place and its
+    /// `LINEAR` tiling lacking the plain colour attachment feature).
+    #[test]
+    fn every_device_renders_a_plane_view_beside_an_ordinary_colour_attachment() {
+        let library = match llvm_assemble_text(LUMA_CHROMA) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("the luma and chroma shaders: {error:?}"),
+        };
+        each_device("linear_plane_beside", |name, _, device| {
+            if !device.core().exports.offers(OPAQUE) {
+                println!("linear plane beside: {name}: {OPAQUE:?} not exported");
+                return;
+            }
+            let (width, height) = (1920, 1080);
+            let plane = |format, size: [u32; 2], usage| {
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, format, size[0], size[1]);
+                descriptor.usage = usage;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: 0,
+                }
+            };
+            let read_target = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let specs = [
+                plane(
+                    PixelFormat::R8Unorm,
+                    [width, height],
+                    read_target | TextureUsage::PIXEL_FORMAT_VIEW,
+                ),
+                plane(PixelFormat::RG8Unorm, [width / 2, height / 2], read_target),
+            ];
+            let spec = SurfaceSpec {
+                handle: OPAQUE,
+                pitch_multiple: 4,
+                start_multiple: 1,
+                planes: &specs,
+            };
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+            let bits = |format| {
+                let (linear, _) = device.core().format_features(format);
+                (
+                    linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT),
+                    linear.contains(vk::FormatFeatureFlags2::LINEAR_COLOR_ATTACHMENT_NV),
+                )
+            };
+            let (r8, rg8) = (bits(vk::Format::R8_UNORM), bits(vk::Format::R8G8_UNORM));
+            let enabled = (device.extensions().iter())
+                .any(|n| n.as_c_str() == ash::nv::linear_color_attachment::NAME);
+            let marked = export.form == SurfaceForm::InPlace && !r8.0;
+            println!(
+                "linear plane beside: {name}: form {:?}; LINEAR (colour attachment, linear colour \
+                 attachment): R8 {r8:?}, RG8 {rg8:?}; VK_NV_linear_color_attachment enabled \
+                 {enabled}; luma marked {marked}",
+                export.form
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let luma = (surface.planes()[0].new_texture_view(
+                PixelFormat::R8Unorm,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                None,
+            ))
+            .unwrap_or_else(|error| panic!("{name}: the luma view: {error}"));
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RG8Unorm, width, height);
+            d.usage = read_target;
+            d.storage_mode = StorageMode::Private;
+            let chroma = (device.new_texture(&d, None))
+                .unwrap_or_else(|error| panic!("{name}: the chroma texture: {error}"));
+
+            // Each cleared alone.
+            for (texture, color) in [(&luma, [0.0, 0.0]), (&chroma, [0.0, 1.0])] {
+                let mut pass = RenderPassDescriptor::default();
+                let c = &mut pass.color_attachments[0];
+                c.texture = Some(texture.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                c.clear_color = ClearColor::new(color[0], color[1], 0.0, 1.0);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: a clear alone: {error}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            }
+
+            // The guest's pass: one draw writes both.
+            let function = |f: &str| {
+                StageSource::Function(FunctionDescriptor::new(
+                    library.function(f).expect("the function"),
+                ))
+            };
+            let mut d = RenderPipelineDescriptor::new(function("cover"));
+            d.fragment = Some(function("luma_chroma"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R8Unorm));
+            d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RG8Unorm));
+            let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: the state: {error}"));
+            (state.finish_pipeline()).unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+            let mut pass = RenderPassDescriptor::default();
+            for (at, texture) in [&luma, &chroma].into_iter().enumerate() {
+                let c = &mut pass.color_attachments[at];
+                c.texture = Some(texture.clone());
+                c.load_action = LoadAction::Load;
+                c.store_action = StoreAction::Store;
+            }
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.render_command_encoder(&pass)).unwrap_or_else(|error| {
+                    panic!("{name}: the guest's pass, luma marked {marked}: {error}")
+                });
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let on = (&device, &queue);
+            let size = [width, height];
+            all_texels(
+                name,
+                "the luma plane",
+                &read_texels(name, on, &surface.planes()[0], size, 1),
+                &[255],
+            );
+            all_texels(
+                name,
+                "the chroma texture",
+                &read_texels(name, on, &chroma, size, 2),
+                &[255, 0],
+            );
+            println!(
+                "linear plane beside: {name}: the guest's pass renders, luma marked {marked}, exact"
+            );
         });
     }
 }
