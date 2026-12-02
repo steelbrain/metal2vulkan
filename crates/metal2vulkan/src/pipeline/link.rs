@@ -513,6 +513,8 @@ fn render_state(
         p,
     )?;
     gs.color_outputs = color_outputs(fs)?;
+    gs.interpolates_at_sample =
+        fragment.is_some_and(|f| graphics::interpolates_at_sample(&f.module.words));
     Ok(gs)
 }
 

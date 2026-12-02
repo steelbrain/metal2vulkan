@@ -122,6 +122,17 @@ pub struct GraphicsState {
     /// quad, as two triangles) changes what a draw shows only where this is set.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reads_primitive_id: bool,
+    /// Whether the fragment stage's module statically uses `GLSL.std.450`'s
+    /// `InterpolateAtSample`: the function reads a varying at a sample
+    /// (`interpolate_at_sample`), or a sample-qualified varying in the loop over its covered
+    /// samples. Read from the module's instructions, never from names. `false` for a pipeline
+    /// without a fragment function. Vulkan forbids that instruction in a pipeline whose
+    /// `VkPipelineSampleLocationsStateCreateInfoEXT::sampleLocationsEnable` is true
+    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`), so a consumer that
+    /// rasterizes Metal's programmable sample positions through `VK_EXT_sample_locations` cannot
+    /// draw such a pipeline at them.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub interpolates_at_sample: bool,
     /// The fragment function writes memory (`StageInterface::writes_memory`): it stores to a
     /// buffer or a texture, or updates one atomically. `false` for a pipeline without a fragment
     /// function. Metal never runs a function that declares `[[early_fragment_tests]]` for a
@@ -316,6 +327,7 @@ impl GraphicsState {
             writes_depth: false,
             reads_barycentric_coord: false,
             reads_primitive_id: false,
+            interpolates_at_sample: false,
             fragment_writes_memory: false,
             color_outputs: 0,
             sample_mask: None,
