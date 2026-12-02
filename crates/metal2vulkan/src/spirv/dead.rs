@@ -21,9 +21,15 @@
 //!
 //! A constant nothing reads leaves too: its declaration is dropped when it is [`removable_const`]
 //! and no live instruction, phi, terminator, live composite constant, or variable initializer reads
-//! it, and no instruction, array type, or execution mode names it as a constant operand. Such
-//! constants are what the removed instructions read, and the constants a lowering made for a
-//! sequence it then did not need.
+//! it, no instruction or execution mode names it as a constant operand, and no array type that
+//! stays takes it as its length. Such constants are what the removed instructions read, and the
+//! constants a lowering made for a sequence it then did not need.
+//!
+//! A type nothing that stays refers to leaves last ([`unread_types`]), of any kind: a scalar, a
+//! struct or a pointer type the removed values alone had, as a vector or a function type. What
+//! the module requires of the device is derived again from the types that stay, so a capability
+//! only a removed type needed leaves with it: a 64-bit integer type the lowering declared for a
+//! base no access read takes its `Int64` along.
 //!
 //! Work is linear in the module's instructions and declarations (each value is removed at most
 //! once, each removal walks its own operands, and each function's body is read once for its
@@ -188,7 +194,7 @@ pub fn pure_functions(m: &TypedModule) -> Vec<bool> {
 /// null. Specialization constants and the workgroup size always stay. A plain constant is read only
 /// where [`remove_dead_keeping`] counts its readers: an SSA operand, a composite's or
 /// specialization operation's part, a variable's initializer, an instruction's constant operand
-/// ([`Inst::for_each_const`]), or an array type's length.
+/// ([`Inst::for_each_const`]), or the length of an array type that stays.
 pub fn removable_const(def: &ConstDef) -> bool {
     matches!(def.kind, ConstKind::Plain(_))
 }
@@ -202,7 +208,7 @@ pub struct DeadReport {
     pub phis: u32,
     /// Constant declarations removed.
     pub consts: u32,
-    /// Vector and function type declarations removed.
+    /// Type declarations removed.
     pub types: u32,
     /// Instructions replaced by copies of offered values.
     pub copies: u32,
@@ -289,7 +295,7 @@ pub struct Offer {
     pub to: Value,
 }
 
-/// The dead instructions, phis (block, index), and constants of a module, the instructions
+/// The dead instructions, phis (block, index), constants and types of a module, the instructions
 /// that become copies of offered values, and the functions no call reaches. The instructions,
 /// phis, and copies are all in functions that stay.
 struct Dead {
@@ -393,13 +399,8 @@ fn plan(
     for c in inits.chain(m.vars().iter().filter_map(|v| v.init)) {
         count(&mut uses, m.const_value(c)?);
     }
-    // Array lengths (of every interned type: a type stays interned when its declaration leaves).
-    meter.tick(u32::try_from(m.types().len()).unwrap_or(u32::MAX))?;
-    for (_, t) in m.types().iter() {
-        if let Type::Array { len, .. } = t {
-            count(&mut uses, m.const_value(*len)?);
-        }
-    }
+    // An array type's length is read only where the type stays, which is known last: a length
+    // nothing else reads leaves here, and comes back where its type stays (`unread_types`).
     charge::<bool>(meter, ledger, n)?;
     let live = defs.iter().map(|d| *d != Def::None).collect();
     let mut sim = Sim {
@@ -424,6 +425,7 @@ fn plan(
     let gone = sim.unreached(meter, ledger)?;
     sim.release(&gone, meter)?;
     let copies = sim.weigh(offers, meter, ledger)?;
+    let types = unread_types(&mut sim, &gone, meter, ledger)?;
     let in_gone = |b: BlockId| {
         m.blocks()
             .get(b.index())
@@ -458,7 +460,6 @@ fn plan(
         }
     }
     consts.sort_unstable();
-    let types = unread_types(&sim, &consts, &gone, meter, ledger)?;
     let mut funcs = Vec::new();
     for (fi, g) in gone.iter().enumerate() {
         if *g {
@@ -478,15 +479,14 @@ fn plan(
     })
 }
 
-/// The declared vector and function types nothing that stays in the module refers to: no kept
-/// instruction or phi result, signature or parameter of a function that stays, variable of one,
-/// global, push member, kept constant, declared type other than a vector or a function type (each
-/// of which stays), or vector or function type that is itself referred to. A vector type is
-/// declared for the values of some sequence, and a function type for a function's signature; when
-/// they all leave, it does.
+/// The declared types nothing that stays in the module refers to: no kept instruction or phi
+/// result, signature or parameter of a function that stays, variable of one, global, push member,
+/// kept constant, or type that is itself referred to. A type is declared for some values, a
+/// variable or a signature; when they all leave, it does. An array type that stays keeps its
+/// length: a length constant the sweep removed, which nothing but array types read, comes back
+/// live, and its type stays with it.
 fn unread_types(
-    sim: &Sim<'_>,
-    dead_consts: &[ConstId],
+    sim: &mut Sim<'_>,
     gone: &[bool],
     meter: &mut Meter,
     ledger: &mut usize,
@@ -504,6 +504,8 @@ fn unread_types(
             }
         }
     };
+    // The length of each array type that stays, revived below.
+    let mut lengths: Vec<Value> = Vec::new();
     let kept = |v: Value| sim.def(v) == Def::None || sim.live(v);
     let stays = |f: FuncId| !gone.get(f.index()).copied().unwrap_or(false);
     for blk in m.blocks().iter().filter(|b| stays(b.func)) {
@@ -541,25 +543,23 @@ fn unread_types(
         mark(p.ty, &mut stack);
     }
     for d in m.decls() {
-        match d {
-            Decl::Const(c) if dead_consts.binary_search(c).is_err() => {
+        if let Decl::Const(c) = d {
+            if kept(m.const_value(*c)?) {
                 mark(m.consts().get(*c)?.ty, &mut stack);
             }
-            // Only vector and function types leave, so every other declared type stays, with
-            // what it refers to.
-            Decl::Type(t) if !leaves(m.types().get(*t)?) => {
-                mark(*t, &mut stack);
-            }
-            _ => {}
         }
     }
     charge::<TypeId>(meter, ledger, n)?;
     while let Some(t) = stack.pop() {
         meter.tick(1)?;
         match m.types().get(t)? {
-            Type::Vector { elem, .. }
-            | Type::Array { elem, .. }
-            | Type::RuntimeArray { elem, .. } => mark(*elem, &mut stack),
+            Type::Array { elem, len, .. } => {
+                mark(*elem, &mut stack);
+                mark(m.consts().get(*len)?.ty, &mut stack);
+                charge::<Value>(meter, ledger, 1)?;
+                lengths.push(m.const_value(*len)?);
+            }
+            Type::Vector { elem, .. } | Type::RuntimeArray { elem, .. } => mark(*elem, &mut stack),
             Type::Matrix { col, .. } => mark(*col, &mut stack),
             Type::Struct { members, .. } => {
                 for x in members.iter() {
@@ -578,22 +578,22 @@ fn unread_types(
             _ => {}
         }
     }
+    // A length is a scalar constant, which reads nothing, so its revival revives it alone.
+    for v in lengths {
+        if sim.def(v) != Def::None && !sim.live(v) {
+            sim.revive(v, meter)?;
+        }
+    }
     let mut out = Vec::new();
     for d in m.decls() {
         if let Decl::Type(t) = d {
-            if !used.get(t.index()).copied().unwrap_or(true) && leaves(m.types().get(*t)?) {
+            if !used.get(t.index()).copied().unwrap_or(true) {
                 charge::<TypeId>(meter, ledger, 1)?;
                 out.push(*t);
             }
         }
     }
     Ok(out)
-}
-
-/// Whether a declared type of kind `t` may leave when nothing that stays refers to it: a vector
-/// or a function type.
-fn leaves(t: &Type) -> bool {
-    matches!(t, Type::Vector { .. } | Type::Function { .. })
 }
 
 /// The most removal or revival steps one offer group's trial may take: a bound on the work of
@@ -1179,10 +1179,11 @@ mod tests {
     /// A kernel whose live code reads a `float` constant `a` (also a part of an unused vector
     /// constant) and a private variable initialized with constant vector `init`, and whose dead
     /// code reads `float` constant `b`; it also declares an unused null vector, an unused
-    /// integer, an array type whose length `len` nothing else reads, and a barrier whose scope
-    /// and semantics are constant operands. Stores `a + w0` (as bits) to word 1 and the
+    /// integer, an array type nothing has whose length `len` nothing else reads, a private
+    /// variable of an array type whose length `kept_len` nothing else reads, and a barrier whose
+    /// scope and semantics are constant operands. Stores `a + w0` (as bits) to word 1 and the
     /// variable's lane 1 to word 2.
-    fn constants_kernel() -> BResult<(TypedModule, [Value; 7])> {
+    fn constants_kernel() -> BResult<(TypedModule, [Value; 8])> {
         let mut b = ModuleBuilder::new();
         let buf = buffer(&mut b)?;
         let void = b.ty(Type::Void)?;
@@ -1225,6 +1226,16 @@ mod tests {
             len,
             stride: None,
         })?;
+        let kept_len = b.constant(Constant::Scalar {
+            ty: u32_,
+            bits: crate::spirv::ir::ConstBits(4),
+        })?;
+        let kept_array = b.ty(Type::Array {
+            elem: u32_,
+            len: kept_len,
+            stride: None,
+        })?;
+        b.plain_global(StorageClass::Private, kept_array, None)?;
         let var = b.plain_global(StorageClass::Private, v2, Some(init))?;
         let values = [
             b.const_value(ka)?,
@@ -1234,6 +1245,7 @@ mod tests {
             b.const_value(null)?,
             b.const_value(int)?,
             b.const_value(len)?,
+            b.const_value(kept_len)?,
         ];
         let mut fb = b.function(void)?;
         let p0 = word(&mut fb, buf, 0)?;
@@ -1267,13 +1279,15 @@ mod tests {
         Ok((b.finalize()?, values))
     }
 
-    /// The `float` constant only dead code read, the unused vector constant, the unused null, and
-    /// the unused integer leave the declarations; the `float` constant live code reads, the
-    /// initializer and its part, the array length, and the barrier's scope and semantics stay; and
-    /// the module is valid and computes what it computed.
+    /// The `float` constant only dead code read, the unused vector constant, the unused null, the
+    /// unused integer, and the array type nothing has with its length leave the declarations; the
+    /// `float` constant live code reads, the initializer and its part, the length of the array
+    /// type the variable has, and the barrier's scope and semantics stay; and the module is valid
+    /// and computes what it computed.
     #[test]
     fn dead_constants_leave_and_read_ones_stay() {
-        let (mut m, [a, b, unused_vec, init, null, int, len]) = constants_kernel().expect("build");
+        let (mut m, [a, b, unused_vec, init, null, int, len, kept_len]) =
+            constants_kernel().expect("build");
         let declared = |m: &TypedModule, v: Value| {
             m.decls()
                 .iter()
@@ -1281,11 +1295,19 @@ mod tests {
         };
         let report =
             remove_dead(&mut m, &mut Meter::new(&crate::budget::Budget::default())).expect("dce");
-        assert_eq!((report.insts, report.consts), (1, 4), "{report:?}");
-        for v in [b, unused_vec, null, int] {
+        assert_eq!(
+            (report.insts, report.consts, report.types),
+            (1, 5, 1),
+            "{report:?}"
+        );
+        for v in [b, unused_vec, null, int, len] {
             assert!(!declared(&m, v), "{v:?} stays declared");
         }
-        let mut named = vec![a, init, len];
+        let arrays = (m.decls().iter())
+            .filter(|d| matches!(d, Decl::Type(t) if matches!(m.types().get(*t), Ok(Type::Array { .. }))))
+            .count();
+        assert_eq!(arrays, 1, "the variable's array type alone stays");
+        let mut named = vec![a, init, kept_len];
         for blk in m.blocks() {
             for node in &blk.insts {
                 node.inst
@@ -1358,7 +1380,7 @@ mod tests {
         fb.offer(group, from, to);
         let u2 = fb.module().ty(Type::Vector { elem: u32_, len: 2 })?;
         fb.composite_construct(u2, &[w0, w0])?;
-        // A declared pointer type no value has keeps the vector type it points to.
+        // A declared pointer type no value has, and the vector type only it points to.
         let u3 = fb.module().ty(Type::Vector { elem: u32_, len: 3 })?;
         fb.module().ty(Type::Pointer {
             class: StorageClass::Private,
@@ -1380,8 +1402,8 @@ mod tests {
     /// An offer is taken when what it frees outweighs what it keeps alive (the long chain becomes a
     /// copy of the short value) and declined otherwise (the short value stays, the long chain
     /// leaves); either way the module is valid, stores `w0`, and serializes, the vector type only
-    /// dead code used leaves while the one a declared pointer type names stays, and a second pass
-    /// changes nothing.
+    /// dead code used leaves, and so do the pointer type no value has and the vector type only it
+    /// names, and a second pass changes nothing.
     #[test]
     fn offers_are_weighed_in_words() {
         for take in [true, false] {
@@ -1398,7 +1420,7 @@ mod tests {
                 "{take}: {report:?}"
             );
             assert_eq!(insts(&m), before - removed as usize);
-            assert_eq!(report.types, 1, "{take}: {report:?}");
+            assert_eq!(report.types, 3, "{take}: {report:?}");
             let profile = committed_profiles()
                 .expect("profiles")
                 .into_iter()
@@ -1519,12 +1541,14 @@ mod tests {
     /// A call of a pure function that nothing reads leaves, and its function leaves once no call
     /// that stays reaches it, with the constants and the function type only it read. With `r` still
     /// called, `s` leaves with `3.0` and its two-parameter function type; with every call of `r`
-    /// inside `s`, both leave with `2.0` and both function types. The module stays valid, computes
-    /// what it computed, and a second pass finds nothing.
+    /// inside `s`, both leave with `2.0`, both function types, and the `float` type no value
+    /// that stays has. The module stays valid, computes what it computed, and a second pass finds
+    /// nothing.
     #[test]
     fn a_dead_call_of_a_pure_routine_leaves_with_its_routine() {
-        // Without `r`'s call, the call of `s` also left the bitcast it read with nothing to read.
-        for (live_r, insts, funcs, consts, types) in [(true, 1, 1, 1, 1), (false, 2, 2, 2, 2)] {
+        // Without `r`'s call, the call of `s` also left the bitcast it read with nothing to read,
+        // and with it the last value of the `float` type, which leaves too.
+        for (live_r, insts, funcs, consts, types) in [(true, 1, 1, 1, 1), (false, 2, 2, 2, 3)] {
             let mut m = routines_kernel(live_r).expect("build");
             assert_eq!(pure_functions(&m), [true, true, false]);
             let report = remove_dead(&mut m, &mut Meter::new(&crate::budget::Budget::default()))

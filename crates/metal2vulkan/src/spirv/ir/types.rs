@@ -336,12 +336,14 @@ impl Types {
         self.entry(id).map(|(_, f)| f)
     }
 
-    /// Every type, in interning order (a valid declaration order).
+    /// Every type still interned, in interning order (a valid declaration order): a type
+    /// [`Types::forget`] dropped, which its module no longer declares, is not among them.
     pub fn iter(&self) -> impl Iterator<Item = (TypeId, &Type)> {
         self.list
             .iter()
             .enumerate()
             .map(|(i, (t, _))| (TypeId::new(i as u32), t))
+            .filter(|(id, t)| self.index.get(*t) == Some(id))
     }
 
     /// Stop interning type `id`: a later [`Types::intern`] of an equal type makes a new one. Its

@@ -8,7 +8,7 @@
 use crate::spirv::error::{BResult, BuildError, Dangling, OperandRule};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value, VarId};
 use crate::spirv::ir::{
-    Decl, ExecMode, Inst, InstNode, Merge, Shape, Type, TypedModule, UnOp, ValueDef, ValueOrigin,
+    Decl, ExecMode, Inst, InstNode, Merge, Shape, TypedModule, UnOp, ValueDef, ValueOrigin,
 };
 use crate::spirv::requirements::{interface, recorded, ModuleView};
 
@@ -143,8 +143,7 @@ impl TypedModule {
 
     /// Replace each instruction of `copies` by `OpCopyObject` of its value, then remove the
     /// instructions at `insts`, the phis at `phis` (block, index), the declarations of the
-    /// constants `consts` and of the vector and function types `types`, and the functions `funcs`,
-    /// each named once. A replaced instruction must be one
+    /// constants `consts` and of the types `types`, and the functions `funcs`, each named once. A replaced instruction must be one
     /// [`removable`](crate::spirv::dead::removable) names, with a result of the value's type, and
     /// is not removed. Every removed instruction must have a result and be one
     /// [`removable`](crate::spirv::dead::removable) names or a call of a function
@@ -203,14 +202,6 @@ impl TypedModule {
             .count();
         if types.windows(2).any(|w| w.first() == w.get(1)) || declared != types.len() {
             return Err(operand(crate::spv::Op::TypeVector));
-        }
-        for t in &types {
-            if !matches!(
-                self.types.get(*t)?,
-                Type::Vector { .. } | Type::Function { .. }
-            ) {
-                return Err(operand(crate::spv::Op::TypeVector));
-            }
         }
         let mut funcs = funcs.to_vec();
         funcs.sort_unstable();
