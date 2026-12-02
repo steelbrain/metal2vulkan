@@ -25,10 +25,12 @@
 //! zeros, answers 0 to its size and level queries and drops its writes. The Metal Shading Language
 //! leaves every member function of a null texture undefined (section 6.13.18), so these are the
 //! runtime's answers, not Metal's. A sampler
-//! element is its array's default sampler, nearest and clamped to the edge; the comparison
-//! array's compares with `NEVER`, so a comparison through it answers 0, as Metal's default
-//! comparison (`MTLCompareFunctionNever`) does. Vulkan has no null sampler. The device writes
-//! every element once at creation ([`Arrays::new`]).
+//! element is its array's default sampler, nearest, clamped to the edge and reaching every level
+//! (`maxLod` `VK_LOD_CLAMP_NONE`); the comparison array's compares with `NEVER`, so a comparison
+//! through it answers 0, as Metal's default comparison (`MTLCompareFunctionNever`) does. Vulkan
+//! has no null sampler. Element 0, which no index of a grant reaches, is a sampled cube's read by
+//! face: the translator samples the cube view there at the texel's centre and the read's level
+//! (docs/RESOURCE-ID.md). The device writes every element once at creation ([`Arrays::new`]).
 //!
 //! Where the device reads attachments through textures (`floor::Capabilities::attachment_reads`),
 //! the sampled-texture array is twice as long: element `i + 65,536` is texture `i`'s second
@@ -1056,6 +1058,7 @@ impl Made {
                 .address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
                 .address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
                 .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
+                .max_lod(vk::LOD_CLAMP_NONE)
                 .compare_enable(compare)
                 .compare_op(vk::CompareOp::NEVER);
             // SAFETY: the device is live.

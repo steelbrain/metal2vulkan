@@ -1600,9 +1600,11 @@ made, with no lock, and never rewritten for layouts.
   elements.
 - Every element no object owns is defined. A texture or texel-buffer element is a null descriptor
   (`nullDescriptor`): it reads zeros, sizes 0 and drops writes, as Metal's nil texture does. A
-  sampler element is its array's default sampler, nearest and clamped to the edge; the
-  comparison array's compares with `NEVER`, so a comparison through it answers 0, as Metal's
-  default compare function does. Vulkan has no null sampler. The device writes every element so
+  sampler element is its array's default sampler, nearest, clamped to the edge and reaching
+  every level (`maxLod` `VK_LOD_CLAMP_NONE`); the comparison array's compares with `NEVER`, so a
+  comparison through it answers 0, as Metal's default compare function does. Vulkan has no null
+  sampler. Element 0, which no grant reaches, is where a sampled cube's read by face samples its
+  cube view (docs/RESOURCE-ID.md). The device writes every element so
   at creation and holds two `VkSampler`s for the defaults (`Gauges::device_samplers`).
 - `Device::grant_indices(class, first, count)` grants the consumer the range it names, so the IDs
   it chooses from it on the guest's side reproduce in replay. There are two classes
@@ -3900,11 +3902,14 @@ cache is answered compile-required on both.
     through its device address"): no test yet;
   - a texture argument of a type the identity arrays hold no element of, or whose bound texture's
     state beyond its resource ID the function reads ("texture argument S: a type the identity
-    arrays hold no element of, or state of the bound texture beyond its resource ID"), a cube
-    read by face through `access::read` or `access::sample` among them: the golden table
-    (`tests/golden_hashes.tsv`) holds the refusal's class for `engine/texture_ops`' `cube_faces`,
-    and no test asserts the text yet. A storage cube written or read by face is lowered: the
-    translator test `a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces`;
+    arrays hold no element of, or state of the bound texture beyond its resource ID"), a depth
+    cube read by face among them: no test yet. A sampled cube or cube array read by face through
+    `access::read` or `access::sample` is lowered, a sample of its cube view through element 0 of
+    the sampler arrays (the default sampler, every level reached) at the texel's centre: the
+    device test `tests::cube_reads` and the validation case
+    `cube_and_cube_array_face_reads_read_their_faces_under_the_identity_domains`. A storage cube
+    written or read by face is lowered: the translator test
+    `a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces`;
   - a texture argument sampled through a sampler the identity sampling does not take ("a texture
     argument sampled through a sampler the identity sampling does not take"), and a sampler
     argument whose minimum level or emulated filter the function specializes ("a sampler argument

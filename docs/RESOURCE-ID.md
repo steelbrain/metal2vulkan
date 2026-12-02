@@ -69,8 +69,8 @@ descriptor (`nullDescriptor`, which the floor requires): a nil texture sizes 0, 
 zero, and drops a store, as Metal answers for a nil texture, with no code in the shader. So is every
 image and texel-buffer element no texture owns: the runtime writes every element at device
 creation, a null descriptor in each image and texel-buffer array and a default sampler (nearest,
-clamped to the edge; the comparison array's compares with `NEVER`) in each sampler array, as
-Vulkan has no null sampler, and writes an element back to that once its owner goes. An index
+clamped to the edge, every level reached: `maxLod` is `VK_LOD_CLAMP_NONE`; the comparison array's
+compares with `NEVER`) in each sampler array, as Vulkan has no null sampler, and writes an element back to that once its owner goes. An index
 nobody owns, nil, freed or stale, reads as nil and cannot reach a destroyed view or sampler. Each
 texture class a shader declares (its shape, numeric type and depth
 comparison, sampled, or storage without a format, or storage of `R32Uint` or `R32Sint` for a
@@ -95,6 +95,16 @@ included); it makes none of a descriptor whose min or mag filter is cubic. A sha
 runtime sampler slot's ID from the slot's push field, samples through the element its low word
 indexes, and reads the word's fields where a sample depends on them (pixel coordinates, a nearest
 pixel sampler).
+
+A sampled cube's or cube array's element is its cube view, whose texels no fetch addresses, so a
+`read` of it by face (`read(coord, face, lod)`, and with the cube index for a cube array) samples
+that view through element 0 of binding 2, or of binding 4 for an integer texture, which no ID
+reaches: the default sampler, nearest with every level reached. It samples at the direction of
+the texel's centre on the face and at the read's level as an explicit level, which reads exactly
+that texel; the shader tests the coordinate against the level's extent, the face against 6, the
+cube index against the cube count and the level against the level count itself, and reads
+Metal's out-of-bounds texel (its alpha from the word) outside them. A consumer that lays the
+arrays out itself places that default sampler at element 0 of both.
 
 A constexpr sampler has no ID: the consumer places a device sampler of it (the function's
 `PushField::ConstexprSampler` names it and its use, and `CombinedSampler::constexpr_sampler`

@@ -621,6 +621,27 @@ pub enum ReadCheck {
     Shader,
 }
 
+/// Whether a read of a texture slot of shape `shape` (`storage`: a storage slot) is, under the
+/// identity domains on the profile, a sample of its cube element: a sampled cube's or cube
+/// array's element is its cube view, whose texels no fetch addresses (SPIR-V's `OpImageFetch`
+/// takes no cube), so the read samples it through element 0 of its sampler array
+/// ([`SlotPlan::face_sampler`]) at the texel's centre (`emit::cube_face_texel`). A sample clamps
+/// each operand, so such a read is checked in the shader on every device ([`ReadCheck::Shader`]).
+/// A depth cube's read keeps the 2D-array view.
+pub(super) fn samples_cube_element(cx: &SelectCx<'_>, storage: bool, shape: ImageShape) -> bool {
+    shape.dim == ImageDim::Cube
+        && !storage
+        && !shape.depth
+        && crate::lower::access::identity(cx.profile)
+}
+
+/// The sampler use of a read of a slot declared `decl`, a sampled cube or cube array
+/// ([`samples_cube_element`]): its numeric type's plain use, whose set-1 array's element 0 is the
+/// default sampler (nearest, every level; docs/RESOURCE-ID.md).
+pub(crate) fn face_sampler_use(decl: &ImageDecl) -> crate::metal::sampler::SamplerUse {
+    crate::metal::sampler::SamplerUse::new(false, decl.texel != TexelClass::Float)
+}
+
 /// How a read of an image (`buffer`: a texel buffer) returns Metal's out-of-bounds texel on the
 /// profile ([`ReadCheck`]).
 pub(super) fn read_check(cx: &SelectCx<'_>, buffer: bool) -> ReadCheck {
@@ -1124,8 +1145,10 @@ fn declare_slot(
     }
     let cube = shape.dim == ImageDim::Cube;
     // A cube that is read or written, or whose faces are fetched, and every storage cube, is the
-    // binder's 2D-array view, or under the identity domains a storage cube's element.
-    let cube_as_array = cube && (storage || s.uses.read || s.uses.write || s.uses.faces);
+    // binder's 2D-array view, or under the identity domains a storage cube's element. Under the
+    // identity domains a sampled cube's read samples its cube element ([`samples_cube_element`]).
+    let read_by_face = s.uses.read && !samples_cube_element(cx, storage, shape);
+    let cube_as_array = cube && (storage || read_by_face || s.uses.write || s.uses.faces);
     if cube && shape.array && !cube_as_array && !images.cube_array {
         return Err(needs(Feature::CubeArray, VkFeature::ImageCubeArray));
     }
@@ -1564,6 +1587,15 @@ impl SlotPlan {
                 .as_ref()
                 .is_none_or(|d| identity_class(d).is_some())
     }
+
+    /// The sampler use whose set-1 array's element 0 the slot's reads sample through, where the
+    /// slot is a sampled cube or cube array that is read ([`samples_cube_element`]): its
+    /// declaration is then its cube element, and nothing else declares a cube read.
+    pub(crate) fn face_sampler(&self) -> Option<crate::metal::sampler::SamplerUse> {
+        let d = self.decl.as_ref()?;
+        (self.uses.read && d.dim == Dim::Cube && d.usage == ImageUsage::Sampled)
+            .then(|| face_sampler_use(d))
+    }
 }
 
 /// Under the identity domains, the class of the set-1 array whose elements texture slot
@@ -1577,8 +1609,10 @@ impl SlotPlan {
 /// element its resource ID holds in the texel-buffer arrays. A storage cube or cube array is
 /// declared as the 2D array of its faces (layer `6 · cube + face`), which is its storage element:
 /// the runtime holds a cube's storage view as that 2D array. A storage slot's level views are
-/// elements of the same array, the run its `PushField::TextureLevelBase` names. `None` for a
-/// declaration the identity arrays hold no element of yet: a sampled cube viewed as an array, a
+/// elements of the same array, the run its `PushField::TextureLevelBase` names. A sampled cube or
+/// cube array, read by face or not, is its cube view's ([`samples_cube_element`]). `None` for a
+/// declaration the identity arrays hold no element of yet: a sampled cube viewed as an array (a
+/// depth cube read by face, or a cube whose faces an emulated filter fetches), a
 /// texture buffer's parts, an extended-range or RGBX form, or a storage image with another format
 /// or a conversion. A storage image without a format whose class converts 8-bit sRGB codes
 /// (`SrgbEncode`, `LoweringInputs::srgb_storage`) is an element of the array without a format: the

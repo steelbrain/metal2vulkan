@@ -2880,8 +2880,12 @@ fn select_read_as(
     if extended.is_some() && residency {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
+    // A slot's read that samples its cube element is clamped by the sample, never left to the
+    // device's robustness.
+    let cube_element =
+        matches!(image, ImageRef::Slot(_)) && slot::samples_cube_element(cx, storage, shape);
     let check = match slot::read_check(cx, shape.dim == ImageDim::Buffer) {
-        ReadCheck::Device if extended.is_some() => ReadCheck::Shader,
+        ReadCheck::Device if extended.is_some() || cube_element => ReadCheck::Shader,
         c => c,
     };
     // A storage read at a level reads the slot's level views, and past the bound level count

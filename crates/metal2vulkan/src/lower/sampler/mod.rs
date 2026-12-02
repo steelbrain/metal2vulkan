@@ -1767,12 +1767,15 @@ pub fn declare(
         };
         d.heap_arrays.insert(*key, g);
     }
-    // Under the identity domains one set-1 sampler array per use, a texture slot's sampling's or a
-    // heap element's, and a slot's word is its pushed resource ID's (`emit::sampler_word`).
+    // Under the identity domains one set-1 sampler array per use, a texture slot's sampling's, a
+    // heap element's or a sampled cube's read by face (element 0, the default sampler:
+    // `texture::SlotPlan::face_sampler`), and a slot's word is its pushed resource ID's
+    // (`emit::sampler_word`).
     let sampling = &plan.families.sampler;
     let slot_uses = sampling.identity.values().map(|i| i.use_);
     let heap_uses = (sampling.heap_identity.values()).chain(sampling.heap_array_identity.values());
-    for use_ in slot_uses.chain(heap_uses.copied()) {
+    let face_uses = (plan.families.texture.slots.values()).filter_map(|s| s.face_sampler());
+    for use_ in slot_uses.chain(heap_uses.copied()).chain(face_uses) {
         if d.identity.contains_key(&use_) {
             continue;
         }

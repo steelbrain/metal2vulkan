@@ -200,7 +200,10 @@ and so do the command line, the compile worker and every validation tool. It hol
   descriptor of its own and declares no specialization constant. A storage cube or cube array slot
   is declared as the 2D array of its faces and written and read by face at layer
   `6 · cube + face`, so the storage element a consumer holds for a cube texture is that 2D-array
-  view of its layers. An argument buffer's texture is
+  view of its layers. A sampled cube or cube array slot read by face is its cube view, which the
+  read samples through element 0 of its numeric type's sampler array (the default sampler,
+  nearest with every level reached) at the texel's centre and the read's level, its operands
+  tested in the shader ([RESOURCE-ID.md](RESOURCE-ID.md)). An argument buffer's texture is
   the element at the index of the `gpuResourceID` its member holds, with no handle table, so a
   slot and a member of one class index one array. No variant is chosen there: a
   texture reads through the plain form whatever texture its ID names, its `float` or `half` reads

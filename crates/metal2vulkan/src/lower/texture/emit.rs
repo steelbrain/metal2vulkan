@@ -2388,6 +2388,118 @@ fn read(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<
 }
 
 /// [`read`]'s texel ([`ReadTexel`]).
+/// Under the identity domains, read `r` of a sampled cube or cube array slot, whose element `img`
+/// (declared `decl`) is the texture's cube view (`slot::samples_cube_element`): the texel `(x, y)`
+/// of face `f` (of cube `c`) at level `l` is the sample of that view through element 0 of its
+/// numeric type's sampler array (`slot::face_sampler_use`), the default sampler (nearest, every
+/// level: docs/RESOURCE-ID.md), at the direction of the texel's centre and at the explicit level
+/// `l`. On face `f` the centre is `(sc, tc) = ((2x + 1 − w) / w, (2y + 1 − h) / h)`, inside
+/// `(−1, 1)`, and the direction is Vulkan's cube map face selection read backwards, the table
+/// Metal's faces share (`m` = 1 on an even face, −1 on an odd one): `(m, −tc, −m·sc)` on ±X,
+/// `(sc, m, m·tc)` on ±Y and `(m·sc, −tc, m)` on ±Z. Its major axis is the face's, at magnitude
+/// 1 with the others below it, so the sample's `(s, t)` on that face is the texel's centre, half
+/// a texel inside its cell, and the nearest texel is the read's. The numerator is an exact
+/// integer, so the centre rounds once. A sample clamps every operand, so the read tests each one:
+/// `x` and `y` below the extent at `l`, `f` below 6, `c` below the cube count and `l` below the
+/// level count. The sample's level is `l` clamped below the count, as its size query's is. With
+/// whether the read is inside the texture.
+fn cube_face_texel(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    r: &Read,
+    decl: &ImageDecl,
+    img: SValue,
+) -> BResult<(SValue, SValue)> {
+    let (Some(face), Some(level)) = (r.at.face, r.level) else {
+        return Err(cx.fail("a cube element's read without its face or level"));
+    };
+    let plane = cx.operand(fb, r.at.plane)?;
+    let face = cx.operand(fb, face)?;
+    let level = cx.operand(fb, level)?;
+    let cube = match r.at.layer {
+        Some(c) => Some(cx.operand(fb, c)?),
+        None => None,
+    };
+    // The operands' test, against the element's level count and its size at the level.
+    let levels = fb.query(ImageQuery::Levels, img)?;
+    let mut inb = fb.binary(BinOp::ULessThan, level, levels)?;
+    let at = clamp_below(fb, level, levels, 1)?;
+    let size = fb.query(ImageQuery::SizeLod(at), img)?;
+    let extent = match decl.arrayed {
+        true => fb.vector_shuffle(size, size, &[0, 1])?,
+        false => size,
+    };
+    let lt = fb.binary(BinOp::ULessThan, plane, extent)?;
+    let ok = fb.unary(UnOp::All, lt)?;
+    inb = fb.binary(BinOp::LogicalAnd, inb, ok)?;
+    let six = u32s(fb, 1, 6)?;
+    let ok = fb.binary(BinOp::ULessThan, face, six)?;
+    inb = fb.binary(BinOp::LogicalAnd, inb, ok)?;
+    if let Some(c) = cube {
+        let cubes = fb.composite_extract(size, &[2])?;
+        let ok = fb.binary(BinOp::ULessThan, c, cubes)?;
+        inb = fb.binary(BinOp::LogicalAnd, inb, ok)?;
+    }
+    // The texel's centre on the face: `2x + 1 − w` over `w` (a nil element's extent of 0 divides
+    // by 1, its read out of bounds).
+    let f = f32_ty(fb)?;
+    let f2 = vec(fb, f, 2)?;
+    let one = u32s(fb, 2, 1)?;
+    let twice = fb.binary(BinOp::IAdd, plane, plane)?;
+    let odd = fb.binary(BinOp::IAdd, twice, one)?;
+    let numerator = fb.binary(BinOp::ISub, odd, extent)?;
+    let numerator = fb.convert(ConvOp::ConvertSToF, numerator, f2)?;
+    let width = fb.glsl(GlslOp::UMax, &[extent, one])?;
+    let width = fb.convert(ConvOp::ConvertUToF, width, f2)?;
+    let centre = fb.binary(BinOp::FDiv, numerator, width)?;
+    let sc = fb.composite_extract(centre, &[0])?;
+    let tc = fb.composite_extract(centre, &[1])?;
+    // The direction on face `f`: its axis `f >> 1`, its sign `m` by `f & 1`.
+    let one = u32s(fb, 1, 1)?;
+    let zero = u32s(fb, 1, 0)?;
+    let odd = fb.binary(BinOp::BitwiseAnd, face, one)?;
+    let even = fb.binary(BinOp::IEqual, odd, zero)?;
+    let (plus, minus) = (f32s(fb, 1, 1.0)?, f32s(fb, 1, -1.0)?);
+    let m = fb.select(even, plus, minus)?;
+    let msc = fb.binary(BinOp::FMul, m, sc)?;
+    let mtc = fb.binary(BinOp::FMul, m, tc)?;
+    let ntc = fb.unary(UnOp::FNegate, tc)?;
+    let nmsc = fb.unary(UnOp::FNegate, msc)?;
+    let f3 = vec(fb, f, 3)?;
+    let x_face = fb.composite_construct(f3, &[m, ntc, nmsc])?;
+    let y_face = fb.composite_construct(f3, &[sc, m, mtc])?;
+    let z_face = fb.composite_construct(f3, &[msc, ntc, m])?;
+    let axis = fb.binary(BinOp::ShiftRightLogical, face, one)?;
+    let on_x = fb.binary(BinOp::IEqual, axis, zero)?;
+    let on_y = fb.binary(BinOp::IEqual, axis, one)?;
+    let yz = fb.select(on_y, y_face, z_face)?;
+    let direction = fb.select(on_x, x_face, yz)?;
+    let coord = match cube {
+        Some(c) => {
+            let c = fb.convert(ConvOp::ConvertUToF, c, f)?;
+            let f4 = vec(fb, f, 4)?;
+            fb.composite_construct(f4, &[direction, c])?
+        }
+        None => direction,
+    };
+    // Element 0 of the use's sampler array, the default sampler.
+    let use_ = super::slot::face_sampler_use(decl);
+    let Some(samplers) = cx.decl.families.sampler.identity.get(&use_).copied() else {
+        return Err(cx.fail(format!("the sampler array of {use_:?} is not declared")));
+    };
+    let base = fb.module().global_value(samplers)?;
+    let p = fb.access_chain(base, &[zero])?;
+    let sampler = fb.load(p, MemAccess::default())?;
+    let lod = fb.convert(ConvOp::ConvertUToF, at, f)?;
+    let ops = ImageOperands {
+        lod: Some(lod),
+        ..ImageOperands::default()
+    };
+    let si = fb.sampled_image(img, sampler)?;
+    let texel = fb.sample(si, coord, None, false, &ops)?;
+    Ok((texel, inb))
+}
+
 fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<ReadTexel> {
     // A two-plane 3D texture's read takes its first texel ([`planes_volume`]).
     let volume = decl_of(cx, &r.image).is_some_and(|d| planes_volume(&d));
@@ -2404,6 +2516,36 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         within,
         flagged,
     } = image_in(cx, fb, &r.image, view, (r.heap_class, r.heap_unreadable))?;
+    // A sampled cube's element is its cube view, whose read samples it ([`cube_face_texel`]),
+    // checked in the shader; the planner gives such a read no other form.
+    if decl.dim == Dim::Cube {
+        let other = !r.checked()
+            || volume
+            || r.image.heap()
+            || r.through.is_some()
+            || r.sample.is_some()
+            || r.level_views
+            || r.raw
+            || r.srgb_codes
+            || r.swizzle
+            || r.storage_swizzle
+            || r.extended.is_some()
+            || r.heap_raw
+            || r.constant_lanes
+            || r.declared.is_some();
+        if other {
+            return Err(cx.fail("a cube element's read of another form"));
+        }
+        let (texel, inb) = cube_face_texel(cx, fb, r, &decl, img)?;
+        let oob = out_of_bounds_texel(cx, fb, &decl, &r.image, r.alpha, flagged)?;
+        let texel = fb.select(inb, texel, oob)?;
+        let texel = from_image(fb, &decl, r.texel, texel)?;
+        return Ok(ReadTexel {
+            texel,
+            live,
+            word: None,
+        });
+    }
     let plain = match (volume, r.through) {
         (true, _) => Some(u32s(fb, coord_len(&decl), 0)?),
         (false, None) => Some(coordinate(cx, fb, &decl, &r.at)?),
