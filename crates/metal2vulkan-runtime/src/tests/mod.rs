@@ -166,6 +166,7 @@ mod swizzle;
 mod take_split;
 mod texture;
 mod texture_accesses;
+mod texture_buffer_words;
 mod texture_buffers;
 mod times;
 mod translate;
