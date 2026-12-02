@@ -16,9 +16,12 @@
 //! backend's stand-in is the absent one (`super::standin` there), which says why.
 //!
 //! An opaque handle is imported at the size and memory type it was exported with, as Vulkan asks
-//! of an import of the API's own opaque payload, and in an allocation dedicated to the buffer only
-//! where the driver requires one; a dma-buf, into a memory type its fd's query lists, dedicated to
-//! the buffer. The device holds a handle of the runtime's device, so the instance it lives on
+//! of an import of the API's own opaque payload, in an allocation dedicated to no buffer: where
+//! the driver keeps the stand-in's buffer to a dedicated allocation, the import would have to name
+//! a buffer identical to the exporter's, whose create info the export does not give, so the
+//! import fails with that reason. A dma-buf is imported into a memory type its fd's query lists,
+//! dedicated to the buffer. Either import fails, with its reason, where the stand-in's buffer
+//! lists no memory type of the import. The device holds a handle of the runtime's device, so the instance it lives on
 //! outlives it, and frees its imports and itself before that handle goes.
 //!
 //! The device keeps its loader word as the candidate's context does
@@ -279,6 +282,18 @@ impl StandIn {
                 needs.size, export.size
             ));
         }
+        // A buffer the driver keeps to a dedicated allocation names it in the import
+        // (`VUID-vkBindBufferMemory-buffer-01444`), and an opaque fd's dedicated import must name a
+        // buffer identical to the exporter's (`VUID-VkMemoryDedicatedAllocateInfo-buffer-01879`),
+        // whose create info the export does not give.
+        if opaque && required {
+            return Err(
+                "the driver keeps the import's buffer to a dedicated allocation, which an \
+                        opaque fd's import may name only with a buffer identical to the \
+                        exporter's, whose create info the export does not give"
+                    .into(),
+            );
+        }
         let (size, index) = match opaque {
             true => (export.size, export.memory_type),
             false => {
@@ -301,6 +316,13 @@ impl StandIn {
                 (export.size.max(needs.size), index)
             }
         };
+        // The buffer binds only memory of a type it lists (`VUID-vkBindBufferMemory-memory-01035`).
+        if needs.memory_type_bits & (1 << index) == 0 {
+            return Err(format!(
+                "the export's memory type {index} is none of the import's buffer's (bits {:#x})",
+                needs.memory_type_bits
+            ));
+        }
         let fd = (export.handle.try_clone())
             .map_err(|error| format!("a new fd of the export: {error}"))?
             .into_raw_fd();
@@ -312,7 +334,8 @@ impl StandIn {
             .allocation_size(size)
             .memory_type_index(index)
             .push_next(&mut import);
-        if required || !opaque {
+        // A dma-buf's import is dedicated to the buffer; an opaque fd's never is (above).
+        if !opaque {
             info = info.push_next(&mut dedicated_info);
         }
         // SAFETY: an import of the fd, of the type and size the module's docs name; a successful

@@ -993,8 +993,11 @@ contract (below) where the surface is made, and each check matches where the sta
   a Vulkan device of the player's own, on the runtime's instance and physical device, stands in
   for it: at the surface's first export it imports the handle, an fd, as one buffer over the whole
   memory (an opaque fd at the size and memory type it was exported with, in an allocation
-  dedicated to the buffer only where the driver requires one; a dma-buf into a memory type its
-  fd's query lists, dedicated). On Windows nothing stands in for it: the stand-in's writes wait
+  dedicated to no buffer; a dma-buf into a memory type its fd's query lists, dedicated). Where the
+  driver keeps the stand-in's buffer to a dedicated allocation, an opaque fd's import would have to
+  name a buffer identical to the exporter's, whose create info the export does not give, and where
+  the buffer lists no memory type of the import, it cannot bind it: either is an import the
+  stand-in cannot make, counted with its reason. On Windows nothing stands in for it: the stand-in's writes wait
   under the validation crate's bounded fence waits, which only Linux and macOS have, so there
   each landing is counted unwritten with that reason. At `m2v.surfaceWritesDone` the player first waits for every committed command
   buffer that can complete, as the other API writes a picture after the work before it; then the
