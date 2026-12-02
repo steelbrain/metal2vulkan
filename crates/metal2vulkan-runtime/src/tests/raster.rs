@@ -188,4 +188,76 @@ mod on_device {
             );
         });
     }
+
+    /// The fill mode of raw value 2 (`TriangleFillMode::Points`), which no SDK header declares,
+    /// is taken on every device, with or without `fillModeNonSolid`, and draws what `Fill`
+    /// draws, through the same pipeline: the edge triangle fills columns 1 to 7 of rows 0 to 6
+    /// under either mode, and the second pass makes no pipeline and waits for none.
+    #[test]
+    fn every_device_draws_the_fill_mode_of_raw_value_2_as_fill() {
+        let Some(library) = library(&engine_dir().join("cfb_sample_depth.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("cfb_depth_vertex"));
+        d.fragment = Some(function("cfb_depth_white"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        each_device("raw fill mode 2", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &edge_triangle(0.5));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let modes = [TriangleFillMode::Fill, TriangleFillMode::Points];
+            let colors: Vec<_> = (modes.iter())
+                .map(|_| {
+                    target(
+                        &device,
+                        PixelFormat::RGBA8Unorm,
+                        TextureUsage::RENDER_TARGET,
+                    )
+                })
+                .collect();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let counters = device.counters();
+            let mut between = None;
+            for (fill, color) in modes.iter().zip(&colors) {
+                let mut encoder = (command_buffer.render_command_encoder(&pass(color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                draw(encoder.set_triangle_fill_mode(*fill));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                if *fill == TriangleFillMode::Fill {
+                    between = Some(counters.metrics());
+                }
+            }
+            let before = between.expect("the Fill pass's metrics");
+            let after = counters.metrics();
+            assert_eq!(
+                (
+                    after.pipelines_created - before.pipelines_created,
+                    after.first_use_raster_waits - before.first_use_raster_waits,
+                ),
+                (0, 0),
+                "{name}: pipelines made and raster first-use waits of the raw value 2 pass"
+            );
+            run(name, &command_buffer);
+            let filled = texels(|x, y| match x >= 1 && y <= 6 {
+                true => WHITE,
+                false => BLACK,
+            });
+            assert_eq!(read(&colors[0], 4), filled, "{name}: Fill");
+            assert_eq!(read(&colors[1], 4), filled, "{name}: raw value 2");
+            println!(
+                "{name}: the fill mode of raw value 2 taken and drawn as Fill, columns 1 to 7 of \
+                 rows 0 to 6, with no pipeline made for it"
+            );
+        });
+    }
 }
