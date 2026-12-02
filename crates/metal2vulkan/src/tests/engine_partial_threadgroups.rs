@@ -1,6 +1,6 @@
 //! A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`): it is
-//! refused with another form of the kernel's (a flat grid, folded groups, a replay's bindings, or
-//! emulated simdgroups). No GPU is used.
+//! refused with another form of the kernel's (a flat grid, folded groups, or a replay's bindings),
+//! and made with emulated simdgroups. No GPU is used.
 //!
 //! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
@@ -57,7 +57,7 @@ const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 /// `neighbour`: `a[t] = 3t + 1; threadgroup barrier; out[pos] = n << 24 | a[(t + 1) mod n] << 12 |
 /// simd_sum(t)`, `t` the thread's `thread_index_in_threadgroup` and `n` its threadgroup's
 /// `threads_per_threadgroup`; without `simd`, the sum's word is 0.
-fn neighbour(simd: bool) -> String {
+pub(super) fn neighbour(simd: bool) -> String {
     let (sum, declare) = match simd {
         true => (
             "  %s = call i32 @air.simd_sum.u.i32(i32 %t)\n",
@@ -120,19 +120,19 @@ fn pipeline(
     Ok((pipe, m))
 }
 
-/// The variant is refused with another form of the kernel's: a flat grid, folded groups, a
-/// replay's bindings, or emulated simdgroups.
+/// The variant is refused with another form of the kernel's: a flat grid, folded groups, or a
+/// replay's bindings. With emulated simdgroups it is made, its exchanges walked
+/// (`engine_identity`'s `an_emulated_partial_threadgroup_exchanges_among_metal_s_threads`).
 #[test]
 fn partial_threadgroups_are_refused_with_another_form() {
     let Some(bc) = assemble_text("neighbour_forms", &neighbour(false)) else {
         return;
     };
     let dev = device("moltenvk-m3", |_| {});
-    let forms: [fn(&mut LoweringInputs); 4] = [
+    let forms: [fn(&mut LoweringInputs); 3] = [
         |i| i.flat_grid = true,
         |i| i.folded_groups = true,
         |i| i.replay_bindings = true,
-        |i| i.emulated_simdgroups = true,
     ];
     for (n, form) in forms.into_iter().enumerate() {
         let mut inputs = LoweringInputs::new();

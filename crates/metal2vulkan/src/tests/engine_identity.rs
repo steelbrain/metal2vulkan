@@ -3300,6 +3300,81 @@ fn a_partial_threadgroups_variant_answers_the_edge_threadgroups_of_a_ragged_grid
     }
 }
 
+/// The emulated simdgroup tier's partial-threadgroups variant: `neighbour` (a threadgroup
+/// barrier between a store and a neighbour's load, and a `simd_sum`) over a ragged grid of 100
+/// threads in threadgroups of 48, its region flagged `NONUNIFORM`, so its threadgroups run 48, 48
+/// and 4 threads: the second's second simdgroup has 16 lanes, the third's one simdgroup 4. Each
+/// thread reads its neighbour modulo its threadgroup's threads and sums its simdgroup's lanes
+/// among them; the 44 invocations past the grid walk to each exchange and store nothing. The
+/// tier is lavapipe's own (a compute subgroup of 8 on `lavapipe`, 4 on `gate-lavapipe`) and the
+/// emulated variant's on `moltenvk-m3` (`LoweringInputs::emulated_simdgroups`).
+#[test]
+fn an_emulated_partial_threadgroup_exchanges_among_metal_s_threads() {
+    let Some(bc) = assemble_text(
+        "emulated_partial",
+        &super::engine_partial_threadgroups::neighbour(true),
+    ) else {
+        return;
+    };
+    const L: u32 = 48;
+    const GRID: u32 = 100;
+    const FILL: u32 = 0xdead_beef;
+    let groups = GRID.div_ceil(L);
+    let words = (groups * L) as usize;
+    let mut want: Vec<u32> = vec![FILL; words];
+    for (pos, word) in want.iter_mut().enumerate().take(GRID as usize) {
+        let (group, t) = (pos as u32 / L, pos as u32 % L);
+        let n = L.min(GRID - group * L);
+        let got = 3 * ((t + 1) % n) + 1;
+        let first = t & !31;
+        let sum: u32 = (first..n.min(first + 32)).sum();
+        *word = n << 24 | got << 12 | sum;
+    }
+    let want: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
+    for (stem, emulated) in [
+        ("lavapipe", false),
+        ("gate-lavapipe", false),
+        ("moltenvk-m3", true),
+    ] {
+        let mut inputs = LowerInputs::new();
+        inputs.partial_threadgroups = true;
+        inputs.emulated_simdgroups = emulated;
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let a =
+            compile_with(&bc, "neighbour", &p, &inputs).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let (plan, module) = typed_module_with(&bc, "neighbour", &p, &inputs)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        for fact in ["SimdgroupEmulation", "PartialThreadgroups"] {
+            assert!(
+                (plan.facts.iter()).any(|f| f.name() == fact),
+                "{stem}: {fact} in {:?}",
+                plan.facts
+            );
+        }
+        let mut region = region_bytes([0; 3], [GRID, 1, 1], [L, 1, 1]).expect("packs");
+        region[28..32].copy_from_slice(&NONUNIFORM.to_le_bytes());
+        for order in [Order::Forward, Order::Reverse] {
+            let res = Resources {
+                buffers: vec![Buffer {
+                    slot: None,
+                    address: Some(OUT),
+                    bytes: FILL.to_le_bytes().repeat(words),
+                }],
+                push: grid_push(&plan, (OUT, 4 * words), region),
+                spec: local_size(L),
+            };
+            let cfg = Config {
+                workgroups: [groups, 1, 1],
+                order,
+                ..Config::default()
+            };
+            let got = run(&module, &cfg, res).unwrap_or_else(|e| panic!("{stem} {order:?}: {e}"));
+            assert_eq!(got.buffers[0], want, "{stem} {order:?}");
+        }
+    }
+}
+
 /// A kernel's `[[stage_in]]` attribute, fetched by thread position, on its partial-threadgroups
 /// variant: 25 threads in one threadgroup of 1,024 invocations, the region flagged `NONUNIFORM`,
 /// the stage-in region at origin 7 and 1,024 elements long, so it clamps nothing, and the source
