@@ -1918,7 +1918,9 @@ made, with no lock, and never rewritten for layouts.
   buffer's bytes: the host, a blit or a shader writing the buffer writes them, `replace_region`
   and `get_bytes` write and read them there, a blit's copy between it and a buffer
   (`copy_from_buffer`, `copy_from_texture_to_buffer`), checked as any texture's, is the region's
-  bytes copied between the two buffers as `copy_from_buffer_to_buffer` copies them, and its uses
+  bytes copied between the two buffers as `copy_from_buffer_to_buffer` copies them, a blit's copy
+  between it and another texture (`copy_from_texture`) is that copy between two texture buffers'
+  buffers and, with any other texture, one between its buffer and that texture, and its uses
   are uses of the buffer in the hazard sets. Its storage mode is the buffer's. The view goes once
   the texture buffer is gone and its elements are null.
 - Where the device's linear image does not take the texture (another pitch, an offset off the

@@ -25,8 +25,8 @@
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
 //!   texels past the buffer, a descriptor of more than one row, level, slice or sample, a swizzle
 //!   with writes) and what the runtime does not build (a texture buffer made other than over a
-//!   buffer, a swizzled one, a view of one, a blit copy between one and a texture, a format held
-//!   through a component mapping) are each refused typed.
+//!   buffer, a swizzled one, a view of one, a format held through a component mapping) are each
+//!   refused typed.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every texture
 //! buffer's view freed with it. `llvm-as` assembles the functions; without it the tests skip
@@ -664,7 +664,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                     pixel_format: PixelFormat::A8Unorm
                 }))
             ));
-            // A view of one, and a blit copy between it and a texture.
+            // A view of one.
             let texels = (data.new_texture(&d, Some(1), 0, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(matches!(
@@ -679,22 +679,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                     kind: TextureViewKind::TextureBuffer
                 }))
             ));
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut blit = command_buffer
-                .blit_command_encoder()
-                .expect("a blit encoder");
-            let place = TexturePlace {
-                slice: 0,
-                level: 0,
-                origin: [0; 3],
-            };
-            assert!(matches!(
-                blit.copy_from_texture(&texels, place, [4, 1, 1], &texels, place),
-                Err(Error::Unsupported(Gap::TextureCopy { .. }))
-            ));
-            blit.end_encoding();
-            drop((command_buffer, queue, texels));
+            drop(texels);
             println!(
                 "{name}: texture buffers refused as Metal refuses them, alignment {alignment}"
             );

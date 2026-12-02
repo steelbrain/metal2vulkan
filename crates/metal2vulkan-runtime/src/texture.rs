@@ -6634,11 +6634,12 @@ impl Buffer {
     /// Its offset is a multiple of [`Device::minimum_texture_buffer_alignment`], and its
     /// `bytesPerRow`, which no texel reads past its one row, is at least that row. Its storage
     /// mode is the buffer's. A view of it ([`Texture::new_texture_view`]) is
-    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a blit's copy between it and
-    /// another texture, and a pass that renders into it, is a gap too, while
-    /// [`Texture::replace_region`] and [`Texture::get_bytes`] write and read its bytes in the
-    /// buffer, and a blit's copy between it and a buffer copies them as a copy between two
-    /// buffers ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)).
+    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a pass that renders into it is
+    /// a gap too, while [`Texture::replace_region`] and [`Texture::get_bytes`] write and read its
+    /// bytes in the buffer, and a blit's copy between it and a buffer or another texture copies
+    /// them as bytes of the buffer
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
+    /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)).
     ///
     /// Err: as [`Device::new_texture`]; [`Refusal::BufferTextureLayout`] for rows that are not a
     /// whole number of texels apart or are closer than a row, an offset that is not a whole

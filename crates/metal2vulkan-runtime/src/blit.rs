@@ -185,7 +185,13 @@ impl BlitCommandEncoder {
     /// next, or rows of two pitches) go one at a time, each before every row whose source its
     /// destination lies on, and a row that meets its own source is cut across as above. Two
     /// textures over one buffer whose regions are the same bytes copy nothing, and so does a row
-    /// on its own bytes. The command buffer keeps both textures until it retires.
+    /// on its own bytes. The command buffer keeps both textures until it retires. A texture
+    /// buffer's texels are its buffer's bytes ([`Buffer::new_texture`]): a copy between two
+    /// texture buffers, checked as any copy is, copies the region's bytes between their buffers as
+    /// [`copy_from_buffer_to_buffer`](Self::copy_from_buffer_to_buffer) does (the same bytes copy
+    /// nothing), and one between a texture buffer and another texture copies its row in its
+    /// buffer as [`copy_from_buffer`](Self::copy_from_buffer) or
+    /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) does.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureRegion`] for
     /// a level, slice or region outside either texture or off its format's block grid;
@@ -194,8 +200,9 @@ impl BlitCommandEncoder {
     /// axis nor rows one at a time order them (one destination row on a source row before its own
     /// and another on one after its own), and for two textures whose memory meets where one is
     /// placed in a heap
-    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)); [`Error::Vulkan`] where the
-    /// command buffer cannot record.
+    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)); with a texture buffer,
+    /// what those calls refuse ([`Refusal::BufferCopyOverlap`] for regions whose bytes meet);
+    /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_texture(
         &mut self,
         source: &Texture,
@@ -204,17 +211,15 @@ impl BlitCommandEncoder {
         destination: &Texture,
         to: TexturePlace,
     ) -> Result<(), Error> {
-        let (core, building) = self.parts();
-        if !source.is_of(core) || !destination.is_of(core) {
+        if !source.is_of(&self.core) || !destination.is_of(&self.core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        // A texture buffer's texels are its buffer's bytes, which no image copy reaches.
-        if source.texels() || destination.texels() {
-            return Err(Error::Unsupported(Gap::TextureCopy {
-                source: source.descriptor().pixel_format,
-                destination: destination.descriptor().pixel_format,
-            }));
+        // A texture buffer's texels are its buffer's bytes: the copy is one of a buffer's bytes.
+        let texels = (source.texel_buffer(), destination.texel_buffer());
+        if texels.0.is_some() || texels.1.is_some() {
+            return self.texel_texture_copy((source, from), size, (destination, to), texels);
         }
+        let (core, building) = self.parts();
         let same = source.id() == destination.id();
         let sides = (Side::of(source), Side::of(destination));
         let Some(copy) = texture_copy(&sides.0, from, size, &sides.1, to, same)? else {
@@ -319,6 +324,111 @@ impl BlitCommandEncoder {
         }
         building.count(Metric::BlitBarriers);
         building.count(Metric::BlitBarriers);
+        Ok(())
+    }
+
+    /// [`copy_from_texture`](Self::copy_from_texture) with a texture buffer on either side, whose
+    /// texels are the bytes of its buffer (`texels`, each side's buffer and its first texel's
+    /// offset there): checked as Metal checks any copy (one pixel format and one sample count, the
+    /// region inside each texture's level and slice), then between two texture buffers the
+    /// region's bytes copied as [`copy_from_buffer_to_buffer`](Self::copy_from_buffer_to_buffer)
+    /// copies them (the same bytes copy nothing), and between a texture buffer and another
+    /// texture as [`copy_from_buffer`](Self::copy_from_buffer) or
+    /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer) copies the texture
+    /// buffer's one row in its buffer. The command buffer keeps both textures.
+    fn texel_texture_copy(
+        &mut self,
+        (source, from): (&Texture, TexturePlace),
+        size: [u32; 3],
+        (destination, to): (&Texture, TexturePlace),
+        texels: (Option<(Buffer, u64)>, Option<(Buffer, u64)>),
+    ) -> Result<(), Error> {
+        let (s, d) = (source.descriptor(), destination.descriptor());
+        if s.pixel_format != d.pixel_format || s.sample_count != d.sample_count {
+            return Err(Error::Refused(Refusal::TextureCopyMismatch {
+                source: s.pixel_format,
+                destination: d.pixel_format,
+            }));
+        }
+        let one_d = matches!(
+            s.texture_type,
+            TextureType::Type1D | TextureType::Type1DArray
+        );
+        let three_d = |d: &TextureDescriptor| d.texture_type == TextureType::Type3D;
+        let mut size = size;
+        if size[1] == 0 && one_d {
+            size[1] = 1;
+        }
+        if size[2] == 0 && !(three_d(s) && three_d(d)) {
+            size[2] = 1;
+        }
+        // A texture buffer's region in its one row: its first byte in its buffer and its bytes.
+        let row = |texture: &Texture, at: TexturePlace, first: u64| -> Result<_, Error> {
+            let region = Region {
+                origin: at.origin,
+                size,
+            };
+            let placed = place(
+                texture.descriptor(),
+                [0, 0],
+                [1, 1],
+                region,
+                at.level,
+                at.slice,
+            )?;
+            // A texture buffer's format is one color texel an element (`texel_form`).
+            let bytes = texture.texel_bytes();
+            Ok(placed.map(|placed| {
+                let start = first + u64::from(placed.origin[0]) * bytes;
+                (start, u64::from(placed.size[0]) * bytes)
+            }))
+        };
+        let layout = |offset: u64, len: u64| BufferLayout {
+            offset,
+            bytes_per_row: len,
+            bytes_per_image: 0,
+        };
+        match texels {
+            (Some((bytes_from, first_from)), Some((bytes_to, first_to))) => {
+                let regions = (
+                    row(source, from, first_from)?,
+                    row(destination, to, first_to)?,
+                );
+                let (Some((start_from, len)), Some((start_to, _))) = regions else {
+                    return Ok(());
+                };
+                let at = |bytes: &Buffer, start: u64| {
+                    let (buffer, base) = bytes.device_range();
+                    (buffer, base + start)
+                };
+                if at(&bytes_from, start_from) != at(&bytes_to, start_to) {
+                    self.copy_from_buffer_to_buffer(
+                        &bytes_from,
+                        start_from,
+                        &bytes_to,
+                        start_to,
+                        len,
+                    )?;
+                }
+            }
+            (Some((bytes, first)), None) => {
+                let Some((start, len)) = row(source, from, first)? else {
+                    return Ok(());
+                };
+                self.copy_from_buffer(&bytes, layout(start, len), size, destination, to)?;
+            }
+            (None, Some((bytes, first))) => {
+                let Some((start, len)) = row(destination, to, first)? else {
+                    return Ok(());
+                };
+                self.copy_from_texture_to_buffer(source, from, size, &bytes, layout(start, len))?;
+            }
+            // Two images: the caller copies them, and sends none here.
+            (None, None) => return Ok(()),
+        }
+        let building = self.building();
+        building.keep_texture(source);
+        building.keep_texture(destination);
         Ok(())
     }
 
