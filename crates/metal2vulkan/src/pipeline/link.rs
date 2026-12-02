@@ -612,7 +612,9 @@ fn check_stages(ifaces: &[&StageInterface], inputs: &LinkInputs) -> Result<(), E
                 return Err(mismatch(*expected.last().unwrap_or(&Stage::Vertex), *extra));
             }
             // Metal refuses a rasterizing pipeline whose vertex function returns `void`, the one
-            // vertex function without a position, which the compile read from its entry.
+            // vertex function without a position, which the compile read from its entry. Under
+            // OpenGL mode Metal makes it, and the compile links it with rasterization disabled
+            // (`private_state::unrasterized_void_vertex`).
             let positioned = |iface: &StageInterface| {
                 (iface.io.builtins.iter()).any(|b| matches!(b, StageBuiltin::Position { .. }))
             };

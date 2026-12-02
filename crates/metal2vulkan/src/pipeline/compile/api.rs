@@ -335,6 +335,14 @@ impl Device {
         guarded(|| {
             crate::pipeline::private_state::check_render(d)?;
             let p = self.profile();
+            // The descriptor OpenGL mode makes of a rasterizing `void` vertex function
+            // (`render_pipeline`).
+            let unrasterized = crate::pipeline::private_state::unrasterized_void_vertex(
+                d,
+                entries,
+                &mut Meter::new(b),
+            )?;
+            let d = unrasterized.as_ref();
             // The attachments as the private logic operation draws them (`render_pipeline`).
             let (operated, _) = crate::pipeline::private_state::logic_operation(d, p)?;
             let d = operated.as_ref();
@@ -445,7 +453,11 @@ impl Device {
     /// Metal stops at an assertion. Each stage's recursion is sized for `d`'s
     /// `maxVertexCallStackDepth` or `maxFragmentCallStackDepth`, as a compute kernel's is for its
     /// pipeline's; a `Compiled` stage sized for another depth is
-    /// `InvalidDescriptor(MaxCallStackDepth)`.
+    /// `InvalidDescriptor(MaxCallStackDepth)`. Under `PrivateRenderState::open_gl_mode_enabled`, a
+    /// rasterizing pipeline whose vertex function returns `void` compiles as the descriptor with
+    /// rasterization disabled and no fragment function, which Metal's state of it draws as: the
+    /// vertex function runs and nothing rasterizes. Without the mode it is
+    /// `InvalidDescriptor(RasterizedVoidVertex)`, as Metal refuses it.
     pub fn compile_render_pipeline(
         &self,
         d: &RenderPipelineDescriptor,
@@ -746,6 +758,12 @@ impl Device {
     ) -> Result<RenderPipeline, Error> {
         crate::pipeline::private_state::check_render(d)?;
         let p = self.profile();
+        // Under OpenGL mode a rasterizing state whose vertex function returns `void` is made as
+        // the descriptor with rasterization disabled and no fragment function, decided before
+        // anything compiles, as the keys decide it (`render_variant_key`).
+        let unrasterized =
+            crate::pipeline::private_state::unrasterized_void_vertex(d, &StageEntries::new(), m)?;
+        let d = unrasterized.as_ref();
         // The attachments as the private logic operation draws them: its normalized and integer
         // attachments unblended (unwritten under a no-op), and Vulkan's operation where one is
         // needed.

@@ -1172,8 +1172,9 @@ pub enum DescriptorError {
     /// returning `void`, as every other vertex function Metal's compiler builds returns its
     /// position. `newRenderPipelineStateWithDescriptor:` refuses it ("RasterizationEnabled is true
     /// but the vertex shader's return type is void", on an M3 Max under macOS 27.0.1), and makes it
-    /// under `PrivateRenderState::open_gl_mode_enabled` as a state that rasterizes nothing, which
-    /// is the descriptor with rasterization disabled: the link refuses it whatever the mode.
+    /// under `PrivateRenderState::open_gl_mode_enabled` as a state that runs the vertex function
+    /// and rasterizes nothing, which the compile makes as the descriptor with rasterization
+    /// disabled and no fragment function: refused without the mode only.
     RasterizedVoidVertex,
     /// A device description (or the Khronos profile JSON it was read from) is malformed or
     /// inconsistent.
