@@ -44,7 +44,9 @@
 //! short, `skipped ...` where the backend skipped what its runtime does not build (such a play is
 //! no gate result), `gaps ...` where it met a typed gap, on the runtime where the play
 //! finished its range and skipped nothing the matrix's judged metrics (`M2V-MATRIX metric
-//! replay-rt/STEM/RANGE/NAME N`, `docs/REPLAY-STREAM.md`, section 10), then `ok`, `ids: ...` or
+//! replay-rt/STEM/RANGE/NAME N`, `docs/REPLAY-STREAM.md`, section 10), where it ended frame 200
+//! and skipped nothing by then its gauge records at frames 100 and 200 (`M2V-MATRIX gauge
+//! replay-rt/STEM/GAUGE@F N`), then `ok`, `ids: ...` or
 //! `error WHAT`, the skipped line and this one ending `; not a verdict past frame F, call C` where
 //! the backend skipped anything (`F` and `C` the first skip's frame and stream position); a play
 //! that ends where an object's ID differs, the compute pipeline states' typed gap aside, ends
@@ -119,10 +121,10 @@
 use metal2vulkan_validation::gpu::wait::{parse_wait_timeout, set_wait_timeout, WAIT_TIMEOUT_FLAG};
 use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::replay::{
-    compare_dumps, compare_plays, display_library, judged_records, recording_range, segments,
-    shown_differences, Backend, CommandBufferList, ManagedCopies, NewRuntime, PlayError, Player,
-    RangeSource, RecordingRange, StreamError, StreamReader, StreamWriter, Value, VideoHandle,
-    FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
+    compare_dumps, compare_plays, display_library, gauge_records, judged_records, recording_range,
+    segments, shown_differences, Backend, CommandBufferList, ManagedCopies, NewRuntime, PlayError,
+    Player, RangeSource, RecordingRange, StreamError, StreamReader, StreamWriter, Value,
+    VideoHandle, FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
@@ -802,7 +804,8 @@ type Presents = (Vec<u64>, PathBuf);
 /// keeping its bytes in the directory given, and on the runtime,
 /// where `judged`
 /// names the stream's first segment, writing the matrix's judged metrics of a play that finished
-/// its range (`judged_records`): the exit status.
+/// its range (`judged_records`) and its gauge records at frames 100 and 200 (`gauge_records`): the
+/// exit status.
 fn run<B: Backend>(
     backend: &mut B,
     reader: &mut StreamReader,
@@ -890,6 +893,9 @@ fn run<B: Backend>(
     }
     if let Some(first) = judged {
         for line in judged_records(first, &played, &ended, until) {
+            report.line(&line);
+        }
+        for line in gauge_records(first, &played) {
             report.line(&line);
         }
     }

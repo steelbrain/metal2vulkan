@@ -144,7 +144,7 @@ use crate::candidate::LayerOn;
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
     Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader,
-    StreamWriter, Value, WAIT_COMPLETED,
+    StreamWriter, Value, GAUGED, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
@@ -3342,6 +3342,21 @@ fn an_index_released_after_a_held_commit_is_kept_back_though_it_names_nothing() 
     // memory, and its event holds it past #8's placement.
     let other = uints(&[("minFilter", 1), ("magFilter", 1)]);
     kept_back("held-unnamed", &held_placement(&dir, other, Held::Unnamed));
+}
+
+/// The runtime backend's end lines carry every gauge the matrix's gauge records of a play carry
+/// (`GAUGED`), as they stand and once they hold still (`Backend::settled_live`).
+#[test]
+fn the_end_lines_carry_every_gauge_the_gauge_records_carry() {
+    let cache = ScratchCache::new().unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+    for live in [backend.live(), backend.settled_live()] {
+        let missing: Vec<&str> = (GAUGED.iter().copied())
+            .filter(|gauge| !live.contains_key(gauge))
+            .collect();
+        assert!(missing.is_empty(), "gauges the end lines lack: {missing:?}");
+    }
+    backend.end().result().unwrap();
 }
 
 /// A play that ends with a command buffer held on an event no record signals still ends its

@@ -9,11 +9,11 @@ use super::new_runtime::indices::Indices;
 use super::new_runtime::places::Waiting;
 use super::new_runtime::second::merge;
 use super::new_runtime::unwritten::Unwritten;
-use super::new_runtime::{judged_records, Ended};
+use super::new_runtime::{gauge_records, judged_records, Ended};
 use super::pixels::{difference, Shape};
 use super::player::{
-    Backend, Counters, Counts, IdDiffers, Made, PlayError, Player, ReadCopy, Relaid, Report, Shown,
-    TextureWrites, WAIT_COMPLETED,
+    Backend, Counters, Counts, End, IdDiffers, Made, PlayError, Player, ReadCopy, Relaid, Report,
+    Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
 };
 use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
 use super::value::{hex, Value};
@@ -578,6 +578,8 @@ struct Kept {
     /// Whether it skips every draw, and the draws it skipped.
     skips_draws: bool,
     skipped: u64,
+    /// The settled reads of its gauges it was asked (`Backend::settled_live`).
+    settled: u64,
     /// The frame and position of each call it was told it plays next.
     located: Vec<(u64, u64)>,
     /// The texture slots each compute pipeline state's kernel writes; one not here answers none.
@@ -718,6 +720,13 @@ impl Backend for Kept {
 
     fn live(&mut self) -> Counters {
         Counters::from([("calls", self.calls.len() as u64)])
+    }
+
+    fn settled_live(&mut self) -> Counters {
+        self.settled += 1;
+        let mut live = self.live();
+        live.insert("settled", self.settled);
+        live
     }
 
     fn recorded_unified_memory(&mut self, unified: bool) {
@@ -898,6 +907,65 @@ fn a_short_play_gives_no_judged_metric() {
     ended.as_ref().unwrap();
     assert_eq!((report.frames.len(), kept.skipped), (2, 1));
     assert_eq!(judged_records(first, &report, &ended, None), none);
+}
+
+/// The player reads the gauges once they hold still at the ends of frames 100 and 200 alone
+/// (`Backend::settled_live`), and every other frame's as they stand.
+#[test]
+fn the_player_settles_the_gauges_at_frames_100_and_200_alone() {
+    let mut kept = Kept::default();
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        for _ in 0..=GAUGE_FRAMES[1] {
+            w.call("m2v.present", 1, 0, &[Value::Nil], &[])?;
+        }
+        Ok(())
+    });
+    ended.as_ref().unwrap();
+    assert_eq!((report.ends.len(), kept.settled), (201, 2));
+    let settled: Vec<(usize, u64)> = (report.ends.iter().enumerate())
+        .filter_map(|(frame, end)| Some((frame, *end.live.get("settled")?)))
+        .collect();
+    assert_eq!(settled, [(100, 1), (200, 2)]);
+}
+
+/// The matrix's gauge records of a play are its end lines' counts of the kinds the matrix holds
+/// flat, at frames 100 and 200, under the stream's first segment's stem (whitespace made `_`):
+/// `M2V-MATRIX gauge replay-rt/STEM/GAUGE@F N`, in the kinds' order, a kind the backend does not
+/// report left out, and no other gauge (here `handles_out` and `shadow_bytes`). A play that ended
+/// no frame 200, and one whose backend skipped anything by then, give none.
+#[test]
+fn the_gauge_records_are_the_counted_kinds_at_frames_100_and_200() {
+    let first = std::path::Path::new("streams/a b.0000.m2vr");
+    let live = |textures: u64| {
+        Counters::from([
+            ("textures", textures),
+            ("blocks", 2),
+            ("handles_out", 1),
+            ("shadow_bytes", textures * 64),
+        ])
+    };
+    let mut report = Report {
+        ends: vec![End::default(); 201],
+        ..Report::default()
+    };
+    report.ends[100].live = live(3);
+    report.ends[200].live = live(4);
+    let records = [
+        "M2V-MATRIX gauge replay-rt/a_b/blocks@100 2",
+        "M2V-MATRIX gauge replay-rt/a_b/textures@100 3",
+        "M2V-MATRIX gauge replay-rt/a_b/blocks@200 2",
+        "M2V-MATRIX gauge replay-rt/a_b/textures@200 4",
+    ];
+    assert_eq!(gauge_records(first, &report), records);
+    report.first_skip = Some((201, 7));
+    assert_eq!(gauge_records(first, &report), records);
+    let none: [String; 0] = [];
+    report.first_skip = Some((200, 7));
+    assert_eq!(gauge_records(first, &report), none);
+    report.first_skip = None;
+    report.ends.truncate(200);
+    assert_eq!(gauge_records(first, &report), none);
 }
 
 /// The gauges the runtime's backend reads once its device dropped go out as the matrix's

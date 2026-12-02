@@ -172,6 +172,13 @@ class RuleTests(unittest.TestCase):
             "gauge harness-new/creates/device/blocks: 1 live at device drop",
             "gauge harness-new/long_4cb/blocks: 8 at iteration 100, 9 at 200"])
 
+    def test_a_plays_gauges_at_frames_100_and_200_are_held_flat_as_the_harness_s(self):
+        play = {"replay-rt/s/textures@100": 40, "replay-rt/s/textures@200": 41,
+                "replay-rt/s/blocks@100": 9, "replay-rt/s/blocks@200": 8,
+                "replay-rt/s/render_contents@100": 5, "replay-rt/s/render_contents@200": 5}
+        self.assertEqual(self.problems(recs(gauge=play), None),
+                         ["gauge replay-rt/s/textures: 40 at iteration 100, 41 at 200"])
+
     def test_a_failed_suite_fails_the_leg(self):
         leg = leg_of(recs(), code=100)
         self.assertEqual(results.leg_problems(leg, recs(), None), ["suite rt exited 100"])

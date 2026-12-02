@@ -27,6 +27,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// A runtime's counters, cumulative, by name.
 pub type Counters = BTreeMap<&'static str, u64>;
 
+/// The frames (counted from 0) at whose end the player reads the runtime's gauges once they hold
+/// still ([`Backend::settled_live`]): a play's loop iterations 100 and 200, between which the
+/// matrix holds each kind of object the runtime keeps live flat (`gauge_records`).
+pub const GAUGE_FRAMES: [usize; 2] = [100, 200];
+
 /// The counts the stream fixes, the same on every play of it on any runtime: the calls played,
 /// the command buffers committed, the encoders made, the draws, dispatches and blit commands
 /// their calls issued, the buffer slots their set-buffer calls set (`binds`), the address-looking
@@ -164,6 +169,14 @@ pub trait Backend {
     /// The runtime's gauges now: what it holds live, which a frame's end reports as it stands
     /// (`Report::ends`), never as growth.
     fn live(&mut self) -> Counters;
+
+    /// The runtime's gauges once what its own threads free after the frame's work retired has
+    /// gone, which the end of each frame of [`GAUGE_FRAMES`] reports, so that two plays of one
+    /// stream read them alike there. A backend whose gauges move on no thread of its own reads
+    /// them now.
+    fn settled_live(&mut self) -> Counters {
+        self.live()
+    }
 
     /// What the backend skipped so far, of every kind, in one count: the player notes the frame
     /// and call where it first grows (`Report::first_skip`). A backend that skips nothing answers
@@ -1602,13 +1615,26 @@ impl<'b, B: Backend> Player<'b, B> {
                 times.gpu_busy = covered(&mut self.intervals);
                 self.times = Times::default();
                 self.intervals.clear();
+                let unix_nanos = (SystemTime::now().duration_since(UNIX_EPOCH))
+                    .map_or(0, |since| {
+                        u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
+                    });
+                let resident_bytes = resident_bytes();
+                // At the matrix's frames the gauges are read once they hold still, a wait of the
+                // player's own that no frame's time holds.
+                let live = match GAUGE_FRAMES.contains(&(frame as usize)) {
+                    true => {
+                        let live = self.backend.settled_live();
+                        self.frame_began = Some(std::time::Instant::now());
+                        live
+                    }
+                    false => self.backend.live(),
+                };
                 self.report.ends.push(End {
                     wall_nanos: u64::try_from((now - began).as_nanos()).unwrap_or(u64::MAX),
-                    unix_nanos: (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |since| {
-                        u64::try_from(since.as_nanos()).unwrap_or(u64::MAX)
-                    }),
-                    resident_bytes: resident_bytes(),
-                    live: self.backend.live(),
+                    unix_nanos,
+                    resident_bytes,
+                    live,
                     times,
                 });
                 if let Some(out) = &mut self.frame_out {

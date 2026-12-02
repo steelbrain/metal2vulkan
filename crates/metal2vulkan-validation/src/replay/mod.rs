@@ -24,13 +24,15 @@ mod value;
 pub use compare::{compare_plays, shown_differences};
 pub use covers::SlotStage;
 pub use dumps::{compare_dumps, CommandBufferList, Comparison, Difference, Part};
-pub use new_runtime::{judged_records, Ended, ManagedCopies, NewRuntime, VideoHandle};
+pub use new_runtime::{
+    gauge_records, judged_records, Ended, ManagedCopies, NewRuntime, VideoHandle, GAUGED,
+};
 pub use pixels::Shape;
-pub use player::WAIT_COMPLETED;
 pub use player::{
     Backend, Check, Counters, Counts, End, IdDiffers, Made, ManagedReads, PlayError, Player,
     ReadClass, ReadCopy, Relaid, Report, Shown, TextureWrites,
 };
+pub use player::{GAUGE_FRAMES, WAIT_COMPLETED};
 pub use prepass::{Ahead, AheadGrid};
 pub use range::{
     display_library, recording_range, sidecar, RangeRow, RangeSource, RecordingRange,

@@ -86,7 +86,7 @@ pub(super) mod unwritten;
 mod videos;
 
 pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
-pub use judged::judged_records;
+pub use judged::{gauge_records, judged_records, GAUGED};
 
 use super::args::{arg, data, metal, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
@@ -935,6 +935,12 @@ fn texture_class(pf: rt::PixelFormat, usage: rt::TextureUsage) -> Option<rt::Ind
 /// How long the device has, once the backend ends or drops, to finish its GPU work and stop its
 /// threads.
 const QUIESCE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// How often [`NewRuntime`]'s settled read of the gauges reads them again (`Backend::settled_live`).
+const SETTLE_STEP: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// How long a settled read of the gauges waits for them to hold still at most.
+const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// What the play's device left once [`NewRuntime::end`] tore it down: the runtime's gauges, read
 /// after the device dropped, and whether it quiesced in time.
@@ -3449,12 +3455,30 @@ impl Backend for NewRuntime {
             ("buffers", gauges.buffers),
             ("textures", gauges.textures),
             ("textures_copied_over", gauges.textures_copied_over),
+            ("samplers", gauges.samplers),
+            ("lod_clamp_variants", gauges.lod_clamp_variants),
+            ("level_elements", gauges.level_elements),
             ("pipelines", gauges.pipelines),
             ("kernels", gauges.kernels),
+            ("kernel_variants", gauges.kernel_variants),
+            ("kernel_entries", gauges.kernel_entries),
+            ("render_contents", gauges.render_contents),
+            ("attachment_views", gauges.attachment_views),
             ("command_buffers", gauges.command_buffers),
+            ("descriptor_slots", gauges.descriptor_slots),
             ("events", gauges.events),
+            ("device_samplers", gauges.device_samplers),
+            ("shadows", gauges.shadows),
+            ("resolve_images", gauges.resolve_images),
+            ("plane_stand_ins", gauges.plane_stand_ins),
             ("timestamp_pools", gauges.timestamp_pools),
             ("occlusion_pools", gauges.occlusion_pools),
+            ("buffer_set_pools", gauges.buffer_set_pools),
+            ("surface_buffers", gauges.surface_buffers),
+            ("indirect_command_buffers", gauges.indirect_command_buffers),
+            ("releases_waiting", gauges.releases_waiting),
+            ("handles_out", gauges.handles_out),
+            ("pipeline_cache_bytes", gauges.pipeline_cache_bytes),
             ("spilled_bytes", gauges.spilled_bytes),
             ("managed_spilled_bytes", gauges.managed_spilled_bytes),
             ("shared_allocation_bytes", gauges.shared_allocation_bytes),
@@ -3483,6 +3507,27 @@ impl Backend for NewRuntime {
             ("shared_block_bytes", held(rt::MemoryClass::Shared)),
             ("private_block_bytes", held(rt::MemoryClass::Private)),
         ])
+    }
+
+    /// The gauges once the runtime's own threads have freed what the frame's work held: what the
+    /// program released goes on the block-maker and reaper threads once the work committed before
+    /// the release retired, after the waits that end the frame. Read every `SETTLE_STEP` until no
+    /// release waits and two reads in a row agree on every gauge the matrix's records carry
+    /// ([`GAUGED`]), for at most `SETTLE_LIMIT`, past which the last read stands.
+    fn settled_live(&mut self) -> Counters {
+        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        let mut live = self.live();
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(SETTLE_STEP);
+            let next = self.live();
+            let still = (judged::GAUGED.iter()).all(|&gauge| live.get(gauge) == next.get(gauge));
+            let waiting = next.get("releases_waiting").copied().unwrap_or(0);
+            live = next;
+            if still && waiting == 0 {
+                break;
+            }
+        }
+        live
     }
 
     /// A `pipeline I wall_nanos=N kernel=new|again` line for each compute pipeline state made, in
