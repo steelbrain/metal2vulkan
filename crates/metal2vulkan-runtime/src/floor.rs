@@ -1178,6 +1178,8 @@ pub struct Capabilities {
     /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
     /// whose functions can read a texture take.
     pub feedback_loop: bool,
+    /// Whether `bufferDeviceAddressCaptureReplay` is enabled for checkpoint/restore.
+    pub buffer_device_address_capture_replay: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
@@ -1539,6 +1541,10 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
         return Err(BelowFloor { missing });
     };
+    let capture_replay = reported.vulkan12.buffer_device_address_capture_replay == vk::TRUE;
+    if capture_replay {
+        features.vulkan12.buffer_device_address_capture_replay = vk::TRUE;
+    }
     for feature in (OPTIONAL.iter().chain(PORTABILITY_STATED))
         .chain(STEP_RATES)
         .chain(MIN_LOD_CLAMPS)
@@ -1619,6 +1625,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
         attachment_reads,
         feedback_loop,
+        buffer_device_address_capture_replay: capture_replay,
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()

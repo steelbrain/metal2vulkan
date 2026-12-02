@@ -165,6 +165,37 @@ impl Event {
     }
 }
 
+impl Event {
+    /// Reads the current signaled value of this timeline event (for checkpointing).
+    pub fn signaled_value(&self) -> u64 {
+        let inner = &self.inner;
+        let state = lock(&inner.state);
+        let floor = state.observed.max(state.floor);
+        inner
+            .reached(&state, None)
+            .map_or(floor, |reached| reached.max(floor))
+    }
+
+    /// Restores the timeline semaphore and CPU floor to `value` on a freshly created event.
+    pub fn restore_signaled_value(&self, value: u64) -> Result<(), Error> {
+        if value == 0 {
+            return Ok(());
+        }
+        let inner = &self.inner;
+        let info = vk::SemaphoreSignalInfo::default()
+            .semaphore(inner.semaphore)
+            .value(value);
+        // SAFETY: `semaphore` is a live timeline semaphore on `inner.core.device`.
+        unsafe { inner.core.device.signal_semaphore(&info) }
+            .map_err(Error::vulkan("vkSignalSemaphore"))?;
+        let mut state = lock(&inner.state);
+        state.floor = state.floor.max(value);
+        state.observed = state.observed.max(value);
+        inner.changed.notify_all();
+        Ok(())
+    }
+}
+
 impl SharedEvent {
     /// `signaledValue`: the higher of the value of the signal the semaphore's count reached and the
     /// host's floor, that count being one a host wait confirmed: a counter read finds it, and a
