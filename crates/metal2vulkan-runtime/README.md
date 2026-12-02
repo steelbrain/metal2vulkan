@@ -687,6 +687,10 @@ host writes still in the CPU's cache; its pointer import is snooped. The rule is
 unit test over that device's memory types; on a device of that shape the refusal is expected, and
 no device of ours has that shape, so none meets it. Where the Shared type is coherent, as on every
 device of ours, the proxy refuses nothing, and a dma-buf's coherence there rests on the driver.
+rt takes a write to an imported dma-buf's pages, made through another mapping of the same pages,
+as a host write to that memory. rt imports a dma-buf only into a host-visible, host-coherent
+memory type, on a device whose Shared type is host-coherent, and refuses otherwise
+(`Limit::ImportCoherence`, `Limit::ImportType`), so no flush or invalidate is owed.
 
 The host-memory rule takes the first host-visible, host-coherent type offered:
 where RADV (Mesa 26.2, an RX 7900 XTX) refused the pages of a shared mapping of a memfd at the
@@ -1132,6 +1136,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 ### Known gaps of memory blocks
 
 - Vulkan promises host access only; a write by another device into host-pointer memory is taken as a host write once that API reports the copy complete.
+- Vulkan defines host access only through its own mapping and through host-pointer imports. For an aliased write to an imported dma-buf, the order rests on the pages being the same and the type being host-coherent, measured on the Radeon 780M (RADV), not on a sentence of the spec.
 
 - On a device whose Shared type is not host-coherent (Shared memory's coherence), the flushes and
   invalidates are that device's cost: before each submission over what its command buffers reach,
