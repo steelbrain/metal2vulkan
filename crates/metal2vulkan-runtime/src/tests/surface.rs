@@ -987,6 +987,165 @@ mod on_device {
         });
     }
 
+    /// The hand-overs of a picture loop, as counts: for each row the device exports, on the 1080p
+    /// picture, after one warm-up picture of each kind, 8 decode pictures (the other device writes
+    /// one, `external_writes_done`, rt reads it through the planes by a blit) and 8 encode
+    /// pictures (rt writes one into the planes by a blit, the other device reads it through the
+    /// handle), each read exact. Printed for each kind: each picture's barriers, runtime command
+    /// buffers, submissions, acquires and releases (`Metrics`), counted around rt's calls alone.
+    #[test]
+    fn every_device_counts_a_picture_loop_s_hand_overs() {
+        each_device("surface_loop", |name, instance, device| {
+            let counters = device.counters();
+            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
+                .map(|(_, physical)| physical)
+                .find(|physical| physical.raw() == device.raw().physical_device)
+                .expect("the device's physical device");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let planes = &PICTURES[0].1;
+            let counted = |m: &crate::Metrics| {
+                [
+                    m.barriers,
+                    m.runtime_command_buffers,
+                    m.submissions,
+                    m.external_acquires,
+                    m.external_releases,
+                ]
+            };
+            let since = |before: [u64; 5]| {
+                let after = counted(&counters.metrics());
+                std::array::from_fn::<u64, 5, _>(|at| after[at] - before[at])
+            };
+            for row in &ROWS {
+                let handle = row.handle;
+                let foreign = device
+                    .extensions()
+                    .iter()
+                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
+                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                    println!("surface-loop: {name}: {} {handle:?} not exported", row.name);
+                    continue;
+                }
+                let label = format!("{name}: {} {handle:?}", row.name);
+                let specs = [0, 1].map(|i| {
+                    let p = planes[i];
+                    let mut descriptor =
+                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                    PlaneSpec {
+                        descriptor,
+                        index: None,
+                        rows_below: row.rows_below(planes)[i],
+                    }
+                });
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: row.pitch_multiple,
+                    start_multiple: row.start_multiple,
+                    planes: &specs,
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                let form = export.form;
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                let layout = export.planes.clone();
+                let total = export.export.size;
+                let other = Device::new(&physical, Default::default())
+                    .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
+                let other_queue = other.new_command_queue(4).expect("a queue");
+                let imported = import(&other, handle, export);
+                let other = Other {
+                    device: other,
+                    queue: other_queue,
+                    import: imported,
+                    external: handle.family(),
+                };
+                let (_theirs_block, theirs) = shared(&other.device, total);
+                let (_mine_block, mine) = shared(&device, packed(planes).2);
+                let (_source_block, source) = shared(&device, packed(planes).2);
+                let (offsets, pitches, _) = packed(planes);
+                let at_layout = (
+                    [layout[0].offset, layout[1].offset],
+                    [layout[0].row_pitch; 2],
+                );
+
+                let mut decode = Vec::new();
+                for seed in 1..=9 {
+                    fill(&theirs, |out| lay_picture(seed, planes, &layout, out));
+                    other.write(&label, &theirs);
+                    fill(&mine, |out| out.fill(0));
+                    let before = counted(&counters.metrics());
+                    (surface.external_writes_done())
+                        .unwrap_or_else(|error| panic!("{label}: the call: {error}"));
+                    rt_read(&label, &queue, &surface, planes, &mine);
+                    let picture = since(before);
+                    assert_eq!(
+                        wrong(seed, planes, (offsets, pitches), bytes_of(&mine)),
+                        None,
+                        "{label}: decode picture {seed} read by rt"
+                    );
+                    if seed > 1 {
+                        decode.push(picture);
+                    }
+                }
+
+                let mut encode = Vec::new();
+                for seed in 10..=18 {
+                    fill(&source, |out| {
+                        for (i, plane) in planes.iter().enumerate() {
+                            for y in 0..plane.height {
+                                for b in 0..plane.row() {
+                                    let at = offsets[i] + u64::from(y) * pitches[i] + b;
+                                    out[at as usize] = byte(seed, i, y, b);
+                                }
+                            }
+                        }
+                    });
+                    let before = counted(&counters.metrics());
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                    for (i, (texture, plane)) in surface.planes().iter().zip(planes).enumerate() {
+                        let source_layout = BufferLayout {
+                            offset: offsets[i],
+                            bytes_per_row: pitches[i],
+                            bytes_per_image: 0,
+                        };
+                        (encoder.copy_from_buffer(
+                            &source,
+                            source_layout,
+                            [plane.width, plane.height, 1],
+                            texture,
+                            TexturePlace::default(),
+                        ))
+                        .unwrap_or_else(|error| panic!("{label}: the encode copy: {error}"));
+                    }
+                    encoder.end_encoding();
+                    command_buffer.commit().expect("a commit");
+                    finished(&label, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                    let picture = since(before);
+                    other.read(&label, &theirs, false);
+                    assert_eq!(
+                        wrong(seed, planes, at_layout, bytes_of(&theirs)),
+                        None,
+                        "{label}: encode picture {seed} read through the handle"
+                    );
+                    if seed > 10 {
+                        encode.push(picture);
+                    }
+                }
+                println!(
+                    "surface-loop: {label}: form {form:?}; per picture [barriers, runtime command \
+                     buffers, submissions, acquires, releases]: decode {decode:?}; encode \
+                     {encode:?}"
+                );
+                drop(other);
+                drop(surface);
+            }
+        });
+    }
+
     /// A surface of a row and a picture, as the buffer round and the compute round take it.
     #[derive(Clone, Copy)]
     struct Round<'a> {
