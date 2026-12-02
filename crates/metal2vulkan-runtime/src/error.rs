@@ -1514,25 +1514,6 @@ pub enum Gap {
         /// What the draw asks for.
         kind: DrawKind,
     },
-    /// A render pass over a surface plane that renders as a linear colour attachment alone, in a
-    /// shape the device does not render
-    /// ([`CommandBuffer::render_command_encoder`](crate::CommandBuffer::render_command_encoder)):
-    /// what `kind` names. Such a plane is an opaque handle's plane in place
-    /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) whose format's
-    /// `LINEAR` tiling renders only through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`,
-    /// on a device that enabled `linearColorAttachment` (`VK_NV_linear_color_attachment`). A pass
-    /// whose colour attachments are all such planes, with no depth or stencil attachment and no
-    /// resolve into one, renders. Metal's counterpart is a render pass over a texture of an
-    /// IOSurface's plane.
-    ///
-    /// Basis: device (VK_NV_linear_color_attachment renders such a format as a colour attachment
-    /// only "as long as all the color attachments in the render pass instance have
-    /// VK_IMAGE_TILING_LINEAR tiling"; the RTX 3090's driver lost the device rendering a linear
-    /// colour attachment beside a depth or stencil attachment).
-    LinearPlanePass {
-        /// What the pass sets beside the plane, or into it.
-        kind: LinearPlanePassKind,
-    },
     /// A pipeline the device does not make for its heaviest stage's weight, for what `cause`
     /// names: a kernel whose module weighs more than the compiled stage bound
     /// (`metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT`, 39,014), which this process never
@@ -1575,28 +1556,6 @@ pub enum StageGap {
     /// A render pipeline's vertex or fragment stage past the render stages' bound, 99,109: no
     /// helper compiles render stages.
     RenderStage,
-}
-
-/// What a render pass sets beside a surface plane that renders as a linear colour attachment
-/// alone, or into it, that the device does not render ([`Gap::LinearPlanePass`]). Metal's
-/// counterpart is the render pass descriptor's other attachments beside a texture of an
-/// IOSurface's plane.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum LinearPlanePassKind {
-    /// A colour attachment that is not such a plane: an image of the runtime's own, or a plane
-    /// whose tiling renders through the colour attachment feature itself. Vulkan's rule: such a
-    /// format renders as a colour attachment only where every colour attachment of the pass is a
-    /// `LINEAR` image of a format with that feature.
-    OtherColor,
-    /// A depth or stencil attachment. Not Vulkan's rule but the driver's fault: on an RTX 3090
-    /// the driver lost the device rendering a linear colour attachment beside one, and the
-    /// runtime recovers from no device loss, so the shape is not used.
-    DepthStencil,
-    /// A multisample colour attachment's resolve into such a plane: a resolve attachment of the
-    /// pass is held to the rule as its colour attachments are, and the multisample attachment is
-    /// never `LINEAR`.
-    Resolve,
 }
 
 /// What of an indirect command buffer the runtime does not build ([`Gap::IndirectCommandBuffers`]).
@@ -1808,17 +1767,22 @@ pub enum DrawKind {
     /// attachment reads (`floor::Capabilities::attachment_reads`), from the vertex function at the
     /// rendered level and layer, written, of a depth or stencil attachment, of an image over a
     /// buffer in place or whose format the device takes neither the feedback usage nor a shadow
-    /// for, or of an image two attachments of the pass render; and through a shadow, which holds
-    /// one layer, an attachment of a layered pass or a 3D texture's depth plane.
+    /// for, or of an image two attachments of the pass render; through a shadow, which holds
+    /// one layer, an attachment of a layered pass or a 3D texture's depth plane; and on any
+    /// device, a surface plane the pass renders in its stand-in, an optimal image of the
+    /// runtime's that holds what the pass renders until its end copies it into the plane (a plane
+    /// whose format the device's `LINEAR` tiling renders only beside other such planes, in a pass
+    /// that sets another attachment beside it or resolves into it).
     /// Metal reads a render target through a texture.
     AttachmentRead,
     /// A draw through a pipeline state whose fragment function reads a colour attachment
     /// (`[[color(n)]]`, framebuffer fetch) whose texture the draw cannot read it through: one that
     /// is no 2D texture (a 2D multisample texture in a multisampled pass) whose first level and
     /// slice the pass renders, that no shader reaches (made with no index), whose image another
-    /// attachment of the pass shares (two planes of one surface), or that the device reads no
-    /// attachment through, as `AttachmentRead` says, a drawable's texture among them. Metal
-    /// reads the attachment at the fragment's pixel.
+    /// attachment of the pass shares (two planes of one surface), that the pass renders in a
+    /// stand-in, as `AttachmentRead` says, or that the device reads no attachment through, as
+    /// `AttachmentRead` says, a drawable's texture among them. Metal reads the attachment at the
+    /// fragment's pixel.
     FetchedAttachment,
     /// A draw at a base instance other than 0 through a pipeline state that steps a vertex layout
     /// per instance at a rate above 1, on a device that does not report
@@ -3005,26 +2969,6 @@ impl fmt::Display for Gap {
             Gap::TextureView { kind } => write!(f, "a texture view that changes {kind:?} is not built"),
             Gap::RenderPass { kind } => write!(f, "a render pass with {kind:?} is not built"),
             Gap::Draw { kind } => write!(f, "a draw with {kind:?} is not built"),
-            Gap::LinearPlanePass { kind } => {
-                f.write_str(
-                    "a render pass over a surface plane that renders as a linear colour \
-                     attachment alone is not rendered on this device ",
-                )?;
-                f.write_str(match kind {
-                    LinearPlanePassKind::OtherColor => {
-                        "beside a colour attachment that is not such a plane: Vulkan renders one \
-                         only where every colour attachment of the pass is linear"
-                    }
-                    LinearPlanePassKind::DepthStencil => {
-                        "beside a depth or stencil attachment: the driver lost the device on \
-                         that shape"
-                    }
-                    LinearPlanePassKind::Resolve => {
-                        "as a multisample attachment's resolve target: Vulkan renders one only \
-                         where every attachment of the pass is linear"
-                    }
-                })
-            }
             Gap::StageSize { weight, cause } => {
                 write!(f, "a stage of entry weight {weight} past the stage bound is not made: ")?;
                 match cause {

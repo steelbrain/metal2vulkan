@@ -161,7 +161,6 @@ impl Gap {
             Gap::TextureView { .. } => RefusalBasis::Ours,
             Gap::RenderPass { .. } => RefusalBasis::Ours,
             Gap::Draw { .. } => RefusalBasis::Ours,
-            Gap::LinearPlanePass { .. } => RefusalBasis::Device,
             Gap::StageSize { .. } => RefusalBasis::Device,
         }
     }

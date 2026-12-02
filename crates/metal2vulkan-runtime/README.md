@@ -232,7 +232,9 @@ make failed (`finished_pipelines`, `finished_pipeline_nanos`, `failed_finishes`,
 states below); the compiled contents a state's make dropped because an equal one landed in the
 device's map first (`kernel_makes_dropped`); the copies of resolve images into the buffers their
 textures lie over (`resolve_copies` and `resolve_copy_bytes`, Render encoders below); the
-dispatches by the form their kernel reaches its buffers in, through storage buffers of set 0
+copies between a marked surface plane and its stand-in, into it as a pass begins and out of it as
+the pass ends (`plane_copies_in`, `plane_copy_in_bytes`, `plane_copies_out` and
+`plane_copy_out_bytes`, Known gaps of render encoders below); the dispatches by the form their kernel reaches its buffers in, through storage buffers of set 0
 (`bound_dispatches`) or at their device addresses (`address_dispatches`), with the sets written
 for the bound ones and those that kept the set written last (`buffer_sets_written`,
 `buffer_sets_held`, Bound kernel buffers below);
@@ -934,14 +936,17 @@ in the linearTilingFeatures" alone, so it holds no dma-buf plane in place.
 
 A plane in place through that bit renders as a linear colour attachment alone, and its image is
 marked: Vulkan renders such a format "as long as all the color attachments in the render pass
-instance have VK_IMAGE_TILING_LINEAR tiling". A pass over a marked plane begins where every colour
-attachment is a marked plane, both planes of a picture as two colour attachments of one pass
-among them, with no depth or stencil attachment; any other is refused as it begins,
-`Gap::LinearPlanePass` naming its `LinearPlanePassKind`: `OtherColor`, a colour attachment that is
-not a marked plane; `DepthStencil`, a depth or stencil attachment, which is not Vulkan's rule but
-the driver's fault (an RTX 3090 lost the device rendering a linear colour attachment beside one,
-and the runtime recovers from no device loss); `Resolve`, a multisample attachment resolving into
-a marked plane. A plane whose tiling has the colour attachment feature itself is not marked.
+instance have VK_IMAGE_TILING_LINEAR tiling". A pass whose colour attachments are all marked
+planes, both planes of a picture as two colour attachments of one pass among them, with no depth
+or stencil attachment and no resolve into one, renders them in place. A pass that mixes a marked
+plane with another attachment renders or resolves it into its stand-in, an optimal image of the
+runtime's of the plane's format and size, with a copy into the plane at the pass's end and, where
+the plane's load action is `Load`, a copy into the stand-in at its begin, each counted (Known
+gaps of render encoders): beside a colour attachment that is not a marked plane, beside a depth or
+stencil attachment (not Vulkan's rule but the driver's fault: an RTX 3090 lost the device
+rendering a linear colour attachment beside one), and a multisample attachment resolving into the
+plane. A plane whose tiling has the colour attachment feature itself is not marked, and renders in
+place in every pass.
 
 Storage joins an image's usage where its tiling offers it; a usage a plane's texture asks that its
 tiling lacks is `Gap::SurfaceUsage`. A plane given no index whose usage reaches shaders is reached
@@ -4890,7 +4895,8 @@ cache is answered compile-required on both.
   without the attachment reads, from the vertex function at the rendered level and layer, written, of a
   depth or stencil attachment, of an image over a buffer in place or whose format the device
   takes neither the feedback usage nor a shadow for, or of an image two attachments of the pass
-  render; and, on a device that does not report
+  render; on every device, of a surface plane the pass renders in its stand-in (below); and, on a
+  device that does not report
   `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a draw at a base
   instance other than 0 through a state that steps a layout per instance at a rate above 1
   (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
@@ -4932,15 +4938,28 @@ cache is answered compile-required on both.
   second element; no boot or replay stream fetched one), a texture made with no index, one that is
   no 2D texture at its first level and slice (a 2D array texture among them, of one slice too, as a
   layered pass renders into), a texture of an image another attachment of the pass shares (two
-  planes of one surface), and every attachment on a device without the attachment reads.
-- A pass over a surface plane that renders as a linear colour attachment alone (Exported
+  planes of one surface), a surface plane the pass renders in its stand-in (below), and every
+  attachment on a device without the attachment reads.
+- A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
   surfaces: an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090
-  and the RTX 5080 Laptop GPU) is refused as it begins, `Gap::LinearPlanePass`, where it sets a
-  colour attachment that is not such a plane (`OtherColor`), a depth or stencil attachment
-  (`DepthStencil`, the driver's fault: an RTX 3090 lost the device on that shape, and the runtime
-  recovers from no device loss), or resolves a multisample attachment into one (`Resolve`). A
-  pass of such planes alone renders.
+  and the RTX 5080 Laptop GPU) with another attachment (a colour attachment that is not such a
+  plane, a depth or stencil attachment, or a multisample attachment resolving into the plane)
+  renders or resolves the plane into its stand-in, an optimal image of the runtime's of the
+  plane's format and size, and makes copies Metal does not make: at the pass's begin, where the
+  plane's load action is `Load`, the pass's render area of the plane into the stand-in
+  (`Metrics::plane_copies_in`, `plane_copy_in_bytes`), and at its end, where its store action
+  stores or the pass resolves into it, the stand-in's render area into the plane
+  (`plane_copies_out`, `plane_copy_out_bytes`), both in `bytes_copied` too. A guest's pass of a
+  1920x1080 `R8Unorm` luma plane beside an ordinary colour attachment, both loaded and stored,
+  pays both: 2,073,600 bytes in and 2,073,600 bytes out each time it runs. The stand-ins are
+  memory Metal does not hold: one for each format a plane renders in through such a pass, made at
+  the first and freed with the plane (`Gauges::plane_stand_ins`, `plane_stand_in_bytes`), for that
+  luma plane one 1920x1080 `R8Unorm` optimal image. A draw of such a pass that reads the plane
+  through a texture is `Gap::Draw` of `AttachmentRead`, and one whose fragment function fetches it
+  (`[[color(n)]]`) of `FetchedAttachment`: the plane holds what the pass rendered only after its
+  end. A device whose linear tiling offers the plane's format as a colour attachment renders it in
+  place in every pass, with no copy and no stand-in.
 - A surface plane whose texture's usage holds `ShaderRead` and `RenderTarget`, where the handle's
   image format query (`vkGetPhysicalDeviceImageFormatProperties2`: the plane's format, the
   handle's linear tiling, external as the handle, with the feedback usage added) refuses the
@@ -6001,12 +6020,17 @@ swizzle. Without it Vulkan leaves that texel undefined (Known gaps of textures).
 ### Linear attachments
 
 Where the device lists `VK_NV_linear_color_attachment`, device creation enables it, and its
-feature below where the device reports it, which Vulkan requires of a device that lists it. It
-adds no form: an exported surface's plane takes one of the surface's two forms by the device's
-queries, and with the feature an opaque handle's `LINEAR` image whose format's linear tiling
-features carry `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` in place of the colour
-attachment bit holds the plane in place, rendered only beside other such planes (Exported
-surfaces). The RTX 3090 and the RTX 5080 Laptop GPU (NVIDIA 620.70.06) list it; their linear
+feature below where the device reports it, which Vulkan requires of a device that lists it. An
+exported surface's plane takes one of the surface's two forms by the device's queries, and with
+the feature an opaque handle's `LINEAR` image whose format's linear tiling features carry
+`VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` in place of the colour attachment bit holds
+the plane in place, marked (Exported surfaces). The format query then chooses one of two forms for
+a pass over the plane: a device whose linear tiling offers the format as a colour attachment
+renders the plane in place in every pass; on one that offers it only through that bit, a pass of
+marked planes alone renders them in place, and a pass that mixes one with another attachment
+renders it through its stand-in, an optimal image of the runtime's, with a counted copy into the
+plane at the pass's end and, where the pass loads the plane, a counted copy out of it at its
+begin (Known gaps of render encoders). The RTX 3090 and the RTX 5080 Laptop GPU (NVIDIA 620.70.06) list it; their linear
 tiling carries that bit, not the colour attachment bit, for every plane format measured, and so
 does their `DRM_FORMAT_MOD_LINEAR` modifier for each of those formats it is listed for.
 

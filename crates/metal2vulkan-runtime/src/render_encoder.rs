@@ -986,6 +986,17 @@ fn begin(
                 .map(|r| r.barrier(r.from(), r.layout)),
         );
     }
+    // Each marked plane's stand-in (`crate::pass::StandIn`) moves from undefined: to the transfer
+    // destination layout where the pass loads the plane into it, else to the attachment layout.
+    let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
+    let into = vk::ImageLayout::TRANSFER_DST_OPTIMAL;
+    away.extend(pass.stand_ins().map(|s| {
+        let to = match s.copy_in {
+            true => into,
+            false => attachment,
+        };
+        s.barrier(vk::ImageLayout::UNDEFINED, to)
+    }));
     let device = &core.device;
     // A pass that opens its command buffer and moves no attachment needs no first barrier: each
     // earlier command buffer on the queue ended with one that orders it before every later
@@ -1004,8 +1015,41 @@ fn begin(
         }
         building.count(Metric::PassStartBarriers);
     }
+    // A stand-in the pass loads takes the plane's render area, after the barrier that ordered
+    // the plane's earlier writes before it, and then moves to the attachment layout: a copy Metal
+    // does not make.
+    let loads: Vec<_> = pass.stand_ins().filter(|s| s.copy_in).collect();
+    if !loads.is_empty() {
+        for s in &loads {
+            // SAFETY: the command buffer records outside any render pass and keeps the plane's
+            // texture, which holds the stand-in, until it retires; the plane is in its home
+            // layout, general, and the stand-in in the transfer destination layout; the region,
+            // the render area, lies in both, which are of one format.
+            unsafe {
+                device.cmd_copy_image(
+                    command,
+                    s.plane,
+                    vk::ImageLayout::GENERAL,
+                    s.image,
+                    into,
+                    &[s.region(pass.reach, true)],
+                )
+            };
+            core.counters.plane_copied(true, s.bytes(pass.reach));
+        }
+        let moves: Vec<_> = loads.iter().map(|s| s.barrier(into, attachment)).collect();
+        // SAFETY: as above; each stand-in is in the transfer destination layout.
+        unsafe {
+            device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().image_memory_barriers(&moves),
+            );
+        }
+        building.count(Metric::OtherBarriers);
+    }
     // SAFETY: the command buffer records outside any render pass and keeps each attachment's
-    // texture until it retires; each attachment is in the layout the pass names.
+    // texture until it retires; each attachment, and each stand-in, is in the layout the pass
+    // names.
     unsafe { pass.begin(device, command, false) };
     Ok((pass, command, visibility))
 }
@@ -3222,7 +3266,18 @@ impl RenderCommandEncoder {
                 continue;
             };
             let hazard = texture.hazard_id();
-            let mut rendered = (self.pass.targets()).filter(|t| t.texture.hazard_id() == hazard);
+            let shared = || (self.pass.targets()).filter(move |t| t.texture.hazard_id() == hazard);
+            // A plane the pass renders in its stand-in (`crate::pass::StandIn`) holds what the
+            // pass rendered only at its end: a read of that plane through a texture is refused. A
+            // read of another of the surface's planes (which share one hazard id) does not reach
+            // what the stand-in renders.
+            let image = (!texture.texels()).then(|| texture.image());
+            if (shared().filter_map(|t| t.stand_in.as_ref())).any(|s| Some(s.plane) == image) {
+                return Err(Error::Unsupported(Gap::Draw {
+                    kind: DrawKind::AttachmentRead,
+                }));
+            }
+            let mut rendered = shared().filter(|t| t.stand_in.is_none());
             let Some(target) = rendered.next() else {
                 continue;
             };
@@ -3300,6 +3355,7 @@ impl RenderCommandEncoder {
             );
             let readable = core.attachment_reads
                 && shaped
+                && target.stand_in.is_none()
                 && texture.attachment_reads()
                 && texture.base() == [a.level, a.layer]
                 && texture.second_resource_id().index != 0
@@ -3750,6 +3806,15 @@ impl RenderCommandEncoder {
                     .map(|r| r.barrier(r.layout, r.attachment.home)),
             );
         }
+        // Each stand-in the pass stores from moves to the transfer source layout, for its copy
+        // into the plane.
+        let out = vk::ImageLayout::TRANSFER_SRC_OPTIMAL;
+        let attachment = vk::ImageLayout::ATTACHMENT_OPTIMAL;
+        back.extend(
+            (self.pass.stand_ins())
+                .filter(|s| s.copy_out)
+                .map(|s| s.barrier(attachment, out)),
+        );
         let device = &core.device;
         // SAFETY: the command buffer is inside the pass's rendering, which nothing else records
         // into while the encoder holds it, and keeps the query's pool until it retires.
@@ -3806,6 +3871,27 @@ impl RenderCommandEncoder {
                 device.cmd_copy_image_to_buffer(self.command, image, source, copy.buffer, &[region])
             };
             (core.counters).resolve_copied(u64::from(width) * u64::from(height) * copy.texel);
+            building.owe_pass();
+        }
+        // Each stand-in the pass stores from copies its render area into the plane, after the
+        // barrier that moved it: a copy Metal does not make. The barrier that orders the copy
+        // before later commands is owed.
+        for s in self.pass.stand_ins().filter(|s| s.copy_out) {
+            // SAFETY: the command buffer records outside any rendering and keeps the plane's
+            // texture, which holds the stand-in, until it retires; the stand-in is in the
+            // transfer source layout and the plane in its home layout, general; the region, the
+            // render area, lies in both, which are of one format.
+            unsafe {
+                device.cmd_copy_image(
+                    self.command,
+                    s.image,
+                    out,
+                    s.plane,
+                    vk::ImageLayout::GENERAL,
+                    &[s.region(self.pass.reach, false)],
+                )
+            };
+            (core.counters).plane_copied(false, s.bytes(self.pass.reach));
             building.owe_pass();
         }
         self.command_buffer.close_encoder(building);

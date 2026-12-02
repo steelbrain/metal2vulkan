@@ -355,8 +355,9 @@ pub(crate) struct Attachment {
     pub(crate) format: vk::Format,
     /// The image's samples, one bit (`VkSampleCountFlags`).
     pub(crate) samples: vk::SampleCountFlags,
-    /// The image renders as a linear colour attachment alone (`Image::linear_attachment`), so a
-    /// pass renders it only beside other such images ([`Gap::LinearPlanePass`]).
+    /// The image renders as a linear colour attachment alone (`Image::stand_ins`): a pass that
+    /// mixes it with another attachment renders it through its stand-in
+    /// ([`TextureObject::stand_in`]).
     pub(crate) linear: bool,
     /// The image is 3D: a barrier names its one layer ([`barrier_layers`]).
     pub(crate) volume: bool,
@@ -495,11 +496,12 @@ pub(crate) struct Image {
     view_formats: Vec<vk::Format>,
     /// The image is cube-compatible ([`Plan`]'s `cube`), so a cube view takes six of its layers.
     cube: bool,
-    /// A surface plane's `LINEAR` image whose format renders only through
-    /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface`): Vulkan renders it
-    /// as a colour attachment only where every colour attachment of the pass is such an image,
-    /// which a pass's begin holds ([`Gap::LinearPlanePass`]). False for every other image.
-    linear_attachment: bool,
+    /// Of a surface plane's `LINEAR` image whose format renders only through
+    /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface`), marked: Vulkan
+    /// renders it as a colour attachment only where every colour attachment of the pass is
+    /// `LINEAR`, so a pass that mixes it with another attachment renders or resolves into its
+    /// stand-in instead ([`StandIns`]). `None` for every other image.
+    stand_ins: Option<Box<StandIns>>,
     /// The layout its move home starts from, the one it is made in: undefined; preinitialized for
     /// a texture over a buffer in place, whose move home keeps the bytes the host wrote. Over a
     /// dma-buf's import, undefined, as an image made with external memory info is, and its move
@@ -587,6 +589,41 @@ struct Resolved {
 impl Drop for Resolved {
     fn drop(&mut self) {
         let free = Free::Resolved {
+            view: self.view,
+            image: self.image,
+            backing: self.backing,
+            bytes: self.bytes,
+        };
+        self.core.pool.release(&self.core, free);
+    }
+}
+
+/// A marked plane's stand-ins (`Image`'s `stand_ins`): the optimal images a pass that mixes the
+/// plane with another attachment renders or resolves into in its place
+/// ([`TextureObject::stand_in`]), one for each format a pass viewed the plane in, made at the
+/// first such pass, kept for every later one and freed with the plane. So at most one for each
+/// format of the plane's image and its view list, each of the plane's size; the plane stand-ins
+/// gauges count them ([`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins)).
+#[derive(Default)]
+pub(crate) struct StandIns {
+    made: Mutex<Vec<StandIn>>,
+}
+
+/// One stand-in of a marked plane: a 2D optimal image of one level and layer, of the format and
+/// size of the plane's attachment, with the colour attachment and both transfer usages, and its
+/// attachment view.
+struct StandIn {
+    core: Arc<Core>,
+    format: vk::Format,
+    image: vk::Image,
+    backing: Backing,
+    bytes: u64,
+    view: vk::ImageView,
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let free = Free::StandIn {
             view: self.view,
             image: self.image,
             backing: self.backing,
@@ -1025,7 +1062,7 @@ impl Image {
             usage: plan.usage,
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
-            linear_attachment: false,
+            stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             homed: AtomicBool::new(false),
@@ -1574,7 +1611,7 @@ impl Device {
             usage: swapchain.image_usage,
             view_formats: Vec::new(),
             cube: false,
-            linear_attachment: false,
+            stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             // No move home until the consumer acquires it.
@@ -1852,7 +1889,7 @@ impl Device {
             },
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
-            linear_attachment: false,
+            stand_ins: None,
             first,
             over: place.as_ref().is_some_and(|place| place.over()),
             foreign,
@@ -5475,6 +5512,70 @@ pub(crate) trait TextureObject {
         Ok((attachment, Some(copy)))
     }
 
+    /// The stand-in of the texture's marked plane image for its attachment `a`, of `a`'s format
+    /// and its level's size, and the stand-in's attachment view: the optimal image a pass that
+    /// mixes the plane with another attachment renders or resolves into in the plane's place
+    /// (`crate::pass`), made at the first such pass in that format (counted in
+    /// [`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins) and its bytes), kept with the
+    /// plane for every later one and freed with it ([`StandIns`]).
+    ///
+    /// Err: what a 2D Private render target of the texture's pixel format and that size refuses
+    /// as [`Device::new_texture`] makes it; [`Gap::RenderPass`] of [`RenderPassKind::TextureType`]
+    /// where that render target's image is of another format than the attachment's;
+    /// [`Error::Vulkan`] where its image or view cannot be made.
+    fn stand_in(&self, a: &Attachment) -> Result<(vk::ImageView, vk::Image), Error> {
+        let object = self.object();
+        let stand_ins = (object.image_of())
+            .and_then(|image| image.stand_ins.as_deref())
+            .expect("a stand-in is asked only of a marked plane's attachment");
+        let mut made = lock(&stand_ins.made);
+        if let Some(kept) = made.iter().find(|kept| kept.format == a.format) {
+            return Ok((kept.view, kept.image));
+        }
+        let pixel_format = object.descriptor.pixel_format;
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, pixel_format, a.extent[0], a.extent[1]);
+        d.usage = TextureUsage::RENDER_TARGET;
+        d.storage_mode = StorageMode::Private;
+        let (shape, usage) = own_checks(&d)?;
+        let core = &object.core;
+        let plan = plan(core, &d, usage, &shape)?;
+        if plan.format != a.format {
+            return Err(Error::Unsupported(Gap::RenderPass {
+                kind: RenderPassKind::TextureType,
+            }));
+        }
+        // SAFETY: the device is live, and the plan was checked against its image format query.
+        let (image, backing, bytes, _, _) = unsafe { make(core, &d, &shape, &plan, Bind::Pooled) }
+            .map_err(|unmade| unmade.error(&d))?;
+        core.counters.rise(Gauge::PlaneStandIns);
+        core.counters.rise_by(Gauge::PlaneStandInBytes, bytes);
+        let mut stand_in = StandIn {
+            core: Arc::clone(core),
+            format: plan.format,
+            image,
+            backing,
+            bytes,
+            view: vk::ImageView::null(),
+        };
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let identity = vk::ComponentMapping::default();
+        let kind = vk::ImageViewType::TYPE_2D;
+        // SAFETY: the image is bound, 2D of one level and layer, of the plan's format, with the
+        // attachment usage that a render target's plan gives it; a refusal frees it as
+        // `stand_in` drops.
+        stand_in.view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
+        let kept = (stand_in.view, stand_in.image);
+        made.push(stand_in);
+        Ok(kept)
+    }
+
     /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth plane
     /// `plane`, as a render pass attachment, as [`attachment`] views them, whatever its usage: the
     /// caller checked that its image has the attachment usage.
@@ -5600,7 +5701,7 @@ pub(crate) trait TextureObject {
             extent: [(d.width >> level).max(1), (d.height >> level).max(1)],
             format: self.object().format,
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
-            linear: image.linear_attachment,
+            linear: image.stand_ins.is_some(),
         })
     }
 
@@ -6687,7 +6788,7 @@ impl Device {
             usage: made.usage,
             view_formats: made.view_formats,
             cube: false,
-            linear_attachment: made.linear_attachment,
+            stand_ins: made.linear_attachment.then(Box::default),
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout

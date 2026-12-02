@@ -13,7 +13,9 @@
 //!   in one exportable allocation that holds no buffer. Each image's own tiling holds what the
 //!   device's optimal image of its format has for its usage ([`held_usage`]); one that renders
 //!   through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone ([`linear_alone`]) is
-//!   marked, and renders only in a pass of such images (`Gap::LinearPlanePass`).
+//!   marked: it renders in place in a pass of such images, and through its stand-in, an optimal
+//!   image of the runtime's, in a pass that mixes it with another attachment
+//!   (`crate::pass::StandIn`).
 //! - **The copy form.** The surface is an exported block ([`Device::new_exported_block`]) and
 //!   each plane's texture is a texture over a buffer in it ([`Buffer::new_texture`]), an optimal
 //!   image the submissions copy the bytes into and back (`crate::over`). The answer names why
@@ -607,7 +609,8 @@ pub(crate) fn held_usage(
 /// renders as a linear colour attachment alone: it renders, and `own` lacks the plain colour
 /// attachment feature, so [`held_usage`] held it through
 /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`. Such an image is marked: a pass renders
-/// it only beside other such images (`Gap::LinearPlanePass`).
+/// it in place only beside other such images, and through its stand-in otherwise
+/// (`crate::pass::StandIn`).
 pub(crate) fn linear_alone(usage: vk::ImageUsageFlags, own: vk::FormatFeatureFlags2) -> bool {
     usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
         && !own.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)

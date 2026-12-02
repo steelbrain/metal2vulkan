@@ -589,7 +589,6 @@ enum	metal2vulkan-runtime::IndexClass	#[derive(Clone, Copy, Debug, PartialEq, Eq
 enum	metal2vulkan-runtime::IndirectCommandsKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IndirectCommandsKind
 enum	metal2vulkan-runtime::KernelInputKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum KernelInputKind
 enum	metal2vulkan-runtime::Limit	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Limit
-enum	metal2vulkan-runtime::LinearPlanePassKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LinearPlanePassKind
 enum	metal2vulkan-runtime::LoadAction	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LoadAction
 enum	metal2vulkan-runtime::MemoryClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum MemoryClass
 enum	metal2vulkan-runtime::MultisampleDepthResolveFilter	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum MultisampleDepthResolveFilter
@@ -1325,6 +1324,8 @@ field	metal2vulkan-runtime::Gauges.managed_spilled_bytes	pub managed_spilled_byt
 field	metal2vulkan-runtime::Gauges.occlusion_pools	pub occlusion_pools: u64
 field	metal2vulkan-runtime::Gauges.pipeline_cache_bytes	pub pipeline_cache_bytes: u64
 field	metal2vulkan-runtime::Gauges.pipelines	pub pipelines: u64
+field	metal2vulkan-runtime::Gauges.plane_stand_in_bytes	pub plane_stand_in_bytes: u64
+field	metal2vulkan-runtime::Gauges.plane_stand_ins	pub plane_stand_ins: u64
 field	metal2vulkan-runtime::Gauges.preprocess_idle_bytes	pub preprocess_idle_bytes: u64
 field	metal2vulkan-runtime::Gauges.preprocess_used_bytes	pub preprocess_used_bytes: u64
 field	metal2vulkan-runtime::Gauges.private_allocation_bytes	pub private_allocation_bytes: u64
@@ -1546,6 +1547,10 @@ field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches
 field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
 field	metal2vulkan-runtime::Metrics.pipelines_created	pub pipelines_created: u64
 field	metal2vulkan-runtime::Metrics.pipelines_from_stage_fills	pub pipelines_from_stage_fills: u64
+field	metal2vulkan-runtime::Metrics.plane_copies_in	pub plane_copies_in: u64
+field	metal2vulkan-runtime::Metrics.plane_copies_out	pub plane_copies_out: u64
+field	metal2vulkan-runtime::Metrics.plane_copy_in_bytes	pub plane_copy_in_bytes: u64
+field	metal2vulkan-runtime::Metrics.plane_copy_out_bytes	pub plane_copy_out_bytes: u64
 field	metal2vulkan-runtime::Metrics.preprocess_regions_remade	pub preprocess_regions_remade: u64
 field	metal2vulkan-runtime::Metrics.private_arena_allocations	pub private_arena_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.private_arena_blocks	pub private_arena_blocks: u64
@@ -8415,7 +8420,6 @@ variant	metal2vulkan-runtime::Gap::ImageblockLength	ImageblockLength
 variant	metal2vulkan-runtime::Gap::IndirectCommandBuffers	IndirectCommandBuffers { kind: IndirectCommandsKind }
 variant	metal2vulkan-runtime::Gap::IndirectPrivateArena	IndirectPrivateArena
 variant	metal2vulkan-runtime::Gap::KernelInput	KernelInput { kind: KernelInputKind }
-variant	metal2vulkan-runtime::Gap::LinearPlanePass	LinearPlanePass { kind: LinearPlanePassKind }
 variant	metal2vulkan-runtime::Gap::MemorylessTexture	MemorylessTexture
 variant	metal2vulkan-runtime::Gap::MipmapFilter	MipmapFilter { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::NoStageInRegion	NoStageInRegion
@@ -8484,9 +8488,6 @@ variant	metal2vulkan-runtime::Limit::TextureSamples	TextureSamples { sample_coun
 variant	metal2vulkan-runtime::Limit::TextureSize	TextureSize { extent: [u32; 3], layers: u32, max_extent: [u32; 3], max_layers: u32 }
 variant	metal2vulkan-runtime::Limit::ThreadgroupMemory	ThreadgroupMemory { length: u64, max: u32, static_length: u32 }
 variant	metal2vulkan-runtime::Limit::ThreadgroupThreads	ThreadgroupThreads { size: [u32; 3], max: u32 }
-variant	metal2vulkan-runtime::LinearPlanePassKind::DepthStencil	DepthStencil
-variant	metal2vulkan-runtime::LinearPlanePassKind::OtherColor	OtherColor
-variant	metal2vulkan-runtime::LinearPlanePassKind::Resolve	Resolve
 variant	metal2vulkan-runtime::LoadAction::Clear	Clear
 variant	metal2vulkan-runtime::LoadAction::DontCare	DontCare
 variant	metal2vulkan-runtime::LoadAction::Load	Load

@@ -7,7 +7,9 @@
 //! each texel read back through a blit and compared. A plane beside another colour attachment,
 //! a draw into a plane beside a depth attachment, and a multisample attachment resolving into a
 //! plane render too, compared: a marked plane through its stand-in, an optimal image of the
-//! runtime's (`crate::pass`). Every device test runs under the validation layer, which
+//! runtime's (`crate::pass`), each copy between them counted, and a plane not marked in place,
+//! with no copy. Eight such passes over one plane make one stand-in, freed with the plane. Every
+//! device test runs under the validation layer, which
 //! fails it on any message. `llvm-as` assembles the draw's fixture (`examples/runtime_examples.ll`);
 //! without it the test skips visibly.
 //!
@@ -22,19 +24,20 @@
 //!
 //! A guest's pass, from a recording's refused descriptor: a view of the luma plane of an exported
 //! 1920x1080 two-plane surface as colour 0 beside an ordinary chroma texture as colour 1, one
-//! draw writing both, renders on every device, both read back and compared.
+//! draw writing both, renders on every device, both read back and compared: where the luma plane
+//! is marked, through its stand-in, copied in and out, 1920 x 1080 bytes each way.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
-        DepthStencilDescriptor, Device, Error, ExportHandle, FunctionDescriptor, Gap, IndexClass,
-        Library, LinearPlanePassKind, LoadAction, MemoryClass, PixelFormat, PlaneSpec,
-        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect, StageSource,
-        StorageMode, StoreAction, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        DepthStencilDescriptor, Device, Error, ExportHandle, FunctionDescriptor, IndexClass,
+        Library, LoadAction, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType,
+        RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode,
+        StoreAction, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
@@ -121,22 +124,50 @@ mod on_device {
         }
     }
 
-    /// Begins `pass` and ends it at once, or answers the refusal as it begins.
-    fn begin(
-        name: &str,
-        queue: &CommandQueue,
-        pass: &RenderPassDescriptor,
-    ) -> Result<(), LinearPlanePassKind> {
+    /// Begins `pass`, `what`, and ends it at once.
+    fn begin(name: &str, what: &str, queue: &CommandQueue, pass: &RenderPassDescriptor) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
-        match command_buffer.render_command_encoder(pass) {
-            Ok(encoder) => {
-                encoder.end_encoding();
-                run(name, &command_buffer);
-                Ok(())
-            }
-            Err(Error::Unsupported(Gap::LinearPlanePass { kind })) => Err(kind),
-            Err(error) => panic!("{name}: {error}"),
-        }
+        let encoder = (command_buffer.render_command_encoder(pass))
+            .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+    }
+
+    /// The device's plane copies so far: into stand-ins and their bytes, out of them and theirs.
+    fn plane_copies(device: &Device) -> [u64; 4] {
+        let m = device.counters().metrics();
+        [
+            m.plane_copies_in,
+            m.plane_copy_in_bytes,
+            m.plane_copies_out,
+            m.plane_copy_out_bytes,
+        ]
+    }
+
+    /// Asserts the plane copies since `before`: where the plane is `marked`, `copies` in and out,
+    /// each of `bytes`; else none, the plane rendered in place. Printed.
+    fn copied(
+        name: &str,
+        what: &str,
+        device: &Device,
+        before: [u64; 4],
+        marked: bool,
+        copies: [u64; 2],
+        bytes: u64,
+    ) {
+        let now = plane_copies(device);
+        let got: [u64; 4] = std::array::from_fn(|at| now[at] - before[at]);
+        let [into, out] = copies.map(|c| c * u64::from(marked));
+        let want = [into, into * bytes, out, out * bytes];
+        assert_eq!(
+            got, want,
+            "{name}: {what}, marked {marked}: plane copies in, bytes, out, bytes"
+        );
+        println!(
+            "linear planes: {name}: {what}, marked {marked}: plane copies in {} ({} bytes), out {} \
+             ({} bytes)",
+            got[0], got[1], got[2], got[3]
+        );
     }
 
     /// The census's plane formats.
@@ -351,9 +382,10 @@ mod on_device {
     /// read back through a blit and compared: a draw into one plane alone, cut by a scissor; a
     /// clear of both planes as two colour attachments of one pass; a clear of a plane beside
     /// another colour attachment, that one compared too; and a multisample attachment resolving
-    /// into a plane. A marked plane renders in the first two in place, and in the other two
-    /// through its stand-in (`crate::pass`); a draw beside a depth attachment is
-    /// `every_device_draws_into_a_plane_beside_a_depth_attachment`'s.
+    /// into a plane. A marked plane renders in the first two in place, no plane copy counted, and
+    /// in the other two through its stand-in (`crate::pass`), its copy out of the whole plane
+    /// counted; a plane not marked renders in place in all four, no plane copy counted. A draw
+    /// beside a depth attachment is `every_device_draws_into_a_plane_beside_a_depth_attachment`'s.
     #[test]
     fn every_device_renders_a_plane_in_every_pass_shape() {
         let Some(library) = examples() else {
@@ -372,6 +404,7 @@ mod on_device {
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
             let pass = plane_pass(one, RED);
+            let before = plane_copies(&device);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: one plane: {error}"));
@@ -389,6 +422,7 @@ mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
+            copied(name, "one plane drawn", &device, before, marked, [0, 0], 0);
             let quarter = |x: u32, y: u32| match x < DRAWN && y < DRAWN {
                 true => BLUE,
                 false => RED,
@@ -410,8 +444,9 @@ mod on_device {
                 c.store_action = StoreAction::Store;
                 c.clear_color = clear(texel);
             }
-            begin(name, &queue, &pass)
-                .unwrap_or_else(|kind| panic!("{name}: two planes: {kind:?}"));
+            let before = plane_copies(&device);
+            begin(name, "two planes", &queue, &pass);
+            copied(name, "two planes", &device, before, marked, [0, 0], 0);
             texels_are(
                 name,
                 "plane 0 of two",
@@ -447,12 +482,13 @@ mod on_device {
                 ("beside another colour", beside),
                 ("resolved into", resolved),
             ] {
-                // The plane starts green, so a pass that renders leaves red.
-                begin(name, &queue, &plane_pass(one, GREEN))
-                    .unwrap_or_else(|kind| panic!("{name}: the plane alone: {kind:?}"));
-                begin(name, &queue, &pass).unwrap_or_else(|kind| {
-                    panic!("{name}: a plane {shape}, marked {marked}: {kind:?}")
-                });
+                // The plane starts green, so a pass that renders leaves red. The pass clears the
+                // plane, so a marked one's stand-in is copied out alone.
+                begin(name, "the plane alone", &queue, &plane_pass(one, GREEN));
+                let before = plane_copies(&device);
+                begin(name, shape, &queue, &pass);
+                let bytes = u64::from(SIDE * SIDE * 4);
+                copied(name, shape, &device, before, marked, [0, 1], bytes);
                 texels_are(name, shape, &read(name, &device, &queue, one), |_, _| RED);
                 println!("linear planes: {name}: a plane {shape}, marked {marked}: renders, exact");
             }
@@ -462,6 +498,58 @@ mod on_device {
                 &read(name, &device, &queue, &other),
                 |_, _| GREEN,
             );
+        });
+    }
+
+    /// The stand-ins' bound: one for each format of a marked plane that a pass mixing it renders,
+    /// made at the first such pass and freed with the plane. Eight passes of a plane beside
+    /// another colour attachment, each clearing the plane to its own value, read back and
+    /// compared, make one stand-in on a device that marks the plane, its eight copies out counted,
+    /// and none on a device that does not; once the surface drops the stand-in is freed, its
+    /// gauges back to zero, and `each_device` checks every gauge is zero at the device's drop.
+    #[test]
+    fn every_device_keeps_one_stand_in_for_a_plane_until_the_plane_drops() {
+        each_device("linear_plane_stand_ins", |name, _, device| {
+            let Some((surface, marked)) = rgba_surface(name, &device) else {
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let gauges = || {
+                let g = counters.gauges();
+                [g.plane_stand_ins, g.plane_stand_in_bytes]
+            };
+            assert_eq!(gauges(), [0, 0], "{name}: stand-ins before a mixed pass");
+            let other = texture(&device, PixelFormat::RGBA8Unorm, 1);
+            let plane = &surface.planes()[0];
+            let bytes = u64::from(SIDE * SIDE * 4);
+            let before = plane_copies(&device);
+            for at in 0..8u8 {
+                let texel = [at * 32, 255 - at * 32, at, 255];
+                let mut pass = plane_pass(plane, texel);
+                let c = &mut pass.color_attachments[1];
+                c.texture = Some(other.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                c.clear_color = clear(GREEN);
+                begin(name, "a plane beside another colour", &queue, &pass);
+                let got = read(name, &device, &queue, plane);
+                texels_are(name, "the plane", &got, |_, _| texel);
+                let [made, held] = gauges();
+                assert!(
+                    made == u64::from(marked) && (made == 0) == (held == 0),
+                    "{name}: pass {at}, marked {marked}: {made} stand-ins of {held} bytes"
+                );
+            }
+            let what = "eight passes beside another colour";
+            copied(name, what, &device, before, marked, [0, 8], bytes);
+            let [made, held] = gauges();
+            println!(
+                "linear planes: {name}: {what}, marked {marked}: {made} stand-ins, {held} bytes"
+            );
+            drop(surface);
+            within("the stand-in's free", || gauges() == [0, 0]);
+            println!("linear planes: {name}: the plane dropped, its stand-in freed");
         });
     }
 
@@ -483,8 +571,7 @@ mod on_device {
             };
             let queue = device.new_command_queue(4).expect("a queue");
             let plane = &surface.planes()[0];
-            begin(name, &queue, &plane_pass(plane, GREEN))
-                .unwrap_or_else(|kind| panic!("{name}: the plane alone: {kind:?}"));
+            begin(name, "the plane alone", &queue, &plane_pass(plane, GREEN));
             let state = state(name, &device, &d);
             let mut tests = DepthStencilDescriptor::default();
             tests.depth_compare_function = CompareFunction::Less;
@@ -498,6 +585,7 @@ mod on_device {
             pass.depth_attachment.texture = Some(depth.clone());
             pass.depth_attachment.load_action = LoadAction::Clear;
             pass.depth_attachment.clear_depth = 1.0;
+            let before = plane_copies(&device);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder =
                 (command_buffer.render_command_encoder(&pass)).unwrap_or_else(|error| {
@@ -512,6 +600,17 @@ mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
+            // The pass loads and stores the plane: a marked one's stand-in is copied in and out.
+            let what = "a plane beside a depth attachment";
+            copied(
+                name,
+                what,
+                &device,
+                before,
+                marked,
+                [1, 1],
+                u64::from(SIDE * SIDE * 4),
+            );
             texels_are(
                 name,
                 "a plane drawn beside a depth attachment",
@@ -751,6 +850,7 @@ entry:
                 c.load_action = LoadAction::Load;
                 c.store_action = StoreAction::Store;
             }
+            let before = plane_copies(&device);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder =
                 (command_buffer.render_command_encoder(&pass)).unwrap_or_else(|error| {
@@ -761,6 +861,18 @@ entry:
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
+            // The pass loads and stores the luma plane: a marked one's stand-in is copied in and
+            // out, 1920 x 1080 bytes each way.
+            let bytes = u64::from(width * height);
+            copied(
+                name,
+                "the guest's pass",
+                &device,
+                before,
+                marked,
+                [1, 1],
+                bytes,
+            );
             let on = (&device, &queue);
             let size = [width, height];
             all_texels(

@@ -545,6 +545,10 @@ pub(crate) enum Gauge {
     ResolveImages,
     /// [`Gauges::resolve_image_bytes`].
     ResolveImageBytes,
+    /// [`Gauges::plane_stand_ins`].
+    PlaneStandIns,
+    /// [`Gauges::plane_stand_in_bytes`].
+    PlaneStandInBytes,
     /// [`Gauges::textures_copied_over`].
     TexturesCopiedOver,
     /// [`Gauges::timestamp_pools`].
@@ -876,6 +880,10 @@ struct Atomics {
     attachment_read_copy_bytes: AtomicU64,
     resolve_copies: AtomicU64,
     resolve_copy_bytes: AtomicU64,
+    plane_copies_in: AtomicU64,
+    plane_copy_in_bytes: AtomicU64,
+    plane_copies_out: AtomicU64,
+    plane_copy_out_bytes: AtomicU64,
     attachment_loop_reads: AtomicU64,
     unslotted_attachment_reads: AtomicU64,
     allocations_freed: AtomicU64,
@@ -969,6 +977,8 @@ struct Atomics {
     shadow_bytes: AtomicU64,
     resolve_images: AtomicU64,
     resolve_image_bytes: AtomicU64,
+    plane_stand_ins: AtomicU64,
+    plane_stand_in_bytes: AtomicU64,
     textures_copied_over: AtomicU64,
     timestamp_pools: AtomicU64,
     occlusion_pools: AtomicU64,
@@ -1645,6 +1655,21 @@ impl Counters {
         a.bytes_copied.fetch_add(bytes, Relaxed);
     }
 
+    /// A copy between a marked surface plane and its stand-in, of `bytes`, into the stand-in
+    /// (`into`) as a pass begins or out of it as the pass ends ([`Metrics::plane_copies_in`],
+    /// [`Metrics::plane_copies_out`] and their bytes), which counts in [`Metrics::bytes_copied`]
+    /// too.
+    pub(crate) fn plane_copied(&self, into: bool, bytes: u64) {
+        let a = &self.atomics;
+        let (copies, sum) = match into {
+            true => (&a.plane_copies_in, &a.plane_copy_in_bytes),
+            false => (&a.plane_copies_out, &a.plane_copy_out_bytes),
+        };
+        copies.fetch_add(1, Relaxed);
+        sum.fetch_add(bytes, Relaxed);
+        a.bytes_copied.fetch_add(bytes, Relaxed);
+    }
+
     /// A copy of what a pass resolved into a resolve image, of `bytes`
     /// ([`Metrics::resolve_copies`], [`Metrics::resolve_copy_bytes`]), which counts in
     /// [`Metrics::bytes_copied`] too.
@@ -1873,6 +1898,8 @@ impl Counters {
             Gauge::ShadowBytes => &a.shadow_bytes,
             Gauge::ResolveImages => &a.resolve_images,
             Gauge::ResolveImageBytes => &a.resolve_image_bytes,
+            Gauge::PlaneStandIns => &a.plane_stand_ins,
+            Gauge::PlaneStandInBytes => &a.plane_stand_in_bytes,
             Gauge::TexturesCopiedOver => &a.textures_copied_over,
             Gauge::TimestampPools => &a.timestamp_pools,
             Gauge::OcclusionPools => &a.occlusion_pools,
@@ -2168,6 +2195,10 @@ impl Counters {
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
             resolve_copies: a.resolve_copies.load(Relaxed),
             resolve_copy_bytes: a.resolve_copy_bytes.load(Relaxed),
+            plane_copies_in: a.plane_copies_in.load(Relaxed),
+            plane_copy_in_bytes: a.plane_copy_in_bytes.load(Relaxed),
+            plane_copies_out: a.plane_copies_out.load(Relaxed),
+            plane_copy_out_bytes: a.plane_copy_out_bytes.load(Relaxed),
             attachment_loop_reads: a.attachment_loop_reads.load(Relaxed),
             unslotted_attachment_reads: a.unslotted_attachment_reads.load(Relaxed),
             allocations_freed: a.allocations_freed.load(Relaxed),
@@ -2293,6 +2324,8 @@ impl Counters {
             shadow_bytes: a.shadow_bytes.load(Relaxed),
             resolve_images: a.resolve_images.load(Relaxed),
             resolve_image_bytes: a.resolve_image_bytes.load(Relaxed),
+            plane_stand_ins: a.plane_stand_ins.load(Relaxed),
+            plane_stand_in_bytes: a.plane_stand_in_bytes.load(Relaxed),
             textures_copied_over: a.textures_copied_over.load(Relaxed),
             timestamp_pools: a.timestamp_pools.load(Relaxed),
             occlusion_pools: a.occlusion_pools.load(Relaxed),
@@ -2614,14 +2647,19 @@ pub struct Metrics {
     /// read's shadow copies or the clear of its shadow, an execution count's, heap textures'
     /// moves), the two around each side of the copies between a texture over a buffer and its
     /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
-    /// segment, and each release of a block or a surface to another API.
+    /// segment, each release of a block or a surface to another API, and the move of a pass's
+    /// plane stand-ins to the attachment layout after their copies in
+    /// ([`plane_copies_in`](Self::plane_copies_in)).
     pub other_barriers: u64,
     /// Bytes the runtime copied for a call: `replace_region` and `get_bytes` staging, the copies
     /// between a texture over a buffer and its image of its own
     /// ([`over_copy_bytes`](Self::over_copy_bytes)), the copies of attachments' images into their
-    /// shadows ([`attachment_read_copy_bytes`](Self::attachment_read_copy_bytes)), and the copies of
-    /// resolve images into buffers ([`resolve_copy_bytes`](Self::resolve_copy_bytes)). A blit's own
-    /// copy, and a synchronize's, is the program's and is not counted.
+    /// shadows ([`attachment_read_copy_bytes`](Self::attachment_read_copy_bytes)), the copies of
+    /// resolve images into buffers ([`resolve_copy_bytes`](Self::resolve_copy_bytes)), and the
+    /// copies between marked surface planes and their stand-ins
+    /// ([`plane_copy_in_bytes`](Self::plane_copy_in_bytes),
+    /// [`plane_copy_out_bytes`](Self::plane_copy_out_bytes)). A blit's own copy, and a
+    /// synchronize's, is the program's and is not counted.
     pub bytes_copied: u64,
     /// Bytes of new buffers zeroed: [`Device::new_buffer`](crate::Device::new_buffer)'s from its
     /// `zero_from` to the buffer's end, and a Managed buffer's device copy's past its copied bytes
@@ -3043,6 +3081,22 @@ pub struct Metrics {
     pub resolve_copies: u64,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     pub resolve_copy_bytes: u64,
+    /// Copies of a marked surface plane into its stand-in, which Metal does not make: one for each
+    /// colour attachment of a pass that mixes a plane whose `LINEAR` tiling renders only through
+    /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` with another attachment and loads it
+    /// (`LoadAction::Load`), of the pass's render area as the pass begins. The stand-ins are
+    /// [`Gauges::plane_stand_ins`]; a device whose `LINEAR` tiling renders the plane's format
+    /// makes none.
+    pub plane_copies_in: u64,
+    /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
+    pub plane_copy_in_bytes: u64,
+    /// Copies of a marked surface plane's stand-in into the plane, which Metal does not make: one
+    /// for each colour attachment of such a pass whose store action stores (all but `DontCare`),
+    /// and for each resolve of such a pass into a plane, of the pass's render area as the pass
+    /// ends.
+    pub plane_copies_out: u64,
+    /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
+    pub plane_copy_out_bytes: u64,
     /// Draws that read an attachment of their own pass through the attachment feedback loop, a
     /// fragment function's colour read (`[[color(n)]]`) or a texture argument over the
     /// attachment: each with the image in the feedback layout, after the barrier that moved it
@@ -3724,6 +3778,14 @@ pub struct Gauges {
     pub resolve_images: u64,
     /// The bytes of the resolve images' memory.
     pub resolve_image_bytes: u64,
+    /// Plane stand-ins: optimal images a pass that mixes a surface plane whose `LINEAR` tiling
+    /// renders only through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` with another
+    /// attachment renders or resolves into in the plane's place, at most one for each format of
+    /// the plane, made at the first such pass and freed with the plane
+    /// ([`Metrics::plane_copies_in`], [`Metrics::plane_copies_out`]).
+    pub plane_stand_ins: u64,
+    /// The bytes of the plane stand-ins' memory.
+    pub plane_stand_in_bytes: u64,
     /// Textures over a buffer the runtime holds in an image of their own, where the device's
     /// linear image does not take the texture or the buffer's bytes are imported
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)): the copies between them and their

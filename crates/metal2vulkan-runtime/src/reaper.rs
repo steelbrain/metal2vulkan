@@ -91,6 +91,14 @@ pub(crate) enum Free {
         backing: Backing,
         bytes: u64,
     },
+    /// A dropped marked plane's stand-in (`crate::texture`'s `StandIn`), its attachment view and
+    /// its memory, of `bytes`: the plane stand-ins gauges fall.
+    StandIn {
+        view: vk::ImageView,
+        image: vk::Image,
+        backing: Backing,
+        bytes: u64,
+    },
     /// A dropped texture's attachment views; the attachment views gauge falls with each.
     AttachmentViews(Vec<vk::ImageView>),
     /// A device sampler no sampler state holds; the device samplers gauge falls with it.
@@ -273,6 +281,22 @@ pub(crate) fn free(core: &Core, object: Free) {
             }
             core.counters.fall(Gauge::ResolveImages);
             core.counters.fall_by(Gauge::ResolveImageBytes, bytes);
+        }
+        Free::StandIn {
+            view,
+            image,
+            backing,
+            bytes,
+        } => {
+            // SAFETY: no pending work uses them: every command buffer whose pass rendered or
+            // resolved into the stand-in held its plane's texture until it retired.
+            unsafe {
+                device.destroy_image_view(view, None);
+                device.destroy_image(image, None);
+                free_backing(core, backing);
+            }
+            core.counters.fall(Gauge::PlaneStandIns);
+            core.counters.fall_by(Gauge::PlaneStandInBytes, bytes);
         }
         Free::AttachmentViews(views) => {
             // SAFETY: no pending work uses them: every command buffer whose pass rendered into

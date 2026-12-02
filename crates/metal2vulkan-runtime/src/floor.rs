@@ -787,11 +787,14 @@ pub(crate) const BORDER_SWIZZLE: &[Feature] = &[
 
 /// The feature of `VK_NV_linear_color_attachment` (one of [`OPTIONAL_EXTENSIONS`]), which Vulkan
 /// requires of a device that lists it: enabled where the device lists the extension and reports
-/// it. It adds no form: an exported surface's plane takes one of the surface's two forms by the
-/// device's queries, and with it a `LINEAR` image whose format renders through
-/// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone holds the plane in place, rendered
-/// only as Vulkan's rule for such images allows (`Gap::LinearPlanePass`). The translator does not
-/// name it.
+/// it. An exported surface's plane takes one of the surface's two forms by the device's queries,
+/// and with it a `LINEAR` image whose format renders through
+/// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone holds the plane in place, marked.
+/// The format query then chooses the second form of a pass over such a plane: Vulkan renders one
+/// only where every colour attachment of the pass is `LINEAR`, so a pass of such planes alone
+/// renders it in place, and a pass that mixes it with another attachment renders it through its
+/// stand-in, an optimal image of the runtime's, with counted copies (`crate::pass::StandIn`). The
+/// translator does not name it.
 pub(crate) const LINEAR_ATTACHMENTS: &[Feature] =
     &[feature!(linear_attachment.linear_color_attachment)];
 

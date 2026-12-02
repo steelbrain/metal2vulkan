@@ -58,7 +58,7 @@ order, and a lower one never overrides a higher one.
    limit and memory-type queries. Product code holds no vendor, device or driver ID, and no
    runtime policy switch. A test enforces this for `metal2vulkan-runtime`. One form means one form per
    Vulkan capability: where the floor cannot require a feature, that feature's query may choose a
-   second form, for twelve only: 16-bit floats, storage-image reads without a format, 64-bit
+   second form, for thirteen only: 16-bit floats, storage-image reads without a format, 64-bit
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
@@ -85,8 +85,15 @@ order, and a lower one never overrides a higher one.
    device without them reaches them at their device addresses with each access checked in the
    shader, and that check's cost is recorded as a known gap, as is the check that stays by
    structure on a slot a wide pointer, a typed atomic or the stage-in fetch reaches, on a slot
-   bound below its argument's alignment, and on every render stage), and Shared memory's host
-   coherence (decided by the host-coherent flag of the memory type
+   bound below its argument's alignment, and on every render stage), mixed passes over a linear
+   plane (ruled 12-02; a device whose linear tiling offers a plane's format as a colour attachment
+   renders a surface plane in place in every pass; a device that offers it only where every
+   colour attachment of the pass is linear (the linear-colour-attachment feature) renders a plane
+   in place in a pass of planes alone, and in a pass that mixes a plane with an attachment that is
+   not one (another colour, a depth or stencil, a resolve) renders it through an optimal image of
+   the runtime's with a counted copy into the plane at the pass's end and, where its load action
+   is Load, a counted copy in at its begin; those copies and that image's memory are recorded as a
+   known gap), and Shared memory's host coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
    first: a device whose type has it makes no flush or invalidate call; on a device whose type is
    the cached type without coherence, the Shared memory a submission's command buffers and Managed

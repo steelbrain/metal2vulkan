@@ -40,14 +40,21 @@
 //! encoder's end copies Vulkan's render area of it into the buffer's bytes at the texture's pitch.
 //!
 //! A surface plane that renders as a linear colour attachment alone ([`Attachment::linear`]:
-//! `VK_NV_linear_color_attachment`'s `LINEAR` image, `crate::surface`) renders only in a pass whose
-//! colour attachments are all such planes, with no depth or stencil attachment and no resolve
-//! into one; any other pass over one is refused as it begins ([`Gap::LinearPlanePass`], decided
-//! by [`linear_shape`] from one mark an attachment).
+//! `VK_NV_linear_color_attachment`'s `LINEAR` image, `crate::surface`) renders in place only in a
+//! pass whose colour attachments are all such planes, with no depth or stencil attachment and no
+//! resolve into one: Vulkan renders such a format "as long as all the color attachments in the
+//! render pass instance have VK_IMAGE_TILING_LINEAR tiling", and an RTX 3090 lost the device
+//! rendering one beside a depth attachment. A pass that mixes one with another attachment
+//! ([`mixes_linear`], decided by the mark alone) renders or resolves into the plane's stand-in
+//! instead ([`StandIn`], an optimal image of the runtime's of the plane's format and size): its
+//! begin copies the plane's render area into the stand-in where the plane's load action is
+//! `Load`, and its end copies the stand-in's render area into the plane where its store action
+//! stores (all but `DontCare`) and where the pass resolves into it, each copy counted, a copy
+//! Metal does not make.
 
 use crate::buffer::{Buffer, BufferObject};
 use crate::device::Core;
-use crate::error::{Error, Gap, LinearPlanePassKind, Refusal, RenderPassKind};
+use crate::error::{Error, Gap, Refusal, RenderPassKind};
 use crate::texture::{barrier_layers, Attachment, ResolveCopy, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{self as formats, FormatEmulation};
@@ -473,6 +480,9 @@ pub(crate) struct Resolve {
     /// no attachment usage: the copy of the image into the buffer's bytes, which the pass's end
     /// records, cut to its render area (`Texture::resolve_attachment`).
     pub(crate) copy: Option<ResolveCopy>,
+    /// Where it resolves into a marked plane in a pass that mixes it ([`mixes_linear`]): the
+    /// stand-in it resolves into in the plane's place, which the pass's end copies into the plane.
+    pub(crate) stand_in: Option<StandIn>,
 }
 
 impl Resolve {
@@ -516,6 +526,103 @@ fn range(a: &Attachment) -> vk::ImageSubresourceRange {
     }
 }
 
+/// A marked surface plane's stand-in in a pass that mixes the plane with another attachment
+/// ([`mixes_linear`]): the optimal image the pass renders or resolves into in the plane's place
+/// (`TextureObject::stand_in`), in the attachment layout through the rendering, and the copies of
+/// the pass's render area that its begin and its end make between it and the plane, which stays
+/// in its home layout, general (`crate::render_encoder`).
+pub(crate) struct StandIn {
+    /// The stand-in's attachment view and its image.
+    pub(crate) view: vk::ImageView,
+    pub(crate) image: vk::Image,
+    /// The plane's image, and its level and layer the pass renders.
+    pub(crate) plane: vk::Image,
+    pub(crate) level: u32,
+    pub(crate) layer: u32,
+    /// A texel's bytes, which the copies' counts take.
+    pub(crate) texel: u64,
+    /// The pass loads the plane (`LoadAction::Load`): its begin copies the plane into the
+    /// stand-in, which the pass then loads.
+    pub(crate) copy_in: bool,
+    /// The pass stores into the plane (a store action but `DontCare`, or a resolve): its end
+    /// copies the stand-in into the plane.
+    pub(crate) copy_out: bool,
+}
+
+impl StandIn {
+    /// The stand-in of `texture`'s marked plane for its attachment `a`, its copies as `copy_in`
+    /// and `copy_out` say.
+    ///
+    /// Err: as `TextureObject::stand_in`.
+    fn of(
+        texture: &Texture,
+        a: &Attachment,
+        copy_in: bool,
+        copy_out: bool,
+    ) -> Result<StandIn, Error> {
+        let (view, image) = texture.stand_in(a)?;
+        Ok(StandIn {
+            view,
+            image,
+            plane: a.image,
+            level: a.level,
+            layer: a.layer,
+            texel: texture.unit().map_or(0, |unit| u64::from(unit.bytes)),
+            copy_in,
+            copy_out,
+        })
+    }
+
+    /// The barrier that moves the stand-in from `old` to `new`, after every earlier command and
+    /// before every later one.
+    pub(crate) fn barrier(
+        &self,
+        old: vk::ImageLayout,
+        new: vk::ImageLayout,
+    ) -> vk::ImageMemoryBarrier2<'static> {
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        layout_barrier(self.image, range, old, new)
+    }
+
+    /// The copy of the render area `reach` between the plane and the stand-in: into the stand-in
+    /// (`into`), or out of it into the plane.
+    pub(crate) fn region(&self, reach: [u32; 2], into: bool) -> vk::ImageCopy {
+        let layers = |mip_level, base_array_layer| vk::ImageSubresourceLayers {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level,
+            base_array_layer,
+            layer_count: 1,
+        };
+        let (plane, stand_in) = (layers(self.level, self.layer), layers(0, 0));
+        let (src_subresource, dst_subresource) = match into {
+            true => (plane, stand_in),
+            false => (stand_in, plane),
+        };
+        vk::ImageCopy {
+            src_subresource,
+            src_offset: vk::Offset3D::default(),
+            dst_subresource,
+            dst_offset: vk::Offset3D::default(),
+            extent: vk::Extent3D {
+                width: reach[0],
+                height: reach[1],
+                depth: 1,
+            },
+        }
+    }
+
+    /// The bytes of one copy of the render area `reach`.
+    pub(crate) fn bytes(&self, reach: [u32; 2]) -> u64 {
+        u64::from(reach[0]) * u64::from(reach[1]) * self.texel
+    }
+}
+
 /// One attachment of a checked pass.
 pub(crate) struct Target {
     pub(crate) texture: Texture,
@@ -530,6 +637,9 @@ pub(crate) struct Target {
     /// Where its store action resolves, its resolve, boxed: a pass that resolves nothing moves
     /// no resolve's room.
     pub(crate) resolve: Option<Box<Resolve>>,
+    /// Where it is a marked plane in a pass that mixes it ([`mixes_linear`]): the stand-in the pass
+    /// renders into in its place. Its own layout stays its home, general.
+    pub(crate) stand_in: Option<StandIn>,
 }
 
 impl Target {
@@ -553,9 +663,13 @@ impl Target {
     /// loads what the pass stored.
     /// Where it resolves, the rendering resolves it as it ends, each time it begins.
     pub(crate) fn info(&self, resumed: bool) -> vk::RenderingAttachmentInfo<'static> {
+        let (view, layout) = match &self.stand_in {
+            Some(s) => (s.view, vk::ImageLayout::ATTACHMENT_OPTIMAL),
+            None => (self.attachment.view, self.layout),
+        };
         let info = vk::RenderingAttachmentInfo::default()
-            .image_view(self.attachment.view)
-            .image_layout(self.layout)
+            .image_view(view)
+            .image_layout(layout)
             .load_op(match resumed {
                 true => vk::AttachmentLoadOp::LOAD,
                 false => self.load,
@@ -563,10 +677,15 @@ impl Target {
             .store_op(self.store)
             .clear_value(self.clear);
         match &self.resolve {
-            Some(r) => info
-                .resolve_mode(r.mode)
-                .resolve_image_view(r.attachment.view)
-                .resolve_image_layout(r.layout),
+            Some(r) => {
+                let (view, layout) = match &r.stand_in {
+                    Some(s) => (s.view, vk::ImageLayout::ATTACHMENT_OPTIMAL),
+                    None => (r.attachment.view, r.layout),
+                };
+                info.resolve_mode(r.mode)
+                    .resolve_image_view(view)
+                    .resolve_image_layout(layout)
+            }
             None => info,
         }
     }
@@ -676,6 +795,15 @@ impl Pass {
             .chain(stencil)
     }
 
+    /// Every stand-in of the pass ([`mixes_linear`]): its colour attachments', then their
+    /// resolves'. A pass that marks nothing has none.
+    pub(crate) fn stand_ins(&self) -> impl Iterator<Item = &StandIn> {
+        let colors = self.colors.iter().flatten();
+        let resolves = colors.clone().filter_map(|t| t.resolve.as_deref());
+        (colors.filter_map(|t| t.stand_in.as_ref()))
+            .chain(resolves.filter_map(|r| r.stand_in.as_ref()))
+    }
+
     /// The texture of every attachment and resolve the pass holds out of its home layout: the
     /// attachment layout of a shader-read one, or the feedback layout once a draw of the pass read
     /// it through a slot. A pass that resolves nothing walks no resolve.
@@ -735,9 +863,8 @@ impl Pass {
     /// Err: [`Refusal::OtherDevice`] for another device's texture or visibility result buffer;
     /// [`Refusal::AttachmentUsage`]; [`Refusal::AttachmentPlace`]; [`Refusal::AttachmentFormat`];
     /// [`Refusal::ResolveTexture`]; [`Refusal::ResolveFormat`]; [`Refusal::NoAttachmentPass`];
-    /// [`Gap::RenderPass`];
-    /// [`Gap::LinearPlanePass`] for a shape [`linear_shape`] names; [`Error::Vulkan`] where an
-    /// attachment's view cannot be made.
+    /// [`Gap::RenderPass`]; what a marked plane's stand-in refuses (`TextureObject::stand_in`);
+    /// [`Error::Vulkan`] where an attachment's view or a stand-in cannot be made.
     pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
         let gap = |kind| Error::Unsupported(Gap::RenderPass { kind });
         // Metal's 0 and 1 both render the attachment's slice alone.
@@ -969,13 +1096,26 @@ impl Pass {
         let colors = pass.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
             .filter_map(|t| t.resolve.as_ref().map(|r| r.attachment.linear));
-        let shape = linear_shape(
+        let mixed = mixes_linear(
             colors.map(|t| t.attachment.linear),
             resolves,
             pass.depth.is_some() || pass.stencil.is_some(),
         );
-        if let Some(kind) = shape {
-            return Err(Error::Unsupported(Gap::LinearPlanePass { kind }));
+        if mixed {
+            let colors = d.color_attachments.iter();
+            for (t, c) in pass.colors.iter_mut().zip(colors) {
+                let Some(t) = t else {
+                    continue;
+                };
+                if t.attachment.linear {
+                    let load = c.load_action == LoadAction::Load;
+                    let store = c.store_action != StoreAction::DontCare;
+                    t.stand_in = Some(StandIn::of(&t.texture, &t.attachment, load, store)?);
+                }
+                if let Some(r) = t.resolve.as_deref_mut().filter(|r| r.attachment.linear) {
+                    r.stand_in = Some(StandIn::of(&r.texture, &r.attachment, false, true)?);
+                }
+            }
         }
         // Vulkan renders one sample count into every attachment of a pass
         // (VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857).
@@ -1027,33 +1167,30 @@ impl Pass {
     }
 }
 
-/// What a pass sets that Vulkan's rule for images that render as linear colour attachments alone
-/// does not render ([`Attachment::linear`], a surface plane's: `VK_NV_linear_color_attachment`
-/// renders such a format "as long as all the color attachments in the render pass instance have
-/// `VK_IMAGE_TILING_LINEAR` tiling"), from each colour attachment's mark (`colors`), each colour
-/// resolve's (`resolves`) and whether the pass has a depth or a stencil attachment: a resolve
-/// into a marked image, a marked colour attachment beside a depth or stencil attachment (the
-/// driver lost the device on that shape), or beside an unmarked colour attachment. `None` where
-/// nothing is marked, and where every colour attachment is marked with nothing else set.
-pub(crate) fn linear_shape(
+/// Whether a pass mixes an image that renders as a linear colour attachment alone
+/// ([`Attachment::linear`], a surface plane's: `VK_NV_linear_color_attachment` renders such a format
+/// "as long as all the color attachments in the render pass instance have
+/// `VK_IMAGE_TILING_LINEAR` tiling") with another attachment, from each colour attachment's mark
+/// (`colors`), each colour resolve's (`resolves`) and whether the pass has a depth or a stencil
+/// attachment: a resolve into a marked image, a marked colour attachment beside a depth or stencil
+/// attachment (an RTX 3090 lost the device on that shape), or beside an unmarked colour
+/// attachment. Such a pass renders each marked image through its stand-in ([`StandIn`]); one
+/// where nothing is marked, or where every colour attachment is marked with nothing else set,
+/// renders each in place.
+pub(crate) fn mixes_linear(
     colors: impl IntoIterator<Item = bool>,
     resolves: impl IntoIterator<Item = bool>,
     depth_or_stencil: bool,
-) -> Option<LinearPlanePassKind> {
+) -> bool {
     if resolves.into_iter().any(|linear| linear) {
-        return Some(LinearPlanePassKind::Resolve);
+        return true;
     }
     let (marked, unmarked) = colors
         .into_iter()
         .fold((false, false), |(marked, unmarked), linear| {
             (marked || linear, unmarked || !linear)
         });
-    match (marked, depth_or_stencil, unmarked) {
-        (false, _, _) => None,
-        (true, true, _) => Some(LinearPlanePassKind::DepthStencil),
-        (true, false, true) => Some(LinearPlanePassKind::OtherColor),
-        (true, false, false) => None,
-    }
+    marked && (depth_or_stencil || unmarked)
 }
 
 /// The Vulkan load and store operations of Metal's `load` and `store` actions: the load one to
@@ -1155,6 +1292,7 @@ fn resolve(
         layout,
         mode,
         copy,
+        stand_in: None,
     })
 }
 
@@ -1183,6 +1321,7 @@ fn target(
         store,
         clear,
         resolve,
+        stand_in: None,
     })
 }
 

@@ -287,8 +287,9 @@ pub(crate) struct Core {
     /// Device creation enabled `linearColorAttachment` (`VK_NV_linear_color_attachment`, where
     /// the device lists it): an opaque handle's surface plane whose format's `LINEAR` tiling
     /// renders through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone lies in place
-    /// (`crate::surface`), its image marked, and a pass renders it only where Vulkan's rule for
-    /// such images holds ([`Gap::LinearPlanePass`](crate::Gap::LinearPlanePass)).
+    /// (`crate::surface`), its image marked: a pass of such planes alone renders it in place, and
+    /// a pass that mixes it with another attachment renders it through its stand-in
+    /// (`crate::pass::StandIn`).
     pub(crate) linear_attachments: bool,
     /// The depth and stencil resolve modes a render pass may resolve by.
     pub(crate) resolve_modes: ResolveModes,
