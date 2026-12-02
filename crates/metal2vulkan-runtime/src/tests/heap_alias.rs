@@ -646,8 +646,8 @@ pub(crate) mod on_device {
     }
 
     /// The pairs [`hand_overs`] places at offset 0 of one heap, A then B, B over A's bytes: each
-    /// one's format, width and height.
-    const PAIRS: [[(PixelFormat, u32, u32); 2]; 3] = [
+    /// one's format, width and height; the last pair's A takes 2 MiB.
+    const PAIRS: [[(PixelFormat, u32, u32); 2]; 4] = [
         [
             (PixelFormat::RGBA16Float, 128, 64),
             (PixelFormat::RGBA16Float, 128, 64),
@@ -659,6 +659,10 @@ pub(crate) mod on_device {
         [
             (PixelFormat::RGBA8Unorm, 256, 40),
             (PixelFormat::R32Float, 200, 96),
+        ],
+        [
+            (PixelFormat::RGBA16Float, 512, 512),
+            (PixelFormat::RGBA8Unorm, 512, 256),
         ],
     ];
 
@@ -736,7 +740,7 @@ pub(crate) mod on_device {
                     first + 2,
                 )
             };
-            let mut buffers = Buffers::new(name, device, 4);
+            let mut buffers = Buffers::apart(name, device, 4, BIG);
             let floats = [input(&a_place()), input(&b_place())];
             let inputs = [0, 1].map(|at| buffers.of(name, device, &floats[at]));
             let outs = [0, 1].map(|at| buffers.of(name, device, &vec![f32::NAN; floats[at].len()]));
