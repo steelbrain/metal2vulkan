@@ -516,7 +516,7 @@ pub(crate) struct Image {
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
     /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
     /// general layout ([`handed`](Self::handed)). An exported surface's plane in place is moved
-    /// by its making's command buffer instead, on the submit thread ([`made`](Self::made)).
+    /// by its making's command buffer instead, on the submit thread ([`making`](Self::making)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
@@ -769,7 +769,7 @@ impl Image {
     /// Vulkan implies for it outside Vulkan, general (section 12.5.2, Table 17); the undefined
     /// layout the image is made in is "a placeholder" (section 12.10.1), and naming it would let
     /// the move discard what Direct3D 11 wrote (section 12.5.1). An exported surface's plane was
-    /// moved to the general layout and released at its making ([`made`](Self::made)), so its
+    /// moved to the general layout and released at its making ([`making`](Self::making)), so its
     /// every acquire follows a release of its own. Recorded on the submit thread.
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
         let (all, access) = (
@@ -825,7 +825,7 @@ impl Image {
     /// two moves where it has one ([`Zero`]). Under the work lock.
     pub(crate) fn homing(&self) -> Option<Homing> {
         // A surface's plane is moved, where it owes a move, by its making's command buffer
-        // ([`made`](Self::made)).
+        // ([`making`](Self::making)).
         if self.surface() || self.homed.swap(true, Ordering::Relaxed) {
             return None;
         }
@@ -6555,7 +6555,7 @@ impl Device {
 
     /// The texture of a surface plane's image, at `index` as for [`Device::new_texture`]: its
     /// home layout general, from undefined at its making, which the surface's make owes the
-    /// submission that takes its upload ([`Image::made`]), or, a Direct3D 11 texture's, general
+    /// submission that takes its upload ([`Image::making`]), or, a Direct3D 11 texture's, general
     /// as each acquire takes it, with no move ([`Image::handed`]). Its format is the
     /// descriptor's, a view of the image's own where they differ. The texture holds the image,
     /// which its drop frees with its memory. It takes `unit`'s id in the hazard sets, the
@@ -6655,7 +6655,7 @@ impl Device {
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
-            // (`Image::handed`). An exported one's is its making's (`Image::made`).
+            // (`Image::handed`). An exported one's is its making's (`Image::making`).
             homed: AtomicBool::new(general),
             foreign: None,
             zero: None,

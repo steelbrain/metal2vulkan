@@ -1388,7 +1388,7 @@ impl Work {
     /// upload, which goes ahead of every command buffer committed after this call, records at
     /// its head, ahead of any acquire, the release of each that still lives to the other API's
     /// queue family, an image's first move out of the undefined layout in the same barrier
-    /// ([`Upload::make_handed`]). Nothing holds them until then. The point returned is set to
+    /// ([`Upload::hand_over`]). Nothing holds them until then. The point returned is set to
     /// that submission's progress value ([`ready_value`](Self::ready_value)): the other API's
     /// first access waits for it.
     ///
