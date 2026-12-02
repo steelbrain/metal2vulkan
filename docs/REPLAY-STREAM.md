@@ -1194,6 +1194,9 @@ making's wall time, and whether no state of another specialization of the kernel
 function by name, was made before), its `commit lock wait longest N ns` (the runtime's
 `commit_lock_wait_max_nanos`: the longest wait of a commit for the runtime's work lock in the play;
 the executed counter `commit_lock_wait_nanos` gives the waits by frame, summed), its
+`translation at encode longest N ns` (the runtime's `translation_at_encode_max_nanos`: the longest
+translation the play's draws and dispatches waited for on the encoding thread; the executed counter
+`translations_at_encode` gives their count by frame), its
 `loss CALL RESULT` where the device was lost (`Device::loss`: the first loss's call and result,
 then, where the runtime read the driver's fault report, `; fault "DESCRIPTION"` and an
 `; access KIND ADDRESS precision P PLACES`, `; instruction KIND ADDRESS precision P` or

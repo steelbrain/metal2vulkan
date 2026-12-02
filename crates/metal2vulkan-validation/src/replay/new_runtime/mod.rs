@@ -3329,10 +3329,6 @@ impl Backend for NewRuntime {
             ("made_ahead_variant_nanos", metrics.made_ahead_variant_nanos),
             ("translations_at_encode", metrics.translations_at_encode),
             (
-                "translation_at_encode_max_nanos",
-                metrics.translation_at_encode_max_nanos,
-            ),
-            (
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
             ),
@@ -3573,6 +3569,8 @@ impl Backend for NewRuntime {
         let metrics = self.device.counters().metrics();
         let longest = metrics.commit_lock_wait_max_nanos;
         lines.push(format!("commit lock wait longest {longest} ns"));
+        let longest = metrics.translation_at_encode_max_nanos;
+        lines.push(format!("translation at encode longest {longest} ns"));
         if let Some(loss) = self.device.loss() {
             let live: Vec<faulted::Span> = (self.objects.iter())
                 .filter_map(|(&object, held)| match held {
