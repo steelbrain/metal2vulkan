@@ -866,6 +866,108 @@ mod on_device {
         });
     }
 
+    /// The other API writes a picture into the surface after rt's read of the one before, with no
+    /// release call of the consumer's between them, as a decoder writes its next picture into the
+    /// target rt read: for each row and the 1080p picture, the other device writes picture 1,
+    /// `external_writes_done` is called and rt reads it; then the other device writes picture 2
+    /// and rt reads it the same way. Each read is its picture's exactly, the validation layer
+    /// reports nothing on the sequence, and each read's submission both acquired and released
+    /// the surface's memory (`Metrics::external_acquires`, `Metrics::external_releases`): every
+    /// acquire after the first has the release of the submission before it to match.
+    #[test]
+    fn every_device_reads_a_picture_written_after_its_read_with_no_release_call() {
+        each_device("surface_next_picture", |name, instance, device| {
+            let counters = device.counters();
+            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
+                .map(|(_, physical)| physical)
+                .find(|physical| physical.raw() == device.raw().physical_device)
+                .expect("the device's physical device");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let planes = &PICTURES[0].1;
+            for row in &ROWS {
+                let handle = row.handle;
+                let foreign = device
+                    .extensions()
+                    .iter()
+                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
+                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                    println!("surface-next: {name}: {} {handle:?} not exported", row.name);
+                    continue;
+                }
+                let label = format!("{name}: {} {handle:?}", row.name);
+                let specs = [0, 1].map(|i| {
+                    let p = planes[i];
+                    let mut descriptor =
+                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                    PlaneSpec {
+                        descriptor,
+                        index: None,
+                        rows_below: row.rows_below(planes)[i],
+                    }
+                });
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: row.pitch_multiple,
+                    start_multiple: row.start_multiple,
+                    planes: &specs,
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                let form = export.form;
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                let layout = export.planes.clone();
+                let total = export.export.size;
+                let other = Device::new(&physical, Default::default())
+                    .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
+                let other_queue = other.new_command_queue(4).expect("a queue");
+                let imported = import(&other, handle, export);
+                let other = Other {
+                    device: other,
+                    queue: other_queue,
+                    import: imported,
+                    external: handle.family(),
+                };
+                let (_theirs_block, theirs) = shared(&other.device, total);
+                let (_mine_block, mine) = shared(&device, packed(planes).2);
+                let (offsets, pitches, _) = packed(planes);
+                let mut handed = Vec::new();
+                for seed in 1..=2 {
+                    fill(&theirs, |out| lay_picture(seed, planes, &layout, out));
+                    other.write(&label, &theirs);
+                    (surface.external_writes_done())
+                        .unwrap_or_else(|error| panic!("{label}: the call: {error}"));
+                    let before = counters.metrics();
+                    fill(&mine, |out| out.fill(0));
+                    rt_read(&label, &queue, &surface, planes, &mine);
+                    let after = counters.metrics();
+                    assert_eq!(
+                        wrong(seed, planes, (offsets, pitches), bytes_of(&mine)),
+                        None,
+                        "{label}: picture {seed} read by rt"
+                    );
+                    handed.push([
+                        after.external_acquires - before.external_acquires,
+                        after.external_releases - before.external_releases,
+                    ]);
+                }
+                println!(
+                    "surface-next: {label}: form {form:?}; pictures 1 and 2 read exact, the second \
+                     written after rt's read of the first with no release call; each read's \
+                     submission's acquires and releases {handed:?}"
+                );
+                assert_eq!(
+                    handed,
+                    [[1, 1], [1, 1]],
+                    "{label}: each read's submission acquires and releases the surface's memory"
+                );
+                drop(other);
+                drop(surface);
+            }
+        });
+    }
+
     /// A surface of a row and a picture, as the buffer round and the compute round take it.
     #[derive(Clone, Copy)]
     struct Round<'a> {
