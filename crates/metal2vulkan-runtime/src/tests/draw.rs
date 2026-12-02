@@ -2747,10 +2747,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 
     /// A draw whose vertex function takes a bound buffer's address to be a multiple of its
     /// argument's alignment (`colored_vertex`'s `float2` positions, 8, and `float4` colours, 16)
-    /// that the address, the buffer's `gpuAddress` plus the offset, is not is refused before
-    /// anything is recorded, as Metal's API validation refuses the bind offset
-    /// (`Refusal::BufferOffsetAlignment`); the same buffers bound 16 bytes in then draw, and the
-    /// pass is its two barriers and the segment's end.
+    /// that the address, the buffer's `gpuAddress` plus the offset, is not, and is not a multiple
+    /// of 4 either, is refused before anything is recorded, as Metal's API validation refuses the
+    /// bind offset (`Refusal::BufferOffsetAlignment`); the same buffers bound 16 bytes in then
+    /// draw, and the pass is its two barriers and the segment's end.
     #[test]
     fn every_device_refuses_a_draw_whose_buffer_is_off_its_alignment() {
         let Some(library) = examples() else {
@@ -2784,7 +2784,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             draw(encoder.set_render_pipeline_state(&state));
-            for (positions_at, colors_at, index, alignment) in [(20, 16, 0, 8), (16, 24, 1, 16)] {
+            for (positions_at, colors_at, index, alignment) in [(18, 16, 0, 8), (16, 18, 1, 16)] {
                 draw(encoder.set_vertex_buffer(Some(&positions), positions_at, 0));
                 draw(encoder.set_vertex_buffer(Some(&colors), colors_at, 1));
                 let at = [positions_at, colors_at][index as usize];
@@ -2821,6 +2821,117 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: binds off 8 and 16 refused before recording; aligned binds drew");
+        });
+    }
+
+    /// A draw whose functions take a bound buffer's address to be a multiple of 8 or 16, its
+    /// argument's alignment, where the address is a multiple of 4 below it, draws, each element
+    /// read at its own address, as plain Metal draws it (Metal's API validation stops the bind):
+    /// `colored_vertex`'s `float2` positions at 20 (4 past a multiple of 8) and `float4` colours
+    /// at 24 (8 past a multiple of 16) draw the top half green; `branching_fragment`'s `float4`
+    /// weights at 4 draw it in the weights' colour; all three so bound in one draw do too; each as
+    /// the same values bound aligned draw. A state's first draw so bound lowers the content that
+    /// holds those slots to 4 (`LoweringInputs::word_bound_buffers`), its functions translated
+    /// again; a later draw so bound finds it. A bind off a multiple of 4 is still refused.
+    #[test]
+    fn every_device_draws_through_buffers_bound_at_a_multiple_of_4_below_their_alignment() {
+        let Some(examples) = examples() else {
+            return;
+        };
+        let Some(branching) = library(&fixtures_dir().join("examples/icb_linked_arguments.ll"))
+        else {
+            return;
+        };
+        let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let mut weighted = plain.clone();
+        weighted.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+            (branching.function("branching_fragment")).expect("the function"),
+        )));
+        // Where the colour is green: weights[5] / weights[6] - weights[7] / weights[8] +
+        // weights[9].
+        const WEIGHED: [f32; 4] = [0.2, 0.4, 0.6, 1.0];
+        let weights: Vec<f32> = ([[0.0; 4]; 5].into_iter())
+            .chain([WEIGHED, [1.0; 4], [0.0; 4], [1.0; 4], [0.0; 4]])
+            .flatten()
+            .collect();
+        let top = [-1.0, 0.0, 3.0, 0.0, -1.0, 4.0];
+        let colors = [GREEN; 3].concat();
+        each_device("draw_word_bound", |name, _, device| {
+            let (plain, weighted) = (
+                state(name, &device, &plain),
+                state(name, &device, &weighted),
+            );
+            let mut buffers = Buffers::new(&device);
+            // `values` `at` bytes into a buffer of their own.
+            let mut placed = |at: u64, values: &[f32]| {
+                let mut bytes = vec![0; at as usize];
+                bytes.extend(floats(values));
+                (buffers.of(&device, &bytes), at)
+            };
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let lowered = || device.counters().metrics().translations;
+            for (case, state, [p, c, w], drawn, variant) in [
+                ("aligned", &weighted, [16, 16, 16], WEIGHED, false),
+                ("vertex", &plain, [20, 24, 16], GREEN, true),
+                ("fragment", &weighted, [16, 16, 4], WEIGHED, true),
+                ("both", &weighted, [20, 24, 4], WEIGHED, true),
+                ("both again", &weighted, [20, 24, 4], WEIGHED, false),
+            ] {
+                let (positions, colors, weights) =
+                    (placed(p, &top), placed(c, &colors), placed(w, &weights));
+                let start = lowered();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name} {case}: {error}"));
+                let draw = |result: Result<(), Error>| {
+                    result.unwrap_or_else(|e| panic!("{name} {case}: {e}"))
+                };
+                draw(encoder.set_render_pipeline_state(state));
+                draw(encoder.set_vertex_buffer(Some(&positions.0), positions.1, 0));
+                draw(encoder.set_vertex_buffer(Some(&colors.0), colors.1, 1));
+                draw(encoder.set_fragment_buffer(Some(&weights.0), weights.1, 0));
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                assert_eq!(
+                    lowered() > start,
+                    variant,
+                    "{name} {case}: a content lowered at the draw"
+                );
+                let want = texels(|_, y| match y {
+                    0..4 => drawn,
+                    _ => BLACK,
+                });
+                assert_eq!(read(&color, 4), want, "{name} {case}: the texels");
+            }
+            // Off a multiple of 4: refused before anything is recorded.
+            let positions = placed(18, &top);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (encoder.set_render_pipeline_state(&plain)).expect("a state");
+            (encoder.set_vertex_buffer(Some(&positions.0), positions.1, 0)).expect("a buffer");
+            let colors = placed(16, &colors);
+            (encoder.set_vertex_buffer(Some(&colors.0), colors.1, 1)).expect("a buffer");
+            match encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0) {
+                Err(Error::Refused(Refusal::BufferOffsetAlignment {
+                    index: 0,
+                    offset: 18,
+                    alignment: 8,
+                })) => {}
+                other => panic!("{name}: positions bound at 18: {other:?}"),
+            }
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            println!(
+                "{name}: binds 4 and 8 past their alignment drew through the content holding \
+                 them to 4, in the vertex and the fragment function; a bind 2 past refused"
+            );
         });
     }
 
