@@ -9,7 +9,9 @@
 //! where shaders only read it, the attachment layout where only render passes use it. A new image
 //! moves from undefined to home in the upload of the next commit, ahead of every command buffer
 //! committed after [`Device::new_texture`] returns, or ahead of its first copy; nothing
-//! holds it until then, so a texture released first is freed at once.
+//! holds it until then, so a texture released first is freed at once. A heap texture placed over
+//! another resource's bytes is the exception: its first use moves it, in the command stream
+//! (`crate::alias`).
 //!
 //! A texture the runtime places (a new texture of [`Device::new_texture`],
 //! [`Device::new_texture_for_views`] or [`Device::new_managed_texture`]) reads zero until written:
@@ -574,10 +576,6 @@ pub(crate) struct Image {
     /// dma-buf's import, undefined, as an image made with external memory info is, and its move
     /// home is an acquire that names the general layout instead (`foreign`, [`homing`](Self::homing)).
     first: vk::ImageLayout,
-    /// A heap texture's image placed over bytes another resource of its heap reaches
-    /// (`crate::alias`): its move home waits for every earlier command's writes. False for every
-    /// other image.
-    over: bool,
     /// In place over a dma-buf's import (`Device::import_dma_buf`, on Unix): the import's buffer
     /// and the range of it the image's memory is, which its move home acquires from the foreign
     /// queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`) in one barrier with the image, so that both
@@ -585,8 +583,10 @@ pub(crate) struct Image {
     foreign: Option<(vk::Buffer, u64, u64)>,
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
     /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
-    /// general layout ([`handed`](Self::handed)). An exported surface's plane in place is moved
-    /// by its making's command buffer instead, on the submit thread ([`making_move`](Self::making_move)).
+    /// general layout ([`handed`](Self::handed)). So is a heap texture's image placed over another
+    /// resource's bytes: its first use moves it, in the command stream (`crate::alias`). An
+    /// exported surface's plane in place is moved by its making's command buffer instead, on the
+    /// submit thread ([`making_move`](Self::making_move)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
@@ -983,18 +983,10 @@ impl Image {
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
             .subresource_range(whole(self.aspects));
-        // Placed over another resource's bytes, after every earlier command's writes.
-        let (stages, written) = match self.over {
-            true => (
-                vk::PipelineStageFlags2::ALL_COMMANDS,
-                vk::AccessFlags2::MEMORY_WRITE,
-            ),
-            false => (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
-        };
         let Some(zero) = self.zero else {
             let first = barrier
-                .src_stage_mask(stages)
-                .src_access_mask(written)
+                .src_stage_mask(vk::PipelineStageFlags2::NONE)
+                .src_access_mask(vk::AccessFlags2::NONE)
                 .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                 .dst_access_mask(every)
                 .old_layout(first)
@@ -1141,7 +1133,6 @@ impl Image {
             cube: plan.cube,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
-            over: false,
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
             zero: None,
@@ -1701,7 +1692,6 @@ impl Device {
             cube: false,
             stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
-            over: false,
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
             released: Mutex::new(None),
@@ -1962,7 +1952,9 @@ impl Device {
             })
         });
         // A heap's texture's image is placed among its heap's resources, linked with those whose
-        // bytes meet its (`crate::alias`).
+        // bytes meet its (`crate::alias`). Placed over another's bytes, it is unmoved: its first
+        // use in the command stream moves it from undefined, after every command before it, and
+        // no upload does.
         let place = (heap_id.as_ref().zip(heap_at)).map(|(heap, at)| {
             let moved = Moved {
                 image,
@@ -1971,6 +1963,7 @@ impl Device {
             };
             Placement::new(heap, at, at.saturating_add(bytes), Some(moved))
         });
+        let unmoved = place.as_ref().is_some_and(|place| place.unmoved());
         let image = Arc::new(Image {
             core: Arc::clone(core),
             image,
@@ -1996,9 +1989,9 @@ impl Device {
             cube: plan.cube,
             stand_ins: None,
             first,
-            over: place.as_ref().is_some_and(|place| place.over()),
             foreign,
-            homed: AtomicBool::new(false),
+            // Unmoved, it owes the uploads no move (`crate::alias`).
+            homed: AtomicBool::new(unmoved),
             released: Mutex::new(None),
             zero,
             drawable: None,
@@ -2061,7 +2054,9 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        core.work.home(core, texture.inner.imaged())?;
+        if !unmoved {
+            core.work.home(core, texture.inner.imaged())?;
+        }
         // Over a Managed buffer's device copy, its buffer keeps what Metal's Managed events owe it
         // (`crate::over::ManagedOvers`), once the move to its home layout goes ahead of every
         // later commit, a capture's copy in among them.
@@ -5247,6 +5242,11 @@ impl Texture {
             [Held::Texture(Arc::clone(inner.imaged()))],
             // SAFETY: as in `replace_region`.
             |device, command| unsafe {
+                // An unmoved heap texture moves from undefined before the copy
+                // (`crate::alias`).
+                if let Some(place) = inner.placement() {
+                    crate::alias::host_read(core, command, place);
+                }
                 let region = copy.buffer_image_copy(stage.offset(), 0, 0);
                 inner.record(
                     device,
@@ -6986,7 +6986,6 @@ impl Device {
             cube: false,
             stand_ins: made.linear_attachment.then(Box::default),
             first: vk::ImageLayout::UNDEFINED,
-            over: false,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).
             homed: AtomicBool::new(general),

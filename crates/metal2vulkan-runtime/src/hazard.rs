@@ -261,6 +261,16 @@ impl HeapId {
             false => linked.fetch_sub(1, Relaxed),
         };
     }
+
+    /// A texture of the heap was placed unmoved (`gained`), or moved or was released unmoved
+    /// (`crate::alias`).
+    pub(crate) fn unmoved(&self, gained: bool) {
+        let unmoved = &self.core.heap_ids.unmoved;
+        match gained {
+            true => unmoved.fetch_add(1, Relaxed),
+            false => unmoved.fetch_sub(1, Relaxed),
+        };
+    }
 }
 
 impl Drop for HeapId {
@@ -279,6 +289,9 @@ pub(crate) struct HeapIds {
     /// The device's heap placements that take part (`crate::alias`): while none does, a command's
     /// uses look at no placement.
     linked: AtomicUsize,
+    /// The device's unmoved heap textures (`crate::alias`): while none is, a `useHeap:` looks at no
+    /// heap.
+    unmoved: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -294,6 +307,20 @@ impl HeapIds {
     /// Whether a heap placement of the device has links.
     pub(crate) fn any_linked(&self) -> bool {
         self.linked.load(Relaxed) != 0
+    }
+
+    /// Whether a heap texture of the device is unmoved.
+    pub(crate) fn any_unmoved(&self) -> bool {
+        self.unmoved.load(Relaxed) != 0
+    }
+
+    /// The live heaps in `block`.
+    pub(crate) fn heaps_in(&self, block: BlockId) -> Vec<Arc<HeapId>> {
+        let state = crate::device::lock(&self.state);
+        (state.heaps.iter())
+            .filter(|((of, _), _)| *of == block)
+            .filter_map(|(_, id)| id.upgrade())
+            .collect()
     }
 
     /// The id of the heap at `offset` in `block`, a new one where no resource of it lives.

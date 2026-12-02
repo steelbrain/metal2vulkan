@@ -946,13 +946,21 @@ impl ComputeCommandEncoder {
     /// reading. It declares no access: a dispatch touches its bound slots and the `use_resource`
     /// declarations, and a kernel that reaches a heap's resources through addresses outside its
     /// slots already orders against every write since the last barrier, and every dispatch that
-    /// writes after it before the next barrier orders against it.
+    /// writes after it before the next barrier orders against it. It is a read of each texture
+    /// of the heap placed over another resource's bytes and not yet moved from the undefined
+    /// layout it is made in (`crate::alias`), which a kernel may reach next through an address:
+    /// its move goes here, after every earlier command of the command buffer that read the bytes
+    /// it may change.
     ///
     /// Err: [`Error::NoSuchBlock`] for a number no handle names.
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
         let building = self.building();
         let block = building.device.block(heap)?;
         building.keep_block(&block);
+        let unmoved = crate::alias::unmoved(building.device.core(), heap);
+        if !unmoved.is_empty() {
+            building.places(unmoved.iter().map(|place| (Some(place), Access::Read)))?;
+        }
         Ok(())
     }
 
