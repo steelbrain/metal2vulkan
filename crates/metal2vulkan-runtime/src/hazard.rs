@@ -65,6 +65,9 @@ pub(crate) struct Hazards {
     wrote: bool,
     /// Since the last barrier: something was read or written.
     touched: bool,
+    /// Since the last barrier: something was read through an address outside every resource,
+    /// which may have been any resource a later write reaches.
+    read_wild: bool,
 }
 
 impl Default for Hazards {
@@ -75,6 +78,7 @@ impl Default for Hazards {
             generation: 1,
             wrote: false,
             touched: false,
+            read_wild: false,
         }
     }
 }
@@ -114,9 +118,11 @@ impl Hazards {
         self.touched = true;
     }
 
-    /// A read through an address outside every resource: nothing to mark, but it was touched.
+    /// A read through an address outside every resource: no resource to mark, but it was touched,
+    /// and any later write may be of what it read.
     pub(crate) fn mark_wild_read(&mut self) {
         self.touched = true;
+        self.read_wild = true;
     }
 
     /// Whether anything was written since the last barrier.
@@ -129,6 +135,12 @@ impl Hazards {
         self.touched
     }
 
+    /// Whether anything was read through an address outside every resource since the last
+    /// barrier.
+    pub(crate) fn read_wild(&self) -> bool {
+        self.read_wild
+    }
+
     /// Starts both sets again, at a barrier.
     pub(crate) fn clear(&mut self) {
         if self.generation == u32::MAX {
@@ -139,6 +151,7 @@ impl Hazards {
         self.generation += 1;
         self.wrote = false;
         self.touched = false;
+        self.read_wild = false;
     }
 }
 

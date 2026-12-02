@@ -2831,8 +2831,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   across the encoders of a command buffer until a barrier.
 - A `Serial` encoder places one global memory barrier before a dispatch that reads or writes a
   resource in the written set, or writes one in the read set. A pipeline that reads through an
-  address outside its slots conflicts with any write; one that writes so conflicts with
-  everything and owes a barrier before the next dispatch. Every resource takes part whatever its
+  address outside its slots conflicts with any write, before it or after it until a barrier; one
+  that writes so conflicts with everything and owes a barrier before the next dispatch. Every resource takes part whatever its
   tracking mode: serial dispatch is serial order in Metal. A `Concurrent` encoder places barriers
   only at `memory_barrier`, and begins with one where anything was read or written since the last.
 - An encoder that wrote anything owes one barrier at its end. The next command records it, or the

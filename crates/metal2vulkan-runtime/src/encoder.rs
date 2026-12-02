@@ -922,7 +922,8 @@ impl ComputeCommandEncoder {
     /// runs stays valid under it. Metal states no retention for `useHeap:`; keeping is the safe
     /// reading. It declares no access: a dispatch touches its bound slots and the `use_resource`
     /// declarations, and a kernel that reaches a heap's resources through addresses outside its
-    /// slots already orders against every write since the last barrier.
+    /// slots already orders against every write since the last barrier, and every dispatch that
+    /// writes after it before the next barrier orders against it.
     ///
     /// Err: [`Error::NoSuchBlock`] for a number no handle names.
     pub fn use_heap(&mut self, heap: BlockId) -> Result<(), Error> {
@@ -2150,7 +2151,9 @@ impl Building {
         // an owed barrier orders in either kind.
         let ordered = serial || owed.is_some();
         let mut depends = Depends::default();
+        let mut writes = false;
         for ([tracked, own], access) in accesses.each(interface).filter(|_| ordered) {
+            writes |= access.writes();
             let Some(on) = hazards.dependency(tracked, access) else {
                 continue;
             };
@@ -2164,9 +2167,12 @@ impl Building {
                 None => depends.shared = true,
             }
         }
+        // A read through an address outside every resource may have been of anything: it orders
+        // after every write before it and before every write after it.
         let unbound = ordered
             && ((interface.reads_unbound && hazards.wrote())
-                || (interface.writes_unbound && hazards.touched()));
+                || (interface.writes_unbound && hazards.touched())
+                || (writes && hazards.read_wild()));
         let conflict = serial && (depends.any() || unbound);
         if owed.is_some() || conflict || args {
             let cause = if depends.write {

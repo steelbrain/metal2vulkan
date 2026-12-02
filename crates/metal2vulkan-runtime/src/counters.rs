@@ -2582,7 +2582,8 @@ pub struct Metrics {
     /// reached indirect argument reads, whatever buffer was written.
     pub dispatch_indirect_barriers: u64,
     /// Of those, the ones for an access through an address outside every resource: a read after
-    /// a write, a write after any access, or the barrier such a write owes the next dispatch.
+    /// a write, a write after any access, a write of a resource after such a read, or the barrier
+    /// such a write owes the next dispatch.
     pub dispatch_unbound_barriers: u64,
     /// Of those, the ones before each piece of a dispatch split for its Private-arena slots but
     /// the first in a block taken new: the piece reuses slots an earlier command may have used.
