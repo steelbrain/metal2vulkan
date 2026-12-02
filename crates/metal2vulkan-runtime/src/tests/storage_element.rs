@@ -28,6 +28,10 @@
 //! the same draw before the declaration drew; a draw of `colored_fragment`, which reaches no
 //! texture beyond its slots, draws after it.
 //!
+//! And the same texture made Managed, its bytes named in a Shared buffer: the `access::read_write`
+//! slot bound to it is `Gap::StorageElement` on every device, naming its texels the texture's own
+//! (`TextureBacking::Texture`), as Metal's `buffer` of a Managed texture is nil.
+//!
 //! And an `RGBA8Unorm` view of the first texture, made plainly and over a Shared buffer, written by
 //! the fixture's `access::read_write` kernel on every device: where the device's image format query
 //! takes the texture's image with `VK_IMAGE_CREATE_EXTENDED_USAGE_BIT` and the storage usage, the
@@ -46,11 +50,12 @@ pub(crate) mod on_device {
     };
     use crate::texture::{kept_features, TextureObject};
     use crate::{
-        Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
-        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
-        IndexClass, Library, MemoryClass, PixelFormat, PrimitiveType, Region, RenderCommandEncoder,
-        RenderPipelineDescriptor, Resource, ResourceUsage, StageSource, StorageElementCase,
-        StorageMode, Texture, TextureBacking, TextureDescriptor, TextureType, TextureUsage,
+        Buffer, BytesPlace, ColorAttachmentDescriptor, ComputeCommandEncoder,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
+        FunctionDescriptor, Gap, HeapRange, IndexClass, Library, MemoryClass, PixelFormat,
+        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
+        ResourceUsage, StageSource, StorageElementCase, StorageMode, Texture, TextureBacking,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
@@ -148,6 +153,55 @@ pub(crate) mod on_device {
             (dispatch(&device, &read, &texture, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
             drop(texture);
             println!("{name}: the device stores the 8-bit twin {stores}; stored slots answered so");
+        });
+    }
+
+    /// A Managed texture's texels are its own memory, as Metal answers a Managed texture's `buffer`
+    /// with nil: the fixture's `access::read_write` slot bound to a 2 by 2 `RGBA8Unorm_sRGB`
+    /// Managed texture of shader-read and shader-write usage, whose bytes the consumer names in a
+    /// Shared buffer, is `Gap::StorageElement` on every device, as for the same texture made
+    /// plainly, and names its backing `TextureBacking::Texture`.
+    #[test]
+    fn every_device_names_a_managed_texture_s_texels_its_own_in_a_storage_gap() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device("managed backing", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let named = (device.new_buffer(cpu.id, 0, 4096, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let places = [BytesPlace {
+                offset: 0,
+                bytes_per_row: 8,
+                bytes_per_image: 0,
+            }];
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8UnormSRGB, 2, 2);
+            d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let texture = (device.new_managed_texture(&d, Some(1), &named, &places))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(texture.descriptor().storage_mode, StorageMode::Managed);
+            let mut arena = Arena::new(&device);
+            let out = arena.buffer();
+            let stored = state(&device, &library, "rrp_sw_rwread_f");
+            match dispatch(&device, &stored, &texture, &out) {
+                Err(Error::Unsupported(Gap::StorageElement {
+                    slot: Some(0),
+                    pixel_format: PixelFormat::RGBA8UnormSRGB,
+                    backing,
+                    ..
+                })) => assert_eq!(
+                    backing,
+                    TextureBacking::Texture,
+                    "{name}: a Managed texture's texels"
+                ),
+                other => panic!("{name}: a read_write slot bound to a Managed texture: {other:?}"),
+            }
+            drop(texture);
+            println!("{name}: a Managed texture's storage gap names its texels its own");
         });
     }
 
