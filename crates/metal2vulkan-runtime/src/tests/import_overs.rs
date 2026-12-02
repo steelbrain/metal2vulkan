@@ -19,12 +19,13 @@ mod on_device {
         descriptor, examples, pass, run, state, texels, vertices, Buffers, BLACK, GREEN, SIDE,
     };
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::layouts::{no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, Error, FunctionDescriptor, IndexClass, Library, Limit, MemoryClass, Metrics,
-        PixelFormat, PrimitiveType, Region, StageSource, StorageMode, Texture, TextureDescriptor,
-        TextureType, TextureUsage,
+        Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
+        Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library, Limit, MemoryClass,
+        Metrics, PixelFormat, PrimitiveType, Region, StageSource, StorageMode, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::fs::File;
     use std::os::unix::fs::FileExt;
@@ -260,6 +261,95 @@ mod on_device {
                  copies, {} acquires; two rounds read exact through the texture and the buffer",
                 after.over_copies - before.over_copies,
                 after.external_acquires - before.external_acquires,
+            );
+        });
+    }
+
+    /// A texture over a dma-buf's buffer in place is named in no preinitialized layout
+    /// (`crate::tests::layouts::no_external_preinitialized`): its image is made with the import's
+    /// handle, undefined, and its move home, the acquire from the foreign queue family, names the
+    /// general layout as its old one, in which the image and the buffer are host-accessible
+    /// aliases of the bytes the CPU wrote (sections 12.10.1 and 12.11). A blit reads the CPU's
+    /// texels exact through it. Copied, no image is made with the import's handle.
+    #[test]
+    fn every_device_names_a_texture_over_a_dma_buf_in_no_preinitialized_layout() {
+        let _recording = Recording::start();
+        each_device("import_overs layouts", |name, _, device| {
+            let handle = device.core().device.handle();
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = ROW.next_multiple_of(answer);
+            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
+            let host = round_bytes(len, 0);
+            let Some((block, _file, released)) =
+                imported("import_overs layouts", name, &device, &host)
+            else {
+                return;
+            };
+            let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let counters = device.counters();
+            let before = counters.metrics();
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture = (buffer.new_texture(&d, Some(first), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: a texture over the dma-buf: {error}"));
+            let out_len = ROW * u64::from(HEIGHT);
+            let out_block = (device.take_block(MemoryClass::Shared, out_len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let out = (device.new_buffer(out_block.id, 0, out_len, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: ROW,
+                bytes_per_image: 0,
+            };
+            (encoder.copy_from_texture_to_buffer(
+                &texture,
+                TexturePlace::default(),
+                [WIDTH, HEIGHT, 1],
+                &out,
+                layout,
+            ))
+            .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let want: Vec<u8> = (0..u64::from(HEIGHT))
+                .flat_map(|y| (0..ROW).map(move |x| (y * pitch + x) as usize))
+                .map(|byte| host[byte])
+                .collect();
+            let contents = out.contents().expect("Shared");
+            // SAFETY: the buffer's bytes, which no command writes any more.
+            let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), want.len()) };
+            assert!(
+                read == want.as_slice(),
+                "{name}: the blit read the CPU's texels"
+            );
+            let after = counters.metrics();
+            let taken = form(name, &texture, &before, &after);
+            let external = no_external_preinitialized(name, handle);
+            let expected = usize::from(taken == "in place");
+            assert_eq!(
+                external, expected,
+                "{name}: {taken}: images made with external memory info that commands named"
+            );
+            drop((
+                queue,
+                command_buffer,
+                texture,
+                out,
+                out_block,
+                buffer,
+                block,
+            ));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            println!(
+                "import_overs layouts: {name}: a texture over a dma-buf at pitch {pitch}: {taken}; \
+                 {external} images made with external memory info named, none preinitialized"
             );
         });
     }

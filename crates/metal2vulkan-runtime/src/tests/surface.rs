@@ -62,6 +62,7 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{each_device, finished, within};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::layouts::{no_external_preinitialized, Recording};
     use crate::{
         BufferLayout, ClearColor, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
         Device, DispatchType, Error, ExportHandle, FunctionDescriptor, Gap, IndexClass, Library,
@@ -1143,6 +1144,99 @@ mod on_device {
                 drop(other);
                 drop(surface);
             }
+        });
+    }
+
+    /// No command names an exported surface's plane in place in the preinitialized layout
+    /// (`crate::tests::layouts::no_external_preinitialized`): each plane's image is made with
+    /// external memory info, undefined, its making moves it to the general layout, and every
+    /// hand-over names the general layout (sections 12.10.1 and 12.11). For each row the device
+    /// exports, on the 1080p picture: rt reads the planes after `external_writes_done`, then
+    /// writes them by a blit.
+    #[test]
+    fn every_device_names_an_exported_plane_in_no_preinitialized_layout() {
+        let _recording = Recording::start();
+        each_device("surface_layouts", |name, _, device| {
+            let vk_device = device.core().device.handle();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let planes = &PICTURES[0].1;
+            let (offsets, pitches, len) = packed(planes);
+            let (_out_block, out) = shared(&device, len);
+            let mut surfaces = Vec::new();
+            let mut in_place = 0;
+            for row in &ROWS {
+                let handle = row.handle;
+                let foreign = device
+                    .extensions()
+                    .iter()
+                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
+                let label = format!("{name}: {} {handle:?}", row.name);
+                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                    println!("surface-layouts: {label}: not exported");
+                    continue;
+                }
+                let specs = [0, 1].map(|i| {
+                    let p = planes[i];
+                    let mut descriptor =
+                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                    PlaneSpec {
+                        descriptor,
+                        index: None,
+                        rows_below: row.rows_below(planes)[i],
+                    }
+                });
+                let spec = SurfaceSpec {
+                    handle,
+                    pitch_multiple: row.pitch_multiple,
+                    start_multiple: row.start_multiple,
+                    planes: &specs,
+                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                (surface.external_writes_done())
+                    .unwrap_or_else(|error| panic!("{label}: the call: {error}"));
+                rt_read(&label, &queue, &surface, planes, &out);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                for (i, (texture, plane)) in surface.planes().iter().zip(planes).enumerate() {
+                    let layout = BufferLayout {
+                        offset: offsets[i],
+                        bytes_per_row: pitches[i],
+                        bytes_per_image: 0,
+                    };
+                    (encoder.copy_from_buffer(
+                        &out,
+                        layout,
+                        [plane.width, plane.height, 1],
+                        texture,
+                        TexturePlace::default(),
+                    ))
+                    .unwrap_or_else(|error| panic!("{label}: the write: {error}"));
+                }
+                encoder.end_encoding();
+                command_buffer.commit().expect("a commit");
+                finished(&label, &command_buffer);
+                assert_eq!(command_buffer.error(), None, "{label}");
+                if export.form == SurfaceForm::InPlace {
+                    in_place += surface.planes().len();
+                }
+                println!("surface-layouts: {label}: form {:?}", export.form);
+                // Held to the check: a handle of a dropped plane's image may name another's.
+                surfaces.push(surface);
+            }
+            let named = no_external_preinitialized(name, vk_device);
+            assert_eq!(
+                named, in_place,
+                "{name}: planes in place, each made with external memory info, that commands named"
+            );
+            println!(
+                "surface-layouts: {name}: {named} planes in place named by commands, none \
+                 preinitialized"
+            );
+            drop(surfaces);
         });
     }
 

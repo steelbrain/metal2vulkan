@@ -7,6 +7,9 @@
 //! renderings each colour attachment's view and image as made ([`rendered`]). Its barrier commands are counted too. The core commands that name a layout and that rt does not record get no entry, so
 //! that a call of one panics (ash's stub for a command it did not load) and the test learns of it.
 //!
+//! Each image made with external memory info (`VkExternalMemoryImageCreateInfo`) is kept with the
+//! layout it was made in ([`no_external_preinitialized`]).
+//!
 //! The same table counts each `vkFlushMappedMemoryRanges` and `vkInvalidateMappedMemoryRanges`
 //! call and the bytes of the ranges it names, a range of `VK_WHOLE_SIZE` to the end of its
 //! memory's mapping as `vkMapMemory` named it ([`coherence_calls`]): the calls themselves, which
@@ -168,6 +171,8 @@ struct Record {
     made: HashMap<(vk::Device, vk::Image), (vk::ImageType, vk::ImageCreateFlags)>,
     /// Each image's extent, as made while recording.
     extents: HashMap<(vk::Device, vk::Image), vk::Extent3D>,
+    /// Each image made while recording with external memory info, and the layout it was made in.
+    external: HashMap<(vk::Device, vk::Image), vk::ImageLayout>,
     /// The images whose last step was a discard: a move of their first level from the undefined
     /// layout after their move home.
     discarding: HashSet<(vk::Device, vk::Image)>,
@@ -226,6 +231,63 @@ pub(crate) fn named(device: vk::Device, image: vk::Image) -> Vec<Named> {
         .filter(|named| named.device == device && named.image == image)
         .copied()
         .collect()
+}
+
+/// Checks every image of `device` made while recording with external memory info
+/// (`VkExternalMemoryImageCreateInfo`: a dma-buf's import, memory rt exports, a Direct3D 11
+/// texture's): made in the undefined layout (`VUID-VkImageCreateInfo-pNext-01443`), and named by
+/// no command in the preinitialized layout, the layout of linear bytes the host wrote through the
+/// image's own memory. An acquire's old layout is such an image's true initial layout (section
+/// 12.10.1). Returns how many of them a command named.
+pub(crate) fn no_external_preinitialized(name: &str, device: vk::Device) -> usize {
+    let record = record();
+    let mut images: Vec<(vk::Image, vk::ImageLayout)> = (record.external.iter())
+        .filter(|((of, _), _)| *of == device)
+        .map(|(&(_, image), &layout)| (image, layout))
+        .collect();
+    images.sort_unstable_by_key(|&(image, _)| ash::vk::Handle::as_raw(image));
+    let mut used = 0;
+    for (image, made) in images {
+        let shown = format!("image {:#x}", ash::vk::Handle::as_raw(image));
+        assert_eq!(
+            made,
+            vk::ImageLayout::UNDEFINED,
+            "{name}: {shown}, made with external memory info, made in layout {}",
+            made.as_raw()
+        );
+        let named: Vec<&Named> = (record.named.iter())
+            .filter(|named| named.device == device && named.image == image)
+            .collect();
+        let preinitialized: Vec<String> = (named.iter())
+            .filter(|named| named.layout == vk::ImageLayout::PREINITIALIZED)
+            .map(|named| named.shown())
+            .collect();
+        assert!(
+            preinitialized.is_empty(),
+            "{name}: {shown}, made with external memory info, named preinitialized: \
+             {preinitialized:?}"
+        );
+        used += usize::from(!named.is_empty());
+    }
+    used
+}
+
+/// Whether `info`'s chain holds a `VkExternalMemoryImageCreateInfo`.
+///
+/// # Safety
+///
+/// `info`'s chain is of Vulkan structures, each starting with its type and next pointer.
+unsafe fn external_memory(info: &vk::ImageCreateInfo<'_>) -> bool {
+    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
+    while !next.is_null() {
+        // SAFETY: a structure of the caller's chain.
+        let structure = unsafe { &*next };
+        if structure.s_type == vk::StructureType::EXTERNAL_MEMORY_IMAGE_CREATE_INFO {
+            return true;
+        }
+        next = structure.p_next;
+    }
+    false
 }
 
 /// Forgets the layouts recorded so far: a handle of a destroyed image may name another since.
@@ -636,6 +698,11 @@ unsafe extern "system" fn create_image(
         record.discarding.remove(&(device, image));
         (record.made).insert((device, image), (info.image_type, info.flags));
         (record.extents).insert((device, image), info.extent);
+        // SAFETY: the caller's info, whose chain is of Vulkan structures.
+        match unsafe { external_memory(info) } {
+            true => record.external.insert((device, image), info.initial_layout),
+            false => record.external.remove(&(device, image)),
+        };
     }
     result
 }
