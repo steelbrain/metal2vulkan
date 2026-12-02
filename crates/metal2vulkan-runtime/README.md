@@ -1821,9 +1821,12 @@ made, with no lock, and never rewritten for layouts.
   or, for a copy into its shadow, to the transfer source layout, and back before any later
   command. A colour render target's linear image takes the sampled and feedback usages for
   those reads where the device has the attachment feedback loop, the linear tiling's features
-  sample the format, the device's linear image query makes the image with them, and the image
-  with them lies at `bytes_per_row`; where the image with them does not lie there, it is made
-  without them, in place, and a draw reads it through its shadow.
+  sample the format and the device's linear image query makes the image with them. Where the
+  image made with them does not meet the conditions below for lying in place (its rows at
+  `bytes_per_row`, its subresource within the texture's rows and the buffer, its memory
+  alignment, its memory type), it is made again without them; where that image meets them, the
+  texture is in place and a draw reads it through its shadow, and where it does not, the texture
+  is copied.
   The bytes of a render-target texture's rows that are not texels may be rewritten with their
   earlier values while a pass renders it: an attachment's store, clear or resolve may read and
   write back any byte of the subresource bound for it. It is made so where the device's linear image of the texture's extent,
