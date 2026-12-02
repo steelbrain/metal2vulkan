@@ -183,18 +183,27 @@ impl From<crate::air::error::Error> for Error {
 }
 
 impl From<crate::air::error::Unsupported> for Unsupported {
+    /// The front end's refusal, not implemented. Its `Tessellation` is one structure, a
+    /// control-point input used other than through its function or that function called on
+    /// another pointer, so it names that cause; the front end's other refusals name none.
     fn from(u: crate::air::error::Unsupported) -> Unsupported {
         let crate::air::error::Unsupported {
             feature,
             location,
             symbol,
         } = u;
+        let cause = match feature {
+            crate::air::error::Feature::Tessellation => {
+                Some(Cause::Tessellation(TessellationCause::ControlPointInput))
+            }
+            _ => None,
+        };
         Unsupported {
             feature: feature.into(),
             needs: Needs::NotImplemented,
             location,
             symbol,
-            cause: None,
+            cause,
         }
     }
 }
@@ -411,6 +420,15 @@ impl Unsupported {
         Unsupported {
             cause: Some(Cause::Access(cause)),
             ..Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access))
+        }
+    }
+
+    /// Tessellation's refusal of the structure `cause` names (`Feature::Tessellation`, not
+    /// implemented).
+    pub(crate) fn tessellation(cause: TessellationCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Tessellation(cause)),
+            ..Unsupported::not_implemented(Feature::Tessellation)
         }
     }
 }
@@ -1024,14 +1042,57 @@ pub enum LowerFamily {
 pub enum Cause {
     /// The access family's refusal (`Feature::Lowering(LowerFamily::Access)`).
     Access(AccessCause),
+    /// Tessellation's refusal (`Feature::Tessellation`, [`Needs::NotImplemented`]).
+    Tessellation(TessellationCause),
 }
 
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Cause::Access(cause) => write!(f, "{cause:?}"),
+            Cause::Tessellation(cause) => write!(f, "{cause:?}"),
         }
     }
+}
+
+/// The structure a tessellation input the translator does not implement met
+/// (`Feature::Tessellation`, [`Needs::NotImplemented`]): the patch, the attribute's step, or the
+/// parameter or operation of a post-tessellation vertex function. Refusals that meet the same
+/// structure name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TessellationCause {
+    /// A post-tessellation vertex function's attribute whose step function its input has no
+    /// element for: a control-point attribute that steps per patch, per vertex or per instance, or
+    /// a patch attribute that steps per vertex or per patch control point.
+    AttributeStep,
+    /// A builtin of a post-tessellation vertex function other than those the evaluation stage
+    /// hands it: the position in the patch, the patch's index, the instance, the base instance,
+    /// and the amplification's index and count.
+    Builtin,
+    /// A post-tessellation vertex function's control-point input used other than as the operand of
+    /// a call to its control-point function, or that function called on another pointer.
+    ControlPointInput,
+    /// A patch attribute that steps per instance at a rate above 1.
+    InstanceStepRate,
+    /// A patch input (a patch's or its control points' stage input) or a patch builtin (the
+    /// position in the patch, the patch's index) of a function that is not a post-tessellation
+    /// vertex function.
+    PatchInterface,
+    /// An attribute whose buffer layout steps per patch or per patch control point, read by a
+    /// vertex function that is not a post-tessellation one, in fixed-function input or by a fetch
+    /// in the shader: only a post-tessellation function has a patch to step by.
+    PatchStep,
+    /// A post-tessellation vertex function that uses SIMD-group semantics, a SIMD-group builtin or
+    /// operation of any kind, which the evaluation stage does not model.
+    SimdGroup,
+    /// A patch that states no control-point count (`[[patch(kind)]]`, a patch of the draw's
+    /// count) or a count of 0: the control stage fetches each patch's control points with their
+    /// count compiled in, and no pipeline is keyed on a draw's count.
+    UncountedPatch,
+    /// An attribute outside the patch input of a post-tessellation vertex function: a vertex
+    /// input, which is not a post-tessellation input Metal defines.
+    VertexInput,
 }
 
 /// The structure an access the translator does not lower yet met

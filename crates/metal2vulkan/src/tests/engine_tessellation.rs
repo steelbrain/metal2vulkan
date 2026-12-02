@@ -17,7 +17,10 @@ use std::sync::Arc;
 use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::requirements::{VkFeature, VkProperty};
 use crate::device::{Device, DeviceDescription, DevicePolicy, DeviceProfile};
-use crate::error::{Capability, DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput};
+use crate::error::{
+    Capability, Cause, DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput,
+    TessellationCause,
+};
 use crate::library::{FunctionArtifact, FunctionConstantValues, Library};
 use crate::metal::{
     TessellationControlPointIndexType, TessellationFactorStepFunction, TessellationPartitionMode,
@@ -362,6 +365,62 @@ fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
         assert_eq!(strides(0), (true, true), "{stem}: buffer 0");
         assert_eq!(strides(2), (false, false), "{stem}: buffer 2");
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+    }
+}
+
+/// A post-tessellation attribute whose step its input has no element for is refused by that
+/// structure: `tess_triangle_points` with its control points' layout stepping per patch, or its
+/// patch's `tint` layout stepping per vertex, is `AttributeStep`, and with the tint's layout
+/// stepping per instance at a rate of 2, `InstanceStepRate`.
+#[test]
+fn a_patch_attribute_s_step_its_input_does_not_take_names_its_cause() {
+    let Some(bc) = fixture() else { return };
+    let classes = BTreeMap::from([
+        (0, IoNumeric::Float),
+        (1, IoNumeric::Float),
+        (2, IoNumeric::Uint),
+        (5, IoNumeric::Float),
+    ]);
+    let (with, _) = profiles();
+    for (layout, step, rate, cause) in [
+        (
+            0,
+            VertexStepFunction::PerPatch,
+            1,
+            TessellationCause::AttributeStep,
+        ),
+        (
+            1,
+            VertexStepFunction::PerVertex,
+            1,
+            TessellationCause::AttributeStep,
+        ),
+        (
+            1,
+            VertexStepFunction::PerInstance,
+            2,
+            TessellationCause::InstanceStepRate,
+        ),
+    ] {
+        let mut d = descriptor();
+        let l = d.layouts.get_mut(&layout).expect("layout");
+        l.step_function = step;
+        l.step_rate = rate;
+        let proj = patch_fetch_projection(Some(&d), &classes).expect("projection");
+        for (stem, p) in &with {
+            match compile(&bc, "tess_triangle_points", p, Some(proj.clone())) {
+                Err(Error::Unsupported(u)) => assert_eq!(
+                    (u.feature, u.needs, u.cause),
+                    (
+                        Feature::Tessellation,
+                        Needs::NotImplemented,
+                        Some(Cause::Tessellation(cause))
+                    ),
+                    "{stem}: layout {layout} {step:?} at {rate}"
+                ),
+                other => panic!("{stem}: layout {layout} {step:?}: {:?}", other.map(|_| ())),
+            }
+        }
     }
 }
 
@@ -1397,6 +1456,11 @@ fn post_tessellation_simdgroup_functions_are_not_implemented_whatever_the_stages
                 Err(Error::Unsupported(u)) => {
                     assert_eq!(u.feature, Feature::Tessellation, "{entry}, {name}");
                     assert_eq!(u.needs, Needs::NotImplemented, "{entry}, {name}");
+                    assert_eq!(
+                        u.cause,
+                        Some(Cause::Tessellation(TessellationCause::SimdGroup)),
+                        "{entry}, {name}"
+                    );
                 }
                 other => panic!("{entry}, {name}: {:?}", other.map(|_| ())),
             }

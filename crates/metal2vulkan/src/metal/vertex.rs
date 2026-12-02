@@ -326,6 +326,7 @@ mod tests {
     use crate::device::description::FormatProperties;
     use crate::device::requirements::{VkExtension, VkFeature};
     use crate::device::{Device, DevicePolicy};
+    use crate::error::TessellationCause;
     use crate::metal::format::tests::committed_descriptions;
 
     /// Every Metal vertex format has one Vulkan format; the map is one-to-one; components,
@@ -545,7 +546,7 @@ mod tests {
         ));
         assert_eq!(
             fetch(&plain, float3, S::PerPatch, 1),
-            Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
         );
     }
 
@@ -610,7 +611,7 @@ mod tests {
         ));
         assert_eq!(
             attribute_fetch(float4, S::PerPatchControlPoint, 1, checked.profile()),
-            Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
         );
     }
 
