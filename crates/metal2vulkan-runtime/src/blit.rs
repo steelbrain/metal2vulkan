@@ -552,7 +552,7 @@ impl BlitCommandEncoder {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
         // A texture buffer's texels are its buffer's bytes: the copy is one between two buffers.
-        if let Some(texels) = texture.texel_bytes() {
+        if let Some(texels) = texture.texel_buffer() {
             return self.texel_copy(texture, texels, (at, size), buffer, layout, way);
         }
         // A Managed buffer's GPU side is its device copy, where it has one.

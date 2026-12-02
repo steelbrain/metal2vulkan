@@ -4717,7 +4717,7 @@ impl Texture {
     /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
     /// handle of the buffer whose bytes its texels are, and its first texel's offset there. `None`
     /// for any other texture.
-    pub(crate) fn texel_bytes(&self) -> Option<(Buffer, u64)> {
+    pub(crate) fn texel_buffer(&self) -> Option<(Buffer, u64)> {
         if !matches!(self.inner.body, Body::Texels(_)) {
             return None;
         }
