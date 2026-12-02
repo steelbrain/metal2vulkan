@@ -167,6 +167,9 @@ pub struct ControlPlan {
     /// Whether the control stage reads the factors through their address (the identity
     /// domains' form).
     pub addressed: bool,
+    /// Whether the synthesized stages hand the evaluation stage the draw's base instance (a
+    /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]` there).
+    pub base_instance: bool,
 }
 
 impl ControlPlan {
@@ -183,6 +186,7 @@ impl ControlPlan {
             control_points: self.stage.control_points,
             index_type: self.desc.control_point_index_type,
             addressed: self.addressed,
+            base_instance: self.base_instance,
         }
     }
 
@@ -293,6 +297,7 @@ pub fn control_plan(
         desc,
         stage,
         addressed,
+        base_instance: f.draw_parameters,
     })
 }
 
@@ -403,7 +408,7 @@ pub fn synthesized_stages(
     m: &mut Meter,
 ) -> Result<Vec<(StageModule, Requirements)>, Error> {
     let modules = [
-        (control::vertex_module()?, vk::ShaderStage::VERTEX),
+        (control::vertex_module(c)?, vk::ShaderStage::VERTEX),
         (
             control::control_module(c)?,
             vk::ShaderStage::TESSELLATION_CONTROL,

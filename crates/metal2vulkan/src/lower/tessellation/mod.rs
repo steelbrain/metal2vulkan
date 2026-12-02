@@ -37,10 +37,15 @@
 //!   the attribute's offset alone, the same for every control point of every patch, as Metal
 //!   fetches it once (measured on an Apple M3 Max: each control point reads element 0). A member no
 //!   instruction reads, and a field Metal marks `air.arg_unused`, is zero and fetches nothing.
-//! - `[[base_instance]]` is the second lane of `PushField::BaseVertexInstance`, which the binder
-//!   writes with the draw's base instance: an evaluation shader has no `BaseInstance`. An indirect
-//!   draw of patches then needs its arguments on the host, which the runtime does not read yet
-//!   (`NotImplemented(IndirectDrawArguments)`).
+//! - `[[base_instance]]`, on a profile with `shaderDrawParameters`, is a `uint` patch input at
+//!   the fixed location `TessellationStage::BASE_INSTANCE_LOCATION`, which the control stage
+//!   writes from the vertex stage's `BaseInstance` (the draw's first instance, which the binder
+//!   draws as Metal's `baseInstance`): an evaluation shader has no `BaseInstance`. Every patch of
+//!   every instance reads the draw's `baseInstance` (measured on an Apple M3 Max, two patches of
+//!   two instances from base instance 3). On a profile without the feature it is the second lane
+//!   of `PushField::BaseVertexInstance`, which the binder writes with the draw's base instance, as
+//!   a vertex function's is there; an indirect draw of patches then needs its arguments on the
+//!   host. A `ushort` parameter holds its low 16 bits.
 //! - `[[amplification_id]]` is `ViewIndex` and `[[amplification_count]]` the
 //!   `SpecKey::AmplificationCount` constant, as in a vertex function. A multiview pipeline with
 //!   tessellation stages also needs `multiviewTessellationShader`, the pipeline's to require.
@@ -171,9 +176,13 @@ pub enum Source {
     PatchIndex { form: Form },
     /// The instance patch input, into an integer of `form`.
     Instance { form: Form },
-    /// `[[base_instance]]`, the draw's base instance, lane 1 of `PushField::BaseVertexInstance`,
-    /// into an integer of `form`: an evaluation shader has no `BaseInstance`.
+    /// `[[base_instance]]`, the draw's base instance, the base-instance patch input (a profile with
+    /// `shaderDrawParameters`), into an integer of `form`: an evaluation shader has no
+    /// `BaseInstance`.
     BaseInstance { form: Form },
+    /// `[[base_instance]]` on a profile without `shaderDrawParameters`: lane 1 of
+    /// `PushField::BaseVertexInstance`, into an integer of `form`.
+    PushedBaseInstance { form: Form },
     /// `ViewIndex`, Metal's `[[amplification_id]]`, into an integer of `form`.
     ViewIndex { form: Form },
     /// `[[amplification_count]]`, the `SpecKey::AmplificationCount` constant.
@@ -207,11 +216,12 @@ pub struct EvalPlan {
     pub domain: PatchDomain,
     /// `[[patch(_, N)]]` (0 when unstated).
     pub control_points: u32,
-    /// Whether the module declares `TessCoord`, the patch-index input, the instance input,
-    /// `ViewIndex`, and the control points' elements.
+    /// Whether the module declares `TessCoord`, the patch-index input, the instance input, the
+    /// base-instance input, `ViewIndex`, and the control points' elements.
     pub coord: bool,
     pub patch: bool,
     pub instance: bool,
+    pub base_instance: bool,
     pub view: bool,
     pub elements: bool,
     /// Every used parameter this family owns.
@@ -449,6 +459,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         coord: false,
         patch: false,
         instance: false,
+        base_instance: false,
         view: false,
         elements: false,
         params: Vec::new(),
@@ -634,14 +645,21 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             eval(cx)?.instance = true;
             Source::Instance { form }
         }
-        // The binder writes a draw of patches' base instance into the push field's second lane
-        // (and reads an indirect draw's arguments on the host to do so).
+        // The control stage hands the draw's base instance on where the vertex stage can read
+        // `BaseInstance` (`shaderDrawParameters`); elsewhere the binder writes a draw of patches'
+        // base instance into the push field's second lane (and reads an indirect draw's arguments
+        // on the host to do so).
         ParamRole::Builtin(Builtin::BaseInstance) => {
             refuse_int64_interface(cx.entry, ty)?;
             let form = int_scalar(form_on(cx.entry, cx.profile, ty)?)?;
-            cx.push.insert(PushField::BaseVertexInstance);
-            cx.facts.insert(RuntimeFact::BaseVertexInstance);
-            Source::BaseInstance { form }
+            if cx.profile.fields().draw_parameters {
+                eval(cx)?.base_instance = true;
+                Source::BaseInstance { form }
+            } else {
+                cx.push.insert(PushField::BaseVertexInstance);
+                cx.facts.insert(RuntimeFact::BaseVertexInstance);
+                Source::PushedBaseInstance { form }
+            }
         }
         // A tessellation pipeline is drawn amplified as views only: the binder does not draw its
         // patches one amplification at a time.
@@ -772,6 +790,7 @@ pub struct Declared {
     pub coord: Option<GlobalId>,
     pub patch: Option<GlobalId>,
     pub instance: Option<GlobalId>,
+    pub base_instance: Option<GlobalId>,
     pub view: Option<GlobalId>,
     pub elements: Option<GlobalId>,
 }
@@ -806,6 +825,10 @@ pub fn declare(
     if e.instance {
         let at = TessellationStage::INSTANCE_LOCATION;
         d.instance = Some(mb.fixed_io(at, IoDir::Input, u32_, true)?);
+    }
+    if e.base_instance {
+        let at = TessellationStage::BASE_INSTANCE_LOCATION;
+        d.base_instance = Some(mb.fixed_io(at, IoDir::Input, u32_, true)?);
     }
     if e.view {
         d.view = Some(mb.builtin(crate::spv::BuiltIn::ViewIndex, IoDir::Input, u32_)?);
@@ -917,7 +940,8 @@ pub fn param_value(
         .and_then(|e| e.params.iter().find(|p| p.param == b.param))
         .map(|p| p.source);
     let d = &cx.decl.families.tessellation;
-    let (coord, patch, instance, view) = (d.coord, d.patch, d.instance, d.view);
+    let (coord, patch, instance, base_instance, view) =
+        (d.coord, d.patch, d.instance, d.base_instance, d.view);
     match source {
         Some(Source::Coord { lanes }) => {
             let x = load(cx, fb, coord)?;
@@ -937,6 +961,10 @@ pub fn param_value(
             ops::mask(fb, form, x)
         }
         Some(Source::BaseInstance { form }) => {
+            let x = load(cx, fb, base_instance)?;
+            ops::mask(fb, form, x)
+        }
+        Some(Source::PushedBaseInstance { form }) => {
             let v = cx.push_field(fb, PushField::BaseVertexInstance)?;
             let x = fb.composite_extract(v, &[stage_io::DrawBase::Instance.lane()])?;
             ops::mask(fb, form, x)

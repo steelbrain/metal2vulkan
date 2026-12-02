@@ -4630,8 +4630,11 @@ cache is answered compile-required on both.
   functions' values; it binds no descriptor, and nothing about the factors happens on the CPU at a
   draw. The evaluation stage reads its control points' and per-patch attributes from their buffers
   through the slots' pushed addresses, at the descriptor's layout strides, which the state fixes.
-  The partition modes, windings and maximum factors are the control stage's own, each as Metal
-  states it (the translator's control stage), with its precision notes.
+  Its `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` are patch inputs the control stage
+  writes from the vertex stage's position, `InstanceIndex` and `BaseInstance` (the draw's
+  `baseInstance`, its first instance, direct or indirect). The partition modes, windings and
+  maximum factors are the control stage's own, each as Metal states it (the translator's control
+  stage), with its precision notes.
 - Refused at creation for a post-tessellation vertex function, naming what is not built: a
   per-instance factor step function (`PerInstance`, `PerPatchAndPerInstance`) and an enabled
   factor scale (`Gap::RenderPipeline` of `Tessellation`), whose instance stride and scale no draw
@@ -5992,7 +5995,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `vertexPipelineStoresAndAtomics` | `VkPhysicalDeviceFeatures` | a vertex or post-tessellation vertex function's writes and atomics on device memory |
 | `occlusionQueryPrecise` | `VkPhysicalDeviceFeatures` | a `Boolean` or `Counting` visibility result (`set_visibility_result_mode`), a precise occlusion query's count; Roadmap 2022 requires it, and every venue's device profile reports it |
 | `multiview` | `VkPhysicalDeviceVulkan11Features` | Vulkan 1.1 requires it; the translator's multiview forms |
-| `shaderDrawParameters` | `VkPhysicalDeviceVulkan11Features` | a vertex function's `[[base_vertex]]` and `[[base_instance]]` as the draw's own `BaseVertex` and `BaseInstance`, so no draw pushes its bases; Vulkan 1.1 requires it where the device lists `VK_KHR_shader_draw_parameters`, Roadmap 2024 of every device |
+| `shaderDrawParameters` | `VkPhysicalDeviceVulkan11Features` | a vertex function's `[[base_vertex]]` and `[[base_instance]]` as the draw's own `BaseVertex` and `BaseInstance`, and a post-tessellation vertex function's `[[base_instance]]` as the synthesized vertex stage's `BaseInstance`, which the control stage hands on, so no draw pushes its bases; Vulkan 1.1 requires it where the device lists `VK_KHR_shader_draw_parameters`, Roadmap 2024 of every device |
 | `shaderSubgroupExtendedTypes` | `VkPhysicalDeviceVulkan12Features` | SIMD-group operations on 8-, 16- and 64-bit values; Vulkan 1.2 requires it |
 | `shaderDemoteToHelperInvocation` | `VkPhysicalDeviceVulkan13Features` | a discarded fragment demoted to a helper, so its quad's derivatives stay defined; Vulkan 1.3 requires it |
 | `shaderTerminateInvocation` | `VkPhysicalDeviceVulkan13Features` | a fragment's termination; Vulkan 1.3 requires it |

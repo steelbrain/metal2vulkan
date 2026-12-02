@@ -10,12 +10,15 @@
 //!   control point of a `PATCH_LIST` patch: it writes `VertexIndex` (the patch's position, the
 //!   draw's `patchStart` plus its index in the draw) and `InstanceIndex` (Metal's instance index,
 //!   the base instance included) to the fixed locations
-//!   `TessellationStage::PATCH_INDEX_LOCATION` and `TessellationStage::INSTANCE_LOCATION`;
+//!   `TessellationStage::PATCH_INDEX_LOCATION` and `TessellationStage::INSTANCE_LOCATION`, and,
+//!   on a profile with `shaderDrawParameters`, `BaseInstance` (the draw's base instance, Metal's
+//!   `baseInstance`: the binder draws with it as the first instance) to
+//!   `TessellationStage::BASE_INSTANCE_LOCATION`;
 //! - the **control stage** ([`control_module`]), one invocation per patch (`OutputVertices` 1),
-//!   hands the evaluation stage Metal's patch index ([`patch_index`]) and the instance index as
-//!   patch outputs at the same locations, and each of the patch's `N` control points' elements
-//!   ([`elements`]) from `TessellationStage::CONTROL_POINT_LOCATION`, and writes the patch's
-//!   tessellation levels from its factors ([`levels`]);
+//!   hands the evaluation stage Metal's patch index ([`patch_index`]), the instance index and the
+//!   base instance as patch outputs at the same locations, and each of the patch's `N` control
+//!   points' elements ([`elements`]) from `TessellationStage::CONTROL_POINT_LOCATION`, and writes
+//!   the patch's tessellation levels from its factors ([`levels`]);
 //! - the post-tessellation vertex function's evaluation stage, then the fragment stage.
 //!
 //! The control stage declares the pipeline's tessellation modes: the patch domain, the spacing
@@ -228,6 +231,9 @@ pub struct Control {
     /// Whether the stage reads the factors through their address (the module docs' address
     /// form, under the identity domains) rather than through a bound factor buffer.
     pub addressed: bool,
+    /// Whether the vertex stage reads `BaseInstance` and the stage hands it on (a profile with
+    /// `shaderDrawParameters`).
+    pub base_instance: bool,
 }
 
 impl Control {
@@ -777,9 +783,10 @@ fn float_array(mb: &mut ModuleBuilder, n: u32) -> BResult<TypeId> {
     })
 }
 
-/// The synthesized vertex stage: `VertexIndex` (the patch's position) and `InstanceIndex` to the
-/// fixed locations the control stage reads (the module docs).
-pub fn vertex_module() -> BResult<TypedModule> {
+/// The synthesized vertex stage of `c`: `VertexIndex` (the patch's position), `InstanceIndex`
+/// and, where `c` carries it, `BaseInstance` to the fixed locations the control stage reads (the
+/// module docs).
+pub fn vertex_module(c: &Control) -> BResult<TypedModule> {
     let mut mb = ModuleBuilder::new();
     let u32_ = mb.ty(Type::Int {
         width: 32,
@@ -795,9 +802,14 @@ pub fn vertex_module() -> BResult<TypedModule> {
             crate::spv::BuiltIn::InstanceIndex,
             TessellationStage::INSTANCE_LOCATION,
         ),
+        (
+            crate::spv::BuiltIn::BaseInstance,
+            TessellationStage::BASE_INSTANCE_LOCATION,
+        ),
     ];
-    let mut io = Vec::with_capacity(pairs.len());
-    for (builtin, location) in pairs {
+    let carried = if c.base_instance { 3 } else { 2 };
+    let mut io = Vec::with_capacity(carried);
+    for (builtin, location) in pairs.into_iter().take(carried) {
         let from = mb.builtin(builtin, IoDir::Input, u32_)?;
         let to = mb.fixed_io(location, IoDir::Output, u32_, false)?;
         io.push((from, to));
@@ -840,6 +852,10 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     };
     let patch_io = io(TessellationStage::PATCH_INDEX_LOCATION)?;
     let instance_io = io(TessellationStage::INSTANCE_LOCATION)?;
+    let base_io = match c.base_instance {
+        true => Some(io(TessellationStage::BASE_INSTANCE_LOCATION)?),
+        false => None,
+    };
     let elements_out = match c.control_points {
         0 => None,
         n => {
@@ -853,7 +869,8 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     let outer = mb.builtin(crate::spv::BuiltIn::TessLevelOuter, IoDir::Output, outer_ty)?;
     let inner = mb.builtin(crate::spv::BuiltIn::TessLevelInner, IoDir::Output, inner_ty)?;
     let mut fb = mb.function(void)?;
-    // Control point 0 of the patch's input is the patch: its position and instance index.
+    // Control point 0 of the patch's input is the patch: its position, instance index and base
+    // instance.
     let mut read = |from: GlobalId| -> BResult<Value> {
         let base = fb.module().global_value(from)?;
         let zero = ku(&mut fb, 0)?;
@@ -862,8 +879,15 @@ pub fn control_module(c: &Control) -> BResult<TypedModule> {
     };
     let position = read(patch_io.0)?;
     let instance = read(instance_io.0)?;
+    let base = match base_io {
+        Some((from, to)) => Some((to, read(from)?)),
+        None => None,
+    };
     let patch = patch_index(&mut fb, &src, position)?;
-    for (to, v) in [(patch_io.1, patch), (instance_io.1, instance)] {
+    for (to, v) in [(patch_io.1, patch), (instance_io.1, instance)]
+        .into_iter()
+        .chain(base)
+    {
         let dst = fb.module().global_value(to)?;
         fb.store(dst, v, MemAccess::default())?;
     }

@@ -634,7 +634,8 @@ impl LevelReads {}
 /// pipeline's control stage: its patch domain and Metal's control points per patch. It reads the
 /// patch index and the instance as `uint` patch inputs at
 /// [`TessellationStage::PATCH_INDEX_LOCATION`] and [`TessellationStage::INSTANCE_LOCATION`],
-/// which the control stage writes.
+/// and, on a profile with `shaderDrawParameters`, the base instance at
+/// [`TessellationStage::BASE_INSTANCE_LOCATION`], which the control stage writes.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -650,10 +651,13 @@ impl TessellationStage {
     pub const PATCH_INDEX_LOCATION: u32 = 0;
     /// The patch input holding Metal's instance index (`[[instance_id]]`).
     pub const INSTANCE_LOCATION: u32 = 1;
+    /// The patch input holding the draw's base instance (`[[base_instance]]`), on a profile with
+    /// `shaderDrawParameters`.
+    pub const BASE_INSTANCE_LOCATION: u32 = 2;
     /// The patch input holding the element of each of the patch's control points: a `uvec4` array
     /// of `ceil(N / 4)` elements, control point `k`'s element in component `k % 4` of element `k /
     /// 4`, from this location on.
-    pub const CONTROL_POINT_LOCATION: u32 = 2;
+    pub const CONTROL_POINT_LOCATION: u32 = 3;
 
     /// The evaluation stage of a `domain` patch of `control_points` control points.
     pub fn new(domain: PatchDomain, control_points: u32) -> TessellationStage {

@@ -208,6 +208,7 @@ fn control(domain: PatchDomain, partition: Partition, max_factor: u32) -> Contro
         control_points: 0,
         index_type: IndexType::None,
         addressed: false,
+        base_instance: false,
     }
 }
 
@@ -1093,8 +1094,14 @@ fn the_synthesized_stages_pass_l3() {
         .iter()
         .filter(|(_, p)| p.fields().fragment.tessellation_shader)
     {
-        crate::spirv::testing::check_valid(vertex_module().expect("vertex"), p)
-            .unwrap_or_else(|e| panic!("{stem} vertex: {e}"));
+        for base_instance in [false, p.fields().draw_parameters] {
+            let c = Control {
+                base_instance,
+                ..control(PatchDomain::Triangle, Partition::Integer, 16)
+            };
+            crate::spirv::testing::check_valid(vertex_module(&c).expect("vertex"), p)
+                .unwrap_or_else(|e| panic!("{stem} vertex {base_instance}: {e}"));
+        }
         for domain in [PatchDomain::Triangle, PatchDomain::Quad] {
             for (partition, step, winding) in [
                 (Partition::Pow2, Step::Constant, Winding::Clockwise),
@@ -1131,6 +1138,7 @@ fn the_synthesized_stages_pass_l3() {
                         control_points,
                         index_type,
                         addressed: false,
+                        base_instance: p.fields().draw_parameters,
                     };
                     crate::spirv::testing::check_valid(control_module(&c).expect("control"), p)
                         .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));

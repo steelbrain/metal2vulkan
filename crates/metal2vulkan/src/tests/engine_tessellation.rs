@@ -171,7 +171,7 @@ fn instructions(words: &[u32], op: crate::spv::Op) -> Vec<Vec<u32>> {
 
 /// The module is a `TessellationEvaluation` entry of `mode`'s domain, and each of `patch`'s
 /// locations is a `Patch` input.
-fn assert_evaluation(words: &[u32], mode: crate::spv::ExecutionMode, patch: &[u32]) {
+pub(super) fn assert_evaluation(words: &[u32], mode: crate::spv::ExecutionMode, patch: &[u32]) {
     let entries = instructions(words, crate::spv::Op::EntryPoint);
     assert_eq!(entries.len(), 1);
     assert_eq!(
