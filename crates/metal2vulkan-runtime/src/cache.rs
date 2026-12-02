@@ -48,7 +48,9 @@
 //! holds it (counted in `Metrics::pipeline_caches_replaced`); the next write replaces the blob with
 //! the fresh cache's data, so the blob holds at most the bound too, with no second file. A write
 //! of data past the bound, the teardown's of a cache that grew past it after the last look, is
-//! skipped (`Metrics::pipeline_cache_writes_skipped`). [`Gauges::pipeline_cache_bytes`] is the
+//! skipped (`Metrics::pipeline_cache_writes_skipped`), and its size kept as the last written, so
+//! the drop after the reaper's last write skipped neither reads the same data again nor counts
+//! another skip. [`Gauges::pipeline_cache_bytes`] is the
 //! cache's size at the reaper's last look. Without a directory the cache is the same, and nothing is on disk.
 //!
 //! **The lowerings.** The store keeps one file per lowered function (a kernel, or a render
@@ -1099,8 +1101,8 @@ struct Pipelines {
     current: Option<Arc<PipelineCache>>,
     /// The caches a fresh one or the blob's replaced, each destroyed once no creation holds it.
     retired: Vec<Arc<PipelineCache>>,
-    /// The size of the current cache's data when the blob was last written from it, or when it
-    /// was made: what the next write must grow past.
+    /// The size of the current cache's data when the blob was last written from it, or its write
+    /// skipped past the bound, or when it was made: what the next write must grow past.
     written: u64,
 }
 
@@ -1789,11 +1791,14 @@ impl Caches {
     }
 
     /// Writes `data`, the cache's data the driver gave at size `size`, over the device's blob at
-    /// `path`, where it is within the bound; past it, the write is skipped and counted.
+    /// `path`, where it is within the bound; past it, the write is skipped and counted, and `size`
+    /// kept as the last written, so a later write of the same data (the drop's after the reaper's
+    /// last write) is neither read nor counted again.
     fn write(&self, path: &Path, data: &[u8], size: u64, counters: &Counters) {
         let len = data.len() as u64;
         if len > self.bound.load(Relaxed) {
             counters.count(Metric::PipelineCacheWritesSkipped);
+            lock(&self.pipelines).written = size;
             return;
         }
         if write_whole(path, &[&frame(data), data]).is_ok() {

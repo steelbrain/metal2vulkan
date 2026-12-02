@@ -3656,7 +3656,9 @@ the fresh cache's data, so the blob holds at most 128 MiB too, with no second fi
 generations; a directory keeps at most four blobs, one per kind of device or driver version, so
 the blobs take at most 512 MiB of disk. A write of data past 128 MiB, the teardown's of a cache
 that grew past it after the reaper's last look, is skipped and counted in
-`Metrics::pipeline_cache_writes_skipped`; the blob keeps what it held. Each write is the whole
+`Metrics::pipeline_cache_writes_skipped`; the blob keeps what it held. A skip counts that data
+once: the device's drop after the reaper's last write skipped it neither reads it again nor counts
+another skip. Each write is the whole
 blob. A full cache costs host memory from device start: on KosmicKrisp,
 seeding from a 59.6 MiB blob raised the process's footprint by 119.3 MiB before any make, about
 twice the blob (m3-max-67977), so a cache at the bound is expected to hold about 256 MiB there.
