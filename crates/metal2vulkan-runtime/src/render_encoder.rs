@@ -91,8 +91,8 @@ use crate::counters::Metric;
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
-    check_alignment, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS,
-    TEXTURE_SLOTS,
+    check_alignment, check_usage, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS,
+    SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind};
 use crate::fence::Fence;
@@ -122,7 +122,7 @@ use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
 use metal2vulkan::metal::{
     CullMode, DepthClipMode, IndexType, PrimitiveType, TriangleFillMode, Winding,
 };
-use metal2vulkan::pipeline::PrecisionNote;
+use metal2vulkan::pipeline::{PrecisionNote, Stage};
 use std::sync::Arc;
 
 /// `MTLViewport`: an origin and size in pixels, and a depth range.
@@ -294,6 +294,7 @@ impl Facts {
     ///
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
     /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
+    /// [`Refusal::TextureUsageAtSlot`];
     /// [`Gap::BicubicTexels`]; [`Gap::StorageElement`]; [`Limit::LevelElements`].
     fn find(
         &mut self,
@@ -316,6 +317,16 @@ impl Facts {
         for &(table, slot) in &draws.storage_reads {
             if tables[table].texture(slot).is_some_and(|t| t.swizzled()) {
                 return Err(Error::Unsupported(Gap::SwizzledReadWrite { slot }));
+            }
+        }
+        // Each texture the functions' slots reach, of the usage their access there asks.
+        for &(table, slot, asked) in &draws.usages {
+            if let Some(texture) = tables[table].texture(slot) {
+                let stage = match table {
+                    VERTEX => Stage::Vertex,
+                    _ => Stage::Fragment,
+                };
+                check_usage(stage, slot, asked, texture.metal_usage())?;
             }
         }
         // A bicubic sample's texture, of a format the filter's treatment is known for; a content
@@ -1339,7 +1350,9 @@ impl RenderCommandEncoder {
     ///
     /// Err, binding nothing: [`Refusal::TextureArgumentIndex`] for an index of 128 or more;
     /// [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureWithoutIndex`]
-    /// for a texture shaders reach through its views alone.
+    /// for a texture shaders reach through its views alone. A texture whose usage lacks what the
+    /// function's access at the slot asks binds, as Metal's does, and the draw is
+    /// [`Refusal::TextureUsageAtSlot`].
     pub fn set_vertex_texture(
         &mut self,
         texture: Option<&Texture>,
@@ -2394,8 +2407,9 @@ impl RenderCommandEncoder {
     /// [`Refusal::BufferOffsetAlignment`] for a buffer a function reaches bound off its argument's
     /// alignment, checked before anything is recorded; [`Refusal::StencilAttachment`];
     /// [`Gap::Draw`] for what the runtime does not build, naming
-    /// it; [`Gap::SwizzledReadWrite`]; [`Error::Vulkan`] where a pipeline cannot be made or the
-    /// command buffer cannot record.
+    /// it; [`Gap::SwizzledReadWrite`]; [`Refusal::TextureUsageAtSlot`] for a texture a
+    /// function's slot reaches whose usage lacks what the function's access there asks;
+    /// [`Error::Vulkan`] where a pipeline cannot be made or the command buffer cannot record.
     pub fn draw_primitives(
         &mut self,
         primitive_type: PrimitiveType,

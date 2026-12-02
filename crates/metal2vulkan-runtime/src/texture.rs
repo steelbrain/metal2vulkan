@@ -4592,9 +4592,13 @@ impl Texture {
     /// Apple defines the swizzle for sampling and reading. The view's sampled element (`sample`,
     /// and `read` of an `access::read` texture) takes the combined swizzle. Its storage element
     /// and its attachment views map each channel to itself, as Vulkan requires of a storage image
-    /// and of an attachment: a render pass and a shader's write store the texels unswizzled. A
-    /// slot that reads through the storage element, `access::read_write`, would read them
-    /// unswizzled: a draw or dispatch that binds the view there is [`Gap::SwizzledReadWrite`].
+    /// and of an attachment: a render pass stores the texels unswizzled. A slot that reads
+    /// through the storage element, `access::read_write`, would read them unswizzled: a draw or
+    /// dispatch that binds the view there is [`Gap::SwizzledReadWrite`]. Metal answers the view's
+    /// usage as `ShaderRead` and `PixelFormatView` alone, and its validation stops a function's
+    /// write of it, where plain Metal writes the texels through the swizzle (measured on an Apple
+    /// M3 Max, macOS 27.0.1, job m3-max-78422): a draw or dispatch whose function writes the view
+    /// at a slot is [`Refusal::TextureUsageAtSlot`].
     ///
     /// Err: as [`Texture::new_texture_view`]; [`Gap::TextureFormat`] for a swizzle source this
     /// crate does not know.
@@ -4941,7 +4945,9 @@ impl Texture {
     /// argument buffer or any bytes it reads as an ID, reads element 0 of set 1's texture arrays,
     /// the null descriptor, as Metal's nil texture: zeros, sizes of 0, and writes dropped. A bind
     /// of a texture reached through its views alone to a function's texture slot is refused
-    /// ([`Refusal::TextureWithoutIndex`]); nothing refuses its ID written into bytes.
+    /// ([`Refusal::TextureWithoutIndex`]); a texture no shader reaches binds, and a dispatch or
+    /// draw whose function uses its slot is [`Refusal::TextureUsageAtSlot`]; nothing refuses its
+    /// ID written into bytes.
     pub fn gpu_resource_id(&self) -> ResourceId {
         TextureObject::gpu_resource_id(self)
     }
@@ -6084,6 +6090,21 @@ pub(crate) trait TextureObject {
     /// Whether it reads through a swizzle other than each channel's own.
     fn swizzled(&self) -> bool {
         TextureInner::reads(self.object()) != TextureSwizzleChannels::DEFAULT
+    }
+
+    /// The usage Metal answers of it, which a function's use of it at a texture slot asks
+    /// (`crate::pipeline::slot_usage`, [`Refusal::TextureUsageAtSlot`]): its descriptor's, Metal's
+    /// unknown usage as the four uses Metal answers for it, and of one that reads through a
+    /// swizzle other than each channel's own, its `ShaderRead` and `PixelFormatView` alone, as
+    /// Metal answers a view made with a swizzle (measured on an Apple M3 Max, macOS 27.0.1, job
+    /// m3-max-78422: `0x11` of such a view of a texture of `0x13` and of one of unknown usage;
+    /// a texture's own swizzle is made only without shader-write and render-target usage).
+    fn metal_usage(&self) -> TextureUsage {
+        let usage = usage_taken(&self.object().descriptor);
+        match self.swizzled() {
+            true => usage & (TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW),
+            false => usage,
+        }
     }
 
     /// Its level count as a function's `get_num_mip_levels` of a storage texture and the bounds of

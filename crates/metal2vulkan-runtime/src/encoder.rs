@@ -27,8 +27,9 @@ use crate::sampler::SamplerState;
 use crate::texture::{Region, StorageGap, Texture, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
+use metal2vulkan::metal::TextureUsage;
 use metal2vulkan::pipeline::{
-    grid_tile, nonuniform_region_bytes, region_bytes, DEEP_THREADGROUP, GRID_TILE_THREADS,
+    grid_tile, nonuniform_region_bytes, region_bytes, Stage, DEEP_THREADGROUP, GRID_TILE_THREADS,
 };
 use std::ops::BitOr;
 use std::sync::Arc;
@@ -109,6 +110,26 @@ enum Slot {
     },
     /// Where a `set_bytes` copy lies in the parameter ring, and its length.
     Bytes(Placed, u32),
+}
+
+/// [`Refusal::TextureUsageAtSlot`] where a texture of `usage` (its usage as Metal answers it) is
+/// bound at texture slot `index`, which a function of `stage` uses, and lacks the usage `asked`
+/// that the function's access there asks (`crate::pipeline::slot_usage`). A dispatch and a draw
+/// check each texture their functions' slots reach before they record anything.
+pub(crate) fn check_usage(
+    stage: Stage,
+    index: u32,
+    asked: TextureUsage,
+    usage: TextureUsage,
+) -> Result<(), Error> {
+    match usage.contains(asked) {
+        true => Ok(()),
+        false => Err(Error::Refused(Refusal::TextureUsageAtSlot {
+            stage,
+            index,
+            usage,
+        })),
+    }
 }
 
 /// [`Refusal::BufferOffsetAlignment`] where `buffer`, bound at `offset` to buffer argument
@@ -598,7 +619,9 @@ impl ComputeCommandEncoder {
     ///
     /// Err, binding nothing: [`Refusal::TextureArgumentIndex`] for an index of 128 or more;
     /// [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureWithoutIndex`]
-    /// for a texture shaders reach through its views alone.
+    /// for a texture shaders reach through its views alone. A texture whose usage lacks what the
+    /// kernel's access at the slot asks binds, as Metal's does, and the dispatch is
+    /// [`Refusal::TextureUsageAtSlot`].
     pub fn set_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error> {
         if index >= TEXTURE_SLOTS {
             return Err(Error::Refused(Refusal::TextureArgumentIndex { index }));
@@ -980,7 +1003,9 @@ impl ComputeCommandEncoder {
     /// [`Refusal::BufferOffsetAlignment`] for a buffer the kernel reaches bound off the alignment
     /// its function holds it to, which nothing records (a function kernel's argument of 8 or 16
     /// bound at a multiple of 4 runs on its kernel's variant that holds it to 4);
-    /// [`Gap::SwizzledReadWrite`]; [`Gap::OpenClLineTexture`]; [`Gap::BicubicTexels`];
+    /// [`Gap::SwizzledReadWrite`]; [`Gap::OpenClLineTexture`]; [`Refusal::TextureUsageAtSlot`]
+    /// for a texture the kernel's slot reaches whose usage lacks what the kernel's access there
+    /// asks; [`Gap::BicubicTexels`];
     /// [`Limit::LevelElements`] where no run of level elements holds a texture of several levels
     /// the kernel writes or reads at a level other than the constant 0;
     /// [`Limit::ThreadgroupMemory`], the imageblock's cells at the size
@@ -1098,6 +1123,12 @@ impl ComputeCommandEncoder {
             for &slot in &inner.whole.interface.storage_reads {
                 if matches!(self.textures.get(slot as usize), Some(Some(t)) if t.swizzled()) {
                     return Err(Error::Unsupported(Gap::SwizzledReadWrite { slot }));
+                }
+            }
+            // Each texture the kernel's slots reach, of the usage its access there asks.
+            for &(slot, asked) in &inner.whole.interface.usages {
+                if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                    check_usage(Stage::Kernel, slot, asked, texture.metal_usage())?;
                 }
             }
             let interface = &inner.whole.interface;

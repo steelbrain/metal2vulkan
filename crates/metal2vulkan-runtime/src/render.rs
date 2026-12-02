@@ -82,8 +82,8 @@ use crate::hazard::Access;
 use crate::kernel_map::KernelKey;
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, loaded, lower, made_through_cache, number_samplers, of_the_device, texture_access,
-    translating, FieldValue, Numbered,
+    access, loaded, lower, made_through_cache, number_samplers, of_the_device, slot_usage,
+    texture_access, translating, FieldValue, Numbered,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -92,7 +92,7 @@ use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
-use metal2vulkan::metal::{BindingAccess, PrimitiveTopologyClass};
+use metal2vulkan::metal::{BindingAccess, PrimitiveTopologyClass, TextureUsage};
 use metal2vulkan::pipeline::{
     specialize, BufferKind, CombinedSampler, NumberedSampler, PrecisionNote, PushField, PushLoc,
     RenderPipeline, RenderPipelineDescriptor, RenderPipelineKeys, RuntimeFact, SamplerRef,
@@ -231,6 +231,9 @@ pub(crate) struct Draws {
     pub(crate) buffers: Vec<(usize, u32, Access)>,
     /// Each texture slot a function uses, likewise.
     pub(crate) textures: Vec<(usize, u32, Access)>,
+    /// Each texture slot a function uses, with its function and the usage Metal asks of the
+    /// texture bound there (`crate::pipeline::slot_usage`).
+    pub(crate) usages: Vec<(usize, u32, TextureUsage)>,
     /// Each texture slot a function reads through its storage image (`TextureSlot::storage`, a
     /// `read_write` slot it reads), with its function, which takes no swizzle: a swizzled texture
     /// bound there is `Gap::SwizzledReadWrite`.
@@ -838,6 +841,7 @@ fn draws(
     }
     let mut buffers = Vec::new();
     let mut textures = Vec::new();
+    let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
     for (slot, used) in &translated.slots {
@@ -850,6 +854,7 @@ fn draws(
             }
             (SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((at, slot.index, texture_access(texture.access)));
+                usages.push((at, slot.index, slot_usage(texture)));
                 if texture.storage && texture.access.read {
                     storage_reads.push((at, slot.index));
                 }
@@ -1060,6 +1065,7 @@ fn draws(
     let draws = Draws {
         buffers,
         textures,
+        usages,
         storage_reads,
         formatless,
         own_pixel,

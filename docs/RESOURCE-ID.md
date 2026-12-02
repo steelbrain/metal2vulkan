@@ -26,11 +26,20 @@ A texture of any usage may be placed at any index of the texture class. A textur
 element (shader-write or unknown usage, of a format the device stores through a storage image
 declared without a format) writes the element of both image arrays at its index; any other
 texture writes its sampled-image element and leaves its storage-image element null. A colour
-render target made for neither shader reads nor writes leaves both null, so a slot that binds it
-reads nil; a draw that reads it as an attachment of its own pass reads the runtime's second element
-at its index plus 65,536, which no resource ID reaches. A texture no shader reaches, a depth or
-stencil target made for neither, has no index. A texture view takes its own index of the texture class. A texture
+render target made for neither shader reads nor writes leaves both null; a draw that reads it as an
+attachment of its own pass (`[[color(n)]]`) reads the runtime's second element at its index plus
+65,536, which no resource ID reaches. A texture no shader reaches, a depth or stencil target made
+for neither, has no index. A texture view takes its own index of the texture class. A texture
 buffer has no index: it is a typed refusal under these domains.
+
+A slot reaches its texture's elements only where the texture's usage holds what the function's
+access there asks, as Metal's validation asks it: `ShaderRead` for a `sample` or `read` slot, a
+size query alone included, `ShaderWrite` for a `write` or `read_write` slot, and both for a
+`read_write` slot the function reads (Metal's unknown usage takes every access; a view made with
+a swizzle answers `ShaderRead` and `PixelFormatView` alone). A runtime refuses a dispatch or draw
+whose function uses a slot whose texture lacks it (the runtime's
+`Refusal::TextureUsageAtSlot`): such a slot would read element 0's or a null element's zeros and
+drop its writes, where plain Metal reads and writes the texture.
 
 An index has one owner, the object placed there last, as Metal's later texture at a resource ID
 takes the ID. A texture or a sampler placed at an index another object holds, a live one or one

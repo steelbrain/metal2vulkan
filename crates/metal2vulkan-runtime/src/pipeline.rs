@@ -78,13 +78,13 @@ use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::{VkLimit, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::error::{Capability, Error as TranslationError, Feature, Needs, Unsupported};
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
-use metal2vulkan::metal::{BindingAccess, BindingType};
+use metal2vulkan::metal::{BindingAccess, BindingType, TextureUsage};
 use metal2vulkan::pipeline::{
     arena_bytes, threadgroup_constants, AccessSet, BindingSource, BufferKind, CombinedSampler,
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
     KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler, PrecisionNote, PushField,
     PushLoc, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
-    StageEntries, StageSource, TextureAccess, GRID_TILE_THREADS,
+    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS,
 };
 use metal2vulkan::Budget;
 use std::ffi::CString;
@@ -713,6 +713,9 @@ pub(crate) struct Interface {
     pub(crate) views: Vec<u32>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
+    /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
+    /// ([`slot_usage`]).
+    pub(crate) usages: Vec<(u32, TextureUsage)>,
     /// Each texture slot the kernel reads through its storage image (`TextureSlot::storage`, a
     /// `read_write` slot it reads), which takes no swizzle: a swizzled texture bound there is
     /// `Gap::SwizzledReadWrite`.
@@ -1763,6 +1766,7 @@ pub(crate) fn interface(
     }
     let mut buffers = Vec::new();
     let mut textures = Vec::new();
+    let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
     for (slot, used) in &translated.slots {
@@ -1778,6 +1782,7 @@ pub(crate) fn interface(
                 if buffer.kind == BufferKind::VisibleFunctionTable => {}
             (Stage::Kernel, SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((slot.index, texture_access(texture.access)));
+                usages.push((slot.index, slot_usage(texture)));
                 if texture.storage && texture.access.read {
                     storage_reads.push(slot.index);
                 }
@@ -1996,6 +2001,7 @@ pub(crate) fn interface(
         buffers,
         views,
         textures,
+        usages,
         storage_reads,
         open_cl_mode,
         formatless,
@@ -2092,6 +2098,22 @@ pub(crate) fn texture_access(used: TextureAccess) -> Access {
         (_, false) => Access::Read,
         (false, true) => Access::Write,
         (true, true) => Access::ReadWrite,
+    }
+}
+
+/// The usage Metal asks of the texture bound at a texture slot a function uses, by the access the
+/// function declares there, whatever it does there (a size query alone included): `ShaderRead`
+/// for a `sample` or `read` slot, `ShaderWrite` for a `write` or `read_write` slot
+/// (`TextureSlot::storage`), and both for one it reads. Metal's validation stops a dispatch or a
+/// draw whose texture lacks it (measured on an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and
+/// m3-max-78422), as [`Refusal::TextureUsageAtSlot`] does. A `read_write` slot the function only
+/// writes asks `ShaderWrite` alone: the write reaches the texture through its storage element
+/// alone.
+pub(crate) fn slot_usage(slot: &TextureSlot) -> TextureUsage {
+    match (slot.storage, slot.access.read) {
+        (false, _) => TextureUsage::SHADER_READ,
+        (true, false) => TextureUsage::SHADER_WRITE,
+        (true, true) => TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
     }
 }
 
