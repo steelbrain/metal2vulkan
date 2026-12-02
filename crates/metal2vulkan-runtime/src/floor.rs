@@ -45,7 +45,7 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// reports them, the shader stencil export, through which a fragment function's `[[stencil]]`
 /// output is the fragment's stencil reference (`FragStencilRefEXT`), the portability subset, which
 /// Vulkan requires enabled where a device lists it, with the portability features the floor asks
-/// of such a device, the vertex attribute divisor's two extensions, for the step-rate feature
+/// of such a device and those of the others the translator names that it states, the vertex attribute divisor's two extensions, for the step-rate feature
 /// of their own: the KHR, and the EXT it was promoted from, whose feature and pipeline structures
 /// are the same and which a device may list alone, the imports' three: host memory by its
 /// address ([`Device::import_host_memory`](crate::Device::import_host_memory)), and a dma-buf
@@ -702,6 +702,24 @@ pub(crate) const PORTABILITY: &[Feature] = &[
     feature!(portability.image_view2_d_on3_d_image => ImageView2DOn3DImage),
 ];
 
+/// The other portability features the translator names, enabled where a device that lists
+/// `VK_KHR_portability_subset` states them. The floor asks for none of them: on a device that
+/// lists the extension and does not state one, the translator takes its form without it. A device
+/// that does not list the extension offers each by Vulkan's definition.
+pub(crate) const PORTABILITY_STATED: &[Feature] = &[
+    feature!(portability.constant_alpha_color_blend_factors => ConstantAlphaColorBlendFactors),
+    feature!(
+        portability.vertex_attribute_access_beyond_stride => VertexAttributeAccessBeyondStride
+    ),
+    feature!(portability.sampler_mip_lod_bias => SamplerMipLodBias),
+    feature!(
+        portability.shader_sample_rate_interpolation_functions
+            => ShaderSampleRateInterpolationFunctions
+    ),
+    feature!(portability.separate_stencil_mask_ref => SeparateStencilMaskRef),
+    feature!(portability.point_polygons => PointPolygons),
+];
+
 /// The features the runtime uses only where the device reports them. Each answer chooses one of
 /// two forms; no other feature does.
 pub(crate) const OPTIONAL: &[Feature] = &[
@@ -837,6 +855,7 @@ pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] = &[
 pub(crate) const ENABLED: &[&[Feature]] = &[
     REQUIRED,
     PORTABILITY,
+    PORTABILITY_STATED,
     OPTIONAL,
     ATTACHMENT_READS,
     STEP_RATES,
@@ -1433,7 +1452,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
         return Err(BelowFloor { missing });
     };
-    for feature in (OPTIONAL.iter().chain(STEP_RATES))
+    for feature in (OPTIONAL.iter().chain(PORTABILITY_STATED))
+        .chain(STEP_RATES)
         .chain(MIN_LOD_CLAMPS)
         .chain(FILL_MODES)
         .chain(ALPHA_TO_ONE)

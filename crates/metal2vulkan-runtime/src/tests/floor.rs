@@ -11,8 +11,8 @@ use crate::floor::{
     DEVICE_EXTENSIONS, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS,
     LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS,
     OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY,
-    PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS,
-    TIME_DOMAINS, VERSION,
+    PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY,
+    STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -1354,8 +1354,9 @@ fn an_optional_extension_is_enabled_where_listed() {
     }
 }
 
-/// A device that lists the portability subset is asked for the portability features, each missing
-/// one named, and is given exactly those; a device that does not list it is not asked.
+/// A device that lists the portability subset is asked for the floor's portability features, each
+/// missing one named, and is given those and the others of [`PORTABILITY_STATED`] it states, but no
+/// other portability feature it reports; a device that does not list it is not asked.
 #[test]
 fn a_device_that_lists_the_portability_subset_is_asked_for_its_features() {
     const PORTABILITY_FEATURES: &str = "VkPhysicalDevicePortabilitySubsetFeaturesKHR";
@@ -1381,7 +1382,8 @@ fn a_device_that_lists_the_portability_subset_is_asked_for_its_features() {
 
     let mut device = at_the_floor();
     device.extensions.push(subset.to_owned());
-    // Every member the device reports: only the floor's are enabled.
+    // Every member the device reports: the floor's and the stated ones are enabled, `events`
+    // (no table's) is not.
     let reported = &mut device.features.portability;
     reported.constant_alpha_color_blend_factors = vk::TRUE;
     reported.events = vk::TRUE;
@@ -1401,13 +1403,14 @@ fn a_device_that_lists_the_portability_subset_is_asked_for_its_features() {
             enabled.constant_alpha_color_blend_factors,
             enabled.events,
         ),
-        (vk::TRUE, vk::TRUE, vk::TRUE, vk::TRUE, vk::FALSE, vk::FALSE)
+        (vk::TRUE, vk::TRUE, vk::TRUE, vk::TRUE, vk::TRUE, vk::FALSE)
     );
 }
 
 /// The translator is told what device creation enables of the portability subset: the extension,
-/// which its description of a device that lists it must enable, and the portability features the
-/// floor asks for, but no other the device reports. A device that does not list it gives neither.
+/// which its description of a device that lists it must enable, the portability features the floor
+/// asks for, and the others the translator names that the device states, but none it does not
+/// state. A device that does not list it gives neither.
 #[test]
 fn the_translator_sees_the_portability_subset_device_creation_enables() {
     use crate::floor::shader_enables;
@@ -1435,9 +1438,10 @@ fn the_translator_sees_the_portability_subset_device_creation_enables() {
     ] {
         assert!(enables.features.contains(&feature), "{feature:?}");
     }
-    assert!(!enables
+    assert!(enables
         .features
         .contains(&VkFeature::ConstantAlphaColorBlendFactors));
+    assert!(!enables.features.contains(&VkFeature::PointPolygons));
 
     let unlisted =
         shader_enables(&decide(&at_the_floor()).unwrap_or_else(|below| panic!("{below}")));
@@ -2090,6 +2094,10 @@ fn the_readme_states_the_floor() {
         (
             ["Portability feature", "Structure", "Used for"],
             PORTABILITY,
+        ),
+        (
+            ["Stated portability feature", "Structure", "Used for"],
+            PORTABILITY_STATED,
         ),
         (
             ["Attachment-read feature", "Structure", "Used for"],

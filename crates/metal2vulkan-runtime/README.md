@@ -5864,6 +5864,20 @@ extension offers each of them by Vulkan's definition and is not asked.
 | `multisampleArrayImage` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | `MTLTextureType2DMultisampleArray` |
 | `imageView2DOn3DImage` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a 3D texture's depth plane as a colour attachment: a 2D view of a 2D-array-compatible 3D image |
 
+The floor asks for none of the portability features below. Device creation enables each where a
+device that lists the extension states it, and the translator's description states it enabled. A
+device that lists the extension and does not state one has it withheld, and the translator takes
+its form without it.
+
+| Stated portability feature | Structure | Used for |
+|---|---|---|
+| `constantAlphaColorBlendFactors` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a colour channel's `BlendAlpha` or `OneMinusBlendAlpha` blend factor |
+| `vertexAttributeAccessBeyondStride` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a vertex attribute whose offset and size pass its layout's stride, fetched by the device's vertex input |
+| `samplerMipLodBias` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a sampler state's nonzero level-of-detail bias, added by the device's sampler |
+| `shaderSampleRateInterpolationFunctions` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | a fragment input interpolated by Metal's interpolant functions (`InterpolationFunction`) |
+| `separateStencilMaskRef` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | unequal front and back stencil reference values with culling off (`setStencilFrontReferenceValue:backReferenceValue:`) |
+| `pointPolygons` | `VkPhysicalDevicePortabilitySubsetFeaturesKHR` | triangles filled as points |
+
 ### Step rates
 
 Metal's per-instance step at a rate above 1 has one form, a vertex binding's divisor. Where the
