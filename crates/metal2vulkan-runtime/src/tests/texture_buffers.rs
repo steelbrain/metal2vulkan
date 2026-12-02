@@ -448,10 +448,10 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             let out_bytes = place((8192, LEN));
             let out_kernel = place((12288, 64 * 16));
             let bytes: Vec<u8> = (0..128u32).map(|k| (k * 7 + 3) as u8).collect();
-            let words: Vec<u32> = (bytes.chunks(4))
+            let source_words: Vec<u32> = (bytes.chunks(4))
                 .map(|word| u32::from_ne_bytes(word.try_into().expect("a word")))
                 .collect();
-            set_words(&source, 0, &words);
+            set_words(&source, 0, &source_words);
             let mut d = descriptor(PixelFormat::RGBA8Unorm, 64, TextureUsage::SHADER_READ);
             d.storage_mode = StorageMode::Private;
             let texels = (held.new_texture(&d, Some(1), AT, 256))
