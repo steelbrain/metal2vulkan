@@ -1978,6 +1978,103 @@ attributes #1 = { convergent nounwind willreturn }
 !5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
+    /// What `wps_uint_k{k}_s{s}` of `engine/wps_shuffles` writes for `input`, as its MSL states
+    /// it, every simdgroup whole: each step adds lane `lane ^ (1 << (step % 5))`'s accumulator
+    /// `step % k` to accumulator `(step + 1) % k`, then sets each accumulator `i` in turn to
+    /// `a[i] * 2654435761 + (a[(i + 1) % k] >> 3)`.
+    fn wps_uint(k: usize, s: usize, input: &[u32]) -> Vec<u32> {
+        let mut a: Vec<Vec<u32>> = input.chunks(k).map(<[u32]>::to_vec).collect();
+        for step in 0..s {
+            let (p, q, mask) = (step % k, (step + 1) % k, 1usize << (step % 5));
+            let shuffled: Vec<u32> = (0..a.len())
+                .map(|t| a[(t & !31) | ((t & 31) ^ mask)][p])
+                .collect();
+            for (t, value) in shuffled.into_iter().enumerate() {
+                a[t][q] = a[t][q].wrapping_add(value);
+            }
+            for thread in &mut a {
+                for i in 0..k {
+                    thread[i] = thread[i]
+                        .wrapping_mul(2_654_435_761)
+                        .wrapping_add(thread[(i + 1) % k] >> 3);
+                }
+            }
+        }
+        a.concat()
+    }
+
+    /// `wps_uint_k24_s32` of `engine/wps_shuffles` over a `dispatchThreads` grid of 160 threads in
+    /// threadgroups of 64: two whole threadgroups and one of 32, one whole simdgroup, so every
+    /// shuffle reads a thread in the grid. The ragged grid runs the kernel's partial-threadgroups
+    /// variant (`Metrics::partial_variant_ragged_grids`), whose tier is the plain module's: the
+    /// `Emulated` tier where the device's compute subgroups are below 32 lanes (lavapipe) or the
+    /// widest-pin rule sends the kernel there (the Intel GPUs), whose invocations past the grid
+    /// walk to each exchange, and a subgroup tier elsewhere. Every thread's 24 words are the CPU's,
+    /// and every word past the grid keeps its fill. Prints the variant's tier.
+    #[test]
+    fn every_device_runs_a_shuffle_kernels_ragged_grid_on_its_partial_variant() {
+        use crate::pipeline::Which;
+
+        const K: usize = 24;
+        const SIZE: u32 = 64;
+        const THREADS: u32 = 2 * SIZE + 32;
+        const PAST: u32 = SIZE - 32;
+        const FILL: u32 = 0xEEEE_EEEE;
+        let Some(descriptor) = descriptor_of("wps_shuffles", "wps_uint_k24_s32") else {
+            return;
+        };
+        let input: Vec<u32> = (0..THREADS * K as u32)
+            .map(|i| (i ^ 0x5bd1_e995).wrapping_mul(0x9e37_79b9).rotate_left(13))
+            .collect();
+        let want = wps_uint(K, 32, &input);
+        each_device("compute_wps_ragged", |name, _, device| {
+            let state = state(name, &device, &descriptor);
+            let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
+                panic!("{name}: the partial-threadgroups variant is refused")
+            }))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let emulated = partial.interface.multiples.is_empty();
+            println!(
+                "{name}: the partial-threadgroups variant emulates its simdgroups: {emulated}"
+            );
+            let count = ((THREADS + PAST) as usize) * K;
+            let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
+            let source = buffers.buffer(4 * count as u64);
+            let out = buffers.buffer(4 * count as u64);
+            write(&source, 0, &le_bytes(&input));
+            write(&out, 0, &le_bytes(&vec![FILL; count]));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            encoder.set_buffer(Some(&source), 0, 0).expect("a buffer");
+            encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
+            let before = device.counters().metrics();
+            encoder
+                .dispatch_threads([THREADS, 1, 1], [SIZE, 1, 1])
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let after = device.counters().metrics();
+            assert_eq!(
+                after.partial_variant_ragged_grids - before.partial_variant_ragged_grids,
+                1,
+                "{name}: on the partial-threadgroups variant"
+            );
+            let got = words(&out, 0, count);
+            let threads = THREADS as usize * K;
+            assert_eq!(got[..threads], want[..], "{name}: the grid's words");
+            assert!(
+                got[threads..].iter().all(|&word| word == FILL),
+                "{name}: a word past the grid was written"
+            );
+        });
+    }
+
     /// [`QUAD_EDGE`] over `dispatchThreads` grids that are not whole threadgroups: in threadgroups
     /// of 64 threads (or of the variant's largest SIMD-group multiple, where that is larger), two
     /// whole threadgroups and one of 22, whose last quad has two threads, and one threadgroup of
