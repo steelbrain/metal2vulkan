@@ -77,7 +77,18 @@ impl VideoHandle {
         }
     }
 
-    pub(super) fn name(self) -> &'static str {
+    /// The handle's name as an exported surface's record states it (`m2v.newExportedSurface`):
+    /// `DmaBuf`, `OpaqueFd` or `OpaqueWin32`.
+    pub fn record_name(self) -> &'static str {
+        match self {
+            VideoHandle::DmaBuf => "DmaBuf",
+            VideoHandle::OpaqueFd => "OpaqueFd",
+            VideoHandle::OpaqueWin32 => "OpaqueWin32",
+        }
+    }
+
+    /// `dma-buf`, `opaque-fd` or `opaque-win32`.
+    pub fn name(self) -> &'static str {
         match self {
             VideoHandle::DmaBuf => "dma-buf",
             VideoHandle::OpaqueFd => "opaque-fd",

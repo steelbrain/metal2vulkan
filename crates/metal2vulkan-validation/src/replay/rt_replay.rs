@@ -124,14 +124,19 @@
 //!   Private target, read back through a blit, green at every texel, and covering nothing.
 //! - A layered pass plays as the runtime builds it, not skipped: a draw renders the layer its
 //!   vertex function selects, the clear covers the other, and a blit and a dump read both slices.
+//! - The exported-surface snippet (`snippets::video_surfaces`) plays for each handle the host
+//!   has: where the runtime makes the surface, each of its three frames reads back the picture the
+//!   stand-in for the other API wrote (its checks match our bytes), and each frame's hand-overs
+//!   (`external_acquires`, `external_releases`) are what the runtime's documented contract gives
+//!   for the frame's records; where the device exports no such handle, the refusal is counted.
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]).
 
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
-    Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader,
-    StreamWriter, Value, WAIT_COMPLETED,
+    video_surfaces, Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report,
+    StreamReader, StreamWriter, Value, VideoHandle, VIDEO_PICTURES, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
@@ -4073,6 +4078,70 @@ fn a_video_surface_is_waited_for_at_its_ready_point_once() {
     // A wait counts only in place; the copy form's returns at once.
     assert_eq!(executed["surface_waits"], in_place, "{executed:?}");
     eprintln!("REPLAY video-ready in place {in_place}");
+}
+
+/// The exported-surface snippet (`snippets::video_surfaces`), for each handle the host has: where
+/// the runtime makes the surface, every frame reads back our picture (the stand-in for the other
+/// API wrote it, and the runtime's reads see it through the hand-over), and every frame's
+/// acquires and releases are what the runtime's documented contract gives for the frame's
+/// records (the report's `hand-over` line); where the device exports no such handle, the
+/// refusal is counted and the handle passed over. Each frame's numbers are printed.
+#[test]
+fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() {
+    #[cfg(unix)]
+    let handles = [VideoHandle::DmaBuf, VideoHandle::OpaqueFd];
+    #[cfg(windows)]
+    let handles = [VideoHandle::OpaqueWin32];
+    let mut made = 0;
+    for handle in handles {
+        let name = format!("video-handover-{}", handle.name());
+        let dir = ScratchDir::new(&name).unwrap();
+        let path = written(&dir, |w| video_surfaces(w, handle));
+        let (report, lines) = play(&name, &path);
+        let total = &report.total.executed;
+        if total["exported_surfaces_refused"] > 0 {
+            assert_eq!(total["exported_surfaces_refused"], 1, "{lines:?}");
+            eprintln!("REPLAY {name} refused by the device: {lines:?}");
+            continue;
+        }
+        made += 1;
+        let forms = [
+            total["exported_surfaces_in_place"],
+            total["exported_surfaces_copied"],
+        ];
+        assert_eq!(forms[0] + forms[1], 1, "{lines:?}");
+        assert_eq!(report.frames.len() as u64, VIDEO_PICTURES, "{lines:?}");
+        assert_eq!(total["exported_landings"], VIDEO_PICTURES, "{total:?}");
+        assert_eq!(total["exported_landings_unwritten"], 0, "{lines:?}");
+        assert_eq!(report.checks.len() as u64, 2 * VIDEO_PICTURES, "{lines:?}");
+        for check in &report.checks {
+            let object = check.object;
+            assert_eq!(Some(check.sha256), check.recorded, "#{object}: {lines:?}");
+        }
+        let everything = report.lines();
+        let skipped = everything.iter().any(|line| line.starts_with("skipped "));
+        assert!(!skipped, "{everything:?}");
+        let agree = format!(": {VIDEO_PICTURES} frames agree, 0 differ, 0 not judged");
+        let handover = everything
+            .iter()
+            .find(|line| line.starts_with("hand-over against the runtime's contract"));
+        let handover = handover.unwrap_or_else(|| panic!("no hand-over line: {everything:?}"));
+        assert!(handover.contains(&agree), "{handover}");
+        for (at, frame) in report.frames.iter().enumerate() {
+            let e = &frame.executed;
+            eprintln!(
+                "REPLAY {name} frame {at} in place {} acquires {} releases {} parts {} makings {} \
+                 landings {}",
+                forms[0],
+                e["external_acquires"],
+                e["external_releases"],
+                e["handover_parts"],
+                e["handover_makings"],
+                e["handover_landings"],
+            );
+        }
+    }
+    assert!(made > 0, "no handle of the host made a surface");
 }
 
 /// A stream of three render states of the render fixture's functions (#6, #7 and #8), colour 0 of

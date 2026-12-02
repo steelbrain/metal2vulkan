@@ -13,6 +13,7 @@ mod pixels;
 mod player;
 mod prepass;
 mod range;
+mod snippets;
 mod stale;
 mod stream;
 mod texwrites;
@@ -34,6 +35,7 @@ pub use range::{
     display_library, recording_range, sidecar, RangeRow, RangeSource, RecordingRange,
     RECORDED_RANGES,
 };
+pub use snippets::{video_picture, video_surfaces, VIDEO_PICTURES};
 pub use stream::{
     segments, Call, StreamError, StreamReader, StreamWriter, FLAG_ANNOUNCED_BYTES_RECORDED,
     FLAG_COMPLETION_BYTES_RECORDED,
