@@ -232,6 +232,8 @@ impl Owed {
 /// What a command buffer records until its commit; an open encoder holds it.
 pub(crate) struct Building {
     pub(crate) device: Device,
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) buffer_lends: usize,
     gpu: Gpu,
     handlers: Handlers,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
@@ -462,6 +464,8 @@ impl CommandBuffer {
                     scheduled_ran: false,
                     building: Some(Building {
                         device,
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        buffer_lends: 0,
                         gpu: Gpu {
                             recorder: None,
                             segments: vec![Segment::default()],
@@ -1557,6 +1561,10 @@ impl Building {
     ///
     /// The borrow is used only until the command buffer commits: in an encoder's tables.
     pub(crate) unsafe fn lend_buffer(&mut self, buffer: &Buffer) -> Lent<Buffer> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            self.buffer_lends += 1;
+        }
         // SAFETY: the caller uses the borrow only before the commit, and the lists are cleared
         // only once the command buffer retired.
         unsafe { self.gpu.kept.buffers.keep(buffer) }

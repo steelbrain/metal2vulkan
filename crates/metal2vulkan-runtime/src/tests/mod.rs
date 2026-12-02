@@ -34,7 +34,7 @@ mod depth_stencil_route;
 mod device;
 mod dispatch_tiles;
 mod dma_bufs;
-mod draw;
+pub(crate) mod draw;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
 mod export;

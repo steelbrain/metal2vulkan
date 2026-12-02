@@ -83,6 +83,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         writes_memory: false,
         push_len: 128,
         fields,
+        offsets: None,
         blocks: [None, None],
         first_instance_zero: false,
         patches: false,

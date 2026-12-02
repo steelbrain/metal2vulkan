@@ -74,6 +74,7 @@ use crate::cache::{self, Lowerings};
 use crate::counters::{Counters, FirstUse, Gauge, Metric};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
+use crate::encoder::BUFFER_SLOTS;
 use crate::error::{Error, Gap, Refusal, RenderPipelineKind, StageGap};
 use crate::hazard::Access;
 use crate::kernel_map::KernelKey;
@@ -134,6 +135,93 @@ pub(crate) enum DrawPlace {
     Block(usize, u32),
 }
 
+/// The push fields and fixed-function bindings that depend on a buffer slot's offset.
+#[derive(Clone, Copy)]
+pub(crate) enum OffsetUse {
+    Address { at: usize, mask: u64 },
+    Bounds(usize),
+    Vertex(usize),
+}
+
+const OFFSET_SLOTS: usize = 2 * BUFFER_SLOTS as usize;
+
+/// A flat index into the offset uses, grouped by stage and buffer slot.
+pub(crate) struct OffsetLayout {
+    starts: [usize; OFFSET_SLOTS + 1],
+    uses: Vec<OffsetUse>,
+    writable: [u32; 2],
+}
+
+impl OffsetLayout {
+    pub(crate) fn new(
+        fields: &[(DrawPlace, usize, FieldValue)],
+        bindings: &[(u32, u32)],
+        buffers: &[(usize, u32, Access)],
+    ) -> Self {
+        let mut uses: Vec<_> = fields
+            .iter()
+            .filter_map(|&(place, table, value)| {
+                let DrawPlace::Push(at) = place else {
+                    return None;
+                };
+                let (slot, used) = match value {
+                    FieldValue::BufferAddress { slot, mask } => (
+                        slot,
+                        OffsetUse::Address {
+                            at: at as usize,
+                            mask,
+                        },
+                    ),
+                    FieldValue::BufferBounds(slot) => (slot, OffsetUse::Bounds(at as usize)),
+                    _ => return None,
+                };
+                (slot < BUFFER_SLOTS).then_some((Self::index(table, slot), used))
+            })
+            .chain(
+                bindings
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(binding, &(_, slot))| {
+                        (slot < BUFFER_SLOTS)
+                            .then_some((Self::index(VERTEX, slot), OffsetUse::Vertex(binding)))
+                    }),
+            )
+            .collect();
+        uses.sort_unstable_by_key(|&(slot, _)| slot);
+        let mut starts = [0; OFFSET_SLOTS + 1];
+        for &(slot, _) in &uses {
+            starts[slot + 1] += 1;
+        }
+        for i in 1..starts.len() {
+            starts[i] += starts[i - 1];
+        }
+        let mut writable = [0; 2];
+        for &(table, slot, access) in buffers {
+            if access.writes() && slot < BUFFER_SLOTS {
+                writable[table] |= 1 << slot;
+            }
+        }
+        Self {
+            starts,
+            uses: uses.into_iter().map(|(_, used)| used).collect(),
+            writable,
+        }
+    }
+
+    fn index(table: usize, slot: u32) -> usize {
+        table * BUFFER_SLOTS as usize + slot as usize
+    }
+
+    pub(crate) fn uses(&self, table: usize, slot: u32) -> &[OffsetUse] {
+        let index = Self::index(table, slot);
+        &self.uses[self.starts[index]..self.starts[index + 1]]
+    }
+
+    pub(crate) fn writes(&self, dirty: [u32; 2]) -> bool {
+        (dirty[VERTEX] & self.writable[VERTEX]) | (dirty[FRAGMENT] & self.writable[FRAGMENT]) != 0
+    }
+}
+
 /// What a draw of a content supplies, from the translator.
 pub(crate) struct Draws {
     /// Each buffer slot a function uses: its function ([`VERTEX`] or [`FRAGMENT`]), its index and
@@ -183,6 +271,8 @@ pub(crate) struct Draws {
     pub(crate) push_len: u32,
     /// Each field: where it goes, the tables it reads, and its value.
     pub(crate) fields: Vec<(DrawPlace, usize, FieldValue)>,
+    /// Offset-dependent push fields and vertex bindings of a draw with no spilled block.
+    pub(crate) offsets: Option<Box<OffsetLayout>>,
     /// Each function's parameter block, where its fields spill past its share of the push range:
     /// its length, and the push offset of its address (`PushField::ArgumentTableAddress`).
     pub(crate) blocks: [Option<(u32, u32)>; 2],
@@ -902,7 +992,7 @@ fn draws(
     }
     let bindings = (pipeline.vertex_input.bindings.iter())
         .map(|binding| (binding.binding, binding.buffer_index))
-        .collect();
+        .collect::<Vec<_>>();
     let divided = (pipeline.vertex_input.bindings.iter()).any(|binding| binding.divisor != 1);
     // Only a fragment stage states them.
     let mut own_pixel: Vec<u32> = (pipeline.stages.iter())
@@ -912,6 +1002,8 @@ fn draws(
     own_pixel.dedup();
     fetched.sort_unstable();
     fetched.dedup();
+    let offsets =
+        (blocks == [None, None]).then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let draws = Draws {
         buffers,
         textures,
@@ -928,6 +1020,7 @@ fn draws(
         writes_memory: translated.writes_memory,
         push_len,
         fields,
+        offsets,
         blocks,
         first_instance_zero: divided && !nonzero_first_instance,
         patches: pipeline.graphics.tessellation.is_some(),

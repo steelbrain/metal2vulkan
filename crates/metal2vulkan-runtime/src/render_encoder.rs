@@ -107,7 +107,9 @@ use crate::pass::{
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
-use crate::render::{DrawPlace, Draws, Raster, RenderPipelineState, FRAGMENT, VERTEX};
+use crate::render::{
+    DrawPlace, Draws, OffsetLayout, OffsetUse, Raster, RenderPipelineState, FRAGMENT, VERTEX,
+};
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Held};
@@ -302,17 +304,7 @@ impl Facts {
         self.vertex.clear();
         for &(binding, index) in &draws.bindings {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
-                Some(Bound::Buffer { buffer, offset }) => {
-                    if *offset >= buffer.length() {
-                        return Err(Error::Refused(Refusal::VertexBufferOffset {
-                            index,
-                            offset: *offset,
-                            length: buffer.length(),
-                        }));
-                    }
-                    let (reached, at) = buffer.device_range();
-                    (reached, at + offset)
-                }
+                Some(Bound::Buffer { buffer, offset }) => vertex_range(index, buffer, *offset)?,
                 Some(Bound::Bytes(placed, _)) => (placed.buffer, placed.offset),
                 Some(Bound::Empty) | None => {
                     return Err(Error::Refused(Refusal::NoBufferAtIndex { index }))
@@ -439,6 +431,29 @@ struct AttachmentReads {
     shadow_slots: Vec<(usize, u32)>,
 }
 
+fn vertex_range(
+    index: u32,
+    buffer: &Arc<BufferInner>,
+    offset: u64,
+) -> Result<(vk::Buffer, u64), Error> {
+    if offset >= buffer.length() {
+        return Err(Error::Refused(Refusal::VertexBufferOffset {
+            index,
+            offset,
+            length: buffer.length(),
+        }));
+    }
+    let (reached, at) = buffer.device_range();
+    Ok((reached, at + offset))
+}
+
+fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
+    if *bound != offset {
+        *bound = offset;
+        *dirty |= 1 << slot;
+    }
+}
+
 /// What a buffer slot holds.
 #[derive(Clone, Default)]
 enum Bound {
@@ -515,6 +530,53 @@ impl Tables {
             Some(Bound::Empty) | None => [0; 8],
         }
     }
+}
+
+/// On a failed check the caller discards both caches and runs the original checks,
+/// preserving their error order even for multiple dirty slots.
+fn update_offsets(
+    layout: &OffsetLayout,
+    dirty: [u32; 2],
+    tables: &[Tables; 2],
+    vertex: &mut [(u32, vk::Buffer, u64)],
+    push: &mut [u8],
+) -> bool {
+    for (stage, mut slots) in dirty.into_iter().enumerate() {
+        let table = &tables[stage];
+        while slots != 0 {
+            let slot = slots.trailing_zeros();
+            slots &= slots - 1;
+            let Bound::Buffer { buffer, offset } = &table.buffers[slot as usize] else {
+                return false;
+            };
+            for &used in layout.uses(stage, slot) {
+                match used {
+                    OffsetUse::Address { at, mask } => {
+                        if check_alignment(slot, mask, buffer, *offset).is_err() {
+                            return false;
+                        }
+                        write_buffer_address(push, at, table, slot, 0);
+                    }
+                    OffsetUse::Bounds(at) => {
+                        // The second word is the buffer length, which did not change.
+                        push[at..at + 4].copy_from_slice(&table.bounds(slot)[..4]);
+                    }
+                    OffsetUse::Vertex(binding) => {
+                        let Ok((buffer, at)) = vertex_range(slot, buffer, *offset) else {
+                            return false;
+                        };
+                        (vertex[binding].1, vertex[binding].2) = (buffer, at);
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+fn write_buffer_address(bytes: &mut [u8], at: usize, table: &Tables, slot: u32, nil: u64) {
+    let word = address_word(table.address(slot, nil));
+    bytes[at..at + 8].copy_from_slice(&word.to_le_bytes());
 }
 
 /// What a draw of `draws` reaches through its slots with `tables` bound and through the
@@ -749,6 +811,8 @@ pub struct RenderCommandEncoder {
     /// The push bytes are those of the bound pipeline state and resources, and of the images the
     /// pass moved and the shadows the last draw read: the next draw pushes them as they are.
     push_filled: bool,
+    /// Buffer slots whose object stayed bound but whose offset changed, by stage.
+    dirty_offsets: [u32; 2],
 }
 
 impl CommandBuffer {
@@ -825,6 +889,7 @@ impl CommandBuffer {
                     push: Vec::new(),
                     blocks: [Vec::new(), Vec::new()],
                     push_filled: false,
+                    dirty_offsets: [0; 2],
                     pass,
                 })
             }
@@ -953,6 +1018,7 @@ impl RenderCommandEncoder {
     fn changed(&mut self) {
         self.facts.held = false;
         self.push_filled = false;
+        self.dirty_offsets = [0; 2];
     }
 
     /// `setRenderPipelineState:`. The command buffer keeps the state until it retires.
@@ -1040,9 +1106,10 @@ impl RenderCommandEncoder {
                 if let Bound::Buffer {
                     buffer: held,
                     offset: at,
-                } = &self.tables[table].buffers[slot]
+                } = &mut self.tables[table].buffers[slot]
                 {
-                    if held.address() == buffer.address() && *at == offset {
+                    if held.address() == buffer.address() {
+                        update_offset(at, offset, &mut self.dirty_offsets[table], slot);
                         return Ok(());
                     }
                 }
@@ -1080,10 +1147,10 @@ impl RenderCommandEncoder {
     }
 
     fn set_buffer_offset(&mut self, table: usize, offset: u64, index: u32) -> Result<(), Error> {
-        match &mut self.tables[table].buffers[slot(index)?] {
+        let slot = slot(index)?;
+        match &mut self.tables[table].buffers[slot] {
             Bound::Buffer { offset: bound, .. } => {
-                *bound = offset;
-                self.changed();
+                update_offset(bound, offset, &mut self.dirty_offsets[table], slot);
                 Ok(())
             }
             _ => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
@@ -2486,6 +2553,31 @@ impl RenderCommandEncoder {
                 Some((buffer, reached, place, vk::IndexType::from_raw(ty.as_raw())))
             }
         };
+        if self.dirty_offsets != [0; 2] {
+            let updated = self.facts.held
+                && self.push_filled
+                && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
+                && !self.facts.attachments
+                && !self.declared.held
+                && !draws.writes_memory
+                && !self.facts.host
+                && !self.core.heap_ids.any_linked()
+                && draws.offsets.as_ref().is_some_and(|layout| {
+                    !layout.writes(self.dirty_offsets)
+                        && update_offsets(
+                            layout,
+                            self.dirty_offsets,
+                            &self.tables,
+                            &mut self.facts.vertex,
+                            &mut self.push,
+                        )
+                });
+            self.dirty_offsets = [0; 2];
+            if !updated {
+                self.facts.held = false;
+                self.push_filled = false;
+            }
+        }
         if !self.facts.held {
             self.facts
                 .find(draws, &self.tables, &self.pass, &self.declared)?;
@@ -3722,6 +3814,10 @@ impl RenderCommandEncoder {
     }
 }
 
+#[cfg(test)]
+#[path = "tests/render_offsets.rs"]
+mod offset_tests;
+
 impl Drop for RenderCommandEncoder {
     fn drop(&mut self) {
         self.end();
@@ -3851,8 +3947,7 @@ fn fill_push(
         match value {
             // At a multiple of the argument's alignment, which the draw checked first.
             FieldValue::BufferAddress { slot, .. } => {
-                let word = address_word(tables.address(slot, nil));
-                bytes[at..at + 8].copy_from_slice(&word.to_le_bytes());
+                write_buffer_address(bytes, at, tables, slot, nil);
             }
             FieldValue::BufferBounds(slot) => {
                 bytes[at..at + 8].copy_from_slice(&tables.bounds(slot));
