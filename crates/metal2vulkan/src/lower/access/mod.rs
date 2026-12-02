@@ -121,7 +121,7 @@ use crate::budget::Meter;
 use crate::device::profile::{BufferAccess, Limits};
 use crate::device::requirements::VkLimit;
 use crate::device::DeviceProfile;
-use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{DescriptorCounts, FamilyPlans, Plan, SelectCx, SlotChoice};
 use crate::lower::strategy::FamilyStrategy;
@@ -558,8 +558,9 @@ pub(crate) fn not_lowered(family: LowerFamily) -> Error {
     Unsupported::not_implemented(Feature::Lowering(family)).into()
 }
 
-fn refuse() -> Error {
-    not_lowered(LowerFamily::Access)
+/// The access family's refusal of the structure `cause` names.
+fn refuse(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 /// The candidate slots and null-ness of static-root buffer pointer `v`, or the refusal of any
@@ -567,7 +568,7 @@ fn refuse() -> Error {
 fn static_roots(cx: &SelectCx<'_>, v: Value, m: &mut Meter) -> Result<(Vec<Target>, bool), Error> {
     let s = statics(cx, v)?;
     if s.in_blob {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantAddress));
     }
     Ok((held(s, m)?, s.null))
 }
@@ -590,7 +591,7 @@ fn buffer_roots(
 /// held, reads them here at no cost per root.
 fn statics<'c>(cx: &'c SelectCx<'_>, v: Value) -> Result<&'c root_sets::Statics, Error> {
     let Some(Repr::BufPtr { roots, wide: false }) = cx.memory.repr(v) else {
-        return Err(refuse());
+        return Err(refuse(AccessCause::PointerForm));
     };
     let set = cx
         .root_sets
@@ -928,7 +929,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
                 return Ok(());
             }
             match statics(cx, Value::Arg(crate::air::ir::ArgIdx::new(b.param)))? {
-                s if s.in_blob => Err(refuse()),
+                s if s.in_blob => Err(refuse(AccessCause::ConstantAddress)),
                 _ => Ok(()),
             }
         }
@@ -938,7 +939,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         // The imageblock's value (a struct holding its opaque base) has no lowered form: a kernel
         // reaches the imageblock only through its intrinsics.
         ParamRole::Imageblock(_) => Err(Unsupported::not_implemented(Feature::Imageblocks).into()),
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::Parameter)),
     }
 }
 
@@ -1731,7 +1732,7 @@ fn psb_lowering(window: Window) -> Result<SlotLowering, Error> {
     match window {
         Window::Whole => Ok(SlotLowering::Psb { start: 0 }),
         Window::Bounded { start, len } if len <= 1u64 << 32 => Ok(SlotLowering::Psb { start }),
-        Window::Bounded { .. } => Err(refuse()),
+        Window::Bounded { .. } => Err(refuse(AccessCause::OffsetWidth)),
     }
 }
 
@@ -1876,7 +1877,7 @@ fn const_index(cx: &SelectCx<'_>, v: Value) -> Option<i64> {
 /// `pointer::null_operand`); any other constant is refused.
 fn operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if matches!(v, Value::Const(_)) && !pointer::null_constant(cx, v) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantOperand));
     }
     cx.values
         .id(v)
@@ -1893,7 +1894,7 @@ fn index_form(cx: &SelectCx<'_>, v: Value) -> Result<IndexForm, Error> {
         Type::Int(bits @ 2..=31) => IndexForm::Narrow { bits: *bits },
         Type::Int(32) => IndexForm::Word,
         Type::Int(33..=64) => IndexForm::Wide,
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::IndexType)),
     })
 }
 
@@ -1989,14 +1990,18 @@ fn gep_offset_indexed(
         } else {
             match types.get(cur) {
                 Some(Type::Struct { fields, .. }) => {
-                    let k = const_index(cx, i).ok_or_else(refuse)?;
-                    let k = usize::try_from(k).map_err(|_| refuse())?;
+                    let k = const_index(cx, i)
+                        .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
+                    let k =
+                        usize::try_from(k).map_err(|_| refuse(AccessCause::AddressComputation))?;
                     let off = layouts
                         .field_offsets(cur)
                         .and_then(|o| o.get(k).copied())
-                        .ok_or_else(refuse)?;
+                        .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
                     konst = konst.wrapping_add(off);
-                    cur = *fields.get(k).ok_or_else(refuse)?;
+                    cur = *fields
+                        .get(k)
+                        .ok_or_else(|| refuse(AccessCause::AddressComputation))?;
                     continue;
                 }
                 Some(Type::Array { elem, len }) => {
@@ -2010,7 +2015,7 @@ fn gep_offset_indexed(
                 _ => (None, Indexed::Vector),
             }
         };
-        let scale = scale.ok_or_else(refuse)?;
+        let scale = scale.ok_or_else(|| refuse(AccessCause::AddressComputation))?;
         match const_index(cx, i) {
             Some(k) => konst = konst.wrapping_add((k as u64).wrapping_mul(scale)),
             None if scale == 0 => {}
@@ -2061,7 +2066,7 @@ fn blob_roots(
 ) -> Result<(Vec<Target>, bool, bool), Error> {
     let (targets, null, in_blob) = buffer_roots(cx, ptr, m)?;
     if in_blob && write {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ReadOnlyStore));
     }
     if in_blob {
         blob::use_blob(cx)?;
@@ -2220,7 +2225,7 @@ fn select_coherent(
         }
     };
     if !matches!(c.space, AddrSpace::Device | AddrSpace::Constant) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::CoherentMemory));
     }
     // The intrinsic states no alignment: the value's natural (ABI) one.
     let align = cx
@@ -2333,7 +2338,7 @@ pub fn select(
                 .value_ty(*val)
                 .ok_or_else(|| cx.invariant("a stored value without a type"))?;
             if is_ptr_ty(cx, ty) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::PointerStore));
             }
             Ok(AccessStrategy::Store(select_access(
                 cx,
@@ -2370,12 +2375,12 @@ pub fn select(
             let t = select_side(cx, *t)?;
             let f = select_side(cx, *f)?;
             let c = match c {
-                Value::Const(_) => return Err(refuse()),
+                Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
                 c => operand(cx, *c)?,
             };
             Ok(AccessStrategy::Pointer(PtrOp::Select { c, t, f }))
         }
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::Operation)),
     }
 }
 
@@ -2471,6 +2476,6 @@ fn volatile_form(s: AccessStrategy) -> Result<AccessStrategy, Error> {
         AccessStrategy::Handle(handle::HandleStrategy::SamplerLookup(a)) => AccessStrategy::Handle(
             handle::HandleStrategy::SamplerLookup(Box::new(a.volatile())),
         ),
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::Volatile)),
     })
 }

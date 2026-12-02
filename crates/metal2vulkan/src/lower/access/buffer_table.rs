@@ -34,7 +34,7 @@
 
 use crate::air::abi::{AbiInt, ParamBinding};
 use crate::air::ir::{CastOp, Inst, InstId, InstKind, Value, ValueId};
-use crate::error::Error;
+use crate::error::{AccessCause, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::k32;
@@ -120,7 +120,7 @@ fn table_of(cx: &SelectCx<'_>, v: Value) -> Option<u32> {
 /// The table pointer operand `v` of a pointer into table `param`.
 fn table_operand(cx: &SelectCx<'_>, v: Value, param: u32) -> Result<ValueId, Error> {
     if table_of(cx, v) != Some(param) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ArgumentTable));
     }
     operand(cx, v)
 }
@@ -148,12 +148,16 @@ fn element(
     param: u32,
     align: Option<crate::air::ir::Align>,
 ) -> Result<Element, Error> {
-    let t = cx.memory.abi.buffer_table(param).ok_or_else(refuse)?;
+    let t = cx
+        .memory
+        .abi
+        .buffer_table(param)
+        .ok_or_else(|| refuse(AccessCause::ArgumentTable))?;
     let AbiInt::Const(first) = t.first else {
-        return Err(refuse());
+        return Err(refuse(AccessCause::UnfixedLocation));
     };
     let Some(Repr::BufPtr { roots, wide: false }) = cx.memory.repr(Value::Inst(at)) else {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ArgumentTable));
     };
     // The elements the set names, read once for the function (`root_sets`). A read wholly outside
     // the table is the null pointer alone.
@@ -171,7 +175,12 @@ fn element(
         } if p == param => (lo, hi, count),
         _ => return Err(cx.invariant("a table load with a root outside its table")),
     };
-    let root = |k: u32| first.checked_add(k).map(slot_root).ok_or_else(refuse);
+    let root = |k: u32| {
+        first
+            .checked_add(k)
+            .map(slot_root)
+            .ok_or_else(|| refuse(AccessCause::OffsetWidth))
+    };
     match count {
         1 => Ok(Element::Root(root(lo)?)),
         _ => {
@@ -195,10 +204,10 @@ fn element(
                 .store_size(ty)
                 .and_then(|s| u32::try_from(s).ok())
                 .filter(|s| *s > 0)
-                .ok_or_else(refuse)?;
+                .ok_or_else(|| refuse(AccessCause::ArgumentTable))?;
             // The division by the element size is exact only for an aligned load.
             if align.map_or(1, |a| a.bytes()) < u64::from(size) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::UnderAligned));
             }
             Ok(Element::Dynamic {
                 ptr: operand(cx, ptr)?,
@@ -274,7 +283,7 @@ pub fn select(
             inst.kind
                 .for_each_value(|v| touches |= table_of(cx, v).is_some());
             if touches || table_of(cx, here).is_some() {
-                return Err(refuse());
+                return Err(refuse(AccessCause::ArgumentTable));
             }
             return Ok(None);
         }

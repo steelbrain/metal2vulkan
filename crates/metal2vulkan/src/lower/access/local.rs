@@ -106,7 +106,7 @@ use crate::air::ir::{
 };
 use crate::budget::{tree_bytes, Meter, PRIVATE_ARENA_BYTES};
 use crate::device::requirements::VkFeature;
-use crate::error::{Capability, Error, Feature, Limit, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Capability, Error, Feature, Limit, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{Plan, SelectCx};
 use crate::memory::alloca::{self, Init, Shape, Step, Strides, TypedPath, TypedTy};
@@ -298,7 +298,7 @@ impl LocalStrategy {
         Ok(match self {
             // A payload word under the Vulkan model is an atomic, which carries no `Volatile`.
             LocalStrategy::Load(a) | LocalStrategy::Store(a) if a.arena == Arena::Payload => {
-                return Err(refuse())
+                return Err(refuse(AccessCause::Volatile))
             }
             LocalStrategy::Load(a) => LocalStrategy::Load(LocalAccess {
                 volatile: true,
@@ -319,7 +319,7 @@ impl LocalStrategy {
                 volatile: true,
                 ..a
             }),
-            _ => return Err(refuse()),
+            _ => return Err(refuse(AccessCause::Volatile)),
         })
     }
 
@@ -594,7 +594,7 @@ fn use_home(cx: &mut SelectCx<'_>, home: Home, m: &mut Meter) -> Result<(), Erro
         }
     };
     let local = &mut cx.families.access.local;
-    let at = u32::try_from(local.typed.len()).map_err(|_| refuse());
+    let at = u32::try_from(local.typed.len()).map_err(|_| refuse(AccessCause::OffsetWidth));
     // The object and its position are charged while the plan holds them.
     let charged = at.and_then(|at| {
         m.grow(&mut local.typed, 1)?;
@@ -629,10 +629,12 @@ fn count_and_init(
     let count = u32::try_from(count)
         .ok()
         .filter(|n| *n > 0)
-        .ok_or_else(refuse)?;
+        .ok_or_else(|| refuse(AccessCause::PrivateType))?;
     let init = match home {
         Home::Constant(i) => {
-            let c = const_global(cx, i)?.init.ok_or_else(refuse)?;
+            let c = const_global(cx, i)?
+                .init
+                .ok_or_else(|| refuse(AccessCause::GlobalVariable))?;
             Some(alloca::init_of(cx.entry, c, tt, m)?)
         }
         _ => None,
@@ -696,7 +698,7 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
             let fragment = match cx.stage {
                 Stage::Kernel | Stage::Object | Stage::Mesh => false,
                 Stage::Fragment => true,
-                Stage::Vertex => return Err(refuse()),
+                Stage::Vertex => return Err(refuse(AccessCause::StageMemory)),
             };
             // A tile function declares no threadgroup variables, as Metal refuses its pipeline
             // whatever their size; Metal's compiler refuses a fragment function's.
@@ -713,7 +715,7 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
             if fragment {
                 // Its arguments are its tile's memory in the pass's buffer, no workgroup array.
                 if shape.regions.is_empty() {
-                    return Err(refuse());
+                    return Err(refuse(AccessCause::StageMemory));
                 }
                 shape.fragment = Some(super::tile_memory::plan(cx));
             } else {
@@ -806,14 +808,14 @@ pub(crate) fn choose_words(cx: &mut SelectCx<'_>, tier: crate::device::subgroup:
 /// `MeshEXT` entry; Metal's mesh function takes it `const`).
 pub(super) fn writable(cx: &SelectCx<'_>, arena: Arena) -> Result<(), Error> {
     if arena == Arena::Payload && cx.stage != Stage::Object {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ReadOnlyStore));
     }
     Ok(())
 }
 
 /// An arena offset as a `u32`; an offset past 2³² is not representable in the arena's pointer.
 fn offset32(off: u64) -> Result<u32, Error> {
-    u32::try_from(off).map_err(|_| refuse())
+    u32::try_from(off).map_err(|_| refuse(AccessCause::OffsetWidth))
 }
 
 /// The most constant expressions [`addressed_global`] steps through (the constant graph is
@@ -928,7 +930,7 @@ fn threadgroup_constant_refusal(cx: &SelectCx<'_>, c: ConstId) -> Error {
     if literal {
         Unsupported::not_representable(Feature::DereferenceLoadedPointer).into()
     } else {
-        refuse()
+        refuse(AccessCause::ConstantOperand)
     }
 }
 
@@ -940,7 +942,12 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
     let Value::Const(c) = v else {
         return Ok(LocalPtr::Value(operand(cx, v)?));
     };
-    let k = cx.entry.module.consts().get(c).ok_or_else(refuse)?;
+    let k = cx
+        .entry
+        .module
+        .consts()
+        .get(c)
+        .ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
     match (&k.value, home) {
         (Const::GlobalAddr(g), Home::Constant(i))
             if cx
@@ -964,9 +971,9 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
                 .memory
                 .offset(v)
                 .and_then(OffsetRange::exact)
-                .ok_or_else(refuse)?;
+                .ok_or_else(|| refuse(AccessCause::DynamicOffset))?;
             Ok(LocalPtr::Offset(offset32(
-                u64::try_from(displacement).map_err(|_| refuse())?,
+                u64::try_from(displacement).map_err(|_| refuse(AccessCause::OffsetWidth))?,
             )?))
         }
         (Const::GlobalAddr(g), Home::Shared(i))
@@ -991,9 +998,9 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
                 .memory
                 .offset(v)
                 .and_then(OffsetRange::exact)
-                .ok_or_else(refuse)?;
+                .ok_or_else(|| refuse(AccessCause::DynamicOffset))?;
             Ok(LocalPtr::Offset(offset32(
-                u64::try_from(displacement).map_err(|_| refuse())?,
+                u64::try_from(displacement).map_err(|_| refuse(AccessCause::OffsetWidth))?,
             )?))
         }
         (Const::GlobalAddr(_) | Const::Expr(_), Home::Arena(Arena::Threadgroup)) => {
@@ -1002,7 +1009,7 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
                 .memory
                 .offset(v)
                 .and_then(OffsetRange::exact)
-                .ok_or_else(refuse)?;
+                .ok_or_else(|| refuse(AccessCause::DynamicOffset))?;
             let e = cx
                 .memory
                 .tg_arena
@@ -1019,7 +1026,7 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
         {
             Ok(LocalPtr::Offset(0))
         }
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::ConstantOperand)),
     }
 }
 
@@ -1045,7 +1052,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
             _ => false,
         };
         if i.constant && !null_only {
-            return Err(refuse());
+            return Err(refuse(AccessCause::ConstantOperand));
         }
     }
     Ok(Some(DemoteTy::ArenaOffset))
@@ -1232,7 +1239,7 @@ fn join(a: Sh, b: Sh) -> Result<Sh, Error> {
     match (a, b) {
         (Sh::Empty, x) | (x, Sh::Empty) => Ok(x),
         (x, y) if x == y => Ok(x),
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::PointerJoin)),
     }
 }
 
@@ -1306,8 +1313,8 @@ fn constant_shape(cx: &SelectCx<'_>, c: ConstId, v: Value) -> Result<Sh, Error> 
             .offset(v)
             .and_then(OffsetRange::exact)
             .map(|d| Sh::Is(Shape::Exact(d)))
-            .ok_or_else(refuse),
-        _ => Err(refuse()),
+            .ok_or_else(|| refuse(AccessCause::DynamicOffset)),
+        _ => Err(refuse(AccessCause::ConstantOperand)),
     }
 }
 
@@ -1329,7 +1336,7 @@ fn gep_shape(
                 None => Strides::one(u64::from(*s)),
                 Some(acc) => acc.with(u64::from(*s)),
             }
-            .ok_or_else(refuse)?,
+            .ok_or_else(|| refuse(AccessCause::PointerShape))?,
         );
     }
     Ok(match (base, added) {
@@ -1343,7 +1350,9 @@ fn gep_shape(
             base: base.saturating_add(k),
             strides: match more {
                 None => strides,
-                Some(more) => strides.union(more).ok_or_else(refuse)?,
+                Some(more) => strides
+                    .union(more)
+                    .ok_or_else(|| refuse(AccessCause::PointerShape))?,
             },
         }),
     })
@@ -1370,14 +1379,14 @@ fn shape_of(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Sh, Error>
                 Some(r) => {
                     // Reading it again would open `height` more definitions on its deepest path.
                     if open.len().saturating_add(r.height) > SHAPE_WALK {
-                        return Err(refuse());
+                        return Err(refuse(AccessCause::PointerShape));
                     }
                     Some(*r)
                 }
                 None => {
                     // A pointer cycle is not implemented: its shape needs a fixpoint.
                     if open.iter().any(|o| o.at == i) || open.len() >= SHAPE_WALK {
-                        return Err(refuse());
+                        return Err(refuse(AccessCause::PointerShape));
                     }
                     let inst = body
                         .insts
@@ -1393,7 +1402,7 @@ fn shape_of(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Sh, Error>
                         | InstKind::Freeze(_)
                         | InstKind::Select { .. }
                         | InstKind::Phi { .. } => {}
-                        _ => return Err(refuse()),
+                        _ => return Err(refuse(AccessCause::PointerSource)),
                     }
                     open.push(Open {
                         at: i,
@@ -1405,7 +1414,7 @@ fn shape_of(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Sh, Error>
                     None
                 }
             },
-            _ => return Err(refuse()),
+            _ => return Err(refuse(AccessCause::PointerSource)),
         };
         // Give the read shape to the definition that asked for it, and finish each definition
         // whose operands are all read, until one has an operand left to read.
@@ -1549,13 +1558,13 @@ fn typed_access(
         )
     );
     if !leaf {
-        return Err(refuse());
+        return Err(refuse(AccessCause::AccessType));
     }
     let held = crate::lower::arith::lowered_type(cx.entry, cx.profile, ty)?;
     let (obj, count) = object(cx, home)?;
     let shape = match shape_of(cx, ptr, m)? {
         Sh::Is(s) => s,
-        Sh::Empty => return Err(refuse()),
+        Sh::Empty => return Err(refuse(AccessCause::PointerSource)),
     };
     // An access of a held matrix's elements 0 and 1, or of one of them, is the fragment's, or one
     // lane of it: its held form must be the fragment's, or the lane's.
@@ -1576,13 +1585,13 @@ fn typed_access(
                 _ => false,
             };
             if !fits {
-                return Err(refuse());
+                return Err(refuse(AccessCause::AccessType));
             }
             (path, None, Some(part))
         }
         None => {
             let path = alloca::path(cx.entry, &cx.memory.layouts, obj, count, shape, ty)
-                .ok_or_else(refuse)?;
+                .ok_or_else(|| refuse(AccessCause::AccessType))?;
             // A typed object holds a simdgroup matrix only as its fragment, which is accessed
             // whole or by its held elements: the memory plan typed no object whose matrices
             // hold more (`memory::fragment`).
@@ -1664,7 +1673,8 @@ pub fn intrinsic_store(
             ty,
             m,
         )?)),
-        Some(Home::Constant(_) | Home::Shared(_)) | None => Err(refuse()),
+        Some(Home::Constant(_)) => Err(refuse(AccessCause::ReadOnlyStore)),
+        Some(Home::Shared(_)) | None => Err(refuse(AccessCause::IntrinsicStore)),
     }
 }
 
@@ -1694,7 +1704,7 @@ pub fn select(
         if home_of(cx, v) == Some(home) {
             Ok(())
         } else {
-            Err(refuse())
+            Err(refuse(AccessCause::PointerJoin))
         }
     };
     Ok(Some(match &inst.kind {
@@ -1766,7 +1776,7 @@ pub fn select(
             same(cx, *f, home)?;
             use_home(cx, home, m)?;
             let c = match c {
-                Value::Const(_) => return Err(refuse()),
+                Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
                 c => operand(cx, *c)?,
             };
             LocalStrategy::Select {
@@ -1811,14 +1821,14 @@ pub fn select(
                 .value_ty(*val)
                 .ok_or_else(|| cx.invariant("a stored value without a type"))?;
             if is_ptr_ty(cx, ty) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::PointerStore));
             }
             match home {
                 Home::Arena(arena) => {
                     LocalStrategy::Store(access(cx, arena, *ptr, Some(*val), ty, *align)?)
                 }
                 // A constant global in `Private` form is never written.
-                Home::Constant(_) => return Err(refuse()),
+                Home::Constant(_) => return Err(refuse(AccessCause::ReadOnlyStore)),
                 Home::Alloca(_) | Home::Shared(_) => LocalStrategy::TypedStore(typed_access(
                     cx,
                     home,
@@ -1862,10 +1872,10 @@ fn compare(
     let (ptr, against_null) = match (null(cx, a), null(cx, b)) {
         (false, true) => (a, Some(pred)),
         (true, false) => (b, Some(swapped(pred))),
-        (true, true) => return Err(refuse()),
+        (true, true) => return Err(refuse(AccessCause::PointerCompare)),
         (false, false) => (a, None),
     };
-    let home = home_of(cx, ptr).ok_or_else(refuse)?;
+    let home = home_of(cx, ptr).ok_or_else(|| refuse(AccessCause::PointerCompare))?;
     // In an arena that keeps its first word for null, a pointer that may be null is null at
     // offset 0, below every object's address, as Metal's null is below every object's: its
     // offset compares as its address does.
@@ -1879,7 +1889,7 @@ fn compare(
     };
     let Some(against_null) = against_null else {
         if home_of(cx, b) != Some(home) || nullable(cx, a) || nullable(cx, b) {
-            return Err(refuse());
+            return Err(refuse(AccessCause::PointerCompare));
         }
         use_home(cx, home, m)?;
         return Ok(Some(LocalStrategy::Compare {
@@ -1890,7 +1900,7 @@ fn compare(
         }));
     };
     if nullable(cx, ptr) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::PointerCompare));
     }
     let may_be_null = cx
         .memory
@@ -1902,7 +1912,7 @@ fn compare(
             against_null,
             IntPredicate::Sgt | IntPredicate::Sge | IntPredicate::Slt | IntPredicate::Sle
         ) {
-            return Err(refuse());
+            return Err(refuse(AccessCause::PointerCompare));
         }
         use_home(cx, home, m)?;
         return Ok(Some(LocalStrategy::Compare {
@@ -1917,7 +1927,7 @@ fn compare(
         IntPredicate::Eq | IntPredicate::Ult | IntPredicate::Ule => false,
         IntPredicate::Ne | IntPredicate::Ugt | IntPredicate::Uge => true,
         IntPredicate::Sgt | IntPredicate::Sge | IntPredicate::Slt | IntPredicate::Sle => {
-            return Err(refuse())
+            return Err(refuse(AccessCause::PointerCompare))
         }
     };
     Ok(Some(LocalStrategy::NullCompare { home, result }))

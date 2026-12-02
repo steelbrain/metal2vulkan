@@ -63,7 +63,7 @@ use std::borrow::Cow;
 use crate::air::intrinsics::LlvmIntrinsic;
 use crate::air::ir::{Callee, CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
-use crate::error::{Error, LowerFamily};
+use crate::error::{AccessCause, Error, LowerFamily};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -381,7 +381,7 @@ pub fn endpoint(
     let leaf = unit_leaf(1);
     if blob::is_blob(cx, v)? {
         if write {
-            return Err(refuse());
+            return Err(refuse(AccessCause::ReadOnlyStore));
         }
         blob::use_blob(cx)?;
         return Ok(Endpoint::Blob {
@@ -532,7 +532,7 @@ pub fn select(
     // A constant length is split into units once the endpoints' alignment is known.
     let span = match const_index(cx, n) {
         // A constant length beyond the `u32` offset space reaches no Metal allocation's end.
-        Some(len) => Span::Bytes(u32::try_from(len).map_err(|_| refuse())?),
+        Some(len) => Span::Bytes(u32::try_from(len).map_err(|_| refuse(AccessCause::OffsetWidth))?),
         None if matches!(n, Value::Const(_)) => return Err(not_lowered(LowerFamily::Arith)),
         None => {
             let ty = cx
@@ -546,7 +546,7 @@ pub fn select(
                     elem: ScalarTy::Int { bits: 32 },
                     len: 2,
                 } => true,
-                _ => return Err(refuse()),
+                _ => return Err(refuse(AccessCause::AccessType)),
             };
             Span::Dynamic(Length::Dynamic {
                 len: operand(cx, n)?,

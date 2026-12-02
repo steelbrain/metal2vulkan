@@ -194,6 +194,7 @@ impl From<crate::air::error::Unsupported> for Unsupported {
             needs: Needs::NotImplemented,
             location,
             symbol,
+            cause: None,
         }
     }
 }
@@ -316,6 +317,10 @@ pub struct Unsupported {
     /// callee of a call that needs linking, the pixel format a refused texture, view or copy
     /// holds. Opaque like every [`DiagName`].
     pub symbol: Option<DiagName>,
+    /// Which of its causes refused, where the feature covers more than one: the structure the
+    /// translator met, named by its shape, type or address space, never by the input's names.
+    /// `None` for a feature of one cause.
+    pub cause: Option<Cause>,
 }
 
 impl Unsupported {
@@ -326,6 +331,7 @@ impl Unsupported {
             needs: Needs::NotImplemented,
             location: None,
             symbol: None,
+            cause: None,
         }
     }
 
@@ -336,6 +342,7 @@ impl Unsupported {
             needs: Needs::NotRepresentable,
             location: None,
             symbol: None,
+            cause: None,
         }
     }
 
@@ -346,6 +353,7 @@ impl Unsupported {
             needs: Needs::AnyOf(alternatives),
             location: None,
             symbol: None,
+            cause: None,
         }
     }
 
@@ -396,6 +404,15 @@ impl Unsupported {
         self.symbol = Some(symbol);
         self
     }
+
+    /// The access family's refusal of the structure `cause` names
+    /// (`Feature::Lowering(LowerFamily::Access)`, not implemented).
+    pub(crate) fn access(cause: AccessCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Access(cause)),
+            ..Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access))
+        }
+    }
 }
 
 impl fmt::Display for Unsupported {
@@ -403,6 +420,9 @@ impl fmt::Display for Unsupported {
         write!(f, "{:?}", self.feature)?;
         if let Some(symbol) = &self.symbol {
             write!(f, " ({symbol})")?;
+        }
+        if let Some(cause) = &self.cause {
+            write!(f, ": {cause}")?;
         }
         write!(f, "; needs {:?}", self.needs)?;
         if let Some(at) = &self.location {
@@ -995,6 +1015,164 @@ pub enum LowerFamily {
     RayTracing,
     /// An object function's mesh grid and a mesh function's outputs (`lower::mesh`).
     Mesh,
+}
+
+/// Which of its causes a refusal of a feature of several causes met ([`Unsupported::cause`]): the
+/// structure the translator met, so a log line names the cause without the input.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cause {
+    /// The access family's refusal (`Feature::Lowering(LowerFamily::Access)`).
+    Access(AccessCause),
+}
+
+impl fmt::Display for Cause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Cause::Access(cause) => write!(f, "{cause:?}"),
+        }
+    }
+}
+
+/// The structure an access the translator does not lower yet met
+/// (`Feature::Lowering(LowerFamily::Access)`, [`Needs::NotImplemented`]): the access's shape, the
+/// type it moves, or the memory it reaches. Refusals that meet the same structure name the same
+/// cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AccessCause {
+    /// A load or store of a type the lowering holds no form for: a vector of `bool`s, of lanes
+    /// other than 8, 16, 32 or 64 bits, or whose lanes do not fill it; a scalar past 8 bytes; an
+    /// aggregate where one value is moved; a type that does not fit the typed private or
+    /// threadgroup object it reaches; or a copy (`memcpy`, `memmove`) whose unit is none of the
+    /// forms the copy moves.
+    AccessType,
+    /// An address computation (`getelementptr`) the lowering cannot place: a struct field index
+    /// that is not a constant or names no field, or an element type with no size.
+    AddressComputation,
+    /// An `alloca` whose count is not a constant integer.
+    AllocaCount,
+    /// An access to an argument table (a buffer argument of buffer pointers, `memory::plan`'s
+    /// buffer table) other than a load of one of its elements: a pointer into another table, a
+    /// wide (64-bit address) table pointer, a table pointer that escapes, merges with another or is
+    /// compared, a table in thread memory or of a count other than one, a load of a pointer of
+    /// another address space or from inside an element, an element of no size, or any other
+    /// instruction on a table pointer.
+    ArgumentTable,
+    /// An atomic of a type or an operation it has no form for: a vector, an element other than
+    /// a 32- or 64-bit integer or a 32-bit float, a compare-exchange of a float, or a
+    /// read-modify-write operation of no lowered form for its type.
+    AtomicForm,
+    /// An atomic on memory it has no atomic form for: a pointer of a form other than a buffer's,
+    /// threadgroup memory's or the private arena's; a 64-bit atomic on threadgroup memory, whose
+    /// arena is 32-bit words; or an atomic on a memory cell that holds a pointer.
+    AtomicMemory,
+    /// A buffer argument whose AIR metadata gives it a count other than one, an array of buffers
+    /// at consecutive indices that no argument table holds.
+    BufferArray,
+    /// A call whose effect on memory the lowering does not follow: a call to a function that is
+    /// neither an `air.*` nor an `llvm.*` intrinsic, as the memory model meets it.
+    Call,
+    /// A coherent access (`memory_coherence`) to memory other than device and constant memory.
+    CoherentMemory,
+    /// The address of constant data where the function reads one: a pointer into the constant
+    /// blob (the program-scope constants the translator places) stored, passed to a command,
+    /// compared, looked up as a handle or taken as a parameter's, where no Metal address names it.
+    ConstantAddress,
+    /// A `select` of pointers or handles whose condition is a constant.
+    ConstantCondition,
+    /// A constant operand the lowering does not materialize: a pointer constant other than null
+    /// or a constant global's address, a phi's incoming pointer constant, a constant handle of no
+    /// single candidate, a constant pointer held in a memory cell, an integer cast to a
+    /// threadgroup pointer that is not a literal, or another constant of no lowered form.
+    ConstantOperand,
+    /// A pointer whose displacement into its object is not one constant where the lowering needs
+    /// one: into the constant blob, a typed private or threadgroup object, or an arena.
+    DynamicOffset,
+    /// A program-scope variable the translator does not place: one in device or thread memory, a
+    /// constant one without an initializer, or one of a type with no size.
+    GlobalVariable,
+    /// A handle of a class the lowering does not take: one other than a texture or a sampler.
+    HandleClass,
+    /// A use of a handle or an array of handles it has no form for: an element of an array of
+    /// another class, a copy or `select` of arrays of different classes, a load of an array's
+    /// element that is neither a handle nor its word, a handle in memory other than device and
+    /// constant memory, a handle parameter of no slot, or another instruction on a handle.
+    HandleUse,
+    /// An index of a type other than an integer.
+    IndexType,
+    /// A constant initializer the translator does not write: one whose shape is not its type's,
+    /// one of a type with no layout, or one holding a constant of no lowered form, of a private
+    /// variable or of a program-scope constant.
+    Initializer,
+    /// A store an intrinsic makes into memory it has no form for: a typed threadgroup object, or
+    /// memory of no known home.
+    IntrinsicStore,
+    /// An offset, length, count or index below zero or past the 32 bits the lowering addresses
+    /// memory with: a constant's place in the constant blob, an arena offset, a copy's constant
+    /// length, a bound buffer's window, a slot or handle index, or the count of a function's typed
+    /// objects.
+    OffsetWidth,
+    /// An instruction routed to the access family that none of its forms takes.
+    Operation,
+    /// A parameter of a role the access family does not lower, or a buffer parameter of no slot.
+    Parameter,
+    /// A pointer held in a memory cell in a form the lowering does not hold: a handle of a
+    /// dynamic root, a typed private, threadgroup or constant pointer, a payload pointer, cells
+    /// whose stored pointers' encodings disagree, or a pointer cell outside an arena.
+    PointerCell,
+    /// A compare of pointers it has no form for: of two nulls, of pointers into different
+    /// memories, of a pointer that may be null with another pointer, a signed compare against
+    /// null, or of pointers of other forms.
+    PointerCompare,
+    /// A pointer of a form an operation does not take: a wide (64-bit address) pointer where a
+    /// slot's static pointer is needed, a pointer of no static slot, or a handle value with no
+    /// handle form.
+    PointerForm,
+    /// A pointer inside a vector or an aggregate value: a vector of pointers, or a pointer
+    /// inserted into a vector or an aggregate.
+    PointerInAggregate,
+    /// A cast between a pointer and an integer of a width it has no form for: an integer that is
+    /// not 64 bits cast to a pointer, or a pointer cast to a type that is not an integer of 1 to
+    /// 64 bits.
+    PointerInteger,
+    /// A `select` or phi of pointers whose sides the lowering cannot hold in one form: pointers
+    /// into different memories or of different shapes, constant data beside a buffer, or a wide
+    /// (64-bit address) pointer beside a static one.
+    PointerJoin,
+    /// A pointer into a typed private or threadgroup object whose shape walk meets a cycle,
+    /// passes its bound, or gathers more strides than it holds.
+    PointerShape,
+    /// A pointer stored in or loaded from memory whose size is not 8 bytes.
+    PointerSize,
+    /// A pointer that comes from an operation the memory model does not follow: a call other than
+    /// an intrinsic's result, an element of an aggregate or a vector, a cast between address
+    /// spaces, a constant expression other than an address computation or a cast, an argument's
+    /// aggregate, or a value that is not a pointer on a pointer's path.
+    PointerSource,
+    /// A store of a pointer, or of a value holding one, into memory: through a buffer pointer,
+    /// into private or threadgroup memory, or through a wide (64-bit address) pointer.
+    PointerStore,
+    /// A private variable (`alloca`) of a type the typed form does not hold: nested past the
+    /// depth bound, an array of no elements, a matrix with no fragment form, a type with no
+    /// size, or another type.
+    PrivateType,
+    /// A store, copy or intrinsic write into memory the function only reads: constant memory (the
+    /// constant blob, a program-scope constant), or a mesh function's payload.
+    ReadOnlyStore,
+    /// Memory the stage does not have: threadgroup memory in a vertex function, or a fragment
+    /// function's threadgroup memory without imageblock regions.
+    StageMemory,
+    /// An access at an alignment below its element's: an atomic below its natural alignment, or
+    /// a load of an argument table's or a handle array's element below the element's size, whose
+    /// index a division by that size would not give.
+    UnderAligned,
+    /// An argument whose place the AIR's metadata does not fix as a constant: a buffer's, an
+    /// argument table's or a threadgroup argument's index, or a table's count.
+    UnfixedLocation,
+    /// A volatile access of a form that has no volatile form: a payload word, a pointer or handle
+    /// lookup, or another of the access family's forms.
+    Volatile,
 }
 
 /// A pipeline input that the caller did not supply.

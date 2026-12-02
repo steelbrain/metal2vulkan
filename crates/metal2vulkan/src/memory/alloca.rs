@@ -50,15 +50,16 @@ use crate::air::ir::{Const, ConstId as AirConstId, Type, TypeId as AirTypeId, Ty
 use crate::air::Entry;
 use crate::budget::{tree_bytes, Meter};
 use crate::device::DeviceProfile;
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Unsupported};
 use crate::lower::arith::{self, LoweredConst};
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{ConstId, DemoteTy, ScalarTy, TypeId};
 use crate::spirv::ir::{ConstBits, Constant, Type as SType};
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()
+/// The access family's refusal of the structure `cause` names.
+fn not_lowered(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 /// The deepest type nesting a typed object may have.
@@ -285,23 +286,23 @@ impl Shaper<'_> {
     ) -> Result<Result<Built, Error>, Error> {
         m.tick(1)?;
         if depth > MAX_DEPTH {
-            return Ok(Err(not_lowered()));
+            return Ok(Err(not_lowered(AccessCause::PrivateType)));
         }
         if let Some(b) = self.built.get(&ty) {
             // Its deepest member is `height - 1` types below it.
             return Ok(if depth + (b.height - 1) > MAX_DEPTH {
-                Err(not_lowered())
+                Err(not_lowered(AccessCause::PrivateType))
             } else {
                 Ok(*b)
             });
         }
         let Some(t) = self.e.module.types().get(ty) else {
-            return Ok(Err(not_lowered()));
+            return Ok(Err(not_lowered(AccessCause::PrivateType)));
         };
         let (node, height, size) = match t {
             Type::Array { elem, len } => {
                 let Some(len) = u32::try_from(*len).ok().filter(|n| *n > 0) else {
-                    return Ok(Err(not_lowered()));
+                    return Ok(Err(not_lowered(AccessCause::PrivateType)));
                 };
                 let elem = match self.at(*elem, depth + 1, m)? {
                     Ok(b) => b,
@@ -349,16 +350,16 @@ impl Shaper<'_> {
                 Ok(d) if self.fragments && fragment::is_matrix(self.e.module.types(), ty) => {
                     match fragment::fragment_form(&d) {
                         Some(f) => (TypedNode::Fragment(f), 1, 1),
-                        None => return Ok(Err(not_lowered())),
+                        None => return Ok(Err(not_lowered(AccessCause::PrivateType))),
                     }
                 }
-                Ok(_) => return Ok(Err(not_lowered())),
+                Ok(_) => return Ok(Err(not_lowered(AccessCause::PrivateType))),
                 Err(refusal) => return Ok(Err(refusal)),
             },
-            _ => return Ok(Err(not_lowered())),
+            _ => return Ok(Err(not_lowered(AccessCause::PrivateType))),
         };
         let Ok(index) = u32::try_from(self.nodes.len()) else {
-            return Ok(Err(not_lowered()));
+            return Ok(Err(not_lowered(AccessCause::OffsetWidth)));
         };
         let before = m.ledger();
         m.grow(&mut self.nodes, 1)?;
@@ -475,7 +476,9 @@ struct InitReader<'a> {
 /// one work unit. The parts stay on the ledger while the plan holds them; the record of read parts
 /// is released on return, and everything on a refusal.
 pub fn init_of(e: &Entry, c: AirConstId, t: &TypedTy, m: &mut Meter) -> Result<Init, Error> {
-    let root = t.root().ok_or_else(not_lowered)?;
+    let root = t
+        .root()
+        .ok_or_else(|| not_lowered(AccessCause::PrivateType))?;
     let mut r = InitReader {
         e,
         t,
@@ -502,11 +505,18 @@ impl InitReader<'_> {
             return Ok(i);
         }
         let (e, t) = (self.e, self.t);
-        let k = e.module.consts().get(c).ok_or_else(not_lowered)?;
-        let shape = t.nodes.get(node as usize).ok_or_else(not_lowered)?;
+        let k = e
+            .module
+            .consts()
+            .get(c)
+            .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
+        let shape = t
+            .nodes
+            .get(node as usize)
+            .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
         let part = match (&k.value, shape) {
             // Only an alloca holds fragments, and an alloca has no initializer.
-            (_, TypedNode::Fragment(_)) => return Err(not_lowered()),
+            (_, TypedNode::Fragment(_)) => return Err(not_lowered(AccessCause::Initializer)),
             (Const::Null | Const::Undef | Const::Poison, _) => InitNode::Zero,
             (_, TypedNode::Leaf(d)) => {
                 // A vector's lanes are held while the part lives, charged before they are built.
@@ -523,24 +533,25 @@ impl InitReader<'_> {
                     Some(l @ (LoweredConst::Scalar { .. } | LoweredConst::Vector { .. })) => {
                         InitNode::Leaf(l)
                     }
-                    _ => return Err(not_lowered()),
+                    _ => return Err(not_lowered(AccessCause::Initializer)),
                 }
             }
             (Const::Aggregate(elems), TypedNode::Array { elem, len }) => {
                 if elems.len() != *len as usize {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::Initializer));
                 }
                 InitNode::Parts(self.parts(elems, |_| Some(*elem), m)?)
             }
             (Const::Aggregate(elems), TypedNode::Struct(members)) => {
                 if elems.len() != members.len() {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::Initializer));
                 }
                 InitNode::Parts(self.parts(elems, |i| members.get(i).copied(), m)?)
             }
-            _ => return Err(not_lowered()),
+            _ => return Err(not_lowered(AccessCause::Initializer)),
         };
-        let index = u32::try_from(self.nodes.len()).map_err(|_| not_lowered())?;
+        let index =
+            u32::try_from(self.nodes.len()).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
         let before = m.ledger();
         m.grow(&mut self.nodes, 1)?;
         let grown = usize::try_from(m.ledger().saturating_sub(before)).unwrap_or(usize::MAX);
@@ -563,7 +574,7 @@ impl InitReader<'_> {
         self.bytes = self.bytes.saturating_add(held);
         let mut parts = Vec::with_capacity(elems.len());
         for (i, x) in elems.iter().enumerate() {
-            let node = member(i).ok_or_else(not_lowered)?;
+            let node = member(i).ok_or_else(|| not_lowered(AccessCause::Initializer))?;
             parts.push(self.at(*x, node, m)?);
         }
         Ok(parts.into_boxed_slice())

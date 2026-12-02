@@ -13,7 +13,7 @@ use crate::air::ir::{
 };
 use crate::device::requirements::VkFeature;
 use crate::device::DevicePolicy;
-use crate::error::{Capability, DiagName, Needs};
+use crate::error::{AccessCause, Capability, Cause, DiagName, LowerFamily, Needs};
 use crate::graph::{Cfg, DomTree};
 use crate::memory::provenance::{Class, PrivForm, Repr, Root};
 use crate::pipeline::testing::{meter, profile};
@@ -1080,7 +1080,7 @@ fn the_typed_depth_bound_is_unchanged_by_building_each_type_once() {
         alloca::typed_ty(&e, &addressed(), top, false, &mut meter()).expect("no budget stop")
     };
     assert!(shaped(4).is_ok(), "{:?}", shaped(4));
-    assert_eq!(shaped(5).err(), Some(not_lowered()));
+    assert_eq!(shaped(5).err(), Some(not_lowered(AccessCause::PrivateType)));
 }
 
 /// A typed constant's vector lanes are held with its initializer and charged, 8 bytes a lane,
@@ -1128,7 +1128,7 @@ fn a_typed_constant_s_vector_lanes_are_charged() {
         "{v} bytes for the vector's initializer, {s} for the scalar's"
     );
     let (refused, r) = init_bytes(v4, bad);
-    assert_eq!(refused, Err(not_lowered()));
+    assert_eq!(refused, Err(not_lowered(AccessCause::Initializer)));
     assert_eq!(r, 0, "a refused initializer left {r} bytes on the ledger");
 }
 
@@ -1417,7 +1417,7 @@ fn the_ledger_holds_the_plan_after_success_and_nothing_after_a_refusal() {
     let mut m = meter();
     assert_eq!(
         analyze_memory(&arrayed, &addressed(), &mut m).err(),
-        Some(not_lowered())
+        Some(not_lowered(AccessCause::BufferArray))
     );
     assert_eq!(m.ledger(), 0);
 }

@@ -33,7 +33,7 @@ use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::profile::BufferAccess;
 use crate::error::{
-    Capability, DiagName, Error, Feature, InternalError, InternalKind, Unsupported,
+    AccessCause, Capability, DiagName, Error, Feature, InternalError, InternalKind, Unsupported,
 };
 use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
@@ -128,7 +128,7 @@ fn constant_bits(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
 /// materializes.
 fn value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if matches!(v, Value::Const(_)) && cx.constant(v).is_none() {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantOperand));
     }
     cx.values
         .id(v)
@@ -146,7 +146,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Er
             let (targets, _, in_blob) = buffer_roots(cx, v, m)?;
             // A pointer into the constant blob has no Metal address.
             if in_blob {
-                return Err(refuse());
+                return Err(refuse(AccessCause::ConstantAddress));
             }
             dynamic::plan_static_guest(cx, &targets, Feature::GpuEncodedIndirectCommands)?;
             Ok(Address::Static {
@@ -154,7 +154,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Er
                 targets,
             })
         }
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::PointerForm)),
     }
 }
 

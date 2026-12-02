@@ -193,6 +193,8 @@ surface! {
         enum Capability N;
         enum Feature N;
         enum LowerFamily N;
+        enum Cause N;
+        enum AccessCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;

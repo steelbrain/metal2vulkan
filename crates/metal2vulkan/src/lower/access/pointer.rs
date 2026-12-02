@@ -61,7 +61,7 @@ use crate::air::ir::{
 };
 use crate::budget::Meter;
 use crate::device::profile::BufferAccess;
-use crate::error::{Error, Feature, Unsupported};
+use crate::error::{AccessCause, Error, Feature, Unsupported};
 use crate::lower::arith::wide::{self, Pair};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::{EmitCx, SlotMemo};
@@ -175,7 +175,7 @@ impl PointerValue {
                 value,
                 words,
             }),
-            _ => Err(refuse()),
+            _ => Err(refuse(AccessCause::Volatile)),
         }
     }
 
@@ -315,7 +315,7 @@ fn kind(cx: &SelectCx<'_>, v: Value) -> Result<Kind, Error> {
         },
         _ => match local::home_of(cx, v) {
             Some(Home::Constant(k)) => Ok(Kind::Constant(k)),
-            _ => Err(refuse()),
+            _ => Err(refuse(AccessCause::PointerForm)),
         },
     }
 }
@@ -347,7 +347,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, k: &Kind, m: &mut Meter) -> Result<A
             let (targets, null, in_blob) = buffer_roots(cx, v, m)?;
             // The blob has no Metal address the function can read.
             if in_blob {
-                return Err(refuse());
+                return Err(refuse(AccessCause::ConstantAddress));
             }
             let mut out = Vec::with_capacity(targets.len());
             for t in &targets {
@@ -368,7 +368,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, k: &Kind, m: &mut Meter) -> Result<A
                 start: range_start(cx, v),
             }))
         }
-        Kind::Blob | Kind::Constant(_) => Err(refuse()),
+        Kind::Blob | Kind::Constant(_) => Err(refuse(AccessCause::ConstantAddress)),
     }
 }
 
@@ -433,7 +433,7 @@ fn compare(
                 words,
             }
         }
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::PointerCompare)),
     }))
 }
 
@@ -457,7 +457,7 @@ fn static_escape(cx: &SelectCx<'_>, v: Value) -> Result<Option<Kind>, Error> {
 /// without `shaderInt64`).
 fn address_leaf(cx: &SelectCx<'_>, ty: TypeId, align: Option<Align>) -> Result<Leaf, Error> {
     if cx.memory.layouts.store_size(ty) != Some(8) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::PointerSize));
     }
     let held = if cx.profile.fields().leaf.int64 {
         Held::Int {
@@ -498,7 +498,7 @@ fn store_pointer(
         Some(Repr::BufPtr { wide: false, .. }) => {
             let (targets, null, in_blob) = buffer_roots(cx, ptr, m)?;
             if in_blob {
-                return Err(refuse());
+                return Err(refuse(AccessCause::ConstantAddress));
             }
             Source::Static(super::access_with_leaf(
                 cx, ptr, None, leaf, targets, null, false,
@@ -542,7 +542,7 @@ pub fn select(
             };
             let bits = match cx.entry.module.types().get(inst.ty) {
                 Some(Type::Int(b @ 1..=64)) => *b,
-                _ => return Err(refuse()),
+                _ => return Err(refuse(AccessCause::PointerInteger)),
             };
             let words = !cx.profile.fields().leaf.int64;
             Ok(Some(PointerValue::ToInt {

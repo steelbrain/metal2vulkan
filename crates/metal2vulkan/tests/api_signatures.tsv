@@ -658,12 +658,14 @@ enum	metal2vulkan::device::VkFeature	#[cfg_attr(feature = "serde", derive(serde:
 enum	metal2vulkan::device::VkLimit	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum VkLimit
 enum	metal2vulkan::device::VkProperty	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum VkProperty
 enum	metal2vulkan::error::AbiError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum AbiError
+enum	metal2vulkan::error::AccessCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum AccessCause
 enum	metal2vulkan::error::Attachment	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Attachment
 enum	metal2vulkan::error::BitcodeError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum BitcodeError
 enum	metal2vulkan::error::BitstreamError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum BitstreamError
 enum	metal2vulkan::error::BudgetExceeded	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum BudgetExceeded
 enum	metal2vulkan::error::CanonError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum CanonError
 enum	metal2vulkan::error::Capability	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Capability
+enum	metal2vulkan::error::Cause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Cause
 enum	metal2vulkan::error::ComputePipelineProblem	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ComputePipelineProblem
 enum	metal2vulkan::error::ConstantRecord	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ConstantRecord
 enum	metal2vulkan::error::ContainerError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ContainerError
@@ -2258,6 +2260,7 @@ field	metal2vulkan::error::InputError.at	pub at: Location
 field	metal2vulkan::error::InputError.kind	pub kind: InputErrorKind
 field	metal2vulkan::error::InternalError.detail	pub detail: String
 field	metal2vulkan::error::InternalError.kind	pub kind: InternalKind
+field	metal2vulkan::error::Unsupported.cause	pub cause: Option<Cause>
 field	metal2vulkan::error::Unsupported.feature	pub feature: Feature
 field	metal2vulkan::error::Unsupported.location	pub location: Option<Location>
 field	metal2vulkan::error::Unsupported.needs	pub needs: Needs
@@ -7238,6 +7241,7 @@ trait-impl	metal2vulkan::device::DevicePolicy impl Default	impl Default for Devi
 trait-impl	metal2vulkan::device::SpirvCapability impl Codec	impl Codec for SpirvCapability
 trait-impl	metal2vulkan::device::SpirvCapability impl fmt::Debug	impl fmt::Debug for SpirvCapability
 trait-impl	metal2vulkan::error::Attachment impl fmt::Display	impl fmt::Display for Attachment
+trait-impl	metal2vulkan::error::Cause impl fmt::Display	impl fmt::Display for Cause
 trait-impl	metal2vulkan::error::DescriptorError impl From<RequestError>	impl From<RequestError> for DescriptorError
 trait-impl	metal2vulkan::error::DiagName impl fmt::Debug	impl fmt::Debug for DiagName
 trait-impl	metal2vulkan::error::DiagName impl fmt::Display	impl fmt::Display for DiagName
@@ -9375,6 +9379,44 @@ variant	metal2vulkan::error::AbiError::StructInfoMismatch	StructInfoMismatch
 variant	metal2vulkan::error::AbiError::TypeSizeMismatch	TypeSizeMismatch
 variant	metal2vulkan::error::AbiError::UnknownKey	UnknownKey
 variant	metal2vulkan::error::AbiError::UnknownStageAttribute	UnknownStageAttribute(DiagName)
+variant	metal2vulkan::error::AccessCause::AccessType	AccessType
+variant	metal2vulkan::error::AccessCause::AddressComputation	AddressComputation
+variant	metal2vulkan::error::AccessCause::AllocaCount	AllocaCount
+variant	metal2vulkan::error::AccessCause::ArgumentTable	ArgumentTable
+variant	metal2vulkan::error::AccessCause::AtomicForm	AtomicForm
+variant	metal2vulkan::error::AccessCause::AtomicMemory	AtomicMemory
+variant	metal2vulkan::error::AccessCause::BufferArray	BufferArray
+variant	metal2vulkan::error::AccessCause::Call	Call
+variant	metal2vulkan::error::AccessCause::CoherentMemory	CoherentMemory
+variant	metal2vulkan::error::AccessCause::ConstantAddress	ConstantAddress
+variant	metal2vulkan::error::AccessCause::ConstantCondition	ConstantCondition
+variant	metal2vulkan::error::AccessCause::ConstantOperand	ConstantOperand
+variant	metal2vulkan::error::AccessCause::DynamicOffset	DynamicOffset
+variant	metal2vulkan::error::AccessCause::GlobalVariable	GlobalVariable
+variant	metal2vulkan::error::AccessCause::HandleClass	HandleClass
+variant	metal2vulkan::error::AccessCause::HandleUse	HandleUse
+variant	metal2vulkan::error::AccessCause::IndexType	IndexType
+variant	metal2vulkan::error::AccessCause::Initializer	Initializer
+variant	metal2vulkan::error::AccessCause::IntrinsicStore	IntrinsicStore
+variant	metal2vulkan::error::AccessCause::OffsetWidth	OffsetWidth
+variant	metal2vulkan::error::AccessCause::Operation	Operation
+variant	metal2vulkan::error::AccessCause::Parameter	Parameter
+variant	metal2vulkan::error::AccessCause::PointerCell	PointerCell
+variant	metal2vulkan::error::AccessCause::PointerCompare	PointerCompare
+variant	metal2vulkan::error::AccessCause::PointerForm	PointerForm
+variant	metal2vulkan::error::AccessCause::PointerInAggregate	PointerInAggregate
+variant	metal2vulkan::error::AccessCause::PointerInteger	PointerInteger
+variant	metal2vulkan::error::AccessCause::PointerJoin	PointerJoin
+variant	metal2vulkan::error::AccessCause::PointerShape	PointerShape
+variant	metal2vulkan::error::AccessCause::PointerSize	PointerSize
+variant	metal2vulkan::error::AccessCause::PointerSource	PointerSource
+variant	metal2vulkan::error::AccessCause::PointerStore	PointerStore
+variant	metal2vulkan::error::AccessCause::PrivateType	PrivateType
+variant	metal2vulkan::error::AccessCause::ReadOnlyStore	ReadOnlyStore
+variant	metal2vulkan::error::AccessCause::StageMemory	StageMemory
+variant	metal2vulkan::error::AccessCause::UnderAligned	UnderAligned
+variant	metal2vulkan::error::AccessCause::UnfixedLocation	UnfixedLocation
+variant	metal2vulkan::error::AccessCause::Volatile	Volatile
 variant	metal2vulkan::error::Attachment::Color	Color(u32)
 variant	metal2vulkan::error::Attachment::Depth	Depth
 variant	metal2vulkan::error::Attachment::Stencil	Stencil
@@ -9407,6 +9449,7 @@ variant	metal2vulkan::error::Capability::Feature	Feature(VkFeature)
 variant	metal2vulkan::error::Capability::Format	Format { format: vk::Format, usage: FormatUsage }
 variant	metal2vulkan::error::Capability::Limit	Limit { limit: VkLimit, required: u64, available: u64 }
 variant	metal2vulkan::error::Capability::Property	Property(VkProperty)
+variant	metal2vulkan::error::Cause::Access	Access(AccessCause)
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsDiffer	MaxThreadsDiffer { specified: u32, max: u32 }
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsOverLimit	MaxThreadsOverLimit { max: u32, limit: u32 }
 variant	metal2vulkan::error::ConstantRecord::BlockAddress	BlockAddress

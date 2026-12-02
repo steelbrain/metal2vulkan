@@ -62,7 +62,7 @@ use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
 use crate::device::profile::{BufferAccess, PointerDomain};
 use crate::device::DeviceProfile;
-use crate::error::{Error, Feature, InternalError, InternalKind, Limit, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Feature, InternalError, InternalKind, Limit, Unsupported};
 use crate::pipeline::interface::{AccessSet, Window};
 use crate::pipeline::sym::{SlotClass, SlotRef};
 
@@ -579,8 +579,9 @@ fn invariant(detail: &str) -> Error {
     Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()
+/// The access family's refusal of the structure `cause` names.
+fn not_lowered(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 fn too_large() -> Error {
@@ -877,7 +878,7 @@ impl Planner<'_> {
             } else {
                 self.layouts.alloc_size(a.ty)
             };
-            let size = size.ok_or_else(not_lowered)?;
+            let size = size.ok_or_else(|| not_lowered(AccessCause::PrivateType))?;
             bytes = bytes.saturating_add(size.saturating_mul(a.count));
         }
         let private = |c: &&ConstGlobalPlan| c.form == ConstGlobalForm::Private;
@@ -891,7 +892,7 @@ impl Planner<'_> {
             let size = self
                 .layouts
                 .alloc_size(global.value_ty)
-                .ok_or_else(not_lowered)?;
+                .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
             bytes = bytes.saturating_add(size);
         }
         // A blob offset only the run knows: an index, or a pointer that merges with another
@@ -1017,7 +1018,7 @@ impl Planner<'_> {
                 let (AbiInt::Const(first), AbiInt::Const(_)) =
                     (arg.location.index, arg.location.count)
                 else {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::UnfixedLocation));
                 };
                 let range = Root::BufferElement {
                     param: b.param,
@@ -1033,7 +1034,9 @@ impl Planner<'_> {
                     if !eu.referenced {
                         continue;
                     }
-                    let index = first.checked_add(element).ok_or_else(not_lowered)?;
+                    let index = first
+                        .checked_add(element)
+                        .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
                     grow(&mut slots, 1, m)?;
                     slots.push(SlotPlan {
                         slot: slot(index),
@@ -1057,10 +1060,14 @@ impl Planner<'_> {
                 }
                 continue;
             }
-            let (AbiInt::Const(index), AbiInt::Const(1)) = (arg.location.index, arg.location.count)
+            let (AbiInt::Const(index), AbiInt::Const(count)) =
+                (arg.location.index, arg.location.count)
             else {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::UnfixedLocation));
             };
+            if count != 1 {
+                return Err(not_lowered(AccessCause::BufferArray));
+            }
             grow(&mut slots, 1, m)?;
             slots.push(SlotPlan {
                 slot: slot(index),
@@ -1098,7 +1105,7 @@ impl Planner<'_> {
             if self.prov.abi.buffer_table(b.param).is_some()
                 && (u.escapes || u.merged || u.cross_compare)
             {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::ArgumentTable));
             }
             if let ParamRole::Threadgroup(arg) = &b.role {
                 let space = self
@@ -1111,7 +1118,7 @@ impl Planner<'_> {
                     })
                     .and_then(|&t| self.e.module.types().ptr_space(t));
                 if space == Some(AddrSpace::Thread) || arg.location.count != AbiInt::Const(1) {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::ArgumentTable));
                 }
             }
         }
@@ -1190,10 +1197,10 @@ impl Planner<'_> {
                     AddrSpace::Constant if self.is_static_sampler(g) => continue,
                     AddrSpace::Constant => {}
                     // No corpus row has device or thread-space globals; memory has no model.
-                    _ => return Err(not_lowered()),
+                    _ => return Err(not_lowered(AccessCause::GlobalVariable)),
                 }
                 let Some(init) = global.init else {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::GlobalVariable));
                 };
                 // A pointer stored into a pointer cell is read back without its definitions,
                 // which the typed form's access chains are read from.
@@ -1208,14 +1215,19 @@ impl Planner<'_> {
                         let size = self
                             .layouts
                             .alloc_size(global.value_ty)
-                            .ok_or_else(not_lowered)?;
-                        let offset = round_up(*len as u64, align).ok_or_else(not_lowered)?;
-                        let end = offset.checked_add(size).ok_or_else(not_lowered)?;
-                        let end = usize::try_from(end).map_err(|_| not_lowered())?;
+                            .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
+                        let offset = round_up(*len as u64, align)
+                            .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
+                        let end = offset
+                            .checked_add(size)
+                            .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
+                        let end = usize::try_from(end)
+                            .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
                         // The initializer's refusals; its bytes and its writing's work are charged
                         // once every initializer is checked.
                         let nodes = self.blob_nodes(init, global.value_ty, m)?;
-                        let at = usize::try_from(offset).map_err(|_| not_lowered())?;
+                        let at = usize::try_from(offset)
+                            .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
                         grow(placed, 1, m)?;
                         placed.push((init, global.value_ty, at));
                         provenance::push_working(&mut costs, (end, nodes), &mut working, m)?;
@@ -1244,7 +1256,10 @@ impl Planner<'_> {
             .module
             .global(g)
             .ok_or_else(|| invariant("a global out of range"))?;
-        let abi = self.layouts.abi_align(ty).ok_or_else(not_lowered)?;
+        let abi = self
+            .layouts
+            .abi_align(ty)
+            .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
         Ok(global.align.map_or(abi, |a| a.bytes().max(abi)))
     }
 
@@ -1285,8 +1300,12 @@ impl Planner<'_> {
                         let parts: Box<[(ConstId, TypeId)]> = match &k.value {
                             Const::Null | Const::Undef | Const::Poison => Box::new([]),
                             Const::Int(_) | Const::Float(_) => {
-                                let n = self.layouts.store_size(ty).ok_or_else(not_lowered)?;
-                                usize::try_from(n).map_err(|_| not_lowered())?;
+                                let n = self
+                                    .layouts
+                                    .store_size(ty)
+                                    .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
+                                usize::try_from(n)
+                                    .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
                                 Box::new([])
                             }
                             Const::Aggregate(elems) => {
@@ -1346,33 +1365,45 @@ impl Planner<'_> {
         let types = self.e.module.types();
         let (at, count) = match types.get(ty) {
             Some(Type::Struct { fields, .. }) => {
-                let offs = self.layouts.field_offsets(ty).ok_or_else(not_lowered)?;
+                let offs = self
+                    .layouts
+                    .field_offsets(ty)
+                    .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
                 (PartsAt::Fields(fields, offs), fields.len().min(offs.len()))
             }
             Some(Type::Array { elem, len }) => {
-                let stride = self.layouts.alloc_size(*elem).ok_or_else(not_lowered)?;
+                let stride = self
+                    .layouts
+                    .alloc_size(*elem)
+                    .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
                 let count = usize::try_from(*len).unwrap_or(usize::MAX);
                 (PartsAt::Strided(*elem, stride), count)
             }
             Some(Type::Vector { elem, len }) => {
-                let lane = self.layouts.store_size(*elem).ok_or_else(not_lowered)?;
+                let lane = self
+                    .layouts
+                    .store_size(*elem)
+                    .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
                 let bits = match types.get(*elem) {
                     Some(Type::Int(w)) => u64::from(*w),
                     _ => lane.saturating_mul(8),
                 };
                 if lane.checked_mul(8) != Some(bits) {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::Initializer));
                 }
                 (PartsAt::Strided(*elem, lane), *len as usize)
             }
-            _ => return Err(not_lowered()),
+            _ => return Err(not_lowered(AccessCause::Initializer)),
         };
         if count != n {
             return Err(invariant("an aggregate constant of the wrong arity"));
         }
         // Each part within the aggregate's bytes; a part of no known size refuses where it is
         // written, as before.
-        let total = self.layouts.store_size(ty).ok_or_else(not_lowered)?;
+        let total = self
+            .layouts
+            .store_size(ty)
+            .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
         let last = match at {
             PartsAt::Fields(..) => 0..n,
             PartsAt::Strided(..) => n.saturating_sub(1)..n,
@@ -1412,7 +1443,7 @@ impl Planner<'_> {
             .store_size(ty)
             .and_then(|n| usize::try_from(n).ok())
             .and_then(|n| at.checked_add(n))
-            .ok_or_else(not_lowered)?;
+            .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
         let mut stack = vec![(c, ty, at)];
         while let Some((c, ty, at)) = stack.pop() {
             let k = consts
@@ -1421,8 +1452,12 @@ impl Planner<'_> {
             match &k.value {
                 Const::Null | Const::Undef | Const::Poison => {}
                 Const::Int(v) | Const::Float(v) => {
-                    let n = self.layouts.store_size(ty).ok_or_else(not_lowered)?;
-                    let n = usize::try_from(n).map_err(|_| not_lowered())?;
+                    let n = self
+                        .layouts
+                        .store_size(ty)
+                        .ok_or_else(|| not_lowered(AccessCause::Initializer))?;
+                    let n =
+                        usize::try_from(n).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
                     let bytes = v.to_le_bytes();
                     let to = at
                         .checked_add(n)
@@ -1447,7 +1482,8 @@ impl Planner<'_> {
                         .ok_or_else(|| invariant("a constant's part out of range"))?;
                     grow(&mut stack, elems.len(), m)?;
                     for (&e, (t, off)) in elems.iter().zip(placed) {
-                        let off = usize::try_from(off).map_err(|_| not_lowered())?;
+                        let off = usize::try_from(off)
+                            .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
                         stack.push((e, t, at.saturating_add(off)));
                     }
                     m.release(placed_bytes);
@@ -1486,7 +1522,7 @@ impl Planner<'_> {
             let size = self
                 .layouts
                 .alloc_size(global.value_ty)
-                .ok_or_else(not_lowered)?;
+                .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
             let align = self.global_align(g, global.value_ty)?.max(METAL_TG_ALIGN);
             objects.push((ArenaObject::Global(g), size, align));
         }
@@ -1497,7 +1533,7 @@ impl Planner<'_> {
                 continue;
             };
             let AbiInt::Const(index) = arg.location.index else {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::UnfixedLocation));
             };
             // Metal threadgroup lengths are multiples of 16 bytes; every region starts on one.
             grow(&mut arena.dynamic, 1, m)?;
@@ -2017,9 +2053,9 @@ impl Planner<'_> {
             let count = match count {
                 Value::Const(c) => match self.e.module.consts().get(*c).map(|k| &k.value) {
                     Some(Const::Int(n)) => *n,
-                    _ => return Err(not_lowered()),
+                    _ => return Err(not_lowered(AccessCause::AllocaCount)),
                 },
-                _ => return Err(not_lowered()),
+                _ => return Err(not_lowered(AccessCause::AllocaCount)),
             };
             // A type with a member no typed object holds (a chunked vector) has a place in the
             // arena, whose leaves hold every such member; so does a simdgroup matrix's `<64 x
@@ -2053,10 +2089,13 @@ impl Planner<'_> {
             let size = self
                 .layouts
                 .alloc_size(*ty)
-                .ok_or_else(not_lowered)?
+                .ok_or_else(|| not_lowered(AccessCause::PrivateType))?
                 .checked_mul(count)
                 .ok_or(Error::LimitExceeded(Limit::PrivateArenaBytes))?;
-            let abi = self.layouts.abi_align(*ty).ok_or_else(not_lowered)?;
+            let abi = self
+                .layouts
+                .abi_align(*ty)
+                .ok_or_else(|| not_lowered(AccessCause::PrivateType))?;
             let align = align.map_or(abi, |a| a.bytes().max(abi));
             arena
                 .place(ArenaObject::Alloca(id), size, align, m)

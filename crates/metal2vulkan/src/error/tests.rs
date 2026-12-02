@@ -223,6 +223,26 @@ fn refusals_name_their_symbol() {
     );
 }
 
+/// An access refusal renders the structure it met after its feature, so a log line names the
+/// cause without the input; a refusal of one cause renders none.
+#[test]
+fn an_access_refusal_names_its_cause() {
+    let at = Location::function(DiagName::new("k"), Some(3), Some(17));
+    let u = Unsupported::access(AccessCause::PointerStore).at(at);
+    assert_eq!(u.feature, Feature::Lowering(LowerFamily::Access));
+    assert_eq!(u.needs, Needs::NotImplemented);
+    assert_eq!(u.cause, Some(Cause::Access(AccessCause::PointerStore)));
+    assert_eq!(
+        u.to_string(),
+        "Lowering(Access): PointerStore; needs NotImplemented at function k, block 3, \
+         instruction 17"
+    );
+    assert_eq!(
+        Unsupported::not_implemented(Feature::Tessellation).cause,
+        None
+    );
+}
+
 #[test]
 fn error_types_are_send_and_sync() {
     fn send_sync<T: Send + Sync>() {}

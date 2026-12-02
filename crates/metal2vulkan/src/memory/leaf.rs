@@ -122,7 +122,7 @@
 use crate::air::ir::{Type, TypeId as AirTypeId, TypeLayouts};
 use crate::air::Entry;
 use crate::device::DeviceProfile;
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Unsupported};
 use crate::lower::arith::legal::{self, wide_form_on};
 use crate::lower::arith::narrow;
 use crate::lower::arith::ops;
@@ -221,8 +221,9 @@ impl WordOps {
     }
 }
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()
+/// The access family's refusal of the structure `cause` names.
+fn not_lowered(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 /// How a leaf is composed from words.
@@ -346,22 +347,24 @@ pub fn leaf_of(
             lanes: u8::try_from(lanes)
                 .ok()
                 .filter(|l| *l > 4)
-                .ok_or_else(not_lowered)?,
+                .ok_or_else(|| not_lowered(AccessCause::AccessType))?,
         },
         None => wide_form_on(e, p, ty)?,
     };
-    let bytes = layouts.store_size(ty).ok_or_else(not_lowered)?;
-    let bytes = u32::try_from(bytes).map_err(|_| not_lowered())?;
+    let bytes = layouts
+        .store_size(ty)
+        .ok_or_else(|| not_lowered(AccessCause::AccessType))?;
+    let bytes = u32::try_from(bytes).map_err(|_| not_lowered(AccessCause::AccessType))?;
     if form.lanes > 1 {
         let lane_bits = match form.held {
             Held::Int { bits, .. } | Held::Wide { bits } => bits,
             Held::Float(f) => f.bits(),
-            Held::Bool => return Err(not_lowered()),
+            Held::Bool => return Err(not_lowered(AccessCause::AccessType)),
         };
         if !matches!(lane_bits, 8 | 16 | 32 | 64)
             || u32::from(lane_bits / 8) * u32::from(form.lanes) != bytes
         {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::AccessType));
         }
     } else {
         let bits = form.bits();
@@ -369,7 +372,7 @@ pub fn leaf_of(
             || bytes > 8
             || (form.held != Held::Bool && u32::from(bits).div_ceil(8) != bytes)
         {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::AccessType));
         }
     }
     // Refuse a non-scalar AIR type that `form_on` accepted (it only accepts scalars and vectors).
@@ -384,7 +387,7 @@ pub fn leaf_of(
                 | Type::Vector { .. }
         )
     ) {
-        return Err(not_lowered());
+        return Err(not_lowered(AccessCause::AccessType));
     }
     let path = if bytes == 16 && align >= 16 && proven >= 16 {
         Path::Vec4

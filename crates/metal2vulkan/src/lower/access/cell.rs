@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 
 use crate::air::ir::{Align, CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::Error;
+use crate::error::{AccessCause, Error};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -186,7 +186,7 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
         Repr::Handle { cands, .. }
             if cx.memory.roots(cands).binary_search(&Root::Dynamic).is_ok() =>
         {
-            return Err(refuse())
+            return Err(refuse(AccessCause::PointerCell))
         }
         Repr::Handle { .. }
         | Repr::TgPtr
@@ -199,7 +199,7 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
         Repr::PrivPtr(PrivForm::Typed(_))
         | Repr::TgTyped(_)
         | Repr::ConstPtr(_)
-        | Repr::PayloadPtr => return Err(refuse()),
+        | Repr::PayloadPtr => return Err(refuse(AccessCause::PointerCell)),
     }))
 }
 
@@ -259,14 +259,14 @@ fn constant(cx: &SelectCx<'_>, v: Value) -> Result<(Encoding, CellValue), Error>
         _ if local::home_of(cx, v) == Some(Home::Arena(Arena::Threadgroup)) => {
             match local::local_ptr(cx, v, Home::Arena(Arena::Threadgroup))? {
                 LocalPtr::Offset(o) => Ok((Encoding::Word, CellValue::Offset(o))),
-                LocalPtr::Value(_) => Err(refuse()),
+                LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
             }
         }
         Some(Const::GlobalAddr(_)) if blob::is_blob(cx, v)? => match blob::blob_ptr(cx, v)? {
             LocalPtr::Offset(o) => Ok((Encoding::Word, CellValue::Offset(o))),
-            LocalPtr::Value(_) => Err(refuse()),
+            LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
         },
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::ConstantOperand)),
     }
 }
 
@@ -369,7 +369,7 @@ fn agree(
     if enc == Encoding::Word && reads.only(Encoding::Pair) && blob::is_blob(cx, val)? {
         return Ok((Encoding::Pair, CellValue::Blob(blob::blob_ptr(cx, val)?)));
     }
-    Err(refuse())
+    Err(refuse(AccessCause::PointerCell))
 }
 
 /// Select the cell strategy of `inst`: a plain load or store of a pointer that provenance
@@ -456,7 +456,7 @@ pub fn select(
             })
         }
         // An atomic cell access (a volatile one is selected as the plain one).
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::AtomicMemory)),
     }))
 }
 
@@ -518,7 +518,7 @@ mod tests {
         let mut r = Reads::default();
         assert!(r.add(Ok(Some(Encoding::Word))).is_ok());
         assert!(r.only(Encoding::Word));
-        assert!(r.add(Err(refuse())).is_ok());
+        assert!(r.add(Err(refuse(AccessCause::PointerCell))).is_ok());
         assert!(
             !r.only(Encoding::Word),
             "a refused load reads no cell encoding"

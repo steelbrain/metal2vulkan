@@ -65,7 +65,7 @@ use std::collections::BTreeMap;
 
 use crate::air::ir::{AddrSpace, CastOp, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::{legal, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{DescriptorCounts, Plan, SelectCx};
@@ -335,7 +335,7 @@ fn null_constant(cx: &SelectCx<'_>, v: Value) -> bool {
 /// static candidates are one, or a heap handle ([`domain_kind`]).
 fn handle_domain(cx: &SelectCx<'_>, v: Value, class: HandleClass) -> Result<DomainKind, Error> {
     if !lowered_class(class) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::HandleClass));
     }
     domain_kind(cx, v, class)
 }
@@ -361,7 +361,7 @@ pub(crate) fn domain_kind(
             .handle(cx.entry, cx.memory, v, class, cands)
             .cloned()
             .unwrap_or_else(|| Err(cx.invariant("a handle's root set was not read"))),
-        _ => Err(Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()),
+        _ => Err(Unsupported::access(AccessCause::PointerForm).into()),
     }
 }
 
@@ -374,7 +374,7 @@ fn static_candidates(
     m: &mut Meter,
 ) -> Result<Vec<Candidate>, Error> {
     if !lowered_class(class) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::HandleClass));
     }
     handles::candidates(cx.entry, cx.memory, v, class, m)
 }
@@ -387,17 +387,17 @@ fn handle_operand(cx: &SelectCx<'_>, v: Value, class: HandleClass) -> Result<Han
     if matches!(v, Value::Const(_)) {
         // A constexpr sampler's address.
         if !lowered_class(class) {
-            return Err(refuse());
+            return Err(refuse(AccessCause::HandleClass));
         }
         let cands = handles::value_candidates(cx.entry, &cx.memory.abi, v, class)
             .unwrap_or_else(|| Err(cx.invariant("a constant handle without a candidate")))?;
         return match cands.as_slice() {
             [c] => Ok(HandleOperand::Const(c.handle())),
-            _ => Err(refuse()),
+            _ => Err(refuse(AccessCause::ConstantOperand)),
         };
     }
     if cx.param(v).is_none() && handle_class(cx, v) != Some(class) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::HandleUse));
     }
     handle_domain(cx, v, class)?;
     Ok(HandleOperand::Value(operand(cx, v)?))
@@ -416,7 +416,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     // A phi's incoming constant would need a pointer constant's materialization, which the
     // emitter's operands do not provide.
     if super::phis::incoming(cx, v)?.is_some_and(|i| i.constant) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantOperand));
     }
     if identity_sampler(cx, v) {
         return Ok(Some(IDENTITY_SAMPLER_ID));
@@ -443,8 +443,8 @@ fn element(
         }
         return Ok(Element::Handle(handles::ABSENT_HANDLE));
     }
-    let (pc, first, count) =
-        handles::param_slots(cx.entry, &cx.memory.abi, *p).ok_or_else(refuse)?;
+    let (pc, first, count) = handles::param_slots(cx.entry, &cx.memory.abi, *p)
+        .ok_or_else(|| refuse(AccessCause::HandleUse))?;
     if pc != class {
         return Err(Unsupported::not_implemented(Feature::HandleAsPointer).into());
     }
@@ -454,17 +454,19 @@ fn element(
         .store_size(ty)
         .and_then(|s| u32::try_from(s).ok())
         .filter(|s| *s > 0)
-        .ok_or_else(refuse)?;
+        .ok_or_else(|| refuse(AccessCause::HandleUse))?;
     let range = cx.memory.offset(ptr).unwrap_or(OffsetRange::Top);
     let Some((lo, hi)) = handles::array_elements(range, u64::from(size), count) else {
         return Ok(Element::Handle(NULL_HANDLE));
     };
     let handle = |k: u32| -> Result<u32, Error> {
-        let n = first.checked_add(k).ok_or_else(refuse)?;
+        let n = first
+            .checked_add(k)
+            .ok_or_else(|| refuse(AccessCause::OffsetWidth))?;
         let c = match class {
             HandleClass::Texture => Candidate::Texture(n),
             HandleClass::Sampler => Candidate::Sampler(n),
-            _ => return Err(refuse()),
+            _ => return Err(refuse(AccessCause::HandleClass)),
         };
         Ok(c.handle())
     };
@@ -473,7 +475,7 @@ fn element(
     }
     // The division by the handle size is exact only for an aligned load.
     if align.map_or(1, |a| a.bytes()) < u64::from(size) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::UnderAligned));
     }
     Ok(Element::Dynamic {
         ptr: operand(cx, ptr)?,
@@ -634,7 +636,7 @@ pub fn select(
             ..
         } if array.is_some() => {
             if array_class(cx, *base) != array {
-                return Err(refuse());
+                return Err(refuse(AccessCause::HandleUse));
             }
             let base = operand(cx, *base)?;
             let (konst, terms) = super::gep_offset(cx, *src_ty, indices)?;
@@ -652,13 +654,13 @@ pub fn select(
                 (None, class) if array_class(cx, *v) == class => {
                     HandleOperand::Value(operand(cx, *v)?)
                 }
-                _ => return Err(refuse()),
+                _ => return Err(refuse(AccessCause::HandleUse)),
             };
             HandleStrategy::Copy { of }
         }
         InstKind::Select { c, t, f, .. } if result.is_some() || array.is_some() => {
             let c = match c {
-                Value::Const(_) => return Err(refuse()),
+                Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
                 c => operand(cx, *c)?,
             };
             let (t, f) = match (result, array) {
@@ -667,7 +669,7 @@ pub fn select(
                 (Some(class), _) if identity_sampler(cx, here) => {
                     let id = |v: Value| match handle_operand(cx, v, class)? {
                         HandleOperand::Const(NULL_HANDLE) => Ok(HandleOperand::NullId),
-                        HandleOperand::Const(_) => Err(refuse()),
+                        HandleOperand::Const(_) => Err(refuse(AccessCause::ConstantOperand)),
                         op => Ok(op),
                     };
                     (id(*t)?, id(*f)?)
@@ -680,7 +682,7 @@ pub fn select(
                     HandleOperand::Value(operand(cx, *t)?),
                     HandleOperand::Value(operand(cx, *f)?),
                 ),
-                _ => return Err(refuse()),
+                _ => return Err(refuse(AccessCause::HandleUse)),
             };
             HandleStrategy::Select { c, t, f }
         }
@@ -691,10 +693,10 @@ pub fn select(
             atomic: None,
             ..
         } if array_class(cx, *ptr).is_some() => {
-            let class = array_class(cx, *ptr).ok_or_else(refuse)?;
+            let class = array_class(cx, *ptr).ok_or_else(|| refuse(AccessCause::HandleUse))?;
             // A handle, or a handle word's integer.
             if result != Some(class) && !is_word(&cx.families.access, here) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::HandleUse));
             }
             HandleStrategy::Load(element(cx, *ptr, inst.ty, class, *align)?)
         }
@@ -718,7 +720,7 @@ pub fn select(
                     Table::Samplers,
                     m,
                 )?)),
-                _ => return Err(refuse()),
+                _ => return Err(refuse(AccessCause::HandleUse)),
             }
         }
         // The `inttoptr` of a handle word is its handle.
@@ -766,7 +768,7 @@ pub fn select(
                 Some(AddrSpace::Device | AddrSpace::Constant) => {
                     Unsupported::not_implemented(Feature::ArgumentBufferTextures).into()
                 }
-                _ => refuse(),
+                _ => refuse(AccessCause::HandleUse),
             });
         }
         _ => {
@@ -776,7 +778,7 @@ pub fn select(
                 touches |= handle_class(cx, v).is_some() || array_class(cx, v).is_some()
             });
             if touches {
-                return Err(refuse());
+                return Err(refuse(AccessCause::HandleUse));
             }
             return Ok(None);
         }
@@ -836,7 +838,7 @@ fn lookup(
         _ => {
             let (targets, null, in_blob) = super::buffer_roots(cx, ptr, m)?;
             if in_blob {
-                return Err(refuse());
+                return Err(refuse(AccessCause::ConstantAddress));
             }
             IdLoad::Static(super::access_with_leaf(
                 cx, ptr, None, leaf, targets, null, false,
@@ -1135,7 +1137,7 @@ fn target(
 ) -> Result<HandleTarget, Error> {
     if null_constant(cx, v) {
         if !lowered_class(class) {
-            return Err(refuse());
+            return Err(refuse(AccessCause::HandleClass));
         }
         return Ok(HandleTarget::Null);
     }
@@ -1146,7 +1148,7 @@ fn target(
             if matches!(v, Value::Const(_)) {
                 // A constant that is neither null nor one candidate (a constexpr sampler's
                 // address takes `One` above).
-                return Err(refuse());
+                return Err(refuse(AccessCause::ConstantOperand));
             }
             let handle = operand(cx, v)?;
             let cands: Vec<Candidate> = cands

@@ -30,7 +30,7 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::budget::Meter;
-use crate::error::{Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Feature, InternalError, InternalKind, Unsupported};
 use crate::memory::abi_index::AbiIndex;
 use crate::memory::alloca::{self, Strides};
 use crate::memory::union_find::UnionFind;
@@ -693,8 +693,9 @@ fn root_use<'u>(
     Ok(uses.entry(r).or_default())
 }
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()
+/// The access family's refusal of the structure `cause` names.
+fn not_lowered(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 /// Constant integer index `v` of `e`'s module, sign-extended from its width; `None` when not
@@ -734,14 +735,18 @@ pub(crate) fn gep_displacement(
         } else {
             match e.module.types().get(cur) {
                 Some(Type::Struct { fields, .. }) => {
-                    let k = const_index(e, i).ok_or_else(not_lowered)?;
-                    let k = usize::try_from(k).map_err(|_| not_lowered())?;
+                    let k = const_index(e, i)
+                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
+                    let k = usize::try_from(k)
+                        .map_err(|_| not_lowered(AccessCause::AddressComputation))?;
                     let off = layouts
                         .field_offsets(cur)
                         .and_then(|o| o.get(k).copied())
-                        .ok_or_else(not_lowered)?;
+                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
                     konst = konst.and_then(|c| c.checked_add(i128::from(off)));
-                    cur = *fields.get(k).ok_or_else(not_lowered)?;
+                    cur = *fields
+                        .get(k)
+                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
                     continue;
                 }
                 Some(Type::Array { elem, .. } | Type::Vector { elem, .. }) => {
@@ -751,7 +756,7 @@ pub(crate) fn gep_displacement(
                 _ => None,
             }
         }
-        .ok_or_else(not_lowered)?;
+        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
         match const_index(e, i) {
             Some(k) => {
                 konst = konst.and_then(|c| {
@@ -1051,7 +1056,7 @@ impl Chains {
                 break;
             }
             if hit.is_none_or(|(d, _, _)| depth < d) {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerSource));
             }
         }
         Ok(match hit {
@@ -1106,7 +1111,7 @@ fn resolve_walk(
                 ty.and_then(|t| e.module.types().get(t)),
                 Some(Type::Ptr { .. })
             ) {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerSource));
             }
             if let Value::Const(c) = v {
                 if matches!(
@@ -1124,13 +1129,17 @@ fn resolve_walk(
             Value::Const(c) => match e.module.consts().get(c).map(|k| &k.value) {
                 Some(Const::Undef | Const::Poison | Const::Null) => out.null = true,
                 Some(Const::Aggregate(elems)) => {
-                    let (&first, rest) = path.split_first().ok_or_else(not_lowered)?;
-                    let elem = *elems.get(first as usize).ok_or_else(not_lowered)?;
+                    let (&first, rest) = path
+                        .split_first()
+                        .ok_or_else(|| not_lowered(AccessCause::PointerSource))?;
+                    let elem = *elems
+                        .get(first as usize)
+                        .ok_or_else(|| not_lowered(AccessCause::PointerSource))?;
                     work.push((Value::Const(elem), rest.into()));
                 }
-                _ => return Err(not_lowered()),
+                _ => return Err(not_lowered(AccessCause::PointerSource)),
             },
-            Value::Arg(_) => return Err(not_lowered()),
+            Value::Arg(_) => return Err(not_lowered(AccessCause::PointerSource)),
             Value::Inst(id) => {
                 let inst = body
                     .insts
@@ -1171,9 +1180,9 @@ fn resolve_walk(
                         {
                             out.intersections.push(id);
                         }
-                        _ => return Err(not_lowered()),
+                        _ => return Err(not_lowered(AccessCause::PointerSource)),
                     },
-                    _ => return Err(not_lowered()),
+                    _ => return Err(not_lowered(AccessCause::PointerSource)),
                 }
             }
         }
@@ -1201,7 +1210,7 @@ impl<'a> Cx<'a> {
     fn check_ty(&self, t: TypeId) -> Result<(), Error> {
         match self.ty(t) {
             Some(Type::Vector { elem, .. }) if matches!(self.ty(*elem), Some(Type::Ptr { .. })) => {
-                Err(not_lowered())
+                Err(not_lowered(AccessCause::PointerInAggregate))
             }
             _ => Ok(()),
         }
@@ -1300,12 +1309,14 @@ impl<'a> Cx<'a> {
                         || self.space_of(k.ty)
                             != self.e.module.consts().ty(*o).and_then(|t| self.space_of(t))
                     {
-                        return Err(not_lowered());
+                        return Err(not_lowered(AccessCause::PointerSource));
                     }
                     self.const_facts.get(o).copied().unwrap_or(PtrFact::BOTTOM)
                 }
                 Const::Expr(ConstExpr::Gep { src_ty, ops, .. }) => {
-                    let (base, idx) = ops.split_first().ok_or_else(not_lowered)?;
+                    let (base, idx) = ops
+                        .split_first()
+                        .ok_or_else(|| not_lowered(AccessCause::PointerSource))?;
                     let base = self
                         .const_facts
                         .get(base)
@@ -1314,7 +1325,7 @@ impl<'a> Cx<'a> {
                     let idx: Vec<Value> = idx.iter().map(|&i| Value::Const(i)).collect();
                     self.gep(base, *src_ty, &idx)?
                 }
-                _ => return Err(not_lowered()),
+                _ => return Err(not_lowered(AccessCause::PointerSource)),
             };
             m.charge(map_entry_bytes::<ConstId, PtrFact>())?;
             self.const_facts.insert(top, fact);
@@ -1548,12 +1559,12 @@ impl<'a> Cx<'a> {
                         let s = self.sets.single(Root::Call(id), m)?;
                         PtrFact::unknown(s)
                     }
-                    None => return Err(not_lowered()),
+                    None => return Err(not_lowered(AccessCause::PointerSource)),
                 }
             }
             // A pointer out of an aggregate or vector, a cast between spaces, or any other
             // producer has no model.
-            _ => return Err(not_lowered()),
+            _ => return Err(not_lowered(AccessCause::PointerSource)),
         })
     }
 
@@ -1572,25 +1583,25 @@ impl<'a> Cx<'a> {
         m: &mut Meter,
     ) -> Result<PtrFact, Error> {
         let AbiInt::Const(count) = t.count else {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::UnfixedLocation));
         };
         // The element is a pointer of the table's space; any other load reads its bytes.
         if self.space_of(ty) != Some(t.space) {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::ArgumentTable));
         }
         let size = self
             .layouts
             .store_size(ty)
             .and_then(|s| i64::try_from(s).ok())
             .filter(|&s| s > 0)
-            .ok_or_else(not_lowered)?;
+            .ok_or_else(|| not_lowered(AccessCause::ArgumentTable))?;
         let last = i64::from(count) - 1;
         let (lo, hi) = match f.range {
             OffsetRange::Empty => return Ok(PtrFact::BOTTOM),
             OffsetRange::Span { lo, hi } => {
                 // A constant offset inside an element reads parts of two pointers.
                 if lo == hi && lo.rem_euclid(size) != 0 {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::ArgumentTable));
                 }
                 (lo.div_euclid(size).max(0), hi.div_euclid(size).min(last))
             }
@@ -1600,7 +1611,7 @@ impl<'a> Cx<'a> {
             let s = self.sets.single(Root::Null, m)?;
             return Ok(PtrFact::at(s, 0));
         }
-        let n = usize::try_from(hi - lo + 1).map_err(|_| not_lowered())?;
+        let n = usize::try_from(hi - lo + 1).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
         let mut roots = Vec::new();
         grow(&mut roots, n, m)?;
         for k in lo..=hi {
@@ -2733,7 +2744,7 @@ impl Walk<'_, '_> {
                 if let Some(t) = self.cx.abi.buffer_table(p) {
                     let element = plain.and_then(|a| self.cx.space_of(a)) == Some(t.space);
                     if touch != Touch::Read || !element {
-                        return Err(not_lowered());
+                        return Err(not_lowered(AccessCause::ArgumentTable));
                     }
                 }
             }
@@ -3053,7 +3064,7 @@ impl Walk<'_, '_> {
                         .value_ty(*val)
                         .is_some_and(|t| self.cx.e.module.types().holds_pointer(t)) =>
             {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerStore));
             }
             InstKind::Store { val, ptr, .. } => {
                 let n = size(self.cx, *val);
@@ -3157,7 +3168,7 @@ impl Walk<'_, '_> {
             InstKind::Alloca { count, .. } => {
                 self.seed(this, Class::Byte, m)?;
                 if self.cx.const_index(*count).is_none() {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::AllocaCount));
                 }
             }
             InstKind::Call(call) => self.call((b, id), call, m)?,
@@ -3170,7 +3181,7 @@ impl Walk<'_, '_> {
                 }
             }
             InstKind::InsertElement { elt: val, .. } if self.is_ptr(*val) => {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerInAggregate));
             }
             InstKind::Ret(Some(v))
                 if self.is_ptr(*v)
@@ -3179,7 +3190,7 @@ impl Walk<'_, '_> {
                         .value_ty(*v)
                         .is_some_and(|t| self.cx.e.module.types().holds_pointer(t)) =>
             {
-                return Err(not_lowered())
+                return Err(not_lowered(AccessCause::PointerInAggregate))
             }
             _ => {}
         }
@@ -3238,7 +3249,7 @@ impl Walk<'_, '_> {
                 {
                     return Err(crate::lower::simd::agx::unmodeled());
                 }
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::Call));
             }
             return Ok(());
         };
