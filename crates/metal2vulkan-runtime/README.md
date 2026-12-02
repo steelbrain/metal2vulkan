@@ -2950,7 +2950,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `set_bytes` copies its bytes into the ring at the call, as Metal copies them. The ring is 2 MiB
   blocks of the floor's ring memory type (device-local, host-visible, coherent), split into
   64 KiB chunks that a command buffer takes as it records and gives back when it retires; a block
-  is made when no chunk is free and kept for the device's life.
+  is made when no chunk is free and kept for the device's life. Each chunk starts at a multiple of
+  16 (of the device's buffer base alignment where that is larger) in the device address space,
+  wherever Vulkan places the block's address: Vulkan places it only at a multiple of its memory
+  requirements' alignment and its usages' offset alignments, which may be 4, and a block placed
+  off 16 holds one chunk fewer.
 - The command buffer keeps each pipeline state, buffer, texture and sampler state an encoder
   sets, binds, declares or copies, once, until it retires, as Metal's command buffer retains each
   object once, so their memory and their elements of set 1 stay theirs while work may read them.

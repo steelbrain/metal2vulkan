@@ -1959,8 +1959,9 @@ struct Parameters {
 ///   off 4 where it is 4): the block's bytes past the buffer, padding before the next buffer at a
 ///   multiple of 256 that no zeroing of the buffer reaches, which hold zero or the same device's
 ///   earlier bytes (a device's blocks are ranges of its own allocations), never another device's;
-/// - a `set_bytes` copy: its bytes, from its own first byte, at a multiple of `align` in the
-///   ring's buffer (`crate::ring`), with 0;
+/// - a `set_bytes` copy: its bytes, from its own first byte, whose device address is a multiple
+///   of `align` and whose offset in the ring's buffer is a multiple of the device's
+///   `minStorageBufferOffsetAlignment` (`crate::ring`), with 0;
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
 fn view(slots: &[Slot], slot: u32, align: u64) -> (Descriptor, u32) {
     match slots.get(slot as usize) {
@@ -1973,7 +1974,7 @@ fn view(slots: &[Slot], slot: u32, align: u64) -> (Descriptor, u32) {
             ((reached, start, ahead + buffer.length()), word)
         }
         Some(Slot::Bytes(placed, length)) if *length > 0 => {
-            debug_assert!(placed.offset % align == 0);
+            debug_assert!(placed.address % align == 0);
             ((placed.buffer, placed.offset, u64::from(*length)), 0)
         }
         _ => (NULL, 0),

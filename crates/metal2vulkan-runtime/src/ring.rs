@@ -3,7 +3,10 @@
 //! range and the bytes of `set_bytes`, which a draw's vertex input also reads through the block's
 //! buffer.
 //!
-//! The ring is made of 2 MiB blocks, each split into 32 chunks of 64 KiB. A command buffer takes
+//! The ring is made of 2 MiB blocks, each split into chunks of 64 KiB, each chunk at a multiple of
+//! the ring's alignment (at least 16) in the device address space: 32 where Vulkan places the
+//! block's address at a multiple of that alignment, and 31 where it places it off it
+//! ([`chunk_starts`]). A command buffer takes
 //! chunks as it records, writes each byte once, and gives them back when it retires, so the GPU
 //! never reads a chunk the host is writing. Each block is kept for the device's life. The
 //! block-maker thread makes them, off every caller's thread (`crate::memory::Internal`): the
@@ -59,11 +62,12 @@ const ALIGN: u64 = 16;
 /// The device's ring.
 pub(crate) struct Ring {
     state: Mutex<State>,
-    /// The alignment of every write in its chunk: [`ALIGN`], or the translator's buffer base
-    /// alignment where that is larger (`DeviceProfile::buffer_base_alignment`). A chunk starts
-    /// at a multiple of [`CHUNK`] in its block, so a write lies at a multiple of it in its
-    /// block's buffer too: a `set_bytes` copy a kernel reaches through a storage buffer of set 0
-    /// (`crate::bound`) starts its descriptor at its own first byte.
+    /// The alignment of every write in the device address space: [`ALIGN`], or the translator's
+    /// buffer base alignment where that is larger (`DeviceProfile::buffer_base_alignment`). A
+    /// chunk starts at a multiple of it ([`chunk_starts`]) and a write at a multiple of it in its
+    /// chunk, so a write's offset in its block's buffer is a multiple of the device's
+    /// `minStorageBufferOffsetAlignment`: a `set_bytes` copy a kernel reaches through a storage
+    /// buffer of set 0 (`crate::bound`) starts its descriptor at its own first byte.
     align: u64,
     /// The nil buffer's address, once asked ([`Ring::nil`]), read with no lock.
     nil: OnceLock<u64>,
@@ -210,8 +214,8 @@ impl Ring {
         }
     }
 
-    /// The alignment of every write in the ring's buffers: the translator's buffer base alignment
-    /// (`DeviceProfile::buffer_base_alignment`), at least 16.
+    /// The alignment of every write's device address in the ring: the translator's buffer base
+    /// alignment (`DeviceProfile::buffer_base_alignment`), at least 16.
     pub(crate) fn align(&self) -> u64 {
         self.align
     }
@@ -343,11 +347,18 @@ impl State {
     }
 }
 
-/// Where the chunks of a block at device address `_address` lie, for writes at multiples of
-/// `_align`: the first at the block's first byte (the skew, 0), each next [`CHUNK`] past it, and
-/// [`SPARE`] of them.
-pub(crate) fn chunk_starts(_address: u64, _align: u64) -> (u64, u64) {
-    (0, BLOCK / CHUNK)
+/// Where the chunks of a block at device address `address` lie, for writes at multiples of
+/// `align` (a power of two, at most 256): the first at the block's first byte whose address is a
+/// multiple of `align` (its offset in the block, the skew), each next [`CHUNK`] past it, and as
+/// many as the block holds whole. Vulkan places a buffer's address at a multiple of the largest
+/// of its memory requirements' alignment and the offset alignments of its usages
+/// (`vkGetBufferDeviceAddress`), which may be less than 16: a block placed at a multiple of
+/// `align` has a skew of 0 and [`SPARE`] chunks, and any other one fewer. The skew is a multiple
+/// of the block's own placement, so a chunk's offset in the block's buffer is a multiple of the
+/// device's `minStorageBufferOffsetAlignment`, which that placement holds.
+pub(crate) fn chunk_starts(address: u64, align: u64) -> (u64, u64) {
+    let skew = address.next_multiple_of(align) - address;
+    (skew, (BLOCK - skew) / CHUNK)
 }
 
 /// Counts a take's wait for the block-maker thread's block, begun at `since` where it waited.
@@ -446,8 +457,8 @@ pub(crate) struct Writes {
 }
 
 impl Writes {
-    /// Copies `bytes`, at most a chunk, into the ring at the ring's alignment (at least 16
-    /// bytes, `Ring::align`), and returns where it lies.
+    /// Copies `bytes`, at most a chunk, into the ring at a device address that is a multiple of
+    /// the ring's alignment (at least 16 bytes, `Ring::align`), and returns where it lies.
     pub(crate) fn write(&mut self, core: &Core, bytes: &[u8]) -> Result<Placed, Error> {
         let len = bytes.len() as u64;
         debug_assert!(len <= CHUNK);
