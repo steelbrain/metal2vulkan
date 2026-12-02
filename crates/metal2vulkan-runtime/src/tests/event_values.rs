@@ -206,9 +206,10 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
 }
 
 /// Many signals pending at once each take the next count. One command buffer signals k · 2^32 for
-/// k from 1 to 256, a fill after each so each signal ends a segment of its own: behind the gate
-/// all 256 are pending with the semaphore at 0, and once the GPU runs the semaphore reads 256 and
-/// the event 256 · 2^32.
+/// k from 1 to 256, a fill after each so each signal ends a segment of its own, which the submit
+/// thread stages as its queue's room allows: behind the gate the first signals are pending, in
+/// order, with the semaphore at 0 (how many, 200 ms after the first submission, is printed), and
+/// once the GPU runs the semaphore reads 256 and the event 256 · 2^32.
 #[test]
 fn many_pending_signals_each_take_the_next_count() {
     each_device("event_many_pending", |name, _, device| {
@@ -224,7 +225,16 @@ fn many_pending_signals_each_take_the_next_count() {
             fill(&command_buffer, &spacer, 0);
         }
         submitted(name, &device, &command_buffer);
-        assert_eq!(pending(event.as_event()), values, "{name}");
+        std::thread::sleep(Duration::from_millis(200));
+        let held = pending(event.as_event());
+        println!(
+            "{name}: {} of 256 signals pending behind the gate after 200 ms",
+            held.len()
+        );
+        assert!(
+            !held.is_empty() && held[..] == values[..held.len()],
+            "{name}: the first signals, in order: {held:?}"
+        );
         assert_eq!(on_semaphore(&device, event.as_event()), 0, "{name}");
         busy.open();
         finished(name, &command_buffer);
