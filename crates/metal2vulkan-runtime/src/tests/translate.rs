@@ -3188,6 +3188,80 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
+    /// The blob's writes over a device's life come to at most three times the blob it leaves: ten
+    /// kernels made one after another on a new cache directory, each followed by the reaper's
+    /// look, grow the cache, and the look writes the blob only where the cache's size at least
+    /// doubled since the last write; the drop writes it once more where the size changed since.
+    /// Every write's bytes, summed, stay within three times the length of the blob left.
+    #[test]
+    fn every_device_writes_its_blob_at_most_three_times_the_blob_it_leaves() {
+        const KERNELS: [&str; 10] = [
+            "a1_bool_from_float",
+            "a1_bool_from_float_precise",
+            "a1_sign_and_division",
+            "a1_sign_and_division_precise",
+            "a1_fract_saturate_median3_specials",
+            "a1_pack_rounding",
+            "a1_pow_special_values",
+            "a1_srgb_decode_all_bytes",
+            "a1_srgb_encode_sweep",
+            "ob1_storage_buffer",
+        ];
+        let Some(descriptors) = (KERNELS.iter())
+            .map(|kernel| descriptor(kernel))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir =
+                std::env::temp_dir().join(format!("m2v-rt-blob-writes-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let device = on_directory(name, physical, &dir);
+            if !keeps_a_blob(name, &device) {
+                drop(device);
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+            let caches = &device.core().caches;
+            let counters = device.counters();
+            let blob = caches.blob().expect("a cache directory").to_path_buf();
+            let (mut written, mut writes, mut states) = (0, 0, Vec::new());
+            for descriptor in &descriptors {
+                let before = caches.looks_and_writes().1;
+                states.push(state_and_look(name, &device, descriptor));
+                let after = caches.looks_and_writes().1;
+                if after > before {
+                    written += blob_len(&device);
+                    writes += after - before;
+                }
+            }
+            let before_drop = std::fs::read(&blob).unwrap_or_default();
+            drop(states);
+            drop(device);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            let left = std::fs::read(&blob).expect("the blob left");
+            if left != before_drop {
+                written += left.len() as u64;
+                writes += 1;
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+            let left = left.len() as u64;
+            println!(
+                "blob writes: {name}: {writes} writes of {written} bytes in all, for a blob of \
+                 {left} bytes left by {} kernels",
+                KERNELS.len()
+            );
+            assert!(
+                written <= 3 * left,
+                "{name}: {writes} writes of {written} bytes, past three times the {left}-byte blob"
+            );
+        }
+    }
+
     /// A state's lowerings go to the store on the reaper: with the reaper's writes held, the
     /// creation returns and nothing is written. Once the queue is full, the next state's lowerings
     /// are dropped and counted, never waited for. Let go, the reaper writes what was queued: a
