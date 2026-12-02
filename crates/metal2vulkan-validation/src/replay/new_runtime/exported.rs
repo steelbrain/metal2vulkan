@@ -84,8 +84,10 @@ pub(super) struct Exported {
     /// The textures whose texels lie in an exported surface: planes, views of them, and the old
     /// video path's textures over its surfaces' planes.
     shared: HashSet<u64>,
-    /// The render pass descriptors with such a texture as an attachment.
-    passes: HashSet<u64>,
+    /// The render pass descriptors with such a texture as an attachment: by descriptor, the
+    /// attachment slots and properties that hold one now ([`Exported::attached`]). A descriptor
+    /// whose slots hold none is not here.
+    passes: HashMap<u64, HashSet<Attached>>,
     /// The command buffers not yet committed whose encoders or calls named either.
     users: HashSet<u64>,
     /// Surfaces made whose making no submission has carried yet.
@@ -93,6 +95,21 @@ pub(super) struct Exported {
     /// The stand-in for the other API, made at the first export; why there is none.
     stand_in: Option<Result<StandIn, String>>,
     counts: Counts,
+}
+
+/// One texture property of a render pass descriptor's attachment: the attachment (a color
+/// attachment's index, or depth or stencil) and whether it is the resolve texture.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Attached {
+    slot: Slot,
+    resolve: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Slot {
+    Color(u64),
+    Depth,
+    Stencil,
 }
 
 /// The handle an exported surface's record names.
@@ -162,11 +179,8 @@ impl Exported {
         let mut named = Vec::new();
         super::objects_named(&call.args, &mut named);
         let selector = &*call.selector;
-        let shared = |id: &u64| self.shared.contains(id);
         if selector.starts_with("m2v.set") && selector.ends_with("Attachment") {
-            if named.iter().any(shared) {
-                self.passes.insert(call.receiver);
-            }
+            self.attached(call);
             return;
         }
         if self.shared.contains(&call.receiver)
@@ -176,10 +190,49 @@ impl Exported {
         }
         if let Some(command_buffer) = command_buffer {
             let used =
-                (named.iter()).any(|id| self.shared.contains(id) || self.passes.contains(id));
+                (named.iter()).any(|id| self.shared.contains(id) || self.passes.contains_key(id));
             if used {
                 self.users.insert(command_buffer);
             }
+        }
+    }
+
+    /// An attachment setter (section 9, `m2v.setColorAttachment` `[index, map]`,
+    /// `m2v.setDepthAttachment` and `m2v.setStencilAttachment` `[map]`) on descriptor
+    /// `call.receiver`: each texture property it sets (`texture`, `resolveTexture`) now holds a
+    /// texture in an exported surface or not; one it leaves nil keeps what it held. The
+    /// descriptor uses an exported surface while any of its properties holds one.
+    fn attached(&mut self, call: &Call) {
+        let (slot, at) = match &*call.selector {
+            "m2v.setColorAttachment" => match call.args.first().and_then(Value::as_uint) {
+                Some(index) => (Slot::Color(index), 1),
+                None => return,
+            },
+            "m2v.setDepthAttachment" => (Slot::Depth, 0),
+            "m2v.setStencilAttachment" => (Slot::Stencil, 0),
+            _ => return,
+        };
+        let Some(fields) = call.args.get(at).and_then(Value::as_map) else {
+            return;
+        };
+        let slots = self.passes.entry(call.receiver).or_default();
+        for (key, value) in fields {
+            let resolve = match &**key {
+                "texture" => false,
+                "resolveTexture" => true,
+                _ => continue,
+            };
+            let Some(texture) = value.as_object() else {
+                continue;
+            };
+            let attached = Attached { slot, resolve };
+            match self.shared.contains(&texture) {
+                true => slots.insert(attached),
+                false => slots.remove(&attached),
+            };
+        }
+        if slots.is_empty() {
+            self.passes.remove(&call.receiver);
         }
     }
 

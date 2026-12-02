@@ -360,3 +360,68 @@ fn over_copies_by_frame_give_the_mean_and_the_largest_frame() {
          their own its calls named"
     );
 }
+
+/// A render pass descriptor uses an exported surface only while one of its attachments holds a
+/// texture in one (`exported`): an encoder of the pass, its command buffer's commit a hand-over
+/// part, while color attachment 0 holds a surface's plane; none once an ordinary texture replaces
+/// it, while another attachment's ordinary texture or a nil property changes nothing; one again
+/// once the resolve texture of the depth attachment is the plane's view.
+#[test]
+fn a_pass_uses_an_exported_surface_only_while_an_attachment_holds_one() {
+    use super::exported::Exported;
+    use super::PARTS;
+    let (plane, view, ordinary, pass) = (10, 11, 12, 20);
+    let set = |selector: &str, args: Vec<Value>| Call {
+        selector: selector.into(),
+        receiver: pass,
+        result: 0,
+        args,
+        answers: Vec::new(),
+    };
+    let texture = |key: &str, value: Value| Value::Map(vec![(key.into(), value)]);
+    let mut exported = Exported::default();
+    exported.share(plane);
+    exported.share(view);
+    // One command buffer, `buffer`, encoding the pass, then committed: the parts so far.
+    let mut buffer = 100;
+    let mut encode = |exported: &mut Exported| {
+        buffer += 1;
+        let encoder = Call {
+            selector: "renderCommandEncoderWithDescriptor:".into(),
+            receiver: buffer,
+            result: buffer + 1000,
+            args: vec![Value::Object(pass)],
+            answers: Vec::new(),
+        };
+        exported.saw(&encoder, Some(buffer));
+        exported.committed(buffer);
+        exported.counted()[PARTS]
+    };
+    let color = |at: u64, map: Value| set("m2v.setColorAttachment", vec![Value::Uint(at), map]);
+    exported.saw(&color(0, texture("texture", Value::Object(plane))), None);
+    assert_eq!(encode(&mut exported), 1);
+    exported.saw(&color(1, texture("texture", Value::Object(ordinary))), None);
+    exported.saw(&color(0, texture("texture", Value::Nil)), None);
+    assert_eq!(encode(&mut exported), 2, "color 0 still holds the plane");
+    exported.saw(&color(0, texture("texture", Value::Object(ordinary))), None);
+    assert_eq!(
+        encode(&mut exported),
+        2,
+        "no attachment holds a surface's texture"
+    );
+    let depth = texture("resolveTexture", Value::Object(view));
+    exported.saw(&set("m2v.setDepthAttachment", vec![depth]), None);
+    assert_eq!(encode(&mut exported), 3);
+    exported.saw(
+        &set(
+            "m2v.setDepthAttachment",
+            vec![texture("resolveTexture", Value::Object(0))],
+        ),
+        None,
+    );
+    assert_eq!(
+        encode(&mut exported),
+        3,
+        "object 0 clears the resolve texture"
+    );
+}
