@@ -3776,9 +3776,19 @@ heaviest such stage's weight.
   (`StageFill::Ended`) with no end of the consumer's, as a helper whose driver faults in the
   compile does, keeps that as `StageBreach::Ended`: the first such end is the answer. A compile
   the driver failed is kept as `StageBreach::Compile` by `fill_stage`. A breach is an entry of the same directory, and refuses the pipeline's makes
-  (`Gap::StageSize`, `StageGap::Breach`) with no helper asked again. So does cache data the driver
+  (`Gap::StageSize`, `StageGap::Breach`) with no helper asked again (a time breach of one device
+  life, in that life alone: below). So does cache data the driver
   answers compile-required for (`StageBreach::CompileRequired`): it is not filled a second time.
   The stage key holds the driver's pipeline cache header, so a new driver version asks again.
+- A time breach holds the count of the device lives that met it, 1 or 2, and the id of the last
+  of them (a `Device` is one life; each made gets an id of its own). Kept once, it refuses the
+  pipeline's makes in that device's life alone: a later device's make is refused with
+  `Error::StageUnfilled` again, and the entry stays, so the consumer's helper is asked once more
+  and a breach it keeps there counts a second life, which refuses in every life, as the other
+  breaches do, until the driver's version changes. A fill takes the breach's place, so a fill
+  after the first clears the count. The time record's format holds its version after the
+  breach's byte; a time breach of the byte alone, as kept before the count, is a miss and is
+  removed.
 - A memory breach also holds the memory ceiling the consumer gives its helper,
   `DeviceOptions::stage_memory_ceiling` (bytes, 0 by default), as the device that kept it was
   given. That ceiling is a fact about the consumer's helper: rt only stores it with a memory breach
@@ -4192,9 +4202,11 @@ cache is answered compile-required on both.
 - A kernel past the stage bound is made only from its helper's compile (Kernels past the stage
   bound, above). On a device with no cache directory, or whose driver writes no pipeline cache
   header (lavapipe in Mesa 26.2.4), on a driver that answers compile-required for its helper's
-  cache data, and where the helper passed the consumer's cap or time, it is refused
-  (`Gap::StageSize`) where Metal makes it. A dispatch of it waits for the consumer's helper, where
-  Metal compiles in the program's process.
+  cache data, and where the helper passed the consumer's cap, or its time in two device lives, it
+  is refused (`Gap::StageSize`) where Metal makes it. A dispatch of it waits for the consumer's
+  helper, where Metal compiles in the program's process. A kernel whose helper passed the
+  consumer's time in one device life is asked of the helper once more by the next device, which
+  waits up to that time again, and is refused in every life once that helper passes it too.
 - On a host whose Vulkan driver is ANV, Mesa's Intel driver, a guest's kernels of entry weight
   186,065 to 424,132 are refused (`Gap::StageSize`) where Metal makes them: their helper's compile
   passes the consumer's 3 GiB cap. On the Iris Xe of RPL-P under the packaged Mesa 26.2.6, the cold

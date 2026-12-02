@@ -33,7 +33,12 @@
 //! **A breach is final for its driver.** An entry that holds a breach refuses the pipeline
 //! ([`Gap::StageSize`]) with no helper asked again, and so does one whose cache data the driver
 //! answered compile-required for: that answer is kept as a breach. The key holds the driver's
-//! header, so a new driver version asks again. A [`StageBreach::Memory`] entry also holds the
+//! header, so a new driver version asks again. A [`StageBreach::Time`] entry holds the count of
+//! the device lives that met it, 1 or 2, and the last of them ([`life`]): kept in one life, it
+//! refuses in that life alone, and a later life's make is a miss that keeps it, so the consumer's
+//! helper is asked once more; kept in a second life too, it refuses in every life. A fill takes
+//! its place, and so clears the count. A time entry of another format, as one kept before the
+//! count (its byte alone), is a miss and removed. A [`StageBreach::Memory`] entry also holds the
 //! memory ceiling of the consumer's helper it was kept under
 //! ([`DeviceOptions::stage_memory_ceiling`]), 0 where it holds the breach's byte alone: on a
 //! device given a higher ceiling it is a miss, and removed. A [`StageBreach::Ended`] entry, a
@@ -99,6 +104,22 @@ const ENABLES: u32 = 3;
 /// none, as the stage key holds the driver's header.
 pub(crate) const HELPER_VERSION: u32 = 3;
 
+/// The format of a [`StageBreach::Time`] entry's record after its byte: this version, the count of
+/// the device lives that met it and the last of them ([`Timed`]). A time entry of another format,
+/// as one kept before the count (its byte alone, which refused in every life), is a miss and
+/// removed.
+const TIME_FORMAT: u8 = 2;
+
+/// A new device life's id, kept with a time breach ([`Timed`]): the hash of the process's id and
+/// the host's time under a hasher of fresh random keys, so two lives' ids differ.
+pub(crate) fn life() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u32(std::process::id());
+    h.write_u64(host_time());
+    h.finish()
+}
+
 /// No Metal counterpart: what ended a helper's compile of a kernel past the stage bound, kept as
 /// the pipeline's entry ([`Device::record_stage_breach`], [`Device::fill_stage`]) so its makes are
 /// refused ([`Gap::StageSize`]) with no helper asked again, until the driver's version changes.
@@ -109,7 +130,10 @@ pub enum StageBreach {
     /// [`DeviceOptions::stage_memory_ceiling`], and refuses only on a device given that ceiling
     /// or a lower one: one given a higher ceiling asks the helper again.
     Memory,
-    /// The helper passed the time the consumer gave it.
+    /// The helper passed the time the consumer gave it. Kept with the count of the device lives
+    /// that met it: the first refuses only in its own device's life, and a later device (a
+    /// [`Device`] made after that one) asks the helper once more; a second, in another life,
+    /// refuses in every life. A fill after the first takes its place, and clears the count.
     Time,
     /// The driver failed the helper's compile (`vkCreateComputePipelines` answered an error).
     Compile,
@@ -400,7 +424,14 @@ pub(crate) fn made(
     let header = (core.caches.header()).ok_or_else(|| gap(weight, StageGap::NoPipelineCache))?;
     let enables = core.enables();
     let key = key(&header, &enables, heavy, create);
-    let data = match read_entry(&dir, &key, &header, core.stage_memory_ceiling) {
+    let read = read_entry(
+        &dir,
+        &key,
+        &header,
+        core.stage_memory_ceiling,
+        core.stage_life,
+    );
+    let data = match read {
         None => {
             let (instance, physical) = (core.instance.raw().1, core.physical);
             return Err(Error::StageUnfilled(StageRequest(Arc::new(Request {
@@ -416,6 +447,7 @@ pub(crate) fn made(
             }))));
         }
         Some(Entry::Breach(breach, _)) => return Err(gap(weight, StageGap::Breach(breach))),
+        Some(Entry::Timed(_)) => return Err(gap(weight, StageGap::Breach(StageBreach::Time))),
         Some(Entry::Data(data)) => data,
     };
     let info = vk::PipelineCacheCreateInfo::default().initial_data(&data);
@@ -546,18 +578,22 @@ impl Device {
     /// the answer. A memory breach is kept with the device's
     /// [`DeviceOptions::stage_memory_ceiling`], and a device given a higher ceiling asks the
     /// helper again; an ended one is kept with the version of this runtime's helper code, and a
-    /// runtime whose helper code changed asks again. A directory that takes no entry keeps
-    /// nothing.
+    /// runtime whose helper code changed asks again. A time breach is kept with the count of the
+    /// device lives that met it: the first refuses in this device's life alone, and a later
+    /// device asks the helper once more; one kept in another life after it refuses in every life
+    /// ([`StageBreach::Time`]). A directory that takes no entry keeps nothing.
     pub fn record_stage_breach(&self, request: &StageRequest, breach: StageBreach) {
         let core = self.core();
         if let Some(dir) = core.caches.dir() {
-            let kept = match breach {
-                StageBreach::Memory => core.stage_memory_ceiling,
-                StageBreach::Ended => u64::from(HELPER_VERSION),
-                _ => 0,
+            let dir = dir.join(STAGES);
+            let key = &request.0.key;
+            let entry = match breach {
+                StageBreach::Memory => Entry::Breach(breach, core.stage_memory_ceiling),
+                StageBreach::Ended => Entry::Breach(breach, u64::from(HELPER_VERSION)),
+                StageBreach::Time => Entry::Timed(timed(&dir, key, core.stage_life)),
+                _ => Entry::Breach(breach, 0),
             };
-            let entry = Entry::Breach(breach, kept);
-            keep_entry(&dir.join(STAGES), &request.0.key, &entry, STAGE_BOUNDS);
+            keep_entry(&dir, key, &entry, STAGE_BOUNDS);
         }
     }
 }
@@ -711,59 +747,156 @@ pub(crate) enum Entry {
     /// A breach, with what it was kept under: for a [`StageBreach::Memory`], the memory ceiling
     /// ([`DeviceOptions::stage_memory_ceiling`]), 8 bytes after the breach's byte, read as 0 where
     /// none follow it; for a [`StageBreach::Ended`], the [`HELPER_VERSION`], 4 bytes after it; 0
-    /// and nothing after the byte for the others.
+    /// and nothing after the byte for the others. A time breach is [`Entry::Timed`].
     Breach(StageBreach, u64),
+    /// A [`StageBreach::Time`], with the device lives that met it ([`TIME_FORMAT`]).
+    Timed(Timed),
+}
+
+/// What a time breach holds: the count of the device lives that met it, 1 or 2, and the id of the
+/// last of them ([`life`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Timed {
+    pub(crate) lives: u8,
+    pub(crate) life: u64,
+}
+
+impl Timed {
+    /// Whether it refuses a make in the device life `life`: kept in a second life, or in this one.
+    fn refuses(self, life: u64) -> bool {
+        self.lives >= 2 || self.life == life
+    }
+
+    /// Its record after the breach's byte.
+    fn bytes(self) -> [u8; 10] {
+        let mut bytes = [0; 10];
+        bytes[0] = TIME_FORMAT;
+        bytes[1] = self.lives;
+        bytes[2..].copy_from_slice(&self.life.to_le_bytes());
+        bytes
+    }
+
+    /// The time breach of a record after the breach's byte: of [`TIME_FORMAT`], of 1 or 2 lives.
+    fn of(kept: &[u8]) -> Option<Timed> {
+        let [TIME_FORMAT, lives @ (1 | 2), life @ ..] = kept else {
+            return None;
+        };
+        let life = u64::from_le_bytes(life.try_into().ok()?);
+        Some(Timed {
+            lives: *lives,
+            life,
+        })
+    }
+}
+
+/// The time breach the device life `life` keeps as key `key`'s in `dir`: the first, of 1 life,
+/// where `dir` holds no time breach of `key` (a fill took its place, or none was kept); where it
+/// holds one of another life, of 2, as `life`'s; where it holds one of `life`, that one.
+pub(crate) fn timed(dir: &Path, key: &[u8; 32], life: u64) -> Timed {
+    let held = (read_whole(&dir.join(hex(key)), None).ok().flatten())
+        .and_then(|file| Some(unframe(&file)?.to_vec()))
+        .and_then(|body| match body.split_first_chunk::<32>()? {
+            (held, [BREACH, byte, kept @ ..])
+                if held == key && *byte == StageBreach::Time.byte() =>
+            {
+                Timed::of(kept)
+            }
+            _ => None,
+        });
+    match held {
+        Some(held) if held.life == life => held,
+        Some(_) => Timed { lives: 2, life },
+        None => Timed { lives: 1, life },
+    }
+}
+
+/// What [`read_entry`] found.
+enum Found {
+    /// An entry that answers the make.
+    Hit(Entry),
+    /// A time breach of one device life, not the reader's: the make asks the helper once more,
+    /// and the entry stays, so a second breach counts it.
+    Ask,
+    /// No entry the make takes: the file is removed.
+    Miss,
 }
 
 /// The entry of key `key` in `dir`, where it checks for a device of `header` given the memory
-/// ceiling `ceiling`, touched as used; a file that does not check, a memory breach kept under a
-/// ceiling below `ceiling`, or an ended one kept under a helper version below [`HELPER_VERSION`],
-/// is a miss and removed (the module docs).
+/// ceiling `ceiling`, in the device life `life`, touched as used; a file that does not check, a
+/// memory breach kept under a ceiling below `ceiling`, an ended one kept under a helper version
+/// below [`HELPER_VERSION`], or a time breach of another format than [`TIME_FORMAT`], is a miss
+/// and removed; a time breach of one other life is a miss, and stays (the module docs).
 pub(crate) fn read_entry(
     dir: &Path,
     key: &[u8; 32],
     header: &[u8; 32],
     ceiling: u64,
+    life: u64,
 ) -> Option<Entry> {
     let path = dir.join(hex(key));
     let file = read_whole(&path, None).ok().flatten()?;
-    let entry = unframe(&file).and_then(|body| {
-        let (held, rest) = body.split_first_chunk::<32>()?;
-        let (&kind, payload) = rest.split_first()?;
-        match (kind, payload) {
-            _ if held != key => None,
-            (DATA, data) if data.starts_with(header) => Some(Entry::Data(data.to_vec())),
-            (BREACH, [byte, kept @ ..]) => {
-                let breach =
-                    (StageBreach::ALL.into_iter()).find(|breach| breach.byte() == *byte)?;
-                let (kept, holds) = match (breach, kept) {
-                    (StageBreach::Memory, []) => (0, ceiling == 0),
-                    (StageBreach::Memory, kept) => {
-                        let kept = u64::from_le_bytes(kept.try_into().ok()?);
-                        (kept, kept >= ceiling)
-                    }
-                    (StageBreach::Ended, kept) => {
-                        let kept = u32::from_le_bytes(kept.try_into().ok()?);
-                        (u64::from(kept), kept >= HELPER_VERSION)
-                    }
-                    (_, []) => (0, true),
-                    _ => return None,
-                };
-                holds.then_some(Entry::Breach(breach, kept))
-            }
-            _ => None,
+    let read = unframe(&file).map_or(Found::Miss, |body| {
+        let Some((held, [kind, payload @ ..])) = body.split_first_chunk::<32>() else {
+            return Found::Miss;
+        };
+        match (*kind, payload) {
+            _ if held != key => Found::Miss,
+            (DATA, data) if data.starts_with(header) => Found::Hit(Entry::Data(data.to_vec())),
+            (BREACH, [byte, kept @ ..]) => breach_read(*byte, kept, ceiling, life),
+            _ => Found::Miss,
         }
     });
-    match &entry {
-        Some(_) => {
+    match read {
+        Found::Hit(entry) => {
             let touched = File::options().write(true).open(&path);
             let _ = touched.and_then(|file| file.set_modified(SystemTime::now()));
+            Some(entry)
         }
-        None => {
+        Found::Ask => None,
+        Found::Miss => {
             let _ = fs::remove_file(&path);
+            None
         }
     }
-    entry
+}
+
+/// What a breach entry of byte `byte` holding `kept` after it answers a make on a device given
+/// the memory ceiling `ceiling`, in the device life `life` ([`read_entry`]).
+fn breach_read(byte: u8, kept: &[u8], ceiling: u64, life: u64) -> Found {
+    let Some(breach) = (StageBreach::ALL.into_iter()).find(|breach| breach.byte() == byte) else {
+        return Found::Miss;
+    };
+    let holds = |entry: Entry, holds: bool| match holds {
+        true => Found::Hit(entry),
+        false => Found::Miss,
+    };
+    match (breach, kept) {
+        (StageBreach::Memory, []) => holds(Entry::Breach(breach, 0), ceiling == 0),
+        (StageBreach::Memory, kept) => match <[u8; 8]>::try_from(kept) {
+            Ok(kept) => {
+                let kept = u64::from_le_bytes(kept);
+                holds(Entry::Breach(breach, kept), kept >= ceiling)
+            }
+            Err(_) => Found::Miss,
+        },
+        (StageBreach::Ended, kept) => match <[u8; 4]>::try_from(kept) {
+            Ok(kept) => {
+                let kept = u32::from_le_bytes(kept);
+                holds(
+                    Entry::Breach(breach, u64::from(kept)),
+                    kept >= HELPER_VERSION,
+                )
+            }
+            Err(_) => Found::Miss,
+        },
+        (StageBreach::Time, kept) => match Timed::of(kept) {
+            Some(timed) if timed.refuses(life) => Found::Hit(Entry::Timed(timed)),
+            Some(_) => Found::Ask,
+            None => Found::Miss,
+        },
+        (_, []) => Found::Hit(Entry::Breach(breach, 0)),
+        _ => Found::Miss,
+    }
 }
 
 /// Keeps `entry` as key `key`'s in `dir`, made where it is missing, then removes the entries past
@@ -782,6 +915,10 @@ pub(crate) fn keep_entry(dir: &Path, key: &[u8; 32], entry: &Entry, bounds: Stag
                 StageBreach::Ended => body.extend(u32::try_from(*kept).unwrap_or(0).to_le_bytes()),
                 _ => {}
             }
+        }
+        Entry::Timed(timed) => {
+            body.extend([BREACH, StageBreach::Time.byte()]);
+            body.extend(timed.bytes());
         }
     }
     let _ = fs::create_dir_all(dir);

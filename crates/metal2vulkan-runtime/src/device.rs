@@ -401,6 +401,9 @@ pub(crate) struct Core {
     pub(crate) caches: Caches,
     /// [`DeviceOptions::stage_memory_ceiling`], kept with a memory breach and compared at a make.
     pub(crate) stage_memory_ceiling: u64,
+    /// This device life's id, kept with a time breach and compared at a make
+    /// (`crate::stage::life`).
+    pub(crate) stage_life: u64,
     /// The compiled kernels by content, which every compute pipeline state of a content shares.
     pub(crate) kernels: KernelMap,
     /// The runtime's own kernels made so far (`crate::own`).
@@ -957,6 +960,7 @@ impl Device {
             translator,
             caches,
             stage_memory_ceiling: options.stage_memory_ceiling,
+            stage_life: crate::stage::life(),
             kernels: KernelMap::new(),
             own: crate::own::OwnKernels::default(),
             entries: metal2vulkan::pipeline::StageEntries::new(),
