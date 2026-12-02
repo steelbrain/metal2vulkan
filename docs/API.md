@@ -440,6 +440,17 @@ for info in sampling.functions() {
   makes of a list of `ArgumentDescriptor`s. Each argument is 8 bytes: a buffer's address plus
   offset, or a resource ID.
 - `function.properties(&budget)` answers what `MTLFunction` states about the function.
+- A library keeps each module in an allocation of its own, which its functions share, and every
+  other loaded byte in one more. `library.bytes()` assembles them into an owned buffer equal to the
+  loaded bytes (of a universal file, its AIR slice), and `library.content_hash()` is their SHA-256.
+  A function keeps its own module and its library's function table, not its library, as Metal's
+  `MTLFunction` names none: `function.library()` is the library while a `Library` value of it lives
+  and `None` after, `function.library_content_hash()` is the library's content hash either way, and
+  `function.bitcode()` is the function's own module (a metallib function's wrapped module, a bare
+  module's whole module, a dynamic library's one module). A holder of functions, such as a pipeline
+  state, therefore keeps their modules alone once the library is released, and the same allocation
+  as the library while it lives. The bytes of `bitcode()` and `bytes()` are the guest's shaders: a
+  file written from them is guest data, never committed or sent anywhere.
 
 ### One entry of a bare module
 

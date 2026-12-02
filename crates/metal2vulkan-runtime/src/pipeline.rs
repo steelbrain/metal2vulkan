@@ -132,18 +132,27 @@ impl DispatchVariant {
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 impl ComputePipelineState {
-    /// For the tests: the bytes of the library the state keeps of its kernel function, 0 for a
-    /// kernel the consumer compiled.
-    pub(crate) fn kept_library_bytes(&self) -> usize {
+    /// For the tests: the kernel function the state keeps, none for a kernel the consumer
+    /// compiled.
+    pub(crate) fn kept_kernel(&self) -> Option<&metal2vulkan::library::Function> {
         match self
             .inner
             .source
             .as_ref()
             .map(|(descriptor, _)| &descriptor.kernel)
         {
-            Some(StageSource::Function(kernel)) => kernel.function.library().bytes().len(),
-            _ => 0,
+            Some(StageSource::Function(kernel)) => Some(&kernel.function),
+            _ => None,
         }
+    }
+
+    /// For the tests: the bytes the state keeps of its kernel function's library: the whole
+    /// library where it lives, the function's own module where it does not, 0 for a kernel the
+    /// consumer compiled.
+    pub(crate) fn kept_library_bytes(&self) -> usize {
+        self.kept_kernel().map_or(0, |f| {
+            (f.library()).map_or(f.bitcode().len(), |library| library.bytes().len())
+        })
     }
 }
 

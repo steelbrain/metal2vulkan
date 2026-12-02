@@ -372,15 +372,13 @@ pub(crate) fn linked_keys(linked: &LinkedFunctions) -> Vec<LinkedKey<'_>> {
 }
 
 /// The sources of `linked`, in field order.
-fn linked_sources(linked: &LinkedFunctions) -> Result<Vec<LinkedSource<'_>>, Error> {
+fn linked_sources(linked: &LinkedFunctions) -> Vec<LinkedSource<'_>> {
     linked
         .listed()
         .zip(linked_keys(linked))
-        .map(|((_, f), key)| {
-            Ok(LinkedSource {
-                key,
-                bitcode: f.function.bitcode()?,
-            })
+        .map(|((_, f), key)| LinkedSource {
+            key,
+            bitcode: f.function.bitcode(),
         })
         .collect()
 }
@@ -422,9 +420,9 @@ pub(crate) fn dynamic_order<'a>(
     libraries: &'a DynamicLibraries,
 ) -> DynamicOrder<'a> {
     let mut order: Vec<&DynamicLibrary> = libraries.preloaded.iter().collect();
-    let mut queue: VecDeque<&str> = f.library().dependencies().collect();
+    let mut queue: VecDeque<&str> = f.library_dependencies().collect();
     for (_, l) in linked.listed() {
-        queue.extend(l.function.library().dependencies());
+        queue.extend(l.function.library_dependencies());
     }
     for p in &libraries.preloaded {
         queue.extend(p.library().dependencies());
@@ -1714,7 +1712,7 @@ fn with_request_shared<'k, T>(
     let source = f.source()?;
     let air_hash = f.info().air_hash;
     let dynamic = dynamic_order(f, linked, libraries);
-    let linked = linked_sources(linked)?;
+    let linked = linked_sources(linked);
     let r = match &source {
         FunctionSource::Metallib(lf) => Request {
             bitcode: lf.bitcode,
@@ -1740,8 +1738,7 @@ fn with_request_shared<'k, T>(
         },
         FunctionSource::Visible => {
             let entries = f
-                .library()
-                .functions()
+                .library_functions()
                 .filter(|i| {
                     !matches!(
                         i.stage,

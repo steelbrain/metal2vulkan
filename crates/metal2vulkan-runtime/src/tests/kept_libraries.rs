@@ -1,5 +1,6 @@
-//! What a pipeline state keeps of a library the guest released: no more than its own functions'
-//! modules, which its later variants and contents are lowered from.
+//! What a pipeline state keeps of its functions' library: once the guest released it, no more than
+//! its own functions' modules, which its later variants and contents are lowered from; while it
+//! lives, the very allocations of those modules the library holds, so each module is held once.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -125,6 +126,68 @@ mod on_device {
                 "{name}: the render state keeps {kept} bytes of the released library; its \
                  fragment's module is {} bytes",
                 fragment.len()
+            );
+        });
+    }
+
+    /// A live library and its states hold each module once: two compute states of `pool_reach`
+    /// and a render state with the fragment `a2_front_facing`, made while their metallib lives,
+    /// keep the very allocation of their function's module that the library's own functions hold,
+    /// and name the library.
+    #[test]
+    fn a_live_library_and_its_states_hold_each_module_once() {
+        let fragment = module_at(&engine_dir().join("a2_front_facing.ll"));
+        let (Some(kernel), Some(fragment)) = (module("pool_reach"), fragment) else {
+            return;
+        };
+        let bytes = metallib(&[
+            entry("pool_reach", 2, &kernel),
+            entry("a2_front_facing", 1, &fragment),
+        ]);
+        each_device("kept_libraries", |name, _, device| {
+            let Some(examples) = examples() else {
+                return;
+            };
+            let library = Library::from_metallib(&bytes).expect("the metallib parses");
+            let own = |function: &str| library.function(function).expect("the function");
+            let compute: Vec<_> = (0..2)
+                .map(|_| {
+                    let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                        FunctionDescriptor::new(own("pool_reach")),
+                    ));
+                    (device.new_compute_pipeline_state(
+                        &descriptor,
+                        crate::tests::no_constexpr_samplers,
+                    ))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                })
+                .collect();
+            let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+            d.fragment = Some(StageSource::Function(FunctionDescriptor::new(own(
+                "a2_front_facing",
+            ))));
+            let render = (device
+                .new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            drop(d);
+            let held = own("pool_reach");
+            for state in &compute {
+                let kept = state.kept_kernel().expect("its kernel");
+                assert!(
+                    std::ptr::eq(kept.bitcode(), held.bitcode()),
+                    "{name}: a compute state holds the library's own allocation of its module"
+                );
+                assert_eq!(kept.library().as_ref(), Some(&library), "{name}");
+            }
+            let [_, kept] = render.kept_functions();
+            let kept = kept.expect("its fragment");
+            assert!(
+                std::ptr::eq(kept.bitcode(), own("a2_front_facing").bitcode()),
+                "{name}: a render state holds the library's own allocation of its module"
+            );
+            println!(
+                "kept_libraries: {name}: two compute states and a render state of a live library \
+                 hold its modules once"
             );
         });
     }

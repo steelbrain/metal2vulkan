@@ -1,7 +1,9 @@
 //! `Library`, `Function`, `FunctionInfo`, and function-constant values.
 //!
-//! A [`Library`] owns the container bytes and a function table; a [`Function`] is a library plus
-//! a table index. Neither retains decoded AIR: each compile decodes, lowers, and drops it.
+//! A [`Library`] owns the loaded bytes, split at load into one allocation per module and one of
+//! everything else, and a function table; a [`Function`] holds the table, its own module's
+//! allocation and its index, so it keeps no other module of its library. Neither retains decoded
+//! AIR: each compile decodes, lowers, and drops it.
 //!
 //! - [`Library::parse`] accepts a metallib, a bitcode wrapper, or a raw bitcode module. A
 //!   metallib's table comes from its container tags (every function `HASH` is verified, linear in
@@ -17,7 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use crate::air::abi::Stage as AbiStage;
 use crate::air::container::{self, ContainerConstant, Library as Container, LibraryFunction};
@@ -38,9 +40,43 @@ use crate::reflection::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Library(Arc<LibraryInner>);
 
+/// The loaded bytes, split at load: each module in an allocation of its own, which every
+/// [`Function`] over it shares, and every other byte in one more, which only the library keeps.
 #[derive(Debug, PartialEq, Eq)]
 struct LibraryInner {
+    /// The table, which every function of the library shares.
+    table: Arc<Table>,
+    /// Every loaded byte outside the modules (a metallib's header, function list, metadata, other
+    /// sections and padding), in order.
+    rest: Box<[u8]>,
+    /// Each module with its offset in the loaded bytes, ascending and disjoint: one allocation for
+    /// each run of bitcode one or more functions' modules cover, so functions over one module
+    /// share one.
+    modules: Vec<(usize, Arc<Held>)>,
+}
+
+/// One module's allocation, and what a [`Function`] over it keeps with it: the library's table,
+/// and the library weakly.
+#[derive(Debug)]
+struct Held {
     bytes: Box<[u8]>,
+    table: Arc<Table>,
+    library: Weak<LibraryInner>,
+}
+
+/// Two modules are equal where their bytes are: a library compares its table itself.
+impl PartialEq for Held {
+    fn eq(&self, other: &Held) -> bool {
+        self.bytes == other.bytes
+    }
+}
+
+impl Eq for Held {}
+
+/// What every function of a library shares: the library's content hash, its function table and
+/// what a metallib says of dynamic libraries.
+#[derive(Debug, PartialEq, Eq)]
+struct Table {
     content_hash: Hash256,
     functions: Vec<FunctionEntry>,
     /// What a metallib says of dynamic libraries; a bare module says nothing.
@@ -55,8 +91,9 @@ struct Dynamic {
     install_name: Option<String>,
     /// `HDYN`'s `DYNL`s, in link order.
     dependencies: Vec<String>,
-    /// A dynamic library's module inside the library bytes.
-    module: Option<Range<usize>>,
+    /// A dynamic library's module: its allocation's index in the library's modules, and its range
+    /// in that allocation.
+    module: Option<(usize, Range<usize>)>,
 }
 
 impl Dynamic {
@@ -79,8 +116,10 @@ struct FunctionEntry {
     stage: FunctionStage,
     air_hash: Hash256,
     constants: Vec<FunctionConstant>,
-    /// The function's bitcode inside the library bytes: a metallib function's wrapped module, or
-    /// the whole module of a wrapper or raw input.
+    /// The index in the library's modules of the allocation holding the function's bitcode (a
+    /// metallib function's wrapped module, or the whole module of a wrapper or raw input).
+    module: usize,
+    /// The function's bitcode in that allocation.
     bitcode: Range<usize>,
     source: EntrySource,
 }
@@ -169,42 +208,52 @@ impl Library {
         })
     }
 
-    /// The container bytes the library was parsed from: of a universal file, its AIR slice.
-    pub fn bytes(&self) -> &[u8] {
-        &self.0.bytes
+    /// The container bytes the library was parsed from (of a universal file, its AIR slice), equal
+    /// to them byte for byte: assembled on each call, as the library keeps each module in an
+    /// allocation of its own, which its functions share, and the other bytes in one more.
+    pub fn bytes(&self) -> Vec<u8> {
+        let inner = &self.0;
+        let modules: usize = inner.modules.iter().map(|(_, m)| m.bytes.len()).sum();
+        let mut bytes = Vec::with_capacity(inner.rest.len() + modules);
+        let mut rest = &inner.rest[..];
+        for (at, module) in &inner.modules {
+            let (before, after) = rest.split_at(at.saturating_sub(bytes.len()).min(rest.len()));
+            bytes.extend_from_slice(before);
+            bytes.extend_from_slice(&module.bytes);
+            rest = after;
+        }
+        bytes.extend_from_slice(rest);
+        bytes
     }
 
     /// SHA-256 of [`Library::bytes`].
     pub fn content_hash(&self) -> &Hash256 {
-        &self.0.content_hash
+        &self.0.table.content_hash
     }
 
     /// The number of functions in the table.
     pub fn len(&self) -> u32 {
-        u32::try_from(self.0.functions.len()).unwrap_or(u32::MAX)
+        self.0.table.len()
     }
 
     /// Whether the table is empty.
     pub fn is_empty(&self) -> bool {
-        self.0.functions.is_empty()
+        self.0.table.functions.is_empty()
     }
 
     /// Every function, in table order.
     pub fn functions(&self) -> impl Iterator<Item = FunctionInfo<'_>> {
-        self.0.functions.iter().map(FunctionEntry::info)
+        self.0.table.functions.iter().map(FunctionEntry::info)
     }
 
     /// The function named `name` (`newFunctionWithName:`). No match is
     /// `InvalidDescriptor(EntryNotFound)`; more than one is `InvalidDescriptor(AmbiguousEntry)`.
     pub fn function(&self, name: &str) -> Result<Function, Error> {
         let mut found = (0u32..)
-            .zip(&self.0.functions)
+            .zip(&self.0.table.functions)
             .filter(|(_, f)| f.name == name);
         match (found.next(), found.next()) {
-            (Some((index, _)), None) => Ok(Function {
-                library: self.clone(),
-                index,
-            }),
+            (Some((index, _)), None) => self.function_of(index),
             (Some(_), Some(_)) => Err(Error::InvalidDescriptor(DescriptorError::AmbiguousEntry {
                 requested: DiagName::new(name),
             })),
@@ -214,26 +263,35 @@ impl Library {
 
     /// The function at `index` in the table.
     pub fn function_at(&self, index: u32) -> Result<Function, Error> {
-        match self.entry(index) {
-            Some(_) => Ok(Function {
-                library: self.clone(),
-                index,
-            }),
+        match self.0.table.entry(index) {
+            Some(_) => self.function_of(index),
             None => Err(self.not_found(DiagName::new(format!("#{index}")))),
         }
+    }
+
+    /// The function at `index`, which is in the table: its module's allocation, which holds the
+    /// table and the library, weakly.
+    fn function_of(&self, index: u32) -> Result<Function, Error> {
+        let module = (self.0.table.entry(index))
+            .and_then(|e| self.0.modules.get(e.module))
+            .ok_or_else(|| invariant("a function's module outside its library"))?;
+        Ok(Function {
+            module: Arc::clone(&module.1),
+            index,
+        })
     }
 
     /// `MTLLibrary.type`: [`LibraryType::Dynamic`] for a metallib of file type 2 (a library
     /// [`DynamicLibrary::new`](crate::library::DynamicLibrary::new) takes), else
     /// [`LibraryType::Executable`]. A bare module is executable.
     pub fn library_type(&self) -> LibraryType {
-        self.0.dynamic.library_type
+        self.0.table.dynamic.library_type
     }
 
     /// `MTLLibrary.installName`: a dynamic library's install name, the name another library's
     /// dependency on it gives; `None` for an executable library.
     pub fn install_name(&self) -> Option<&str> {
-        self.0.dynamic.install_name.as_deref()
+        self.0.table.dynamic.install_name.as_deref()
     }
 
     /// The install names of the dynamic libraries this library was linked against
@@ -241,16 +299,13 @@ impl Library {
     /// they name, after its preloaded libraries, for the symbols the stage imports. Empty for a
     /// bare module, which has no container to name them.
     pub fn dependencies(&self) -> impl Iterator<Item = &str> {
-        self.0.dynamic.dependencies.iter().map(String::as_str)
+        self.0.table.dependencies()
     }
 
     /// A dynamic library's module: the bitcode every function it exports shares.
     pub(crate) fn dynamic_module(&self) -> Option<&[u8]> {
-        self.0
-            .dynamic
-            .module
-            .clone()
-            .and_then(|r| self.0.bytes.get(r))
+        let (at, range) = self.0.table.dynamic.module.as_ref()?;
+        self.0.modules.get(*at)?.1.bytes.get(range.clone())
     }
 
     fn not_found(&self, requested: DiagName) -> Error {
@@ -260,10 +315,95 @@ impl Library {
         })
     }
 
+    /// The library of `bytes` (a metallib's, or its universal file's AIR slice, or a bare
+    /// module's) with `content_hash`, `functions` and `dynamic`, whose modules are `bitcode`'s
+    /// ranges (each function's, then the dynamic library's): each run of bytes the ranges cover
+    /// in an allocation of its own, every other byte in one more.
+    fn split(
+        bytes: &[u8],
+        content_hash: Hash256,
+        functions: Vec<(FunctionEntry, Range<usize>)>,
+        dynamic: (Dynamic, Option<Range<usize>>),
+    ) -> Result<Library, Error> {
+        let ranges = functions.iter().map(|(_, r)| r).chain(&dynamic.1);
+        let mut runs: Vec<Range<usize>> = ranges.cloned().collect();
+        runs.sort_by_key(|r| (r.start, r.end));
+        // Overlapping ranges, and equal ones, are one run.
+        let mut merged: Vec<Range<usize>> = Vec::with_capacity(runs.len());
+        for r in runs {
+            match merged.last_mut() {
+                Some(last) if r.start < last.end || *last == r => last.end = last.end.max(r.end),
+                _ => merged.push(r),
+            }
+        }
+        let within = |r: &Range<usize>| -> Result<(usize, Range<usize>), Error> {
+            let at = merged.partition_point(|m| m.end <= r.start && m.start < r.start);
+            match merged.get(at) {
+                Some(m) if m.start <= r.start && r.end <= m.end => {
+                    Ok((at, r.start - m.start..r.end - m.start))
+                }
+                _ => Err(invariant("a module outside its run")),
+            }
+        };
+        let mut table = Vec::with_capacity(functions.len());
+        for (mut entry, range) in functions {
+            (entry.module, entry.bitcode) = within(&range)?;
+            table.push(entry);
+        }
+        let (mut dynamic, module) = dynamic;
+        dynamic.module = module.as_ref().map(within).transpose()?;
+        let mut rest = Vec::with_capacity(bytes.len());
+        let mut runs = Vec::with_capacity(merged.len());
+        let mut done = 0;
+        for run in &merged {
+            let module = bytes
+                .get(run.clone())
+                .ok_or_else(|| invariant("a module outside the loaded bytes"))?;
+            rest.extend_from_slice(bytes.get(done..run.start).unwrap_or_default());
+            runs.push((run.start, Box::from(module)));
+            done = run.end;
+        }
+        rest.extend_from_slice(bytes.get(done..).unwrap_or_default());
+        let table = Arc::new(Table {
+            content_hash,
+            functions: table,
+            dynamic,
+        });
+        Ok(Library(Arc::new_cyclic(|library| LibraryInner {
+            modules: (runs.into_iter())
+                .map(|(at, bytes)| {
+                    let table = Arc::clone(&table);
+                    let library = Weak::clone(library);
+                    (
+                        at,
+                        Arc::new(Held {
+                            bytes,
+                            table,
+                            library,
+                        }),
+                    )
+                })
+                .collect(),
+            table,
+            rest: rest.into(),
+        })))
+    }
+}
+
+impl Table {
+    /// The number of functions in the table.
+    fn len(&self) -> u32 {
+        u32::try_from(self.functions.len()).unwrap_or(u32::MAX)
+    }
+
     fn entry(&self, index: u32) -> Option<&FunctionEntry> {
         usize::try_from(index)
             .ok()
-            .and_then(|i| self.0.functions.get(i))
+            .and_then(|i| self.functions.get(i))
+    }
+
+    fn dependencies(&self) -> impl Iterator<Item = &str> {
+        self.dynamic.dependencies.iter().map(String::as_str)
     }
 }
 
@@ -343,7 +483,7 @@ fn from_metallib(ml: &container::Metallib<'_>, whole: Option<Hash256>) -> Result
     let mut functions = Vec::with_capacity(ml.functions.len());
     for f in &ml.functions {
         let cnst = &f.public.constants;
-        functions.push(FunctionEntry {
+        let entry = FunctionEntry {
             name: f.name.to_owned(),
             stage: f.stage,
             air_hash: f.hash,
@@ -358,7 +498,9 @@ fn from_metallib(ml: &container::Metallib<'_>, whole: Option<Hash256>) -> Result
                     raw_flag: Some(c.flags),
                 })
                 .collect(),
-            bitcode: range_in(bytes, f.bitcode)?,
+            // Placed by `Library::split`.
+            module: 0,
+            bitcode: 0..0,
             source: EntrySource::Metallib(MetallibTags {
                 air_version: f.air_version,
                 language_version: f.language_version,
@@ -380,7 +522,8 @@ fn from_metallib(ml: &container::Metallib<'_>, whole: Option<Hash256>) -> Result
                     .find(|t| &t.fourcc == b"TESS")
                     .map(|t| t.bytes.into()),
             }),
-        });
+        };
+        functions.push((entry, range_in(bytes, f.bitcode)?));
     }
     let library_type = ml.library_type();
     let dynamic = Dynamic {
@@ -395,18 +538,14 @@ fn from_metallib(ml: &container::Metallib<'_>, whole: Option<Hash256>) -> Result
             .iter()
             .map(|d| (*d).to_owned())
             .collect(),
-        module: ml
-            .linkage
-            .module
-            .map(|module| range_in(bytes, module))
-            .transpose()?,
+        // Placed by `Library::split`.
+        module: None,
     };
-    Ok(Library(Arc::new(LibraryInner {
-        bytes: bytes.into(),
-        content_hash: whole.unwrap_or_else(|| container::sha256(bytes)),
-        functions,
-        dynamic,
-    })))
+    let module = (ml.linkage.module)
+        .map(|module| range_in(bytes, module))
+        .transpose()?;
+    let content_hash = whole.unwrap_or_else(|| container::sha256(bytes));
+    Library::split(bytes, content_hash, functions, (dynamic, module))
 }
 
 fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
@@ -427,7 +566,7 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
         .collect();
     let mut functions = Vec::with_capacity(abi.entries.len() + abi.visible_functions.len());
     for (index, e) in (0u32..).zip(&abi.entries) {
-        functions.push(FunctionEntry {
+        let entry = FunctionEntry {
             name: e.name.to_string(),
             stage: match e.stage {
                 AbiStage::Kernel { .. } => FunctionStage::Kernel,
@@ -438,9 +577,12 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
             },
             air_hash: hash,
             constants: constants.clone(),
-            bitcode: 0..bytes.len(),
+            // Placed by `Library::split`.
+            module: 0,
+            bitcode: 0..0,
             source: EntrySource::Module { index },
-        });
+        };
+        functions.push((entry, 0..bytes.len()));
     }
     // The visible functions, by their symbol: the name a visible-function reference links.
     for (index, v) in (0u32..).zip(&abi.visible_functions) {
@@ -449,21 +591,19 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
             .func(v.func)
             .and_then(|f| decoded.module.symbols().get(f.name))
             .ok_or_else(|| invariant("a visible function outside its module"))?;
-        functions.push(FunctionEntry {
+        let entry = FunctionEntry {
             name: String::from_utf8_lossy(symbol).into_owned(),
             stage: FunctionStage::Visible,
             air_hash: hash,
             constants: constants.clone(),
-            bitcode: 0..bytes.len(),
+            // Placed by `Library::split`.
+            module: 0,
+            bitcode: 0..0,
             source: EntrySource::Visible { index },
-        });
+        };
+        functions.push((entry, 0..bytes.len()));
     }
-    Ok(Library(Arc::new(LibraryInner {
-        bytes: bytes.into(),
-        content_hash: hash,
-        functions,
-        dynamic: Dynamic::none(),
-    })))
+    Library::split(bytes, hash, functions, (Dynamic::none(), None))
 }
 
 impl FunctionEntry {
@@ -477,19 +617,68 @@ impl FunctionEntry {
     }
 }
 
-/// One function of a [`Library`]: the library and the function's table index. Only
-/// [`Library::function`] and [`Library::function_at`] make one, so the index is in the table.
+/// One function of a [`Library`]: the allocation of the function's own module, which holds the
+/// library's function table and the library weakly, and its table index. Only [`Library::function`] and
+/// [`Library::function_at`] make one, so the index is in the table. A function keeps no other
+/// module of its library, and not the library: a holder of functions (a pipeline state) keeps
+/// their modules alone once the library is released. Like Metal's `MTLFunction`, which names no
+/// library.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Function {
-    library: Library,
+    module: Arc<Held>,
     index: u32,
 }
 
+/// Two functions are equal where their libraries' tables are (each table holds its library's
+/// content hash) and their indices are.
+impl PartialEq for Function {
+    fn eq(&self, other: &Function) -> bool {
+        let (a, b) = (&self.module.table, &other.module.table);
+        self.index == other.index && (Arc::ptr_eq(a, b) || a == b)
+    }
+}
+
+impl Eq for Function {}
+
 impl Function {
-    /// The library the function belongs to.
-    pub fn library(&self) -> &Library {
-        &self.library
+    /// No Metal counterpart (`MTLFunction` names no library): the library the function belongs to
+    /// while the library lives, held by a [`Library`] value somewhere; `None` once every one is
+    /// dropped. A function does not keep its library: it keeps its own module
+    /// ([`Function::bitcode`]) and the library's function table.
+    pub fn library(&self) -> Option<Library> {
+        self.module.library.upgrade().map(Library)
+    }
+
+    /// No Metal counterpart: the [`Library::content_hash`] of the function's library, which the
+    /// function keeps with the library's table whether the library lives or not.
+    pub fn library_content_hash(&self) -> &Hash256 {
+        &self.module.table.content_hash
+    }
+
+    /// No Metal counterpart: the bitcode module that defines the function, as a pipeline links it.
+    /// For a metallib's function, its own wrapped module (one module that other functions of the
+    /// library may share, as a Core Image kernel library's do); for a function of a bare module (a
+    /// bitcode wrapper or a raw module), that whole module; for a function a dynamic library
+    /// exports, the library's one module. The function keeps these bytes whether its library lives
+    /// or not.
+    ///
+    /// They are the guest's shader: a consumer treats a file written from them as guest data,
+    /// never committed or sent anywhere.
+    pub fn bitcode(&self) -> &[u8] {
+        let range = self.entry().map(|e| e.bitcode.clone()).unwrap_or_default();
+        self.module.bytes.get(range).unwrap_or_default()
+    }
+
+    /// The install names of the dynamic libraries the function's library was linked against
+    /// ([`Library::dependencies`]).
+    pub(crate) fn library_dependencies(&self) -> impl Iterator<Item = &str> {
+        self.module.table.dependencies()
+    }
+
+    /// Every function of the function's library, in table order ([`Library::functions`]).
+    pub(crate) fn library_functions(&self) -> impl Iterator<Item = FunctionInfo<'_>> {
+        self.module.table.functions.iter().map(FunctionEntry::info)
     }
 
     /// The function's index in the library's function table.
@@ -499,7 +688,7 @@ impl Function {
 
     /// What the library says about the function, without decoding its bitcode.
     pub fn info(&self) -> FunctionInfo<'_> {
-        match self.library.entry(self.index) {
+        match self.module.table.entry(self.index) {
             Some(e) => e.info(),
             // Unreachable: a `Function` is only made for an index in its library's table.
             None => FunctionInfo {
@@ -570,7 +759,7 @@ impl Function {
             ),
             EntrySource::Visible { .. } => Ok(crate::reflection::visible_properties()),
             EntrySource::Module { index } => {
-                let bitcode = self.bitcode()?;
+                let bitcode = self.bitcode();
                 let mut m = Meter::new(budget);
                 crate::pipeline::compile::guarded(|| {
                     let decoded = crate::air::decode(bitcode, &mut m)?;
@@ -641,7 +830,7 @@ impl Function {
             _ if e.constants.is_empty() => return Ok(BTreeMap::new()),
             EntrySource::Module { index } | EntrySource::Visible { index } => *index,
         };
-        let bitcode = self.bitcode()?;
+        let bitcode = self.bitcode();
         crate::pipeline::compile::guarded(|| {
             let decoded = decode(bitcode, m)?;
             let abi = &decoded.abi;
@@ -659,7 +848,7 @@ impl Function {
 
     /// The function's row of its library's table.
     fn entry(&self) -> Result<&FunctionEntry, Error> {
-        self.library
+        (self.module.table)
             .entry(self.index)
             .ok_or_else(|| invariant("a function index outside its library"))
     }
@@ -667,11 +856,8 @@ impl Function {
     /// The function's bitcode and how compile selects and cross-checks its entry.
     pub(crate) fn source(&self) -> Result<FunctionSource<'_>, Error> {
         let e = self.entry()?;
-        let bitcode = self
-            .library
-            .bytes()
-            .get(e.bitcode.clone())
-            .ok_or_else(|| invariant("a function's bitcode outside its library"))?;
+        let bitcode = (self.module.bytes.get(e.bitcode.clone()))
+            .ok_or_else(|| invariant("a function's bitcode outside its module"))?;
         Ok(match &e.source {
             // A metallib's visible function is no stage, as a module's is not; nor is a function
             // a dynamic library exports, or a Core Image kernel library's extern function.
@@ -712,16 +898,6 @@ impl Function {
             },
             EntrySource::Visible { .. } => FunctionSource::Visible,
         })
-    }
-
-    /// The bitcode module that defines the function, as a pipeline links it: a metallib function's
-    /// own module, or the whole wrapper or raw module.
-    pub(crate) fn bitcode(&self) -> Result<&[u8], Error> {
-        let e = self.entry()?;
-        self.library
-            .bytes()
-            .get(e.bitcode.clone())
-            .ok_or_else(|| invariant("a function's bitcode outside its library"))
     }
 }
 

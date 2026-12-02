@@ -116,18 +116,31 @@ pub struct RenderPipelineState {
 
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 impl RenderPipelineState {
-    /// For the tests: the bytes of the library the state keeps of its vertex function and of its
-    /// fragment function, 0 for a stage the consumer compiled or none.
-    pub(crate) fn kept_library_bytes(&self) -> [usize; 2] {
-        let bytes = |stage: Option<&StageSource>| match stage {
-            Some(StageSource::Function(f)) => f.function.library().bytes().len(),
-            _ => 0,
-        };
+    /// For the tests: the vertex function and the fragment function the state keeps, none for a
+    /// stage the consumer compiled or none.
+    pub(crate) fn kept_functions(&self) -> [Option<&metal2vulkan::library::Function>; 2] {
+        fn function(stage: Option<&StageSource>) -> Option<&metal2vulkan::library::Function> {
+            match stage {
+                Some(StageSource::Function(f)) => Some(&f.function),
+                _ => None,
+            }
+        }
         let descriptor = &self.inner.descriptor;
         [
-            bytes(Some(&descriptor.vertex)),
-            bytes(descriptor.fragment.as_ref()),
+            function(Some(&descriptor.vertex)),
+            function(descriptor.fragment.as_ref()),
         ]
+    }
+
+    /// For the tests: the bytes the state keeps of its vertex function's library and of its
+    /// fragment function's: the whole library where it lives, the function's own module where it
+    /// does not, 0 for a stage the consumer compiled or none.
+    pub(crate) fn kept_library_bytes(&self) -> [usize; 2] {
+        self.kept_functions().map(|f| {
+            f.map_or(0, |f| {
+                (f.library()).map_or(f.bitcode().len(), |library| library.bytes().len())
+            })
+        })
     }
 }
 

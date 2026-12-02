@@ -3368,6 +3368,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   kernel goes once its last state and the map have let it go. Each state numbers its own
   samplers. `Gauges::kernels` counts the compiled kernels alive and `Gauges::kernel_entries` the
   map's entries.
+- A state of a kernel function keeps its descriptor, which its later variants are lowered from,
+  and its content keeps the kernel's linked functions, which number its function handles. A
+  function (the translator's `Function`) keeps its own module and its library's function table,
+  not its library: the library keeps each module in an allocation of its own, which its functions
+  share, so while the library lives each module is held once, and once the guest releases it a
+  state keeps its functions' modules alone. A render state keeps its functions the same way.
 - A content the map does not hold is lowered from the device's stage entries (the translator's
   `StageEntries`), which every compute and render creation of the device reads: a module is
   decoded once for the device and a stage specialized once for its function, constants, links
@@ -5112,9 +5118,8 @@ cache is answered compile-required on both.
   m3-max-75918 and m3-max-75925). Each later such set keys that descriptor and looks its content
   up: about 14,500 user-space instructions on lavapipe, where a set of a state that renders into
   its pass is 140 and takes neither, nor do its draws (job m3-max-75974). Every render state keeps
-  its descriptor, and through it its functions' libraries, while it lives: in states-only plays of
-  two recorded replay streams on lavapipe, that kept no library alive that was not alive without it
-  (jobs m3-max-75968 and m3-max-75969). Keeping it costs every render state's make the descriptor's
+  its descriptor while it lives, and through it its functions' own modules, not their libraries
+  (Compute pipeline states). Keeping it costs every render state's make the descriptor's
   copy, and its drop the copy's: a make of a content the device already holds takes about 13,500
   user-space instructions on lavapipe against about 11,800 without it (jobs m3-max-75974 and
   m3-max-75975), once a state and never a draw. A state that names a colour its pass leaves unset
