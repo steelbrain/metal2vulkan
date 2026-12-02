@@ -1828,8 +1828,7 @@ pub enum SamplePositionsKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DrawKind {
     /// The triangle fill mode `Lines` (`setTriangleFillMode:`) on a device without
-    /// `fillModeNonSolid`, which a pipeline's `polygonMode` `LINE` needs, and the mode of raw value
-    /// 2, which no SDK header declares and no replay stream sets.
+    /// `fillModeNonSolid`, which a pipeline's `polygonMode` `LINE` needs.
     FillMode,
     /// A draw of lines or a line strip while the encoder's line width (Apple's `setLineWidth:`
     /// SPI, [`RenderCommandEncoder::set_line_width`](crate::RenderCommandEncoder::set_line_width))

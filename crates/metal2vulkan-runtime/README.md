@@ -5056,9 +5056,8 @@ cache is answered compile-required on both.
   end is outside Vulkan's valid usage without `robustBufferAccess2`, which the floor does not
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device
-  without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped, m3-max-48737) and
-  the fill mode of raw value 2, which no SDK header declares (`FillMode`,
-  `set_triangle_fill_mode`), no viewport or scissor rectangle, or more than 16 (`Viewports`,
+  without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped, m3-max-48737)
+  (`FillMode`, `set_triangle_fill_mode`), no viewport or scissor rectangle, or more than 16 (`Viewports`,
   `set_viewports`, `set_scissor_rects`), and a `Boolean` or `Counting` visibility result mode in a
   pass whose `visibility_result_type` is `Accumulate` (`AccumulatedVisibilityResults`,
   `set_visibility_result_mode`; counted in `Metrics::accumulated_visibility_refused`), each
@@ -5935,7 +5934,8 @@ sample; elsewhere it refuses the function at creation, an `Error::Translation` n
 The triangle fill mode `Lines` has one form, a pipeline's `polygonMode` `LINE`. Where the device
 reports the feature below, device creation enables it, and the render encoder sets the mode;
 elsewhere `set_triangle_fill_mode` refuses it, `Gap::Draw` of `DrawKind::FillMode` (Known gaps of
-render encoders).
+render encoders). The fill mode of raw value 2, which no SDK header declares, is taken as
+`Fill` on every device (docs/API.md, accepted differences), and asks no feature.
 
 | Fill-mode feature | Structure | Used for |
 |---|---|---|

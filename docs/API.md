@@ -2569,6 +2569,14 @@ named states the rule in full.
   driver covers there. Measured, where a line of the conformance case
   `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
   Max covers the lower pixel and NVIDIA's driver on an RTX 5080 the upper.
+- **The triangle fill mode of raw value 2 fills the triangle, on every device.**
+  `MTLTriangleFillMode` declares `Fill` (0) and `Lines` (1) alone (`MTLRenderCommandEncoder.h`),
+  and Apple's OpenGL renderer sends 2 for `glPolygonMode(GL_POINT)`. Measured, Metal draws a
+  triangle's vertices as points of one pixel under it on an Apple M3 Max and an Intel UHD Graphics
+  630, and fills the triangle on an AMD Radeon Pro 5300M. The runtime takes it as `Fill`
+  (`RenderCommandEncoder::set_triangle_fill_mode`), the answer that needs no device feature and no
+  pipeline of its own. A form that draws the vertices as points waits for a guest's report that the
+  points answer matters.
 - **A memory-writing fragment function runs as many times as the device runs it.** Metal's GPUs
   were measured to run a memory-writing fragment once per covered sample; documented Metal names
   no count; here the count is the device's, for its memory writes and for anything it derives from

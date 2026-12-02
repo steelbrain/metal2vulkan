@@ -1739,15 +1739,16 @@ impl RenderCommandEncoder {
     /// each triangle's edges drawn as lines 1 pixel wide by Bresenham's rule, as the encoder's
     /// lines are ([`LINE_NOTE`](Self::LINE_NOTE)), through a `VkPipeline` of the draw's class made
     /// for it by the content's first draw under it. Draws of lines and points take no fill mode,
-    /// as in Metal.
+    /// as in Metal. The mode of raw value 2 (`Points`), which no SDK header declares, is taken as
+    /// `Fill` on every device (docs/API.md, accepted differences): Metal draws a triangle's
+    /// vertices as points under it on some Macs and fills the triangle on others.
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::FillMode`] for `Lines` on a device without
-    /// `fillModeNonSolid` (`floor`'s fill modes) and for the mode of raw value 2, which no SDK
-    /// header declares; the encoder's mode is unchanged.
+    /// `fillModeNonSolid` (`floor`'s fill modes); the encoder's mode is unchanged.
     pub fn set_triangle_fill_mode(&mut self, mode: TriangleFillMode) -> Result<(), Error> {
         let profile = self.core.translator.profile();
         self.raster.lines = match (mode, state::polygon_mode(mode, profile)) {
-            (TriangleFillMode::Fill, _) => false,
+            (TriangleFillMode::Fill | TriangleFillMode::Points, _) => false,
             (TriangleFillMode::Lines, Ok(_)) => true,
             _ => {
                 return Err(Error::Unsupported(Gap::Draw {
