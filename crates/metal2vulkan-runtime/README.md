@@ -2219,12 +2219,12 @@ made, with no lock, and never rewritten for layouts.
 - `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, which describes
   none of the values from 630 to 645 (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms,
   `R10UintX6`, `RG10UintX12` and the rest); an Apple M4 under that release describes them.
-- A texture in a Shared heap is placed only where the device's optimal image of it takes the
-  Shared memory type with no allocation of its own; elsewhere its placement is `Gap::HeapTexture`,
-  which the consumer counts. lavapipe and the Radeon 780M take it (jobs m3-max-79654 and
-  m3-max-79685); the RTX 2080 (NVIDIA 620.70.06) does not, so a Shared heap's texture is that gap
-  there (job m3-max-79682), and is expected to be on the RTX 3090, which runs the same driver and
-  was not run.
+- A texture in a Shared heap is placed only where the device's optimal image of it takes the Shared
+  memory type with no allocation of its own; elsewhere its placement is `Gap::HeapTexture`, which
+  the consumer counts. lavapipe, the Radeon 780M and the Iris Xe (Mesa 26.2.6) take it (jobs
+  m3-max-79654, m3-max-79685 and m3-max-79854); the RTX 2080 (NVIDIA 620.70.06) does not, so a
+  Shared heap's texture is that gap there (job m3-max-79682), and is expected to be on the RTX 3090,
+  which runs the same driver and was not run.
 - On a discrete device whose images take the Shared type, a Shared heap's texture lies in system
   memory, and every read and write of it crosses the device's link; nothing is copied. A Mac whose
   Metal makes Shared heap textures has unified memory, where no such cost arises. Measured on the
