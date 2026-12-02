@@ -15,7 +15,7 @@ use crate::hazard::{Access, Hazards};
 use crate::kept::{Lent, Objects};
 use crate::memory::Block;
 use crate::over::{self, Overs, Reached};
-use crate::pipeline::{Compiled, ComputePipelineState, Listed};
+use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
@@ -25,6 +25,7 @@ use crate::texture::{Image, OverCopy, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
 use crate::visibility::{Queries, Query};
 use ash::vk;
+use std::ops::Range;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -234,6 +235,8 @@ pub(crate) struct Building {
     pub(crate) device: Device,
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) buffer_lends: usize,
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) last_draw_push: Option<Range<usize>>,
     gpu: Gpu,
     handlers: Handlers,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
@@ -290,6 +293,7 @@ pub(crate) struct Building {
 #[derive(Default)]
 pub(crate) struct Pushed {
     bytes: Vec<u8>,
+    last_len: usize,
 }
 
 impl Pushed {
@@ -299,11 +303,34 @@ impl Pushed {
         if self.bytes.get(..push.len()) == Some(push) {
             return false;
         }
+        self.write_prefix(push);
+        true
+    }
+
+    /// The smallest word-aligned interval to push for a draw of the same length as the last
+    /// push. A change of length records the full prefix.
+    pub(crate) fn draw_range(&mut self, push: &[u8]) -> Option<Range<usize>> {
+        if self.last_len != push.len() {
+            self.write_prefix(push);
+            return Some(0..push.len());
+        }
+        let mut words = self.bytes[..push.len()]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(push.as_chunks::<4>().0);
+        let first = words.clone().position(|(held, new)| held != new)? * 4;
+        let end = (words.rposition(|(held, new)| held != new).unwrap() + 1) * 4;
+        self.bytes[first..end].copy_from_slice(&push[first..end]);
+        Some(first..end)
+    }
+
+    fn write_prefix(&mut self, push: &[u8]) {
         if self.bytes.len() < push.len() {
             self.bytes.resize(push.len(), 0);
         }
         self.bytes[..push.len()].copy_from_slice(push);
-        true
+        self.last_len = push.len();
     }
 }
 
@@ -466,6 +493,8 @@ impl CommandBuffer {
                         device,
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         buffer_lends: 0,
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        last_draw_push: None,
                         gpu: Gpu {
                             recorder: None,
                             segments: vec![Segment::default()],
@@ -1530,6 +1559,40 @@ impl Building {
             false => Metric::PushesHeld,
         });
         needed
+    }
+
+    /// Records the draw's changed push interval and keeps the bytes for this command buffer.
+    ///
+    /// SAFETY: `command` is recording and `push` fits the layout's push range, in whole words.
+    pub(crate) unsafe fn push_draw(
+        &mut self,
+        core: &Core,
+        command: vk::CommandBuffer,
+        push: &[u8],
+    ) {
+        if push.is_empty() {
+            return;
+        }
+        let range = self.pushed.draw_range(push);
+        self.tally.count(match range {
+            Some(_) => Metric::Pushes,
+            None => Metric::PushesHeld,
+        });
+        let changed = range.map(|range| (range.start as u32, &push[range]));
+        if let Some((offset, bytes)) = changed {
+            // SAFETY: the caller provides the command and the layout's whole-word push bytes.
+            unsafe {
+                core.device
+                    .cmd_push_constants(command, core.layout, PUSH_STAGES, offset, bytes)
+            };
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            self.last_draw_push = changed.map(|(offset, bytes)| {
+                let start = offset as usize;
+                start..start + bytes.len()
+            });
+        }
     }
 
     /// Counts one more of `metric`, added to the device's counters once the encoder ends.

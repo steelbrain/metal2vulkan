@@ -139,6 +139,26 @@ fn a_push_of_the_bytes_a_command_buffer_holds_records_nothing() {
     assert!(Pushed::default().needed(&[1, 9]), "a new command buffer's");
 }
 
+#[test]
+fn draws_push_only_words_between_the_first_and_last_change() {
+    let mut pushed = Pushed::default();
+    let mut push = [0; 20];
+    assert_eq!(pushed.draw_range(&push), Some(0..20));
+    push[9] = 1;
+    assert_eq!(pushed.draw_range(&push), Some(8..12));
+    assert_eq!(pushed.draw_range(&push), None);
+
+    push[5] = 2;
+    push[14] = 3;
+    assert_eq!(pushed.draw_range(&push), Some(4..16));
+    assert_eq!(pushed.draw_range(&push), None);
+
+    assert_eq!(pushed.draw_range(&push[..16]), Some(0..16));
+    assert_eq!(pushed.draw_range(&push), Some(0..20));
+    assert!(pushed.needed(&[1; 8]));
+    assert_eq!(pushed.draw_range(&push), Some(0..20));
+}
+
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;

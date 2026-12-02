@@ -51,15 +51,19 @@ fn indexes_offset_uses_by_stage_and_slot() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::super::{fill_push, RenderCommandEncoder};
-    use crate::tests::command::on_device::each_device;
+    use crate::buffer::BufferObject;
+    use crate::tests::command::on_device::each_device_in_both_forms;
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, run, state, target, Buffers,
     };
     use crate::{
-        Buffer, CommandBuffer, ComputePipelineDescriptor, Device, DispatchType, Error, Refusal,
+        Buffer, BufferLayout, CommandBuffer, ComputePipelineDescriptor, Device, DispatchType,
+        Error, IndexBuffer, IndexClass, MemoryClass, Refusal, TextureDescriptor, TexturePlace,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
-    use metal2vulkan::metal::{DataType, PixelFormat, PrimitiveType, TextureUsage, VertexFormat};
+    use metal2vulkan::metal::{
+        DataType, IndexType, PixelFormat, PrimitiveType, TextureType, TextureUsage, VertexFormat,
+    };
     use metal2vulkan::pipeline::{
         FunctionDescriptor, StageSource, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
         VertexDescriptor,
@@ -83,6 +87,13 @@ mod on_device {
             state,
         );
         assert_eq!(encoder.push, full);
+    }
+
+    fn changed_words(before: &[u8], after: &[u8]) -> std::ops::Range<usize> {
+        let mut bytes = before.iter().zip(after);
+        let first = bytes.clone().position(|(old, new)| old != new).unwrap();
+        let last = bytes.rposition(|(old, new)| old != new).unwrap();
+        first / 4 * 4..(last + 1).next_multiple_of(4)
     }
 
     fn dispatch(
@@ -117,7 +128,7 @@ mod on_device {
         ) else {
             return;
         };
-        each_device("draw_offsets", |name, _, device| {
+        each_device_in_both_forms("draw_offsets", |name, _, device| {
             let exercise = || -> Result<(), Box<dyn std::error::Error>> {
                 let format = PixelFormat::RGBA8Unorm;
                 let mut desc = descriptor(&examples, "colored_fragment", format);
@@ -159,6 +170,32 @@ mod on_device {
                 draw(&mut encoder, 3)?;
                 let first = encoder.push.clone();
                 let lends = encoder.building().buffer_lends;
+
+                encoder.set_fragment_buffer_offset(16, 0)?;
+                draw(&mut encoder, 3)?;
+                compare_full_push(&encoder);
+                let fragment = changed_words(&first, &encoder.push);
+                assert!(fragment.start > 0 && fragment.len() < first.len());
+                assert_eq!(encoder.building().last_draw_push, Some(fragment.clone()));
+                let submitted = encoder.push.clone();
+
+                encoder.set_fragment_buffer_offset(32, 0)?;
+                draw(&mut encoder, 0)?;
+                compare_full_push(&encoder);
+                assert_eq!(encoder.building().last_draw_push, Some(fragment));
+                let pending = encoder.push.clone();
+                assert_ne!(pending, submitted);
+                encoder.set_vertex_buffer_offset(16, 0)?;
+                draw(&mut encoder, 3)?;
+                compare_full_push(&encoder);
+                let accumulated = changed_words(&submitted, &encoder.push);
+                let vertex_only = changed_words(&pending, &encoder.push);
+                assert!(accumulated.len() > vertex_only.len());
+                println!("draw_offsets: {name}: push after empty draw {accumulated:?}");
+                assert_eq!(encoder.building().last_draw_push, Some(accumulated));
+                draw(&mut encoder, 3)?;
+                assert_eq!(encoder.building().last_draw_push, None);
+
                 for offset in [16, 32, 48] {
                     encoder.set_vertex_buffer(Some(&data), offset, 0)?;
                     encoder.set_vertex_buffer_offset(offset, 1)?;
@@ -227,6 +264,115 @@ mod on_device {
             };
             let result = exercise();
             assert!(result.is_ok(), "{name}: {result:?}");
+            if !device.has_unified_memory() {
+                let result = check_managed_indices(name, &device, &examples);
+                assert!(result.is_ok(), "{name}: {result:?}");
+            }
         });
+    }
+
+    fn check_managed_indices(name: &str, device: &Device, examples: &Library) -> Result<(), Error> {
+        let format = PixelFormat::RGBA8Unorm;
+        let pipeline = state(
+            name,
+            device,
+            &descriptor(examples, "colored_fragment", format),
+        );
+        let mut buffers = Buffers::new(device);
+        let data = buffers.of(device, &[0; 256]);
+        let bytes = buffers.of(device, &[0; 512]);
+        let backing = device.take_block(MemoryClass::Private, 512)?;
+        let indices = device.new_managed_buffer(
+            (bytes.block(), bytes.offset()),
+            Some((backing.id, 0)),
+            512,
+            0,
+        )?;
+        let mut desc = TextureDescriptor::new(TextureType::Type2D, format, 16, 4);
+        desc.usage = TextureUsage::SHADER_READ;
+        let i = IndexClass::Texture.range().start;
+        device.grant_indices(IndexClass::Texture, i, 1)?;
+        let texture = indices.new_texture(&desc, Some(i), 0, 68)?;
+        assert!(indices.managed_overs().is_some(), "{name}: separate image");
+
+        let queue = device.new_command_queue(4)?;
+        let commands = queue.command_buffer()?;
+        let mut blit = commands.blit_command_encoder()?;
+        blit.copy_from_buffer(
+            &data,
+            BufferLayout {
+                offset: 0,
+                bytes_per_row: 64,
+                bytes_per_image: 0,
+            },
+            [16, 4, 1],
+            &texture,
+            TexturePlace {
+                slice: 0,
+                level: 0,
+                origin: [0; 3],
+            },
+        )?;
+        blit.end_encoding();
+        let color = target(device, format, TextureUsage::RENDER_TARGET);
+        let mut encoder = commands.render_command_encoder(&pass(&color, None))?;
+        encoder.set_render_pipeline_state(&pipeline)?;
+        encoder.set_vertex_buffer(Some(&data), 0, 0)?;
+        encoder.set_vertex_buffer(Some(&data), 0, 1)?;
+        draw(&mut encoder, 3)?;
+        assert!(encoder.facts.held && encoder.push_filled && !encoder.facts.managed);
+        let triangle = PrimitiveType::Triangle;
+        let indexed = IndexBuffer {
+            buffer: &indices,
+            offset: 0,
+            index_type: IndexType::UInt16,
+        };
+        encoder.set_vertex_buffer_offset(16, 0)?;
+        encoder.draw_indexed_primitives(
+            triangle,
+            0,
+            IndexBuffer {
+                buffer: &data,
+                ..indexed
+            },
+            1,
+            0,
+            0,
+        )?;
+        assert!(
+            encoder.push_filled,
+            "{name}: Shared index takes the fast path"
+        );
+
+        let counters = device.counters();
+        let copies = counters.metrics().over_copies;
+        encoder.set_vertex_buffer_offset(32, 0)?;
+        encoder.draw_indexed_primitives(triangle, 0, indexed, 1, 0, 0)?;
+        assert!(
+            encoder.facts.held && !encoder.push_filled,
+            "{name}: full path"
+        );
+        assert_eq!(counters.metrics().over_copies, copies);
+
+        draw(&mut encoder, 3)?;
+        assert!(encoder.push_filled);
+        encoder.set_vertex_buffer_offset(48, 0)?;
+        encoder.draw_indexed_primitives(triangle, 3, indexed, 1, 0, 0)?;
+        assert_eq!(counters.metrics().over_copies, copies + 1);
+        compare_full_push(&encoder);
+
+        encoder.set_vertex_buffer(Some(&indices), 0, 0)?;
+        draw(&mut encoder, 3)?;
+        assert!(encoder.facts.managed && encoder.push_filled);
+        encoder.set_vertex_buffer_offset(16, 0)?;
+        draw(&mut encoder, 0)?;
+        assert!(
+            encoder.facts.held && !encoder.push_filled,
+            "{name}: Managed slot"
+        );
+        println!("draw_managed_indices: {name}: full path for index and slot, one copy back");
+        encoder.end_encoding();
+        run(name, &commands);
+        Ok(())
     }
 }

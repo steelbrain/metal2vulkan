@@ -2553,15 +2553,16 @@ impl RenderCommandEncoder {
                 Some((buffer, reached, place, vk::IndexType::from_raw(ty.as_raw())))
             }
         };
+        let index_buffer = index.map(|(buffer, ..)| buffer);
         if self.dirty_offsets != [0; 2] {
             let updated = self.facts.held
                 && self.push_filled
                 && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
                 && !self.facts.attachments
-                && !self.declared.held
+                && !self.facts.managed
                 && !draws.writes_memory
                 && !self.facts.host
-                && !self.core.heap_ids.any_linked()
+                && !index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
                 && draws.offsets.as_ref().is_some_and(|layout| {
                     !layout.writes(self.dirty_offsets)
                         && update_offsets(
@@ -2704,7 +2705,6 @@ impl RenderCommandEncoder {
         // a buffer in an image of its own lives (`crate::over`), such a texture bound, memory
         // reached through an address outside its resources, or buffers read while such a texture
         // the segment used has its image ahead of its buffer.
-        let index_buffer = index.map(|(buffer, ..)| buffer);
         // An indirect draw's arguments, an execution's range buffer and a patch draw's factor
         // buffer are its reads as an index buffer is an indexed draw's.
         let arguments = match call {
@@ -2803,7 +2803,6 @@ impl RenderCommandEncoder {
             // An execution's push bytes are its own: the next draw fills its own again.
             self.push_filled = !commands;
         }
-        let push = !self.push.is_empty() && building.push_needed(&self.push);
         // A draw by bits records each of its draws' tests and reference before that draw.
         if bits.is_some() {
             self.dirty &= !(DEPTH | STENCIL | REFERENCE);
@@ -2856,9 +2855,7 @@ impl RenderCommandEncoder {
                     device.cmd_bind_vertex_buffers(command, binding, &[buffer], &[offset]);
                 }
             }
-            if push {
-                device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, &self.push);
-            }
+            building.push_draw(core, command, &self.push);
             // A draw by bits: each of its draws after its tests, its reference and, past the
             // first, whose bit is the one the push bytes hold, its bit.
             let bit_draws = bits
@@ -2875,10 +2872,7 @@ impl RenderCommandEncoder {
                         let offset = *offset;
                         let bit = draw.bit.to_le_bytes();
                         self.push[offset..offset + 4].copy_from_slice(&bit);
-                        if building.push_needed(&self.push) {
-                            let pushed = &self.push;
-                            device.cmd_push_constants(command, core.layout, PUSH_STAGES, 0, pushed);
-                        }
+                        building.push_draw(core, command, &self.push);
                     }
                 }
                 match (call, index) {
