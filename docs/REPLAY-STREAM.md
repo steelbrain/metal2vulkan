@@ -145,7 +145,7 @@ and the (name id, value) answer pairs.
 | `m2v.newExportableBufferOfLength` | `[length, options, alignedByte]` | the same buffer in an allocation of its own, which another API imports; result 0 where the host made none | the same, and nothing at result 0 |
 | `m2v.newDmaBufBufferOfLengthPaddingUnobserved` | `[length, options, alignedByte]` | the same, also exported as a dma-buf for video decoding; the video's writes arrive as a later commit's writes (section 6); result 0 where the host made none | the same, and nothing at result 0; the backend makes its textures through the surface call (section 10) |
 | `m2v.newCommandQueueUnshared` | `[]` | a queue the host kept apart | `newCommandQueue` |
-| `m2v.externalWriteDone` | `[]`, on an exported buffer | another API's write into the buffer landed (a decoded picture) | nothing where the textures over the buffer read it in place; the backend fills the textures over it at their next use, or on a video surface's pages acquires its surface (section 10) |
+| `m2v.externalWriteDone` | `[]`, on an exported buffer | another API's write into the buffer landed (a decoded picture) | nothing where the textures over the buffer read it in place; the backend fills the textures over it at their next use, or on a video surface's pages marks its surface's writes done (section 10) |
 
 ## 5. Memory and addresses
 
@@ -954,10 +954,11 @@ contract (below) where the surface is made, and each check matches where the sta
   what that texture reads of the surface (its pixel format, width and height), and every texture
   over a plane a view of that plane's texture at the texture's own index. Once made, the surface
   is waited for at its ready point (`Surface::wait_until_ready`), as the consumer waits before
-  the other API's first write into it. A picture landed
-  (`m2v.externalWriteDone`) is the surface's acquire (`Surface::external_writes_done`). The stream
-  holds no bytes of the pictures (the buffer is Private and another API wrote it), so the play
-  writes none, and no shape, fill or refill stands in for such a buffer. `--video-handle` picks
+  the other API's first write into it. A picture landed (`m2v.externalWriteDone`) is the
+  surface's mark of the other API's writes (`Surface::external_writes_done`); each submission
+  that uses the planes acquires and releases them itself. The stream holds no bytes of the
+  pictures (the buffer is Private and another API wrote it), so the play writes none, and no
+  shape, fill or refill stands in for such a buffer. `--video-handle` picks
   the surface's handle and layout: `dma-buf` (the default, the stream's own) with the layout the
   product passes for a VA-API import (pitch and plane starts multiples of 256, each plane holding
   the coded picture's rows: the luma's height rounded up to 16, the chroma half that), or
@@ -972,12 +973,13 @@ contract (below) where the surface is made, and each check matches where the sta
   any surface's pages do (above), counted. The report's `video surfaces through the surface call
   (HANDLE): ...` line counts the surfaces made in place and in the copy form (with the runtime's
   reasons), those whose planes take shader read alone, the textures over their planes, the
-  acquires, the pictures landed in a buffer before its first texture (no surface to acquire) and
-  the buffers played as any surface's pages; the executed counters `video_surfaces_in_place`,
-  `video_surfaces_copied`, `video_surface_textures`, `video_surface_acquires`,
-  `video_pictures_before_surface` and `video_buffers_otherwise` give them by frame, beside the
-  runtime's own `surfaces_in_place`, `surfaces_copied` and `surface_waits` (the ready waits of
-  surfaces made in place), and the gauges add `surface_imports`.
+  writes marked done, the pictures landed in a buffer before its first texture (no surface to
+  mark) and the buffers played as any surface's pages; the executed counters
+  `video_surfaces_in_place`, `video_surfaces_copied`, `video_surface_textures`,
+  `video_surface_writes_done`, `video_pictures_before_surface` and `video_buffers_otherwise` give
+  them by frame, beside the runtime's own `surfaces_in_place`, `surfaces_copied` and
+  `surface_waits` (the ready waits of surfaces made in place), and the gauges add
+  `surface_imports`.
 
   An exported surface (section 7) plays as the host made it, through the runtime's surface call:
   the recorded handle and multiples, or with `--video-handle` that route's handle and multiples

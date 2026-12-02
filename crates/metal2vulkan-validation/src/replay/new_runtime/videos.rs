@@ -144,9 +144,9 @@ struct Counts {
     read_only: u64,
     /// Textures made as views of a plane.
     textures: u64,
-    /// Acquires, one a picture landed in a surface, and pictures landed in a buffer before its
-    /// first texture, with no surface to acquire.
-    acquires: u64,
+    /// Pictures landed in a surface, each marked by `rt::Surface::external_writes_done`, and
+    /// pictures landed in a buffer before its first texture, with no surface to mark.
+    writes_done: u64,
     before_surface: u64,
     /// Buffers played as any surface's pages: their first texture read no facts or another
     /// pixel format.
@@ -202,7 +202,7 @@ impl Videos {
             ("video_surfaces_in_place", c.in_place),
             ("video_surfaces_copied", c.copied.values().sum()),
             ("video_surface_textures", c.textures),
-            ("video_surface_acquires", c.acquires),
+            ("video_surface_writes_done", c.writes_done),
             ("video_pictures_before_surface", c.before_surface),
             ("video_buffers_otherwise", c.otherwise),
         ]
@@ -217,9 +217,9 @@ impl Videos {
         copied.sort();
         format!(
             "video surfaces through the surface call ({}): {} in place, {} in the copy form ({}), \
-             {} with planes of shader read alone; {} textures over their planes, {} acquires, {} \
-             pictures landed before a buffer's first texture; {} buffers played as any surface's \
-             pages",
+             {} with planes of shader read alone; {} textures over their planes, {} writes marked \
+             done, {} pictures landed before a buffer's first texture; {} buffers played as any \
+             surface's pages",
             self.handle.name(),
             c.in_place,
             c.copied.values().sum::<u64>(),
@@ -230,7 +230,7 @@ impl Videos {
             },
             c.read_only,
             c.textures,
-            c.acquires,
+            c.writes_done,
             c.before_surface,
             c.otherwise,
         )
@@ -342,8 +342,9 @@ impl NewRuntime {
         Ok(Some(Video { surface, export }))
     }
 
-    /// `m2v.externalWriteDone` on video surface pages `call.receiver`: a picture landed, the
-    /// surface's acquire; none where the buffer has no texture yet, counted.
+    /// `m2v.externalWriteDone` on video surface pages `call.receiver`: a picture landed, which
+    /// the surface's `external_writes_done` marks; none where the buffer has no texture yet,
+    /// counted.
     pub(super) fn video_picture(
         &mut self,
         call: &Call,
@@ -353,7 +354,7 @@ impl NewRuntime {
             return Ok(None);
         };
         video.surface.external_writes_done().map_err(failed(call))?;
-        self.videos.counts.acquires += 1;
+        self.videos.counts.writes_done += 1;
         self.exported.handed();
         Ok(None)
     }
