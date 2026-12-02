@@ -200,7 +200,10 @@ pub const fn shape(f: PushField) -> FieldShape {
         // A constexpr sampler's index in its use's sampler array, and the sampled-texture array's
         // element a fetched color attachment is read through.
         PushField::ConstexprSampler(_) | PushField::FetchedColor { .. } => FieldShape::U32,
-        // The residual is below `min{Storage,Uniform}BufferOffsetAlignment`.
+        // A slot's residual, its bind offset less its descriptor base modulo 2^32: hundreds or
+        // thousands of bytes where several bind offsets share one descriptor range
+        // (`tests::engine_access`'s `a_constant_slot_reads_exactly_far_above_its_descriptor_base`);
+        // and a pulled vertex buffer layout's stride.
         PushField::SlotBindOffset(_) | PushField::VertexBufferStride(_) => FieldShape::U32,
         // The bytes of a slot's buffer before its bind offset, and its length: each at most 2 GiB
         // under the identity domains.
