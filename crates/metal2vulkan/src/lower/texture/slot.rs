@@ -312,7 +312,7 @@ pub struct HeapPlan {
     /// The shape its operations spell (all agree).
     pub shape: Option<ImageShape>,
     /// The texel class its reads and writes spell; `None` when only queries use it (declared
-    /// `Float`, with `RuntimeFact::HeapNumericType`).
+    /// `Float`, with `RuntimeFact::HeapNumericType` outside the identity domains).
     pub texel: Option<TexelClass>,
     pub uses: Uses,
     /// The heap class and its declaration, set by [`finish`] for a group that is read, written,
@@ -1318,8 +1318,12 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             continue;
         };
         let (class, decl) = declare_heap(cx, h, shape)?;
-        if h.texel.is_none() {
-            // Only queried: `Float` is a default, not the members' type.
+        // Only queried: `Float` is a default, not the members' type. Under the identity domains
+        // the group's element is the texture its resource ID names, whatever its numeric type, as
+        // a slot's is: a query reads the element's extent and its level, layer and sample counts,
+        // and accesses no texel (Vulkan's image query instructions), so no numeric type of the
+        // texture changes its answer.
+        if h.texel.is_none() && !crate::lower::access::identity(cx.profile) {
             facts.push(RuntimeFact::HeapNumericType { class });
         }
         heap.push((*group, (class, decl)));

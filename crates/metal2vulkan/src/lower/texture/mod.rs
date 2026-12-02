@@ -12,7 +12,9 @@
 //! once, from all of its uses, as one runtime array of the heap class its shape, texel class, and
 //! member access name, like a slot ([`ImageRef::Heap`]). A group that is only queried has no texel
 //! class and is declared `Float`, which its `RuntimeFact::HeapNumericType` states so the binder
-//! reports a resident texture of another numeric type. An operation indexes that array with the
+//! reports a resident texture of another numeric type; under the identity domains, where its
+//! element is the texture its resource ID names, a query reads that element whatever its numeric
+//! type (a query accesses no texel), and no fact is stated. An operation indexes that array with the
 //! handle, `NonUniform`, and behaves as the static null arm for the null handle (element 0, also
 //! every missed id): a read or query is 0, a write is dropped, `is_null` is `handle == 0`. The
 //! arrays need descriptor indexing (`runtimeDescriptorArray`, `descriptorBindingPartiallyBound`,
