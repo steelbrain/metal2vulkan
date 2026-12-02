@@ -198,6 +198,7 @@ mod on_device {
                 required: descriptor.required_threads_per_threadgroup,
                 srgb: 0,
                 words: 0,
+                arrays: 0,
             };
             let held = (core.kernels.find(&key(&tiled))).expect("the tiled kernel");
             let ours = (core.kernels.find(&key(&observing))).expect("the observing kernel");

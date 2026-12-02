@@ -17,7 +17,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::render::WITHOUT_COLORS;
+    use crate::render::FOR_PASS;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{floats, library, read, run, state, target, Buffers, SIDE};
     use crate::{
@@ -121,7 +121,7 @@ mod on_device {
                 assert_eq!(format!("{got:?}"), format!("{refused:?}"), "{name}: {case}");
             };
             let counters = device.counters();
-            let calls = || WITHOUT_COLORS.with(std::cell::Cell::get);
+            let calls = || FOR_PASS.with(std::cell::Cell::get);
 
             // Draws that render into their pass: no state without colours is asked for.
             let (zero, one) = (

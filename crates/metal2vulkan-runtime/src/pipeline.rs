@@ -1093,6 +1093,7 @@ impl crate::Device {
             required: descriptor.required_threads_per_threadgroup,
             srgb: 0,
             words: 0,
+            arrays: 0,
         };
         let compiled = match core.kernels.find(&key) {
             Some(compiled) => compiled,

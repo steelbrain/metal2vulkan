@@ -699,7 +699,8 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", tessellation: None", "")
                 .replace(", region_viewports: false", "")
                 .replace(", push_base: 0", "")
-                .replace(", word_bound_buffers: {}", ""),
+                .replace(", word_bound_buffers: {}", "")
+                .replace(", arrayed_fetches: {}", ""),
             "{derived}"
         );
     }

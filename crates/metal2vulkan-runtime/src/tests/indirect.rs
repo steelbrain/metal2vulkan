@@ -74,6 +74,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         formatless: Vec::new(),
         own_pixel: Vec::new(),
         fetched: Vec::new(),
+        arrays: 0,
         bicubic: Vec::new(),
         levels: Vec::new(),
         bindings: Vec::new(),

@@ -1074,13 +1074,17 @@ impl RenderCommandEncoder {
     /// A state that names colours past the pass's last colour attachment, its formats up to that
     /// attachment, its depth and stencil formats and its raster sample count all the pass's,
     /// draws through the state of its descriptor without those colours, as plain Metal draws it
-    /// (Metal's validation stops it): one key of that descriptor and a lookup of the device's
-    /// contents at each such call, and that content's translation where the device holds none.
-    /// A state that renders into the pass takes neither.
+    /// (Metal's validation stops it). A state whose fragment function fetches a colour
+    /// (`[[color(n)]]`) whose attachment is a 2D array texture draws through its content that
+    /// fetches it through an element holding a 2D array view. Either costs one key of the
+    /// descriptor and a lookup of the device's contents at each such call, and that content's
+    /// translation where the device holds none. A state that renders into the pass and fetches
+    /// no 2D array attachment takes none of it.
     ///
-    /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making the state
-    /// without those colours (as `new_render_pipeline_state`), whose draws the encoder then
-    /// refuses as `DrawKind::AttachmentFormats`.
+    /// Err: [`Refusal::OtherDevice`] for another device's state; the error of making that content
+    /// (as `new_render_pipeline_state`), whose draws the encoder then refuses: as
+    /// `DrawKind::AttachmentFormats` where the state lacked colours, else as
+    /// `DrawKind::FetchedAttachment` where they fetch a 2D array attachment.
     pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error> {
         if !state.is_of(self.building().device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
@@ -1088,12 +1092,14 @@ impl RenderCommandEncoder {
         if self.pipeline.as_ref().is_some_and(|set| set.is(state)) {
             return Ok(());
         }
-        self.renders_into = state.inner.compiled.renders_into(&self.pass);
+        let compiled = &state.inner.compiled;
+        self.renders_into = compiled.renders_into(&self.pass);
         let lacked = match self.renders_into {
-            true => None,
-            false => state.inner.compiled.lacked_past(&self.pass),
+            true => Some(0),
+            false => compiled.lacked_past(&self.pass),
         };
-        let Some(lacked) = lacked else {
+        let arrays = compiled.arrayed_fetches(&self.pass);
+        let Some(lacked) = lacked.filter(|&lacked| lacked != 0 || arrays != 0) else {
             // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
             self.pipeline = Some(unsafe { self.building().lend_render_pipeline(state) });
             self.changed();
@@ -1101,11 +1107,13 @@ impl RenderCommandEncoder {
         };
         let building = (self.building.as_ref())
             .expect("an encoder holds its command buffer's recording until it ends");
-        let (drawn, failed) = match state.without_colors(&building.device, lacked, &self.pass) {
+        let (drawn, failed) = match state.for_pass(&building.device, (lacked, arrays), &self.pass) {
             Ok(made) => (made, None),
             Err(error) => (state.clone(), Some(error)),
         };
-        self.renders_into = failed.is_none();
+        // Where that content failed, the state itself renders into the pass only where it lacked
+        // no colour.
+        self.renders_into = failed.is_none() || lacked == 0;
         // SAFETY: as above.
         self.pipeline = Some(unsafe { self.building().lend_render_pipeline(&drawn) });
         self.changed();
@@ -3357,9 +3365,11 @@ impl RenderCommandEncoder {
         }
         // Each colour attachment the fragment function reads (`[[color(n)]]`), through its
         // texture's second element at the fragment's own pixel: a 2D texture (a 2D multisample
-        // one in a multisampled pass) whose first level and layer the pass renders, which a shader
-        // reaches and the device reads attachments through, and whose image no other attachment
-        // of the pass shares (a surface's planes share one hazard id).
+        // one in a multisampled pass), or a 2D array texture (a multisampled one) the function
+        // fetches at layer 0 (`Draws::arrays`) where the pass renders one layer, whose first level
+        // and layer the pass renders, which a shader reaches and the device reads attachments
+        // through, and whose image no other attachment of the pass shares (a surface's planes
+        // share one hazard id).
         for &color in &draws.fetched {
             let fetched = || {
                 Err(Error::Unsupported(Gap::Draw {
@@ -3373,10 +3383,14 @@ impl RenderCommandEncoder {
             let texture = &target.texture;
             let a = &target.attachment;
             let hazard = texture.hazard_id();
-            let shaped = matches!(
-                texture.descriptor().texture_type,
-                crate::TextureType::Type2D | crate::TextureType::Type2DMultisample
-            );
+            let arrayed = draws.arrays & 1 << color != 0;
+            let shaped = match texture.descriptor().texture_type {
+                crate::TextureType::Type2D | crate::TextureType::Type2DMultisample => !arrayed,
+                crate::TextureType::Type2DArray | crate::TextureType::Type2DMultisampleArray => {
+                    arrayed && a.layers == 1
+                }
+                _ => false,
+            };
             let readable = core.attachment_reads
                 && shaped
                 && target.stand_in.is_none()

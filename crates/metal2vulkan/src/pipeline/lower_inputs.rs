@@ -787,6 +787,14 @@ pub struct LoweringInputs {
     /// held to its alignment, is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_bound_buffers: BTreeSet<SlotRef>,
+    /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains
+    /// through an element holding a 2D array view whose first layer is the slice the pass renders
+    /// (`PushField::FetchedColor`), as a 2D array texture's (a multisampled one in a multisampled
+    /// pipeline) is where the pass renders its first slice, one layer. The function fetches such
+    /// an element as an arrayed image at layer 0, as it fetches any other as a 2D image; a colour
+    /// it does not read is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub arrayed_fetches: BTreeSet<u32>,
 }
 
 /// One channel of the second output a fragment function writes for an attachment held with its

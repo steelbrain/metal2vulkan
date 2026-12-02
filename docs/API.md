@@ -237,7 +237,10 @@ and so do the command line, the compile worker and every validation tool. It hol
   its position (its own sample where the pass is multisampled), level 0, the sampled-texture
   array's element at the index the consumer pushes for that attachment
   (`PushField::FetchedColor { color, texels }`, `texels` the read's numeric class), and a
-  read-only signed-integer attachment joins `signed_color_attachments`. A vertex function that
+  read-only signed-integer attachment joins `signed_color_attachments`. An attachment the
+  consumer reads through an element holding a 2D array view, whose first layer is the slice the
+  pass renders, joins `arrayed_fetches`: the function reads that element as an arrayed image at
+  layer 0, as it reads any other as a 2D image. A vertex function that
   writes `[[render_target_array_index]]` compiles in the variant that writes `Layer`, which stores
   0 for an index at or past the render pass's length the consumer pushes
   (`PushField::RenderTargetArrayLength`, `renderTargetArrayLength` at least 1), and one that writes

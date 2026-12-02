@@ -43,7 +43,7 @@ use crate::metal::format::ExtendedRange;
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value as SValue;
-use crate::spirv::ir::{ConvOp, ImageOperands, MemAccess, Type as SType};
+use crate::spirv::ir::{Constant, ConvOp, ImageOperands, MemAccess, Type as SType};
 
 /// Whether Metal's tile memory holds an attachment of `form` as `half` through a render pass and
 /// rounds it to the codes only at the store, where the attachment holds the codes: Apple's
@@ -117,8 +117,13 @@ pub(super) fn sample(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
 }
 
 /// The invocation's pixel, a `uvec2` from the integer part of `FragCoord.xy` (the pixel's
-/// center, single-sampled): the texel a fetch of the attachment's pushed texture reads.
-pub(super) fn pixel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+/// center, single-sampled): the texel a fetch of the attachment's pushed texture reads; where
+/// `layered`, a `uvec3` of it and layer 0, the texel of an arrayed element.
+pub(super) fn pixel(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    layered: bool,
+) -> BResult<SValue> {
     let Some(coord) = cx.plan.families.fragment.fetch_coord else {
         return Err(cx.fail("a pushed fetch without its FragCoord"));
     };
@@ -129,10 +134,16 @@ pub(super) fn pixel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResul
         width: 32,
         signed: false,
     })?;
-    let uvec2 = fb.module().ty(SType::Vector { elem: u32_, len: 2 })?;
     let fx = fb.composite_extract(frag, &[0])?;
     let fy = fb.composite_extract(frag, &[1])?;
     let x = fb.convert(ConvOp::ConvertFToU, fx, u32_)?;
     let y = fb.convert(ConvOp::ConvertFToU, fy, u32_)?;
-    fb.composite_construct(uvec2, &[x, y])
+    if !layered {
+        let uvec2 = fb.module().ty(SType::Vector { elem: u32_, len: 2 })?;
+        return fb.composite_construct(uvec2, &[x, y]);
+    }
+    let uvec3 = fb.module().ty(SType::Vector { elem: u32_, len: 3 })?;
+    let zero = fb.module().constant(Constant::Null { ty: u32_ })?;
+    let zero = fb.module().const_value(zero)?;
+    fb.composite_construct(uvec3, &[x, y, zero])
 }

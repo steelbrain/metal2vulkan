@@ -118,8 +118,8 @@ pub(crate) struct RenderInner {
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
     /// The descriptor the state was made of, whose functions keep their library: the content of
-    /// a pass that lacks colours past its last colour attachment is made of it
-    /// ([`RenderPipelineState::without_colors`]).
+    /// a pass that lacks colours past its last colour attachment, or that fetches a 2D array
+    /// attachment, is made of it ([`RenderPipelineState::for_pass`]).
     descriptor: RenderPipelineDescriptor,
 }
 
@@ -245,6 +245,11 @@ pub(crate) struct Draws {
     /// attachment read of the pass through its texture's second element, ordered after every
     /// earlier draw of the pass (`crate::render_encoder`).
     pub(crate) fetched: Vec<u32>,
+    /// The colours of `fetched` the fragment function reads through an element holding a 2D
+    /// array view, at its layer 0 (`LoweringInputs::arrayed_fetches`), bit `i` colour `i`: a
+    /// content's for a pass whose fetched attachments are 2D array textures
+    /// ([`RenderPipelineState::for_pass`]), 0 for every other content.
+    pub(crate) arrays: u8,
     /// Each texture slot a function samples through a bicubic constexpr sampler, with its
     /// function: the slots whose `PushField::BicubicTexels` a draw writes from the bound texture,
     /// and whose texture a draw's checks refuse where the filter's treatment of its format is not
@@ -621,15 +626,20 @@ impl crate::Device {
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         let stages = std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
-        (self.render_pipeline_state(descriptor, sampler_ids))
+        (self.render_pipeline_state(descriptor, 0, sampler_ids))
             .map_err(|error| error.of_stages(stages))
     }
 
     /// [`new_render_pipeline_state`](Self::new_render_pipeline_state), its translator's error
-    /// naming no function.
+    /// naming no function; with `arrays` (bit `i` colour `i`), the content whose fragment
+    /// function fetches those colours through an element holding a 2D array view
+    /// (`LoweringInputs::arrayed_fetches`), which the device's map of contents keeps under the
+    /// descriptor's key with them, and whose record the cache directory neither reads nor keeps
+    /// (the record is the descriptor's own content's).
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
+        arrays: u8,
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         refuse(descriptor)?;
@@ -639,17 +649,23 @@ impl crate::Device {
             required: None,
             srgb: 0,
             words: 0,
+            arrays,
         };
         let compiled = match core.kernels.find_render(&key) {
             Some(compiled) => compiled,
             None => {
                 let budget = Budget::standard();
                 let content = key.pipeline.digest();
-                let lowered = match recorded(core, descriptor, content) {
+                // A content for a pass's 2D arrays has no record of its own.
+                let record = match arrays {
+                    0 => recorded(core, descriptor, content),
+                    _ => None,
+                };
+                let lowered = match record {
                     Some(lowered) => lowered,
                     None => {
                         let entries = &core.entries;
-                        let keys = translating(core, || {
+                        let mut keys = translating(core, || {
                             (core.translator).render_variant_key(
                                 descriptor,
                                 &VariantKey::new(),
@@ -658,14 +674,20 @@ impl crate::Device {
                             )
                         })
                         .map_err(Error::translation)?;
+                        if let Some(inputs) = keys.fragment_inputs.as_mut() {
+                            inputs.arrayed_fetches =
+                                (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
+                        }
                         let lowered = lower_stages(core, descriptor, &keys, &budget, entries);
                         core.note_entries();
                         let (lowered, lowerings) = lowered?;
-                        cache::keep_record(core, content, &lowerings);
+                        if arrays == 0 {
+                            cache::keep_record(core, content, &lowerings);
+                        }
                         lowered
                     }
                 };
-                let compiled = RenderCompiled::of(core, &lowered, &budget)?;
+                let compiled = RenderCompiled::of(core, &lowered, arrays, &budget)?;
                 (core.kernels).keep_render(key, Arc::new(compiled), &core.counters)
             }
         };
@@ -705,7 +727,8 @@ fn draw_input() -> Error {
 }
 
 /// The samplers a state of `pipeline` numbers and the constexpr samplers its functions sample
-/// through ([`RenderCompiled::numbered`]), and what a draw of it supplies.
+/// through ([`RenderCompiled::numbered`]), and what a draw of it supplies, its fragment function
+/// fetching the colours of `arrays` through elements holding 2D array views ([`Draws::arrays`]).
 ///
 /// Err: [`Gap::RenderPipeline`] of [`RenderPipelineKind::DrawInput`] for a pipeline that reads
 /// what a draw does not supply: a function table, a pointer or handle translation table, a parameter block
@@ -714,8 +737,8 @@ fn draw_input() -> Error {
 /// unnormalized constexpr sampler.
 fn draws(
     pipeline: &RenderPipeline,
-    nonzero_first_instance: bool,
-    window: u32,
+    (nonzero_first_instance, window): (bool, u32),
+    arrays: u8,
 ) -> Result<(Draws, Numbering), Error> {
     let translated = &pipeline.interface;
     if translated.needs_pointer_translation
@@ -1011,6 +1034,7 @@ fn draws(
         formatless,
         own_pixel,
         fetched,
+        arrays,
         bicubic,
         levels,
         bindings,
@@ -1256,10 +1280,13 @@ fn recorded(
 
 impl RenderCompiled {
     /// The translation of `lowered`, a descriptor whose `Function` stages are lowered
-    /// ([`lower_stages`], [`recorded`]), with its shader modules and no `VkPipeline` made.
+    /// ([`lower_stages`], [`recorded`]), its fragment function fetching the colours of `arrays`
+    /// through elements holding 2D array views ([`Draws::arrays`]), with its shader modules and no
+    /// `VkPipeline` made.
     fn of(
         core: &Arc<Core>,
         lowered: &RenderPipelineDescriptor,
+        arrays: u8,
         budget: &Budget,
     ) -> Result<RenderCompiled, Error> {
         let translator = &core.translator;
@@ -1299,7 +1326,8 @@ impl RenderCompiled {
             .limits()
             .supports_non_zero_first_instance;
         let window = translator.profile().push_window();
-        let (draws, (numbered, constexprs)) = draws(&pipeline, nonzero_first_instance, window)?;
+        let (draws, (numbered, constexprs)) =
+            draws(&pipeline, (nonzero_first_instance, window), arrays)?;
         let samples = lowered.raster_sample_count;
         let mut stages = Vec::new();
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
@@ -1536,6 +1564,26 @@ impl RenderCompiled {
         (renders && lacked != 0).then_some(lacked)
     }
 
+    /// The colours the content's fragment function fetches (`[[color(n)]]`) whose attachment in
+    /// `pass` is a 2D array texture, a multisampled one included, bit `i` colour `i`: those its
+    /// content for the pass fetches through elements holding 2D array views
+    /// ([`RenderPipelineState::for_pass`]). 0 for a content that fetches none.
+    pub(crate) fn arrayed_fetches(&self, pass: &Pass) -> u8 {
+        (self.draws.fetched.iter())
+            .filter(|&&color| {
+                (pass.colors.get(color as usize))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|target| {
+                        matches!(
+                            target.texture.descriptor().texture_type,
+                            crate::TextureType::Type2DArray
+                                | crate::TextureType::Type2DMultisampleArray
+                        )
+                    })
+            })
+            .fold(0, |bits, &color| bits | 1 << color)
+    }
+
     /// A `VkPipeline` of the content for draws of the class of `topology`, a list topology, under
     /// `raster`, made through the device's pipeline data, rendering dynamically into the
     /// descriptor's attachment formats. A draw sets its own topology within the class as dynamic
@@ -1657,32 +1705,36 @@ fn release(core: &Core, stages: &[Module]) {
 
 #[cfg(test)]
 thread_local! {
-    /// The calls of [`RenderPipelineState::without_colors`] on this thread, each of which takes the
+    /// The calls of [`RenderPipelineState::for_pass`] on this thread, each of which takes the
     /// translator's key of a descriptor and a lookup of the device's map of contents, which a test
     /// reads.
-    pub(crate) static WITHOUT_COLORS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    pub(crate) static FOR_PASS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 impl RenderPipelineState {
-    /// The state of this state's descriptor with the colours of `lacked` (one bit an index)
-    /// unset, for a pass that has no attachment for them ([`RenderCompiled::lacked_past`]): a
-    /// content of its own, which the device's map of contents holds as any content, and which the
-    /// calling thread makes where the device holds none, its functions lowered again, the fragment
-    /// function storing those colours nowhere as for any descriptor that leaves them unset. Its
-    /// samplers are numbered at this state's indices; its `VkPipeline` is made by the first draw
-    /// (a first-use wait, `Metrics::first_use_unfinished_waits`).
+    /// The state of this state's content for `pass`: of its descriptor with the colours of
+    /// `lacked` (one bit an index) unset, for a pass that has no attachment for them
+    /// ([`RenderCompiled::lacked_past`]), the fragment function storing those colours nowhere as
+    /// for any descriptor that leaves them unset; and with the colours of `arrays` (one bit an
+    /// index) fetched through elements holding 2D array views, at their layer 0, for a pass whose
+    /// attachments of those colours are 2D array textures ([`RenderCompiled::arrayed_fetches`]),
+    /// as `LoweringInputs::arrayed_fetches` lowers them. A content of its own, which the device's
+    /// map of contents holds as any content, and which the calling thread makes where the device
+    /// holds none, its functions lowered again. Its samplers are numbered at this state's
+    /// indices; its `VkPipeline` is made by the first draw (a first-use wait,
+    /// `Metrics::first_use_unfinished_waits`).
     ///
     /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state);
     /// [`DrawKind::AttachmentFormats`](crate::DrawKind::AttachmentFormats) where that content
     /// numbers other samplers or does not render into `pass`.
-    pub(crate) fn without_colors(
+    pub(crate) fn for_pass(
         &self,
         device: &crate::Device,
-        lacked: u8,
+        (lacked, arrays): (u8, u8),
         pass: &Pass,
     ) -> Result<RenderPipelineState, Error> {
         #[cfg(test)]
-        WITHOUT_COLORS.with(|calls| calls.set(calls.get() + 1));
+        FOR_PASS.with(|calls| calls.set(calls.get() + 1));
         let refused = || {
             Error::Unsupported(Gap::Draw {
                 kind: crate::DrawKind::AttachmentFormats,
@@ -1695,7 +1747,7 @@ impl RenderPipelineState {
             }
         }
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
-        let state = device.render_pipeline_state(&descriptor, |samplers| {
+        let state = device.render_pipeline_state(&descriptor, arrays, |samplers| {
             match samplers == numbered.0.as_slice() {
                 true => Ok(numbered.1.clone()),
                 false => Err(refused()),

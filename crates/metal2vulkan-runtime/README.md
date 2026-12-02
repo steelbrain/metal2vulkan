@@ -4832,7 +4832,16 @@ cache is answered compile-required on both.
   pass of N fetching draws records N - 1 such barriers, or N - 1 copies. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
-  storage view or not: a texture of its own image, or a surface plane's (Exported surfaces).
+  storage view or not: a texture of its own image, or a surface plane's (Exported surfaces). It
+  may be a 2D array texture (a multisample one) too, whose first level and slice the pass renders
+  one layer of: a one-slice array of a layered pass of length 1, or slice 0 of any array in a pass
+  of one layer. Its second element holds a 2D array view, which Vulkan reads through an arrayed
+  image alone, so `set_render_pipeline_state` binds, for a pass whose fetched attachment is such
+  an array, the state's content whose fragment function fetches that colour as an arrayed image at
+  layer 0 (`LoweringInputs::arrayed_fetches`): made at the first such set and kept in the device's
+  map of contents as any content, each later such set keying the descriptor and looking it up, as
+  for a pass that lacks the state's colours (below). The state's own content is the same as
+  without it.
 - `memory_barrier` after a draw of the encoder that wrote memory ends the rendering, records one
   barrier and begins the rendering again, loading what it stored. After draws that only rendered,
   in a pass that moved an image to the feedback layout, the barrier is owed to the next draw that
@@ -4960,10 +4969,12 @@ cache is answered compile-required on both.
   cannot read through is
   `Gap::Draw` of `FetchedAttachment`: a drawable's texture (its image has no feedback usage and no
   second element; no boot or replay stream fetched one), a texture made with no index, one that is
-  no 2D texture at its first level and slice (a 2D array texture among them, of one slice too, as a
-  layered pass renders into), a texture of an image another attachment of the pass shares (two
-  planes of one surface), a surface plane the pass renders in its stand-in (below), and every
-  attachment on a device without the attachment reads.
+  neither a 2D nor a 2D array texture at its first level and slice (a cube, a 3D texture, a view
+  whose first slice is not the one the pass renders, a slice past an array's first), a 2D array
+  texture of a pass that renders more than one layer (the fragment's own layer would be read), a
+  texture of an image another attachment of the pass shares (two planes of one surface), a surface
+  plane the pass renders in its stand-in (below), and every attachment on a device without the
+  attachment reads.
 - A pass that mixes a surface plane that renders as a linear colour attachment alone (Exported
   surfaces: an opaque handle's plane in place through
   `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`, every plane format measured on the RTX 3090
