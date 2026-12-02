@@ -1148,6 +1148,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 - Vulkan promises host access only; a write by another device into host-pointer memory is taken as a host write once that API reports the copy complete.
 - Vulkan defines host access only through its own mapping and through host-pointer imports. For an aliased write to an imported dma-buf, the order rests on the pages being the same and the type being host-coherent, measured on the Radeon 780M (RADV), not on a sentence of the spec.
 - The first acquire of a texture in place over a dma-buf's import names the general layout as its old one, though the runtime has released nothing yet and the image was made undefined. Table 17 implies a layout for Direct3D 11 handles alone, so the first acquire's old layout is by the same convention as later ones, not by a sentence.
+- Vulkan 1.4 section 7.7.6 notes, of a resource used after a release with no acquire: "Executing
+  an acquire operation after this without another release is invalid." The other side's release
+  is not an operation the APIs that share this memory have (VA-API, NVDEC, Direct3D 11), so the
+  runtime acquires at each submission that uses the memory and relies on the consumer's wait for
+  the other side's work (The hand-over contract). Where the other side did nothing between two
+  of the runtime's submissions, the pair is a release and an acquire with no external operation
+  between them, which the note calls invalid; no validation layer message and no device shows
+  it. This is reopened on a layer message, on a device that shows it, or on an API that offers a
+  real release.
 
 - On a device whose Shared type is not host-coherent (Shared memory's coherence), the flushes and
   invalidates are that device's cost: before each submission over what its command buffers reach,
@@ -1178,7 +1187,10 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   different bytes of one atom.
 - On such a device, a Shared buffer that a command buffer reaches only through a residency set is
   neither flushed nor invalidated: the runtime has no residency set, and such a buffer is one the
-  commands reach through an address with no declaration naming it.
+  commands reach through an address with no declaration naming it. On every device, a buffer in
+  an exported block that a command buffer reaches only through an address, never bound, declared
+  or kept, gives its submission nothing to hand over: its part neither acquires nor releases the
+  block (The hand-over contract).
 - On the Radeon 780M (RADV of Mesa 26.2.6) a texture over a buffer in a dma-buf's one import is
   the counted copy (`over_copies_dma_buf`). The external image query refuses the dma-buf handle
   with `LINEAR` tiling (`VK_ERROR_FORMAT_NOT_SUPPORTED`) for RGBA8Unorm and RGBA8Uint, for every
