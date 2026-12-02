@@ -6654,7 +6654,7 @@ pub(crate) struct SurfaceImage {
     pub(crate) family: u32,
     /// The image is `LINEAR` and its format renders only through
     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface::Query::plane`):
-    /// the image is marked ([`Image`]'s `linear_attachment`).
+    /// the image is marked ([`Image`]'s `stand_ins`).
     pub(crate) linear_attachment: bool,
 }
 
