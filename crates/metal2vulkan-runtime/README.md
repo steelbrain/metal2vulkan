@@ -340,7 +340,15 @@ in its memory.
   longest. Where the block-maker thread's make failed, or the thread had stopped, the call makes
   it on its own thread with the same function, counted at its site. Every device holds these
   18 MiB from its start, used or not, and the ring's second block of 2 MiB from its first take of
-  a chunk (a parameter write, or a buffer argument bound to nothing).
+  a chunk (a parameter write, or a buffer argument bound to nothing). A take takes a chunk of the
+  oldest block with one free, so the newest blocks fall idle first. A ring block past the first
+  goes on the block-maker thread once every chunk of it has been free for the idle age (250 ms),
+  where the ring, at its fewest free chunks since, kept more than a block's chunks free without
+  it, so no take would have asked for a block; the first block stays, and so does a block that
+  holds the nil buffer, the zero range or the whole execution range. So a burst's blocks go once
+  the device's parameter writes fall back, down to what the writes since need and a block's
+  chunks ahead of them: an idle device keeps the first block and the one ahead of it, and a ring
+  in steady use frees no block it would make again.
 - A Private allocation takes the device-local Private type. Where that allocation itself fails
   out of device memory (never a budget poll), it takes the next memory type the resource allows,
   in the device's order: `BlockInfo::device_local` is false for such a block, and

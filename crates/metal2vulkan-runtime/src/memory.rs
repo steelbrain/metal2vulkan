@@ -851,6 +851,11 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
+    /// An idle parameter ring block, its buffer and memory (`crate::ring::Ring::due`).
+    RingBlock {
+        buffer: vk::Buffer,
+        memory: vk::DeviceMemory,
+    },
 }
 
 struct State {
@@ -1517,7 +1522,7 @@ impl Pool {
     }
 
     /// Wakes the block-maker thread to weigh what another part of the device made idle: a
-    /// preprocess region ([`crate::indirect`]).
+    /// preprocess region ([`crate::indirect`]), or a parameter ring block ([`crate::ring`]).
     pub(crate) fn nudge(&self) {
         drop(self.lock());
         self.changed.notify_all();
@@ -1815,7 +1820,8 @@ pub(crate) fn stock(core: &Core) {
 /// frees each imported or exported block given back, then runs an import's release; it makes an
 /// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
 /// map it before it joins the pool; and it frees each allocation idle for [`IDLE_AGE_NANOS`],
-/// after the consumer's unmap of it, one at a time. Each of its allocations and frees starts once
+/// after the consumer's unmap of it, one at a time, and each parameter ring block the ring's idle
+/// rule gives it ([`crate::ring::Ring::due`]). Each of its allocations and frees starts once
 /// the submit calls inside the driver as its previous one returned have returned
 /// ([`maker_call`]), and what it made is handed on as its call returns. It sleeps until
 /// the next change, or until the oldest idle allocation reaches the idle age. Stopped, it makes
@@ -1902,7 +1908,7 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         // The idle rule, both classes: the next allocation to free; first, a preprocess region
-        // idle for the idle age.
+        // idle for the idle age, and a ring block.
         let now = crate::host_time();
         let mut wake: Option<Duration> = None;
         match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
@@ -1914,6 +1920,21 @@ pub(crate) fn run(core: Arc<Core>) {
                 continue;
             }
             Some(Err(at)) => wake = Some(Duration::from_nanos(at.saturating_sub(now))),
+            None => {}
+        }
+        // Then a parameter ring block past the first, idle for the idle age.
+        match core.ring.due(now) {
+            Some(Ok(block)) => {
+                drop(state);
+                // SAFETY: every chunk of the block is free, so no pending work reads it.
+                unsafe { free_loose(&core, block) };
+                state = pool.lock();
+                continue;
+            }
+            Some(Err(at)) => {
+                let due = Duration::from_nanos(at.saturating_sub(now));
+                wake = Some(wake.map_or(due, |wake| wake.min(due)));
+            }
             None => {}
         }
         let mut gone = None;
@@ -2914,6 +2935,15 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             }
             counters.fall(Gauge::Blocks);
             counters.fall_by(Gauge::PreprocessIdleBytes, bytes);
+        }
+        Loose::RingBlock { buffer, memory } => {
+            (core.spans).freed(buffer, core.pool.in_flight(), None);
+            // SAFETY: the caller's; freeing the memory unmaps it.
+            unsafe {
+                core.device.destroy_buffer(buffer, None);
+                free(&core.device, memory);
+            }
+            counters.fall(Gauge::Blocks);
         }
     }
 }
