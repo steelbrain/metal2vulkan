@@ -31,7 +31,7 @@ Columns:
 | Rate maps the compile layer does not compile | 5 | 5 | 0 | 0 | 4 | 1 | 0 |
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 88 | 88 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 89 | 89 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 21 | 21 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 31 | 31 | 0 | 0 | 0 | 0 | 0 |
 
@@ -44,7 +44,7 @@ Columns:
 | Rate maps the compile layer does not compile | 0 | 0 | 0 | 0 | 5 | 0 | 0 | 0 |
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 0 |
-| The runtime's `Refusal` | 24 | 26 | 0 | 0 | 38 | 0 | 0 | 0 |
+| The runtime's `Refusal` | 25 | 26 | 0 | 0 | 38 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 15 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 29 | 0 | 0 | 0 |
 

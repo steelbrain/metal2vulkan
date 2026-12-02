@@ -1137,14 +1137,19 @@ def main():
     code, code_faults = basis_rs(enums, {name for name, _ in enum_variants(ERROR_RS, "RefusalBasis")})
     print("".join(f"{fault}\n" for fault in code_faults), end="", file=sys.stderr)
     if a.check:
-        # Structural: the variants, what each blocks, where, and its reach. Sites and line
-        # numbers drift with every edit and are not checked.
+        # Structural: the variants, what each blocks, where, and its reach, and the totals, which
+        # count variants alone (a union of two branches' rows keeps every row and one side's
+        # totals). Sites and line numbers drift with every edit and are not checked.
         def rows(t):
             out = []
             for line in t.split("\n"):
                 f = line.split(" | ")
                 if line.startswith("| `") and len(f) == 6:
                     out.append((f[0], f[1], f[2], f[3], f[5]))
+                elif line.startswith("| ") and len(f) > 2 and all(
+                    x.strip(" |").isdigit() for x in f[1:]
+                ):
+                    out.append(tuple(f))
             return out
 
         old = OUT.read_text() if OUT.exists() else ""
