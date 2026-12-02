@@ -1,7 +1,8 @@
 //! What a command buffer keeps of the objects its encoders use: each buffer, texture, sampler
-//! state and pipeline state once, as Metal's command buffer retains each object once, and each
-//! kernel variant past its kernel's cells that it dispatches (`crate::pipeline::Listed`), until
-//! the command buffer retires. The first use of an object in a recording takes its one
+//! state and pipeline state once, as Metal's command buffer retains each object once, each
+//! kernel variant past its kernel's cells that it dispatches (`crate::pipeline::Listed`), and each
+//! attachment view its passes render through (`crate::texture::AttachmentView`), until the
+//! command buffer retires. The first use of an object in a recording takes its one
 //! reference, of the object alone ([`Handle::Kept`]): nothing a command buffer keeps counts as a
 //! handle of the device, so the consumer's last handle is the device's last whatever work is in
 //! flight.
@@ -16,7 +17,7 @@ use crate::buffer::Buffer;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
 use crate::sampler::SamplerState;
-use crate::texture::Texture;
+use crate::texture::{AttachmentView, Texture};
 use std::collections::HashSet;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::mem::ManuallyDrop;
@@ -139,9 +140,9 @@ impl<T> Deref for Uncounted<T> {
 /// game streams (at most 128, of textures), and a cap on memory, not a fit to them: a smaller
 /// bound for one kind would make every recording that used one more object of it allocate again.
 ///
-/// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) six lists
-/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB): 19.6 KiB,
-/// so 1.2 MiB for a queue of 64 command buffers.
+/// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) eight lists
+/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB): 26.1 KiB,
+/// so 1.6 MiB for a queue of 64 command buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// The objects of one kind a recording keeps, each once, in the order first used.
@@ -250,12 +251,17 @@ pub(crate) struct ByKind {
     pub(crate) variants: Kept<Arc<Listed>>,
     /// The sRGB variants of kernels the recording dispatched, which no state holds.
     pub(crate) contents: Kept<Arc<Compiled>>,
+    /// The attachment views the recording's passes rendered through: a texture evicts only a
+    /// view no list holds.
+    pub(crate) attachment_views: Kept<Arc<AttachmentView>>,
 }
 
 impl ByKind {
     /// Releases every object, keeping each list's capacity, within [`KEPT_BOUND`], for the next
     /// recording.
     pub(crate) fn clear(&mut self) {
+        // Before the textures: a texture whose last hold is that list's frees its views as it drops.
+        self.attachment_views.clear();
         self.buffers.clear();
         self.textures.clear();
         self.samplers.clear();

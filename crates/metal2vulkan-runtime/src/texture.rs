@@ -251,10 +251,10 @@ pub(crate) struct TextureInner {
     view: Option<View>,
     /// How the image holds the pixel format, which a pass's clear value follows.
     emulation: FormatEmulation,
-    /// The image views render passes rendered into, one for each level and layer of the image
-    /// (`Texture::attachment`), kept until the texture is gone: at most its levels times its
-    /// slices.
-    attachments: Mutex<Vec<AttachmentView>>,
+    /// The image views render passes rendered into, one for each level, first layer and layer
+    /// count of the image a pass rendered into (`Texture::attachment`), kept until the texture is
+    /// gone or, past [`attachment_bound`], evicted while idle ([`AttachmentViews`]).
+    attachments: Mutex<AttachmentViews>,
     /// Its view of its image's shadow, where a draw may read an attachment through it on a device
     /// without the attachment feedback loop (`crate::shadow`): the sampled view's own type,
     /// mapping and range, and the view once a draw read through it, which its second element
@@ -325,8 +325,12 @@ impl ShadowView {
     }
 }
 
-/// An image view of one level and layer of a texture's image, for render passes.
-struct AttachmentView {
+/// An image view of one level and layers of a texture's image, for render passes: its texture's
+/// list holds it ([`AttachmentViews`]), and so does each command buffer not yet retired whose pass
+/// rendered into it, from that pass's begin (`crate::kept::ByKind::attachment_views`). A hold is
+/// taken only under the list's lock, so a view the lock finds with the list's count alone is idle,
+/// and stays idle while the lock is held.
+pub(crate) struct AttachmentView {
     level: u32,
     /// Its first layer: a slice, or a 3D image's depth plane.
     layer: u32,
@@ -334,10 +338,72 @@ struct AttachmentView {
     view: vk::ImageView,
 }
 
+impl crate::kept::Handle for Arc<AttachmentView> {
+    /// The view itself.
+    type Kept = Arc<AttachmentView>;
+
+    fn object(&self) -> &Arc<AttachmentView> {
+        self
+    }
+
+    fn address_of(object: &Arc<AttachmentView>) -> usize {
+        Arc::as_ptr(object) as usize
+    }
+}
+
+/// A texture's attachment views, each with the number of the last take that found or made it,
+/// and the number of the next take. At most [`attachment_bound`] of them: a view made past it
+/// first evicts the least recently taken views no command buffer holds, to the reaper, until the
+/// bound has room for it; where command buffers in flight hold every one, it evicts none, so the
+/// list holds the bound and what work not yet retired holds past it.
+#[derive(Default)]
+struct AttachmentViews {
+    views: Vec<(Arc<AttachmentView>, u64)>,
+    takes: u64,
+}
+
+/// The most attachment views `d`'s texture keeps: one for each level and slice a pass renders one
+/// layer of (each depth plane of a 3D texture's levels), and one more a level, a layered pass's
+/// view of its slices. So a cube's faces one by one and its six layered fit, and the views of
+/// other first slices and layer counts take the place of the least recently used.
+fn attachment_bound(d: &TextureDescriptor) -> usize {
+    let levels = d.mipmap_level_count as usize;
+    match d.texture_type {
+        TextureType::Type3D => (0..d.mipmap_level_count)
+            .map(|level| (d.depth >> level).max(1) as usize)
+            .sum(),
+        _ => levels * (slices(d) as usize + 1),
+    }
+}
+
+/// Evicts the least recently taken views of `views` that no command buffer holds, to the reaper,
+/// until `room` or fewer remain or none is idle. Called under the list's lock, so a view it finds
+/// idle stays so ([`AttachmentView`]).
+fn evict_idle(core: &Core, views: &mut Vec<(Arc<AttachmentView>, u64)>, room: usize) {
+    let mut evicted = Vec::new();
+    while views.len() > room {
+        let idle = (views.iter().enumerate())
+            .filter(|(_, (view, _))| Arc::strong_count(view) == 1)
+            .min_by_key(|(_, (_, taken))| *taken)
+            .map(|(at, _)| at);
+        let Some(at) = idle else {
+            break;
+        };
+        evicted.push(views.swap_remove(at).0.view);
+    }
+    if !evicted.is_empty() {
+        core.reaper.give(Job::Free(Free::AttachmentViews(evicted)));
+    }
+}
+
 /// A level and slices of a texture as a render pass attachment ([`Texture::attachment`]).
 pub(crate) struct Attachment {
     /// The image view of the level and layers, every aspect, with the identity swizzle.
     pub(crate) view: vk::ImageView,
+    /// The texture's view, `view`, as its list keeps it: a hold taken under the list's lock,
+    /// which the pass's command buffer keeps until it retires ([`AttachmentView`]). `None` for a
+    /// resolve image's view, which its texture keeps for its life.
+    pub(crate) held: Option<Arc<AttachmentView>>,
     pub(crate) image: vk::Image,
     /// The level and first layer in the image.
     pub(crate) level: u32,
@@ -1165,8 +1231,8 @@ impl Drop for TextureInner {
         let core = &self.core;
         let attachments =
             (self.attachments.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !attachments.is_empty() {
-            let views = attachments.drain(..).map(|a| a.view).collect();
+        if !attachments.views.is_empty() {
+            let views = attachments.views.drain(..).map(|(a, _)| a.view).collect();
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
         }
         // A view's id and image are its parent's, which it keeps.
@@ -1679,7 +1745,7 @@ impl Device {
             named: None,
             view: None,
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
         };
@@ -1973,7 +2039,7 @@ impl Device {
             named,
             view: None,
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
         };
@@ -4804,7 +4870,7 @@ impl Texture {
                 extended,
             }),
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
         };
@@ -5421,7 +5487,7 @@ pub(crate) trait TextureObject {
     /// `level` and the `layers` slices from `slice` of the texture as a render pass attachment:
     /// the image view of that one level and those layers of its image (a 2D view of one layer, a
     /// 2D array view of more), every aspect, with the identity swizzle, made at the first pass
-    /// that renders into it and kept with the texture. A 3D texture's attachment, where the
+    /// that renders into it and kept with the texture, within its bound ([`AttachmentViews`]). A 3D texture's attachment, where the
     /// attachment takes a depth plane (`plane`, a color attachment's `depthPlane`) and the pass
     /// renders one layer, is that plane of the level: a 2D view of the plane, which its image's
     /// 2D-array compatibility gives (`Plan::flags`); `plane` is read of no other type, as Metal
@@ -5550,6 +5616,7 @@ pub(crate) trait TextureObject {
         };
         let attachment = Attachment {
             view,
+            held: None,
             image,
             level: 0,
             layer: 0,
@@ -5711,14 +5778,19 @@ pub(crate) trait TextureObject {
                 }))
             }
         };
-        let mut views = lock(&self.object().attachments);
-        let kept = (views.iter())
-            .find(|a| a.level == level_in_image && a.layer == first && a.layers == layers)
-            .map(|a| a.view);
-        let view = match kept {
-            Some(view) => view,
+        let mut kept = lock(&self.object().attachments);
+        let take = kept.takes;
+        kept.takes += 1;
+        let found = (kept.views.iter_mut())
+            .find(|(a, _)| a.level == level_in_image && a.layer == first && a.layers == layers);
+        let held = match found {
+            Some((held, taken)) => {
+                *taken = take;
+                Arc::clone(held)
+            }
             None => {
                 let core = &self.object().core;
+                evict_idle(core, &mut kept.views, attachment_bound(d).saturating_sub(1));
                 let range = vk::ImageSubresourceRange {
                     aspect_mask: image.aspects,
                     base_mip_level: level_in_image,
@@ -5747,17 +5819,20 @@ pub(crate) trait TextureObject {
                     )
                 }?;
                 core.counters.rise(Gauge::AttachmentViews);
-                views.push(AttachmentView {
+                let held = Arc::new(AttachmentView {
                     level: level_in_image,
                     layer: first,
                     layers,
                     view,
                 });
-                view
+                kept.views.push((Arc::clone(&held), take));
+                held
             }
         };
+        drop(kept);
         Ok(Attachment {
-            view,
+            view: held.view,
+            held: Some(held),
             image: image.image,
             level: level_in_image,
             layer,
@@ -6198,8 +6273,8 @@ pub(crate) trait TextureObject {
     /// image and its layer count, in no order.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn attachment_views(&self) -> Vec<(u32, u32, u32)> {
-        (lock(&self.object().attachments).iter())
-            .map(|a| (a.level, a.layer, a.layers))
+        (lock(&self.object().attachments).views.iter())
+            .map(|(a, _)| (a.level, a.layer, a.layers))
             .collect()
     }
 
@@ -6646,7 +6721,7 @@ impl Device {
             named: Some(named),
             view: None,
             emulation: FormatEmulation::Direct,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
         };
@@ -6925,7 +7000,7 @@ impl Device {
             named: None,
             view: None,
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
         };

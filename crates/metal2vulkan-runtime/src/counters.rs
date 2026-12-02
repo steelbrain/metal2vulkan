@@ -3694,8 +3694,10 @@ pub struct Gauges {
     /// with its shader modules and their `VkPipeline`s, shared by every state of that content.
     /// One lives while a state or the device's map of contents holds it.
     pub render_contents: u64,
-    /// The image views textures keep for render passes: one for each level and slice a pass
-    /// rendered into, freed with the texture.
+    /// The image views textures keep for render passes: one for each level, first slice and
+    /// layer count a pass rendered into, freed with the texture. A texture keeps at most one for
+    /// each level and slice (each depth plane of a 3D texture's levels) and one more a level; past
+    /// that, a new one first frees the least recently used one no command buffer in flight holds.
     pub attachment_views: u64,
     /// Command buffers not yet retired.
     pub command_buffers: u64,

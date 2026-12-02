@@ -4583,7 +4583,10 @@ cache is answered compile-required on both.
   a shader reads them through `texture2d_ms` or `depth2d_ms`. The texture keeps an
   image view of that level and those layers with the identity swizzle (a 2D view of one layer, a
   2D array view of more), made at the first pass that renders into it and freed with the texture
-  (`Gauges::attachment_views`).
+  (`Gauges::attachment_views`). It keeps at most one view for each level and slice (each depth
+  plane of a 3D texture's levels) and one more a level, so a cube's faces one by one and its six
+  layered fit; past that, a new view first frees the least recently used one that no command
+  buffer in flight holds, and where they all are held it frees none until they retire.
 - A pass with no attachment is `renderTargetWidth` by `renderTargetHeight` pixels at
   `defaultRasterSampleCount` samples: one dynamic rendering of no attachment, whose draws'
   pipeline states have that `rasterSampleCount` and no attachment format, and write their answers

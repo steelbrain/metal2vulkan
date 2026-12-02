@@ -928,12 +928,16 @@ fn begin(
                 )
             })
     };
+    // Each attachment's texture, and its view, which the texture evicts only once no command
+    // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
     for t in pass.targets() {
         building.keep_texture(&t.texture);
+        building.hold_attachment_view(&t.attachment);
     }
     if pass.resolving {
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
+            building.hold_attachment_view(&r.attachment);
         }
     }
     // Kept as Metal's pass holds it; its writes are the encoder's, at its first mode and its end.

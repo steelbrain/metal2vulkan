@@ -22,7 +22,7 @@ use crate::record::{self, Reach, Recorder};
 use crate::render::RenderPipelineState;
 use crate::ring::{Placed, Writes};
 use crate::sampler::SamplerState;
-use crate::texture::{Image, OverCopy, Texture, TextureInner, TextureObject};
+use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
 use crate::visibility::{Queries, Query};
 use ash::vk;
@@ -1693,6 +1693,15 @@ impl Building {
     /// buffer retires: one count at the recording's first dispatch of it, none at a later one.
     pub(crate) fn hold_variant(&mut self, variant: &Arc<Listed>) {
         self.gpu.kept.variants.hold(variant);
+    }
+
+    /// Keeps the texture's view of `attachment`, which a pass renders through, until the command
+    /// buffer retires: one count at the recording's first pass through it, none at a later one.
+    /// A texture evicts only a view no command buffer keeps (`crate::texture::AttachmentView`).
+    pub(crate) fn hold_attachment_view(&mut self, attachment: &Attachment) {
+        if let Some(view) = &attachment.held {
+            self.gpu.kept.attachment_views.hold(view);
+        }
     }
 
     /// Keeps `content`, a kernel's variant that a dispatch runs, until the command buffer
