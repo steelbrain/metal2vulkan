@@ -443,3 +443,23 @@ kernel void row_tail(device const float4 *source [[buffer(0)]],
         destination[i + 1] = v.y;
     }
 }
+
+// Writes of a texture buffer, one texel a thread: texel i takes the code the top byte of a hash of
+// i names, as each channel's value `c / 255`, so a format of 8-bit unorm channels stores the code.
+kernel void texel_buffer_write(texture_buffer<float, access::write> destination [[texture(0)]],
+                               uint index [[thread_position_in_grid]]) {
+    float value = float((index * 2654435761u) >> 24) * (1.0f / 255.0f);
+    destination.write(float4(value), index);
+}
+
+// Reads of a texture buffer: each thread sums 16 consecutive texels and writes the sum of the
+// total's lanes.
+kernel void texel_buffer_sum16(texture_buffer<float, access::read> source [[texture(0)]],
+                               device float *sums [[buffer(0)]],
+                               uint index [[thread_position_in_grid]]) {
+    float4 total = float4(0.0f);
+    for (uint i = 0; i < 16; ++i) {
+        total += source.read(index * 16 + i);
+    }
+    sums[index] = total.x + total.y + total.z + total.w;
+}

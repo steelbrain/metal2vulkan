@@ -581,6 +581,9 @@ impl crate::ComputeDevice for Device {
                  texture over a buffer on the runtime",
             ),
             TextureSource::View { .. } => return Err("a view is made from its parent".into()),
+            TextureSource::Buffer { .. } => {
+                return Err("a texture buffer is made from its buffer".into());
+            }
         };
         if let Some(refused) = refused {
             return Err(Box::new(Refused(refused.to_owned())));
@@ -604,6 +607,34 @@ impl crate::ComputeDevice for Device {
                 self.device.new_texture(&descriptor, Some(index))
             }),
             None => self.device.new_texture(&descriptor, None).map_err(error),
+        }
+    }
+
+    /// At an index as [`new_texture`](crate::ComputeDevice::new_texture) places a texture.
+    fn new_texture_buffer(
+        &self,
+        buffer: &Buffer,
+        texture: &plan::TexturePlan,
+    ) -> Result<rt::Texture> {
+        let mut descriptor = rt::TextureDescriptor::new(
+            rt::TextureType::TextureBuffer,
+            texture.pixel_format,
+            texture.width,
+            1,
+        );
+        descriptor.usage = texture.usage;
+        descriptor.storage_mode = match texture.storage {
+            Storage::Shared => rt::StorageMode::Shared,
+            Storage::Managed => rt::StorageMode::Managed,
+            Storage::Private => rt::StorageMode::Private,
+        };
+        let row = texture
+            .row_bytes()
+            .ok_or("a texture buffer of an unknown format")?;
+        let made = |index| buffer.buffer.new_texture(&descriptor, index, 0, row);
+        match class(texture.pixel_format, texture.usage) {
+            Some(class) => self.place(class, |index| made(Some(index))),
+            None => made(None).map_err(error),
         }
     }
 

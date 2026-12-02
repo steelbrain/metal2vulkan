@@ -4,7 +4,7 @@
 
 use crate::plan::{
     seeded_words as words, Binding, BufferPlan, Constant, Dispatch, Expect, Filter, Grid, Plan,
-    SamplerPlan, Scaled, Source, TextureExpect, TexturePlan, Values,
+    SamplerPlan, Scaled, Source, TextureExpect, TexturePlan, TextureSource, Values,
 };
 use crate::{Result, Storage};
 use metal2vulkan::metal::{PixelFormat, TextureType, TextureUsage};
@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 46] = [
+pub const WORKLOADS: [Workload; 51] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -205,6 +205,26 @@ pub const WORKLOADS: [Workload; 46] = [
     Workload {
         name: "bind_2000",
         plan: bind_2000,
+    },
+    Workload {
+        name: "texel_buffer_r8_write",
+        plan: texel_buffer_r8_write,
+    },
+    Workload {
+        name: "texel_buffer_r8_read",
+        plan: texel_buffer_r8_read,
+    },
+    Workload {
+        name: "texel_buffer_r16_read",
+        plan: texel_buffer_r16_read,
+    },
+    Workload {
+        name: "texel_buffer_rgba16_read",
+        plan: texel_buffer_rgba16_read,
+    },
+    Workload {
+        name: "texel_buffer_bgra8_read",
+        plan: texel_buffer_bgra8_read,
     },
 ];
 
@@ -1851,3 +1871,148 @@ fn texture_read() -> Plan {
         scaled: None,
     }
 }
+
+/// The texels of the texel-buffer workloads: 2^24, one a thread for a write and 16 a thread for a
+/// read.
+const TEXEL_BUFFER_TEXELS: u32 = 1 << 24;
+
+/// A texture buffer (`MTLTextureTypeTextureBuffer`) of `pixel_format` and `usage` over the plan's
+/// buffer 0, of [`TEXEL_BUFFER_TEXELS`] texels.
+fn texel_buffer(pixel_format: PixelFormat, usage: TextureUsage) -> TexturePlan {
+    TexturePlan {
+        texture_type: TextureType::TextureBuffer,
+        pixel_format,
+        width: TEXEL_BUFFER_TEXELS,
+        height: 1,
+        array_length: 1,
+        sample_count: 1,
+        usage,
+        storage: Storage::Private,
+        source: TextureSource::Buffer { buffer: 0 },
+        texels: None,
+        bytes: None,
+    }
+}
+
+/// Writes of an `R8Unorm` texture buffer, one texel a thread (`texel_buffer_write`): each texel
+/// the code its index's hash names, which its value `c / 255` stores. Where a device holds the
+/// format's texels four to a word, neighbouring threads write one word.
+fn texel_buffer_r8_write() -> Plan {
+    let codes: Vec<u8> = (0..TEXEL_BUFFER_TEXELS)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let stored = (codes.chunks(4))
+        .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+        .collect();
+    Plan {
+        name: "texel_buffer_r8_write".to_owned(),
+        library: Source::Authored,
+        buffers: vec![unset(u64::from(TEXEL_BUFFER_TEXELS))],
+        textures: vec![texel_buffer(
+            PixelFormat::R8Unorm,
+            TextureUsage::SHADER_WRITE,
+        )],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "texel_buffer_write".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![texture(0, 0)],
+            grid: Grid::groups_of_256(u64::from(TEXEL_BUFFER_TEXELS / 256)),
+        }],
+        expect: vec![Expect {
+            buffer: 0,
+            values: Values::Words(stored),
+        }],
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// [`texel_buffer_read`] of `R8Unorm`.
+fn texel_buffer_r8_read() -> Plan {
+    texel_buffer_read("texel_buffer_r8_read", PixelFormat::R8Unorm)
+}
+
+/// [`texel_buffer_read`] of `R16Unorm`.
+fn texel_buffer_r16_read() -> Plan {
+    texel_buffer_read("texel_buffer_r16_read", PixelFormat::R16Unorm)
+}
+
+/// [`texel_buffer_read`] of `RGBA16Unorm`.
+fn texel_buffer_rgba16_read() -> Plan {
+    texel_buffer_read("texel_buffer_rgba16_read", PixelFormat::RGBA16Unorm)
+}
+
+/// [`texel_buffer_read`] of `BGRA8Unorm`.
+fn texel_buffer_bgra8_read() -> Plan {
+    texel_buffer_read("texel_buffer_bgra8_read", PixelFormat::BGRA8Unorm)
+}
+
+/// Reads of a texture buffer of `pixel_format` (`R8Unorm`, `R16Unorm`, `RGBA16Unorm` or
+/// `BGRA8Unorm`), 16 texels a thread (`texel_buffer_sum16`), of seeded bytes: each thread's sum of
+/// its texels' lanes, against the CPU's decode of the bytes (`c / (2^n - 1)` a channel, 1 for a
+/// missing alpha).
+fn texel_buffer_read(name: &str, pixel_format: PixelFormat) -> Plan {
+    let bytes = crate::plan::element_bytes(pixel_format).unwrap_or(4) as usize;
+    let length = TEXEL_BUFFER_TEXELS as usize * bytes;
+    let data: Vec<u8> = (words(29, length / 4).into_iter())
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let channels = |texel: &[u8]| -> [f64; 4] {
+        let u16_at = |i: usize| f64::from(u16::from_le_bytes([texel[2 * i], texel[2 * i + 1]]));
+        match pixel_format {
+            PixelFormat::R8Unorm => [f64::from(texel[0]) / 255.0, 0.0, 0.0, 1.0],
+            PixelFormat::R16Unorm => [u16_at(0) / 65535.0, 0.0, 0.0, 1.0],
+            PixelFormat::RGBA16Unorm => [0, 1, 2, 3].map(|i| u16_at(i) / 65535.0),
+            // Blue, green, red, alpha in memory.
+            _ => [2, 1, 0, 3].map(|i| f64::from(texel[i]) / 255.0),
+        }
+    };
+    let sums: Vec<f32> = (data.chunks(16 * bytes))
+        .map(|texels| {
+            let total: f64 = texels.chunks(bytes).flat_map(channels).sum();
+            total as f32
+        })
+        .collect();
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![
+            private(data),
+            unset(4 * u64::from(TEXEL_BUFFER_TEXELS / 16)),
+        ],
+        textures: vec![texel_buffer(pixel_format, TextureUsage::SHADER_READ)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "texel_buffer_sum16".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![texture(0, 0), buffer(0, 1)],
+            grid: Grid::groups_of_256(u64::from(TEXEL_BUFFER_TEXELS / 16 / 256)),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Floats {
+                values: sums,
+                tolerance: TEXEL_BUFFER_TOLERANCE,
+            },
+        }],
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// How far a texel-buffer read's sum may be from the CPU's: 64 values of at most 1, summed in
+/// `float` in the kernel's order.
+const TEXEL_BUFFER_TOLERANCE: f32 = 1.0 / 1024.0;
