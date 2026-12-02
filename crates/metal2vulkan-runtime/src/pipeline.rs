@@ -185,6 +185,14 @@ pub(crate) struct Compiled {
     /// The emulated-SIMD-group variant of a kernel whose `whole` module runs only whole SIMD
     /// groups, lowered with the state.
     pub(crate) emulated: Option<Lowered>,
+    /// The partial-threadgroups variant on emulated SIMD groups
+    /// (`KernelVariant::EmulatedPartialThreadgroups`) of an observing kernel whose
+    /// partial-threadgroups variant runs only whole SIMD groups: lowered at the first
+    /// [`ComputePipelineState::prepare_dispatch`] or dispatch of a ragged grid at a threadgroup
+    /// that is not whole groups of that variant, once ([`Compiled::emulated_partial_kernel`]),
+    /// not with the state. `None` where no dispatch can take it, and for a kernel the consumer
+    /// compiled.
+    emulated_partial: Option<Box<Lazy>>,
     /// The translator's notes of where the kernel's answers may differ from Metal's, of the
     /// modules made with the content, and its constexpr samplers' (`constexpr_notes`).
     notes: Vec<PrecisionNote>,
@@ -373,6 +381,28 @@ pub(crate) enum Which {
     Emulated,
     /// [`Form::Sized`]'s partial-threadgroups variant.
     Partial,
+    /// [`Compiled::emulated_partial`], where it is made.
+    EmulatedPartial,
+}
+
+/// Who meets a variant made at its first need ([`Compiled::emulated_partial_kernel`]): a
+/// consumer's [`ComputePipelineState::prepare_dispatch`] or a dispatch, which make it from their
+/// state's descriptor (`None` for a kernel the consumer compiled), or a key's reader (the state's
+/// make, [`ComputePipelineState::dispatch_variant`]), which makes nothing.
+#[derive(Clone, Copy)]
+pub(crate) enum Need<'a> {
+    Prepare(Option<&'a ComputePipelineDescriptor>),
+    Dispatch(Option<&'a ComputePipelineDescriptor>),
+    Key,
+}
+
+/// A variant lowered at its first need rather than at its content's make
+/// ([`Compiled::emulated_partial`]): the inputs it is lowered under, from the descriptor of the
+/// state that needs it first, so the content holds no descriptor of its own, and its lowering,
+/// made once. A caller that finds another thread making it waits for that one.
+struct Lazy {
+    inputs: LoweringInputs,
+    lowered: OnceLock<Lowered>,
 }
 
 /// What the lowering of a kernel's variant gave at its state's make: its emulated-SIMD-group
@@ -1167,10 +1197,7 @@ impl Compiled {
                 if let Some(kind) = unbuilt_stage_in(&plain) {
                     return Err(Error::Unsupported(Gap::StageIn { kind }));
                 }
-                let source = (
-                    function,
-                    plain.kernel_variant(KernelVariant::EmulatedSimdgroups),
-                );
+                let source = (function, plain.clone());
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
                 let lower =
                     |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries);
@@ -1283,14 +1310,14 @@ impl Compiled {
         let mut notes = notes;
         // The emulated-SIMD-group variant, lowered now, of a module that runs only whole SIMD
         // groups. It samples no constexpr sampler the whole module does not (`covers`).
-        let emulated = source
+        let emulated = (source.as_ref())
             .filter(|_| !whole.interface.multiples.is_empty())
-            .map(|(function, inputs)| {
+            .map(|(function, plain)| {
                 lower_variant(
                     &core,
                     descriptor,
                     function,
-                    &inputs,
+                    &plain.kernel_variant(KernelVariant::EmulatedSimdgroups),
                     Found::Unlowered,
                     &whole.interface,
                 )
@@ -1311,6 +1338,22 @@ impl Compiled {
             ..answers
         };
         let mut compiled = Compiled::new(core, whole, form, emulated, (notes, answers));
+        // The partial-threadgroups variant on emulated SIMD groups, of an observing kernel whose
+        // partial-threadgroups variant runs only whole SIMD groups: lowered at its first need,
+        // not here ([`Compiled::emulated_partial`]).
+        let whole_groups = match &compiled.form {
+            Form::Sized {
+                partial: Partial::Beside(lowered),
+            } => matches!(&**lowered, Lowered::Made(kernel, _)
+                if !kernel.interface.multiples.is_empty()),
+            Form::Sized { .. } | Form::Tiled | Form::Square => false,
+        };
+        compiled.emulated_partial = (source.filter(|_| whole_groups)).map(|(_, plain)| {
+            Box::new(Lazy {
+                inputs: plain.kernel_variant(KernelVariant::EmulatedPartialThreadgroups),
+                lowered: OnceLock::new(),
+            })
+        });
         compiled.main = compiled.main_key(descriptor);
         compiled.ragged = compiled.ragged_key(descriptor);
         if let StageSource::Function(function) = &descriptor.kernel {
@@ -1386,7 +1429,7 @@ impl Compiled {
             lengths: &[],
             imageblock: [1, 1],
         };
-        let (kernel, module, local, lengths) = self.dispatched(dispatch, size, set)?;
+        let (kernel, module, local, lengths) = self.dispatched(dispatch, size, set, Need::Key)?;
         let interface = &kernel.interface;
         (interface.threadgroups.is_empty() && interface.imageblock.is_none())
             .then(|| self.dispatch_key(module, local, lengths))
@@ -1413,6 +1456,7 @@ impl Compiled {
             linked: LinkedFunctions::new(),
             main: None,
             ragged: None,
+            emulated_partial: None,
         }
     }
 }
@@ -2180,10 +2224,17 @@ impl ComputePipelineState {
     /// Makes ahead, on the calling thread, what a dispatch of this state makes at its first use,
     /// so that the dispatch finds it made. Metal has no counterpart: this is a hook for a
     /// consumer's pre-pass. Metal compiles a compute state whole when the state is made, and so
-    /// does the state's make here, every variant included, with its main pipeline made by
+    /// does the state's make here, every variant but one included, with its main pipeline made by
     /// [`finish_pipeline`](Self::finish_pipeline); but a kernel's `VkPipeline` depends on the
-    /// threadgroup size and the threadgroup memory lengths, which arrive with the dispatch. A
-    /// consumer that reads a command buffer's dispatches before it encodes them may call this for
+    /// threadgroup size and the threadgroup memory lengths, which arrive with the dispatch. The
+    /// variant the make leaves is an observing kernel's partial-threadgroups variant on emulated
+    /// SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`), which only a `dispatchThreads`
+    /// grid that is not whole threadgroups runs, at a threadgroup that is not whole SIMD groups of
+    /// a partial-threadgroups variant that runs only whole ones: the first call here or dispatch
+    /// that needs it lowers it, once, through the cache directory, on its calling thread, and a
+    /// thread that needs it meanwhile waits for that one. A dispatch's lowering of it is counted
+    /// in [`Metrics::variant_translations_at_dispatch`](crate::Metrics::variant_translations_at_dispatch),
+    /// which a pre-pass that calls this for every dispatch keeps at 0. A consumer that reads a command buffer's dispatches before it encodes them may call this for
     /// each, in their order, on threads of its own; the runtime starts none.
     ///
     /// `dispatch` and `threads_per_threadgroup` are the dispatch's own arguments, as the program
@@ -2227,7 +2278,8 @@ impl ComputePipelineState {
             lengths: threadgroup_memory_lengths,
             imageblock: imageblock_size,
         };
-        let Some((kernel, module, local, lengths)) = compiled.dispatched(dispatch, size, set)
+        let Some((kernel, module, local, lengths)) =
+            compiled.dispatched(dispatch, size, set, Need::Prepare(self.inner.descriptor()))
         else {
             return Ok(());
         };
@@ -2263,6 +2315,11 @@ impl ComputePipelineState {
     /// memory, where the encoder would refuse the imageblock size of a kernel that reaches one, or
     /// where it records nothing (a grid with no threads, a kernel that writes no memory): where
     /// `prepare_dispatch` makes nothing whatever was made before. It makes nothing and allocates nothing where it answers a key.
+    /// Before an observing kernel's partial-threadgroups variant on emulated SIMD groups is
+    /// lowered ([`prepare_dispatch`](Self::prepare_dispatch)), it decides a dispatch that runs
+    /// that variant with the threadgroup memory of the partial-threadgroups variant, which lacks
+    /// the emulated SIMD groups' scratch: it may answer a key for a dispatch whose threadgroup
+    /// memory the lowered variant refuses, and `prepare_dispatch` then makes nothing for it.
     pub fn dispatch_variant(
         &self,
         dispatch: Dispatch,
@@ -2276,7 +2333,8 @@ impl ComputePipelineState {
             lengths: threadgroup_memory_lengths,
             imageblock: imageblock_size,
         };
-        let (kernel, module, local, lengths) = compiled.dispatched(dispatch, size, set)?;
+        let (kernel, module, local, lengths) =
+            compiled.dispatched(dispatch, size, set, Need::Key)?;
         let variant = compiled.dispatch_key(module, local, lengths);
         Some((variant, kernel.is_made(variant.key())))
     }
@@ -2440,6 +2498,11 @@ impl PipelineInner {
         &self.compiled.core
     }
 
+    /// The state's descriptor, where its kernel is a function.
+    pub(crate) fn descriptor(&self) -> Option<&ComputePipelineDescriptor> {
+        self.source.as_ref().map(|(descriptor, _)| descriptor)
+    }
+
     /// The content of the state's kernel under its texture slots of `srgb` (bit `i` slot `i`)
     /// holding an 8-bit sRGB texture's UNORM twin, each write there encoded in the shader
     /// (`LoweringInputs::srgb_storage`), and its buffer slots of `words` bound at a multiple of 4
@@ -2507,7 +2570,61 @@ impl Compiled {
                 },
             ) => Some(lowered),
             (Which::Partial, Form::Sized { .. } | Form::Tiled | Form::Square) => None,
+            (Which::EmulatedPartial, _) => {
+                (self.emulated_partial.as_ref()).and_then(|lazy| lazy.lowered.get())
+            }
         }
+    }
+
+    /// The module of [`Compiled::emulated_partial`], lowered now where no caller made it before
+    /// (counted as [`Metrics::variant_translations_at_dispatch`](crate::Metrics) where `need` is
+    /// a dispatch's): once, a caller that finds another thread making it waiting for that one. Its
+    /// lowering is the translator's bounded one, as at a state's make, kept in the cache directory
+    /// as every variant is.
+    ///
+    /// For a key's reader ([`Need::Key`]) it lowers nothing: `None` where the variant is not made
+    /// yet.
+    ///
+    /// Err: as [`variant_kernel`](Self::variant_kernel)'s, `refused` of why where the content has
+    /// no such variant, the translator refused it, or the state that needs it has no function to
+    /// lower it from.
+    pub(crate) fn emulated_partial_kernel(
+        &self,
+        need: Need<'_>,
+        refused: impl FnOnce(VariantRefusal) -> Error,
+    ) -> Result<Option<&Kernel>, Error> {
+        let Some(lazy) = self.emulated_partial.as_ref() else {
+            return Err(refused(VariantRefusal::Translator));
+        };
+        if let Some(lowered) = lazy.lowered.get() {
+            return lowered.kernel(refused).map(Some);
+        }
+        let (descriptor, dispatch) = match need {
+            Need::Key => return Ok(None),
+            Need::Prepare(descriptor) => (descriptor, false),
+            Need::Dispatch(descriptor) => (descriptor, true),
+        };
+        let Some((descriptor, StageSource::Function(function))) =
+            descriptor.map(|descriptor| (descriptor, &descriptor.kernel))
+        else {
+            return Err(refused(VariantRefusal::Translator));
+        };
+        let lowered = lazy.lowered.get_or_init(|| {
+            if dispatch {
+                self.core
+                    .counters
+                    .count(Metric::VariantTranslationsAtDispatch);
+            }
+            lower_variant(
+                &self.core,
+                descriptor,
+                function,
+                &lazy.inputs,
+                Found::Unlowered,
+                &self.whole.interface,
+            )
+        });
+        lowered.kernel(refused).map(Some)
     }
 
     /// The module of the content's `which` variant, lowered with the state.
@@ -2534,6 +2651,7 @@ impl Compiled {
             Module::Whole | Module::Tiles => return Some(&self.whole),
             Module::Partial => Which::Partial,
             Module::Emulated => Which::Emulated,
+            Module::EmulatedPartial => Which::EmulatedPartial,
         };
         match self.variant(which)? {
             Lowered::Made(kernel, _) => Some(&**kernel),
@@ -2586,6 +2704,7 @@ impl Compiled {
         dispatch: Dispatch,
         size: [u32; 3],
         set: Sizes<'_>,
+        need: Need<'_>,
     ) -> Option<(&Kernel, Module, [u32; 3], Lengths)> {
         let interface = &self.whole.interface;
         if size_checked(interface, size).is_err() || !interface.has_effects {
@@ -2595,7 +2714,7 @@ impl Compiled {
             return None;
         }
         let max = self.core.limits.max_shared_memory;
-        let (choice, module, kernel) = decide(self, dispatch.direct(size), size, max).ok()?;
+        let (choice, module, kernel) = decide(self, dispatch.direct(size), size, max, need).ok()?;
         if (choice.direct).is_some_and(|(_, groups, _)| groups.contains(&0)) {
             return None;
         }
@@ -2915,7 +3034,11 @@ impl Drop for Compiled {
             } => Some(&mut **lowered),
             Form::Sized { .. } | Form::Tiled | Form::Square => None,
         };
-        for lowered in [self.emulated.as_mut(), partial].into_iter().flatten() {
+        let lazy = (self.emulated_partial.as_mut()).and_then(|lazy| lazy.lowered.get_mut());
+        for lowered in [self.emulated.as_mut(), partial, lazy]
+            .into_iter()
+            .flatten()
+        {
             lowered.release(&self.core);
         }
     }

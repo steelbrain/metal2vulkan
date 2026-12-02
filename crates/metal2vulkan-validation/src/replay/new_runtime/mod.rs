@@ -3328,6 +3328,10 @@ impl Backend for NewRuntime {
             ("made_ahead_variants", metrics.made_ahead_variants),
             ("made_ahead_variant_nanos", metrics.made_ahead_variant_nanos),
             (
+                "variant_translations_at_dispatch",
+                metrics.variant_translations_at_dispatch,
+            ),
+            (
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
             ),

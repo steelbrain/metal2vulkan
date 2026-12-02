@@ -259,6 +259,8 @@ pub(crate) enum Metric {
     PartialVariantWholeGrids,
     /// [`Metrics::partial_variant_ragged_grids`].
     PartialVariantRaggedGrids,
+    /// [`Metrics::variant_translations_at_dispatch`].
+    VariantTranslationsAtDispatch,
     /// [`Metrics::extended_view_dispatches`].
     ExtendedViewDispatches,
     /// [`Metrics::level_field_commands`].
@@ -388,6 +390,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::EmulatedSimdgroupDispatches,
     Metric::PartialVariantWholeGrids,
     Metric::PartialVariantRaggedGrids,
+    Metric::VariantTranslationsAtDispatch,
     Metric::ExtendedViewDispatches,
     Metric::LevelFieldCommands,
     Metric::PrivateArenaPieces,
@@ -828,6 +831,7 @@ struct Atomics {
     emulated_simdgroup_dispatches: AtomicU64,
     partial_variant_whole_grids: AtomicU64,
     partial_variant_ragged_grids: AtomicU64,
+    variant_translations_at_dispatch: AtomicU64,
     extended_view_dispatches: AtomicU64,
     level_field_commands: AtomicU64,
     private_arena_pieces: AtomicU64,
@@ -1088,6 +1092,7 @@ impl Counters {
             Metric::EmulatedSimdgroupDispatches => &a.emulated_simdgroup_dispatches,
             Metric::PartialVariantWholeGrids => &a.partial_variant_whole_grids,
             Metric::PartialVariantRaggedGrids => &a.partial_variant_ragged_grids,
+            Metric::VariantTranslationsAtDispatch => &a.variant_translations_at_dispatch,
             Metric::ExtendedViewDispatches => &a.extended_view_dispatches,
             Metric::LevelFieldCommands => &a.level_field_commands,
             Metric::PrivateArenaPieces => &a.private_arena_pieces,
@@ -2140,6 +2145,7 @@ impl Counters {
             emulated_simdgroup_dispatches: a.emulated_simdgroup_dispatches.load(Relaxed),
             partial_variant_whole_grids: a.partial_variant_whole_grids.load(Relaxed),
             partial_variant_ragged_grids: a.partial_variant_ragged_grids.load(Relaxed),
+            variant_translations_at_dispatch: a.variant_translations_at_dispatch.load(Relaxed),
             extended_view_dispatches: a.extended_view_dispatches.load(Relaxed),
             level_field_commands: a.level_field_commands.load(Relaxed),
             private_arena_pieces: a.private_arena_pieces.load(Relaxed),
@@ -2929,6 +2935,16 @@ pub struct Metrics {
     /// variant cannot take is refused, and counted nowhere. No Metal counterpart: Metal runs the
     /// grid on the one function it compiled.
     pub partial_variant_ragged_grids: u64,
+    /// Lowerings of an observing kernel's partial-threadgroups variant on emulated SIMD groups
+    /// (`KernelVariant::EmulatedPartialThreadgroups`), each a translation or a read of one the
+    /// cache directory kept, that a dispatch made because no
+    /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch)
+    /// of its shape made it first: the variant is not lowered with its state, and the content's
+    /// first `dispatchThreads` grid that is not whole threadgroups, at a threadgroup that is not
+    /// whole SIMD groups of a partial-threadgroups variant that runs only whole ones, lowers it on
+    /// the encoding thread. A consumer whose pre-pass prepares every dispatch reads 0. No Metal
+    /// counterpart: Metal compiles a compute state whole when it is made.
+    pub variant_translations_at_dispatch: u64,
     /// Dispatches whose kernel writes, at one of its texture slots, a view through the storage
     /// usage its texture's image took for that view's format alone: a texture made for shader
     /// writes whose own format the device does not store, made with

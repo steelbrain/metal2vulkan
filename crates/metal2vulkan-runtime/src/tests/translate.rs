@@ -2116,10 +2116,12 @@ attributes #1 = { convergent nounwind willreturn }
     /// grid of 184 threads in threadgroups of 48: three whole threadgroups and one of 40, each
     /// threadgroup one whole SIMD group of 32 and a partial one. Where the kernel's
     /// partial-threadgroups variant runs only whole SIMD groups (a subgroup tier), the ragged grid
-    /// runs that variant on emulated SIMD groups (`Metrics::emulated_simdgroup_dispatches`);
-    /// elsewhere the variant emulates its SIMD groups already and runs the grid itself.
-    /// `k8_s48`'s dispatches follow a `prepare_dispatch` of their shape, as a consumer's pre-pass
-    /// calls it. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
+    /// runs that variant on emulated SIMD groups (`Metrics::emulated_simdgroup_dispatches`),
+    /// which the state's make does not lower: `k24_s32`'s first dispatch lowers it, counted in
+    /// `Metrics::variant_translations_at_dispatch`, and its second lowers nothing more;
+    /// `k8_s48`'s `prepare_dispatch` of the dispatches' shape, as a consumer's pre-pass calls it,
+    /// lowers it, so its dispatches count none. Elsewhere the variant emulates its SIMD groups
+    /// already and runs the grid itself, and nothing is lowered at a dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
     /// shuffles read lanes past it, which Metal does not promise, MSL 4.1 section 6.10.2), and
     /// every word past the grid keeps its fill. Prints whether the variant runs only whole SIMD
     /// groups.
@@ -2172,6 +2174,12 @@ attributes #1 = { convergent nounwind willreturn }
                     2 * u64::from(whole_only),
                     "{name} {entry}: on emulated SIMD groups"
                 );
+                assert_eq!(
+                    after.variant_translations_at_dispatch
+                        - before.variant_translations_at_dispatch,
+                    u64::from(whole_only && !prepare),
+                    "{name} {entry}: lowered at a dispatch"
+                );
                 let got = words(&out, 0, count);
                 for group in 0..THREADS.div_ceil(PARTIAL_SIZE) as usize {
                     let first = group * PARTIAL_SIZE as usize * k;
@@ -2197,7 +2205,9 @@ attributes #1 = { convergent nounwind willreturn }
     }
 
     /// The device's map of compiled contents, capped at 1 and filled past it, frees what a
-    /// content's ragged grid at threadgroups of 48 made with the content's last state:
+    /// content's ragged grid at threadgroups of 48 made with the content's last state, the
+    /// partial-threadgroups variant on emulated SIMD groups among it where the dispatch lowered
+    /// it (`Metrics::variant_translations_at_dispatch`):
     /// `wps_uint_k24_s32`'s dispatch, as in
     /// [`every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups`], then
     /// `wps_uint_k8_s48`'s state, which takes the map's one entry; once the first state goes, its
@@ -2226,7 +2236,10 @@ attributes #1 = { convergent nounwind willreturn }
             let source = buffers.buffer(4 * count as u64);
             let out = buffers.buffer(4 * count as u64);
             write(&source, 0, &le_bytes(&wps_input(THREADS * 24)));
+            let lowered = || counters.metrics().variant_translations_at_dispatch;
+            let before = lowered();
             dispatch_ragged(name, &device, &first, (&source, &out), THREADS);
+            let at_dispatch = lowered() - before;
             let (first_kernels, first_variants) = gauges();
             let second = state(name, &device, &two);
             let (both_kernels, both_variants) = gauges();
@@ -2239,7 +2252,8 @@ attributes #1 = { convergent nounwind willreturn }
             within("the first content freed", || gauges() == freed);
             drop(second);
             println!(
-                "{name}: the first content's {} VkPipelines went with its state",
+                "{name}: the first content's {} VkPipelines went with its state, {at_dispatch} \
+                 variant lowered at its dispatch",
                 first_variants - variants
             );
         });

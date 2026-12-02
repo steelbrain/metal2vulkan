@@ -152,7 +152,7 @@ assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	pub const
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	pub const SLOT_BYTES: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	pub const STRIDE_AT: u32
 assoc-const	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	pub const VERTEX_SLOTS_AT: u32
-assoc-const	metal2vulkan::pipeline::KernelVariant::ALL	pub const ALL: [KernelVariant; 3]
+assoc-const	metal2vulkan::pipeline::KernelVariant::ALL	pub const ALL: [KernelVariant; 4]
 assoc-const	metal2vulkan::pipeline::LineBandState::FRONT_FACE	pub const FRONT_FACE: vk::FrontFace
 assoc-const	metal2vulkan::pipeline::LineBandState::PUSH_BYTES	pub const PUSH_BYTES: u32
 assoc-const	metal2vulkan::vk::ComponentMapping::IDENTITY	pub const IDENTITY: ComponentMapping
@@ -303,7 +303,7 @@ assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::RESET_INDEX_AT	16
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::SLOT_BYTES	8
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::STRIDE_AT	12
 assoc-const-value	metal2vulkan::pipeline::IndirectDrawLayout::VERTEX_SLOTS_AT	4
-assoc-const-value	metal2vulkan::pipeline::KernelVariant::ALL	[KernelVariant::Plain, KernelVariant::PartialThreadgroups, KernelVariant::EmulatedSimdgroups]
+assoc-const-value	metal2vulkan::pipeline::KernelVariant::ALL	[KernelVariant::Plain, KernelVariant::PartialThreadgroups, KernelVariant::EmulatedSimdgroups, KernelVariant::EmulatedPartialThreadgroups]
 assoc-const-value	metal2vulkan::pipeline::LineBandState::FRONT_FACE	crate::pipeline::link::band::LineBand::FRONT_FACE
 assoc-const-value	metal2vulkan::pipeline::LineBandState::PUSH_BYTES	crate::pipeline::link::band::LineBand::PUSH_BYTES
 assoc-const-value	metal2vulkan::vk::ComponentMapping::IDENTITY	ComponentMapping
@@ -1635,6 +1635,7 @@ field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_att
 field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
 field	metal2vulkan-runtime::Metrics.upload_waits	pub upload_waits: u64
+field	metal2vulkan-runtime::Metrics.variant_translations_at_dispatch	pub variant_translations_at_dispatch: u64
 field	metal2vulkan-runtime::Metrics.visibility_interrupts_refused	pub visibility_interrupts_refused: u64
 field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counter: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
@@ -9816,6 +9817,7 @@ variant	metal2vulkan::pipeline::ImageDim::Cube	Cube
 variant	metal2vulkan::pipeline::ImageDim::D1	D1
 variant	metal2vulkan::pipeline::ImageDim::D2	D2
 variant	metal2vulkan::pipeline::ImageDim::D3	D3
+variant	metal2vulkan::pipeline::KernelVariant::EmulatedPartialThreadgroups	EmulatedPartialThreadgroups
 variant	metal2vulkan::pipeline::KernelVariant::EmulatedSimdgroups	EmulatedSimdgroups
 variant	metal2vulkan::pipeline::KernelVariant::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::pipeline::KernelVariant::Plain	Plain

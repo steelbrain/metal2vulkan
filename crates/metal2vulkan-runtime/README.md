@@ -3452,6 +3452,18 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   directory, whether or not a dispatch needs it. In a threadgroup of one thread the module's
   exchanges pass no barrier. `Metrics::emulated_simdgroup_dispatches` counts the dispatches that
   ran it.
+- A kernel that observes its threadgroup partition and runs only whole subgroups has a fourth
+  module, its partial-threadgroups variant on emulated SIMD groups
+  (`KernelVariant::EmulatedPartialThreadgroups`), which runs a `dispatchThreads` grid that is not
+  whole threadgroups at a threadgroup that is not whole subgroups. The state's creation does not
+  lower it: the first `prepare_dispatch` call (below) or dispatch that needs it lowers it, once,
+  through the cache directory, on its calling thread, and a thread that needs it meanwhile waits
+  for that one. A dispatch's lowering of it is counted in
+  `Metrics::variant_translations_at_dispatch`, which a consumer whose pre-pass prepares every
+  dispatch keeps at 0. Its dispatches count in `emulated_simdgroup_dispatches` and
+  `partial_variant_ragged_grids`. Its lowering is the same bounded translation as any other; the
+  translator's refusal of it is the dispatch's `Gap::PartialThreadgroups` (site `SimdGroups`), and
+  any other failure is reported as itself.
 - The dispatch region (two `uvec4`) gives every direct dispatch's kernel Metal's grid: its first
   threadgroup (0, or a split piece's), the threadgroup size packed as
   `(x-1) | (y-1) << 10 | (z-1) << 20`, and Metal's threads per grid; an indirect dispatch pushes a
@@ -3460,7 +3472,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   default, 0, and the kernel takes the size from its workgroup size, with no decode.
 - What a state's creation is given it makes there, as Metal compiles a state when it is made, up
   to the driver's create of its main pipeline: every module (the kernel's, and its
-  partial-threadgroups and emulated-SIMD-group variants), with every refusal and Metal's own
+  partial-threadgroups and emulated-SIMD-group variants, but not the partial-threadgroups variant
+  on emulated SIMD groups, above), with every refusal and Metal's own
   errors, and the samplers' numbering; then it answers. The main pipeline is the one `VkPipeline`
   whose key the descriptor holds: a tiling kernel's tiles' or an image-only kernel's square
   workgroups', or, where the kernel takes no threadgroup memory length from the encoder, an
@@ -3513,8 +3526,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - `ComputePipelineState::prepare_dispatch(Dispatch, threads_per_threadgroup,
   threadgroup_memory_lengths, imageblock_size)` has no Metal counterpart: it is a hook for a
   consumer's pre-pass. Metal compiles a compute state whole when the state is made; here the
-  state's creation makes every module, and a kernel's `VkPipeline`, but for the state's main one,
-  waits for the dispatch's threadgroup size, threadgroup memory lengths and imageblock size. A
+  state's creation makes every module but the partial-threadgroups variant on emulated SIMD groups
+  (above), which the call lowers where the dispatch runs it, and a kernel's `VkPipeline`, but for
+  the state's main one, waits for the dispatch's threadgroup size, threadgroup memory lengths and
+  imageblock size. A
   consumer that reads a command buffer's dispatches before it encodes them may pass each one's own
   arguments: its grid as its call took it (`Dispatch::Threads` for `dispatchThreads:`,
   `Dispatch::Threadgroups` for `dispatchThreadgroups:`, `Dispatch::Indirect` for the indirect
@@ -3550,7 +3565,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the kernel's list, which no make holds while the driver compiles. It may answer false for a key
   whose make ends after the read, and never answers true for one not made. It answers None where
   `prepare_dispatch` makes nothing whatever was made before, makes nothing, and allocates nothing
-  where it answers a key. A kernel holds at most 31
+  where it answers a key. Before the partial-threadgroups variant on emulated SIMD groups is
+  lowered, it decides a dispatch that runs that variant with the partial-threadgroups variant's
+  threadgroup memory, which lacks the emulated SIMD groups' scratch: it may answer a key for a
+  dispatch whose threadgroup memory the lowered variant refuses (`Limit::ThreadgroupMemory`), for
+  which `prepare_dispatch` then makes nothing. A kernel holds at most 31
   threadgroup memory lengths, the indices `setThreadgroupMemoryLength:atIndex:` sets; a module
   with more is refused at the state's creation (`KernelInputKind::Specialization`).
 - Each lowering of a state's creation is one translation within its own 500 MiB ceiling, one
@@ -4205,7 +4224,10 @@ cache is answered compile-required on both.
   emulated-SIMD-group variant of a kernel whose
   tier runs only whole SIMD groups, which only a threadgroup that is not whole subgroups runs. So
   a state's creation lowers up to three functions where Metal compiles one, each through the
-  cache directory. For the observing kernel the device tests run, a grid template over
+  cache directory. An observing kernel's fourth, its partial-threadgroups variant on emulated SIMD
+  groups, is lowered at its first `prepare_dispatch` call or dispatch instead (Compute pipeline
+  states, above): a dispatch that lowers it waits for that translation on the encoding thread
+  (`Metrics::variant_translations_at_dispatch`), where Metal compiled it with the state. For the observing kernel the device tests run, a grid template over
   threadgroup memory, one lowering took 0.61 to 0.63 ms on an RX 7900 XTX in a release build; a
   larger kernel's lowering takes longer.
 - On Intel's Windows driver (101.2145) for the UHD 630, the driver's compile of a tiling kernel's
@@ -4256,7 +4278,8 @@ cache is answered compile-required on both.
   dispatch's threadgroup memory (`Limit::ThreadgroupMemory`).
 - `dispatch_threads` with a grid that is not a whole number of threadgroups on some axis is
   refused (`Gap::PartialThreadgroups`) at a threadgroup that is not whole subgroups of a kernel
-  that runs only whole subgroups, and for a kernel that observes its threadgroup
+  that runs only whole subgroups where the translator refuses its partial-threadgroups variant on
+  emulated SIMD groups (site `SimdGroups`), and for a kernel that observes its threadgroup
   partition and whose partial-threadgroups variant the translator refuses. It refuses the
   variant of a kernel whose barriers in a
   loop need a vote word that does not fit beside its threadgroup memory in

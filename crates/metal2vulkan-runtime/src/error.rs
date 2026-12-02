@@ -2103,7 +2103,9 @@ pub enum PartialThreadgroupsSite {
     /// derivatives, an imageblock slice write every invocation shares, or another refusal of the
     /// variant's lowering or compile.
     Translator,
-    /// The threadgroup is not whole SIMD groups of the variant, whose tier runs only whole ones.
+    /// The threadgroup is not whole SIMD groups of the variant, whose tier runs only whole ones,
+    /// and the translator refused the variant on emulated SIMD groups that runs such a
+    /// threadgroup (`KernelVariant::EmulatedPartialThreadgroups`).
     SimdGroups {
         /// The threads every threadgroup must be a multiple of.
         width: u32,

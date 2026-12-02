@@ -18,7 +18,7 @@ use crate::kept::{Handle, Lent, Uncounted};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span};
 use crate::pipeline::{
-    address_word, Compiled, ComputePipelineState, FieldValue, Form, Interface, Kernel, Place,
+    address_word, Compiled, ComputePipelineState, FieldValue, Form, Interface, Kernel, Need, Place,
     VariantRefusal, Which, PUSH_STAGES, SQUARE,
 };
 use crate::record::Reach;
@@ -343,6 +343,9 @@ pub(crate) enum Module {
     Partial,
     /// The emulated-SIMD-group variant.
     Emulated,
+    /// An observing kernel's partial-threadgroups variant on emulated SIMD groups, for a ragged
+    /// grid at a threadgroup that is not whole SIMD groups of its partial-threadgroups variant.
+    EmulatedPartial,
 }
 
 /// The last dispatch's module and workgroup size, and its `VkPipeline`.
@@ -1288,7 +1291,13 @@ impl ComputeCommandEncoder {
             lengths: &self.threadgroup_lengths,
             imageblock: self.imageblock,
         };
-        let (choice, module, kernel) = decide(inner, direct, size, limits.max_shared_memory)?;
+        let (choice, module, kernel) = decide(
+            inner,
+            direct,
+            size,
+            limits.max_shared_memory,
+            Need::Dispatch(state.descriptor()),
+        )?;
         let Choice {
             local,
             nominal,
@@ -1505,10 +1514,10 @@ impl ComputeCommandEncoder {
             // it: the barrier is owed once the dispatch is recorded, to the next command.
             recording(&mut self.building).owe(Owed::Unbound);
         }
-        if recorded.is_ok() && module == Module::Emulated {
+        if recorded.is_ok() && matches!(module, Module::Emulated | Module::EmulatedPartial) {
             recording(&mut self.building).count(Metric::EmulatedSimdgroupDispatches);
         }
-        if recorded.is_ok() && module == Module::Partial {
+        if recorded.is_ok() && matches!(module, Module::Partial | Module::EmulatedPartial) {
             recording(&mut self.building).count(match ragged {
                 true => Metric::PartialVariantRaggedGrids,
                 false => Metric::PartialVariantWholeGrids,
@@ -1602,16 +1611,19 @@ pub(crate) fn size_checked(interface: &Interface, size: [u32; 3]) -> Result<(), 
 
 /// What a dispatch at threadgroup size `size`, direct over `direct` or indirect, of the content
 /// `compiled` runs, on a device of `max` bytes of threadgroup memory, decided once for the
-/// dispatch and for [`ComputePipelineState::prepare_dispatch`]: [`choose`]'s choice, then its
-/// module, an observer's partial-threadgroups variant for a ragged grid, and the emulated variant
-/// for a threadgroup that is not whole groups of a module that runs only whole ones (the
-/// partial-threadgroups variant has none), each lowered with the state. An observer's whole grids,
-/// threadgroup dispatches and indirect dispatches run its plain module.
+/// dispatch and for [`ComputePipelineState::prepare_dispatch`] (`need`): [`choose`]'s choice,
+/// then its module, an observer's partial-threadgroups variant for a ragged grid, and the emulated
+/// variant for a threadgroup that is not whole groups of a module that runs only whole ones, each
+/// lowered with the state; for a ragged grid at a threadgroup that is not whole groups of the
+/// partial-threadgroups variant, that variant on emulated SIMD groups, lowered at the first such
+/// need ([`Compiled::emulated_partial_kernel`]). An observer's whole grids, threadgroup
+/// dispatches and indirect dispatches run its plain module.
 pub(crate) fn decide(
     compiled: &Compiled,
     direct: Option<Direct>,
     size: [u32; 3],
     max: u32,
+    need: Need<'_>,
 ) -> Result<(Choice, Module, &Kernel), Error> {
     let choice = choose(&compiled.form, direct, size);
     let partial_threadgroups = |site: PartialThreadgroupsSite| {
@@ -1648,9 +1660,14 @@ pub(crate) fn decide(
     match short(kernel) {
         None => Ok((choice, choice.module, kernel)),
         Some(width) if choice.module == Module::Partial => {
-            Err(partial_threadgroups(PartialThreadgroupsSite::SimdGroups {
-                width,
-            }))
+            let simd_groups = |_: VariantRefusal| {
+                partial_threadgroups(PartialThreadgroupsSite::SimdGroups { width })
+            };
+            // A key's reader of a variant not made yet decides with the partial-threadgroups
+            // variant, which declares the threadgroup arguments the key reads as this one does:
+            // nothing is lowered for a key.
+            let emulated = compiled.emulated_partial_kernel(need, simd_groups)?;
+            Ok((choice, Module::EmulatedPartial, emulated.unwrap_or(kernel)))
         }
         Some(width) => {
             let partial_simdgroups = |_: VariantRefusal| {

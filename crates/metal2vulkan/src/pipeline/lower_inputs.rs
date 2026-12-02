@@ -971,16 +971,22 @@ impl LoweringInputs {
     /// ([`Device::kernel_inputs_read`](crate::device::Device::kernel_inputs_read)). These inputs
     /// as they are for [`KernelVariant::Plain`]; with
     /// [`partial_threadgroups`](Self::partial_threadgroups) for
-    /// [`KernelVariant::PartialThreadgroups`], and with
+    /// [`KernelVariant::PartialThreadgroups`], with
     /// [`emulated_simdgroups`](Self::emulated_simdgroups) for
-    /// [`KernelVariant::EmulatedSimdgroups`]. A consumer that lowers a kernel's variants itself
-    /// builds each one's inputs here, so two consumers of one device lower one module per variant.
+    /// [`KernelVariant::EmulatedSimdgroups`], and with both for
+    /// [`KernelVariant::EmulatedPartialThreadgroups`]. A consumer that lowers a kernel's variants
+    /// itself builds each one's inputs here, so two consumers of one device lower one module per
+    /// variant.
     pub fn kernel_variant(&self, variant: KernelVariant) -> LoweringInputs {
         let mut inputs = self.clone();
         match variant {
             KernelVariant::Plain => {}
             KernelVariant::PartialThreadgroups => inputs.partial_threadgroups = true,
             KernelVariant::EmulatedSimdgroups => inputs.emulated_simdgroups = true,
+            KernelVariant::EmulatedPartialThreadgroups => {
+                inputs.partial_threadgroups = true;
+                inputs.emulated_simdgroups = true;
+            }
         }
         inputs
     }
@@ -1003,14 +1009,21 @@ pub enum KernelVariant {
     /// The emulated-SIMD-group variant ([`LoweringInputs::emulated_simdgroups`]): a threadgroup
     /// that ends in a partial SIMD group.
     EmulatedSimdgroups,
+    /// The partial-threadgroups variant on emulated SIMD groups (both
+    /// [`LoweringInputs::partial_threadgroups`] and [`LoweringInputs::emulated_simdgroups`]): a
+    /// `dispatchThreads` grid that is not a whole number of threadgroups, at a threadgroup that
+    /// ends in a partial SIMD group of a kernel whose partial-threadgroups variant runs only whole
+    /// ones.
+    EmulatedPartialThreadgroups,
 }
 
 impl KernelVariant {
     /// Every variant, the plain module first.
-    pub const ALL: [KernelVariant; 3] = [
+    pub const ALL: [KernelVariant; 4] = [
         KernelVariant::Plain,
         KernelVariant::PartialThreadgroups,
         KernelVariant::EmulatedSimdgroups,
+        KernelVariant::EmulatedPartialThreadgroups,
     ];
 }
 
