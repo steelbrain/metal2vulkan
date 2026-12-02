@@ -279,6 +279,11 @@ pub(crate) struct Core {
     /// Without the loop, every pass renders through a render pass object (`crate::render_pass`):
     /// the render pass objects the device keeps.
     pub(crate) render_passes: crate::render_pass::RenderPasses,
+    /// Device creation enabled `bufferDeviceAddressCaptureReplay`
+    /// (`floor::Capabilities::buffer_device_address_capture_replay`): allocations and buffers
+    /// carry their opaque capture addresses, and a block's capture (`Device::capture_info`)
+    /// can be replayed on a new device to restore the same device addresses.
+    pub(crate) capture_replay: bool,
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
@@ -983,6 +988,7 @@ impl Device {
             calibrated,
             feedback_loop: capabilities.feedback_loop,
             render_passes,
+            capture_replay: capabilities.buffer_device_address_capture_replay,
             fault,
             mesh,
             indirect,
@@ -1349,6 +1355,25 @@ impl Device {
             }),
             None => Ok(idle),
         }
+    }
+
+    /// Whether Vulkan `bufferDeviceAddressCaptureReplay` is enabled on this device.
+    pub fn buffer_device_address_capture_replay(&self) -> bool {
+        self.shared.core.capture_replay
+    }
+
+    /// Replays a previously captured block at its exact Vulkan device address.
+    pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo) -> Result<Block, Error> {
+        let core = &self.shared.core;
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        let memory =
+            core.pool
+                .take_replayed(core, capture, crate::counters::Site::take(capture.class))?;
+        let info = memory.info();
+        let block = memory::Block::new(memory, Arc::clone(core));
+        Ok(Block::claim(core, info, block))
     }
 
     /// No Metal counterpart: takes a block of `class` memory of `len` bytes rounded up to 64 KiB
