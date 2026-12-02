@@ -267,6 +267,15 @@ in its memory.
   the call, of `MemoryClass::block_len` (16 MiB of either class) or the block's length where that
   is longer, up to the device's `maxMemoryAllocationSize` and `maxBufferSize` (`Limit::BlockLen`
   past them). Its rest serves later takes.
+- Every allocation of the pool, and so every block and the first buffer of a block, has a device
+  address that is a multiple of 16: Metal's offset rule for a device buffer (the offset aligned to
+  the data type's size, at most 16) asks such a base, and the translator's accesses take it.
+  Vulkan places a buffer's address only at a multiple of the largest of its memory requirements'
+  alignment and its usages' minimum offset alignments, none of which has a lower bound of 16, and a
+  block's images sit beside its buffers in the same allocation, so no offset in it serves both. An
+  allocation the device places off 16 is freed and none of its blocks goes out: a take that made
+  it returns `Limit::AllocationAddress`, and one made ahead of need (in `Device::new` or on the
+  block-maker thread) is not kept, so the next take that no free range fits makes its own.
 - `Device::new` makes one allocation of each class before it returns. After that the block-maker
   thread makes a class's next allocation of 16 MiB, off every caller's path, while the class holds
   no wholly free unit (an allocation of 16 MiB that no block holds), and at no other time. So a

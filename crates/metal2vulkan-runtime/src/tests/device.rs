@@ -272,31 +272,42 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
 /// A device that places the pool's allocations off a multiple of 16 (4 bytes past the address
 /// Vulkan gives, the test answer `DeviceOptions::placed_past`, as a device whose buffers'
 /// memory requirements and offset alignments are all 4 may) hands out no block there, of either
-/// class: no buffer a consumer places at a block's first byte lies off 16.
+/// class: a take is refused with [`crate::Limit::AllocationAddress`], naming the class and the
+/// address, and its allocation is freed, so no block is left once the device is torn down.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_hands_out_no_block_at_an_address_off_16() {
     use crate::tests::command::on_device::each_device_with;
+    use crate::{Error, Limit, MemoryClass};
     let placed_off = || DeviceOptions {
         placed_past: 4,
         ..DeviceOptions::default()
     };
     each_device_with("placed_off_16", placed_off, |name, _, device| {
-        for class in [crate::MemoryClass::Private, crate::MemoryClass::Shared] {
+        for class in [MemoryClass::Private, MemoryClass::Shared] {
             match device.take_block(class, 64 << 10) {
                 Ok(block) => {
                     let buffer = (device.new_buffer(block.id, 0, 16, None))
                         .unwrap_or_else(|error| panic!("{name}: {class:?}: {error}"));
-                    let address = buffer.gpu_address();
-                    assert_eq!(
-                        address % 16,
-                        0,
-                        "{name}: a {class:?} block handed out at {address:#x}"
+                    panic!(
+                        "{name}: a {class:?} block handed out at {:#x}",
+                        buffer.gpu_address()
                     );
                 }
-                Err(error) => println!("{name}: a {class:?} block off 16 refused: {error}"),
+                Err(Error::Limit(Limit::AllocationAddress {
+                    class: refused,
+                    address,
+                })) => {
+                    assert_eq!(refused, class, "{name}");
+                    assert_eq!(address % 16, 4, "{name}: {class:?} at {address:#x}");
+                    println!("{name}: a {class:?} block at {address:#x} refused");
+                }
+                Err(other) => panic!("{name}: {class:?}: {other}"),
             }
         }
+        let counters = device.counters();
+        drop(device);
+        assert_eq!(counters.gauges().blocks, 0, "{name}: blocks after teardown");
     });
 }
 

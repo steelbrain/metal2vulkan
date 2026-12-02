@@ -32,7 +32,7 @@ Columns:
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 86 | 86 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Limit` | 20 | 20 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Limit` | 21 | 21 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 23 | 25 | 0 | 0 | 38 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 14 | 6 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 15 | 6 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 28 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -330,6 +330,7 @@ Columns:
 | `LevelElements` | A dispatch or a draw that binds a texture of more than one level to a slot its function writes or reads at a level other than the constant 0 (MSL... | every device (a public call's own check of its arguments) | `ours`: the runtime's 65,536 level elements, 4,096 runs of 16 | 2: `crates/metal2vulkan-runtime/src/arrays.rs (place_levels)`, `crates/metal2vulkan-runtime/src/texture.rs (hold_levels)` | `-` |
 | `MemoryAllocations` | A `VkDeviceMemory` allocation past the device's `maxMemoryAllocationCount` live ones, refused before the driver is called | at the device's limit | `device`: the device's `maxMemoryAllocationCount` | 1: `crates/metal2vulkan-runtime/src/memory.rs (allocate)` | `-` |
 | `AllocationNotMapped` | A take that no free range fits made an allocation that the consumer's `BlockMappings::map` did not map | every device (a public call's own check of its arguments) | `ours`: the consumer's hook gave the allocation no place in its own address range | 1: `crates/metal2vulkan-runtime/src/memory.rs (own)` | `-` |
+| `AllocationAddress` | A take that no free range fits made an allocation whose device address the device placed off a multiple of 16 (`Device::take_block`, and the... | at the device's limit | `device`: the address `vkGetBufferDeviceAddress` gives the allocation's buffer | 1: `crates/metal2vulkan-runtime/src/memory.rs (make_allocation)` | `-` |
 | `NoImport` | An import of a handle the device does not take (`Device::import_dma_buf` and `Device::import_dma_bufs` on Unix, `Device::import_host_memory`, a... | at the device's limit | `device`: the device's extensions, features, queue family and external buffer properties | 8: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form, 2 sites)`, `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_texture)` (+5) | `-` |
 | `ImportType` | An import whose handle's memory type query offers no type the import takes, so nothing is imported | at the device's limit | `device`: the handle's memory type query and the buffer's or image's memory requirements | 3: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_texture)`, `crates/metal2vulkan-runtime/src/import.rs (dma_buf_type)` (+1) | `-` |
 | `ImportCoherence` | An import of a dma-buf (`Device::import_dma_buf` and `Device::import_dma_bufs`, on Unix) on a device whose Shared memory type, the first... | at the device's limit | `device`: the Shared memory type's `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` | 1: `crates/metal2vulkan-runtime/src/import.rs (dma_buf_type)` | `-` |
@@ -621,6 +622,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Limit::LevelElements`: `crates/metal2vulkan-runtime/src/arrays.rs (place_levels)`; `crates/metal2vulkan-runtime/src/texture.rs (hold_levels)`
 - `rt:Limit::MemoryAllocations`: `crates/metal2vulkan-runtime/src/memory.rs (allocate)`
 - `rt:Limit::AllocationNotMapped`: `crates/metal2vulkan-runtime/src/memory.rs (own)`
+- `rt:Limit::AllocationAddress`: `crates/metal2vulkan-runtime/src/memory.rs (make_allocation)`
 - `rt:Limit::NoImport`: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_form, 2 sites)`; `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_texture)`; `crates/metal2vulkan-runtime/src/d3d11.rs (import_d3d11_surface)`; `crates/metal2vulkan-runtime/src/import.rs (import_dma_buf)`; `crates/metal2vulkan-runtime/src/import.rs (import_dma_bufs)`; `crates/metal2vulkan-runtime/src/import.rs (import_host_memory)`; `crates/metal2vulkan-runtime/src/import.rs (surface_import)`
 - `rt:Limit::ImportType`: `crates/metal2vulkan-runtime/src/d3d11.rs (d3d11_plane_texture)`; `crates/metal2vulkan-runtime/src/import.rs (dma_buf_type)`; `crates/metal2vulkan-runtime/src/import.rs (import_host_memory)`
 - `rt:Limit::ImportCoherence`: `crates/metal2vulkan-runtime/src/import.rs (dma_buf_type)`

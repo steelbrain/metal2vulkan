@@ -2188,6 +2188,26 @@ pub enum Limit {
         /// The length of the block the take asked for.
         len: u64,
     },
+    /// A take that no free range fits made an allocation whose device address the device placed
+    /// off a multiple of 16 ([`Device::take_block`](crate::Device::take_block), and the runtime's
+    /// own takes of the pool): the runtime freed it, and hands out none of its blocks. Vulkan
+    /// places a buffer's address only at a multiple of the largest of its memory requirements'
+    /// alignment and its usages' minimum offset alignments (`vkGetBufferDeviceAddress`), none of
+    /// which has a lower bound of 16. A block's buffers take its allocation's address as their
+    /// base, and its images are bound at memory offsets beside them, so no offset in the
+    /// allocation puts both on their alignment. Metal's counterpart is the memory behind
+    /// `newBufferWithLength:options:` and `newHeapWithDescriptor:`, which Metal places itself; its
+    /// offset rule for a device buffer (the offset aligned to the data type's size, at most 16)
+    /// asks a base at a multiple of 16, which the translator's accesses take. Where Metal answers
+    /// a buffer or a heap, a device that places the memory off 16 gets this refusal.
+    ///
+    /// Basis: device (the address `vkGetBufferDeviceAddress` gives the allocation's buffer).
+    AllocationAddress {
+        /// The class of the allocation.
+        class: MemoryClass,
+        /// The device address the device gave the allocation's first byte.
+        address: u64,
+    },
     /// An import of a handle the device does not take
     /// (`Device::import_dma_buf` and `Device::import_dma_bufs` on Unix,
     /// [`Device::import_host_memory`](crate::Device::import_host_memory), a dma-buf surface's
@@ -3040,6 +3060,11 @@ impl fmt::Display for Limit {
             Limit::AllocationNotMapped { class, len } => write!(
                 f,
                 "the consumer did not map the {class:?} allocation made for a block of {len} bytes"
+            ),
+            Limit::AllocationAddress { class, address } => write!(
+                f,
+                "the device placed the {class:?} allocation made for a block at {address:#x}, \
+                 off a multiple of 16"
             ),
             Limit::NoImport { handle } => write!(f, "the device imports no {handle:?}"),
             Limit::ImportType {

@@ -115,6 +115,7 @@ impl Limit {
             Limit::LevelElements { .. } => RefusalBasis::Ours,
             Limit::MemoryAllocations { .. } => RefusalBasis::Device,
             Limit::AllocationNotMapped { .. } => RefusalBasis::Ours,
+            Limit::AllocationAddress { .. } => RefusalBasis::Device,
             Limit::NoImport { .. } => RefusalBasis::Device,
             Limit::ImportType { .. } => RefusalBasis::Device,
             Limit::ImportCoherence { .. } => RefusalBasis::Device,

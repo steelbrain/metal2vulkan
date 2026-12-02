@@ -1156,7 +1156,9 @@ impl Device {
     /// buffer; [`Limit::BlockIds`](crate::Limit::BlockIds);
     /// [`Limit::MemoryAllocations`](crate::Limit::MemoryAllocations) where the block takes an
     /// allocation past the device's count; [`Limit::AllocationNotMapped`](crate::Limit::AllocationNotMapped)
-    /// where the consumer did not map the allocation the take made; [`Error::Vulkan`] where the
+    /// where the consumer did not map the allocation the take made;
+    /// [`Limit::AllocationAddress`](crate::Limit::AllocationAddress) where the device placed the
+    /// allocation the take made off a multiple of 16; [`Error::Vulkan`] where the
     /// device is out of memory or lost; [`Error::Quiesced`].
     pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error> {
         let core = &self.shared.core;

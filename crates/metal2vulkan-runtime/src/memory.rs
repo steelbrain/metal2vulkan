@@ -45,6 +45,11 @@ const ALLOCATION_LEN: u64 = 16 << 20;
 /// granularity with another, so a block of buffers lies beside a block of optimal images.
 pub(crate) const GRANULE: u64 = 64 << 10;
 
+/// The least alignment of an allocation's device address, which its blocks' buffers take as their
+/// base: Metal's offset rule for a device buffer aligns the offset to the data type's size, at
+/// most 16 bytes, from a base at a multiple of 16 ([`Limit::AllocationAddress`]).
+pub(crate) const BASE_ADDRESS: u64 = 16;
+
 /// A block's first byte lies at a multiple of its length rounded up to a power of two, up to this
 /// much, in its allocation: an image placed in a block at an offset its alignment allows from the
 /// block's first byte is placed at one from the allocation's.
@@ -1162,9 +1167,9 @@ impl Pool {
     /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined.
     ///
     /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer;
-    /// [`Limit::BlockIds`]; what [`make_allocation`] returns; [`Limit::AllocationNotMapped`]
-    /// where the consumer did not map the allocation the take made; [`Error::Quiesced`] once the
-    /// pool is stopped.
+    /// [`Limit::BlockIds`]; what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
+    /// it; [`Limit::AllocationNotMapped`] where the consumer did not map the allocation the take
+    /// made; [`Error::Quiesced`] once the pool is stopped.
     pub(crate) fn take(
         &self,
         core: &Core,
@@ -2038,6 +2043,9 @@ pub(crate) unsafe fn allocate(
 /// Shared, its free ranges all of it. Nothing of the runtime writes its bytes, and a Shared
 /// allocation's pages become resident as they are first written. Its bytes are undefined. Counted
 /// at `site`, where it names one.
+///
+/// Err: what the allocation, the bind or the map returns; [`Limit::AllocationAddress`] where the
+/// device placed the buffer's address off a multiple of [`BASE_ADDRESS`], the allocation freed.
 fn make_allocation(
     core: &Core,
     class: MemoryClass,
@@ -2132,6 +2140,11 @@ fn make_allocation(
         len,
         RangeKind::Allocation(id, class),
     );
+    if !allocation.address.is_multiple_of(BASE_ADDRESS) {
+        let address = allocation.address;
+        free_allocation(core, allocation);
+        return Err(Error::Limit(Limit::AllocationAddress { class, address }));
+    }
     if class == MemoryClass::Shared {
         // SAFETY: the memory type is host-visible, and the memory is not mapped.
         let mapped = unsafe {
