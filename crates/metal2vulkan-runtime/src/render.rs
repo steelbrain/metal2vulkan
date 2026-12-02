@@ -1659,6 +1659,17 @@ impl RenderCompiled {
         Ok(made)
     }
 
+    /// For the device tests: the create flags of each `VkPipeline` the content has made, its main
+    /// ones first.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn made_flags(&self) -> Vec<vk::PipelineCreateFlags> {
+        let named = (self.named.as_ref()).and_then(|(_, named)| named.get());
+        let made = usize::from(self.primary.get().is_some())
+            + usize::from(named.is_some())
+            + lock(&self.later).len();
+        vec![self.flags; made]
+    }
+
     /// Whether the content's `VkPipeline`s render into `pass`'s attachments: its colour formats are
     /// the pass's colour attachments', by index, an absent one where the pass has none, its
     /// depth and stencil formats the pass's depth and stencil attachments', or none without one,
