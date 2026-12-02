@@ -930,12 +930,10 @@ fn begin(
     };
     for t in pass.targets() {
         building.keep_texture(&t.texture);
-        building.wrote_texture_managed(&t.texture);
     }
     if pass.resolving {
         for r in pass.resolves() {
             building.keep_texture(&r.texture);
-            building.wrote_texture_managed(&r.texture);
         }
     }
     // Kept as Metal's pass holds it; its writes are the encoder's, at its first mode and its end.
@@ -955,6 +953,12 @@ fn begin(
     building.overs_before(overs(), false)?;
     let opens = building.opens_command_buffer();
     let command = building.ordered_command()?;
+    // The attachments and resolve textures the pass writes, marked after `ordered_command`, which
+    // may have split the recording at a signal: the marks are the pass's own segment's
+    // (`crate::over::ManagedOvers`).
+    for texture in (pass.targets().map(|t| &t.texture)).chain(resolves().map(|r| &r.texture)) {
+        building.wrote_texture_managed(texture);
+    }
     // Marked after `ordered_command`, as a blit's copy marks it: the host reads a texture over a
     // Shared buffer's bytes in the buffer.
     let host_reads = pass.targets().any(|t| t.texture.host_reads())

@@ -222,6 +222,8 @@ impl BlitCommandEncoder {
             let pixel_format = sides.0.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
+        // The copy's segment marks what it does, in a new one past a signal.
+        building.open_segment()?;
         building.keep_texture(source);
         building.keep_texture(destination);
         building.wrote_texture_managed(destination);
@@ -462,6 +464,9 @@ impl BlitCommandEncoder {
         else {
             return Ok(());
         };
+        // The copy's segment marks what it does and takes the copies back owed to it, in a new
+        // one past a signal.
+        building.open_segment()?;
         building.keep(source);
         building.keep(destination);
         // The textures over either device copy go back to it first; the destination's owe their
@@ -572,6 +577,9 @@ impl BlitCommandEncoder {
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
         let vk_buffer = buffer.device_range().0;
+        // The copies' segment marks what they do and takes the copies back owed to them, in a new
+        // one past a signal.
+        building.open_segment()?;
         building.keep_texture(texture);
         building.keep(buffer);
         // The device copy's textures' copies back go first; a copy into the buffer owes them
@@ -729,6 +737,9 @@ impl BlitCommandEncoder {
         }
         let (vk_buffer, base) = buffer.device_range();
         let (offset, length) = fill_range(base, buffer.length(), range)?;
+        // The fill's segment marks what it does and takes the copies back owed to it, in a new
+        // one past a signal.
+        building.open_segment()?;
         building.keep(buffer);
         let mut backs = Vec::new();
         building.managed_reach(buffer, &mut backs);
@@ -890,6 +901,8 @@ impl BlitCommandEncoder {
         {
             return Err(Error::Unsupported(Gap::MipmapFilter { pixel_format }));
         }
+        // The chain's segment marks what it does, in a new one past a signal.
+        building.open_segment()?;
         building.keep_texture(texture);
         building.wrote_texture_managed(texture);
         // Its levels past the first are written: a heap texture an alias's write left stale
@@ -1130,6 +1143,9 @@ impl BlitCommandEncoder {
                 dst_offset,
                 size: length,
             };
+            // The copy's segment marks what it reaches and takes the copies back owed to it, in a
+            // new one past a signal.
+            building.open_segment()?;
             building.keep(buffer);
             // The textures over the device copy go back to it first (`crate::over`).
             let mut backs = Vec::new();

@@ -1300,6 +1300,9 @@ impl ComputeCommandEncoder {
         };
         let wrote = {
             let building = recording(&mut self.building);
+            // The dispatch's segment marks what it does and takes the copies back owed to it, in
+            // a new one past a signal.
+            building.open_segment()?;
             // Heap textures it writes that an alias's write left stale move from undefined first
             // (`crate::alias`).
             if building.aliased() {

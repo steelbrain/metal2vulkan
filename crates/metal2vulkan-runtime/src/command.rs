@@ -1277,6 +1277,22 @@ impl Building {
         Ok(command)
     }
 
+    /// Makes the current segment the next command's, a new one where the last signals, and
+    /// begins its command buffer where it has none, what is owed left owed: called before a
+    /// command marks what it does in its segment ([`managed_reach`], [`wrote_managed`],
+    /// [`wrote_texture_managed`]), so the marks are those of the segment that runs it, and a
+    /// command buffer that cannot begin fails the command before it marks or takes anything.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    ///
+    /// [`managed_reach`]: Self::managed_reach
+    /// [`wrote_managed`]: Self::wrote_managed
+    /// [`wrote_texture_managed`]: Self::wrote_texture_managed
+    pub(crate) fn open_segment(&mut self) -> Result<(), Error> {
+        self.current()?;
+        Ok(())
+    }
+
     /// The current segment's command buffer, begun where it has none. Commands after a signal go
     /// in a new segment.
     fn current(&mut self) -> Result<vk::CommandBuffer, Error> {
