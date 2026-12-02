@@ -175,20 +175,24 @@ mod on_device {
                     }
                     Subject::Tile(what, d) => {
                         let translator = &device.core().translator;
-                        let pipeline = (translator.compile_tile_pipeline(d, &Budget::standard()))
-                            .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-                        let info = pipeline.metal_info;
-                        format!(
-                            "tile {what}: maxTotalThreadsPerThreadgroup {} (Metal's {}) \
-                             threadExecutionWidth {} staticThreadgroupMemoryLength {} \
-                             supportIndirectCommandBuffers {} threadgroupSizeMatchesTileSize {}",
-                            info.max_total_threads_per_threadgroup,
-                            info.metal_max_total_threads_per_threadgroup,
-                            info.thread_execution_width,
-                            info.static_threadgroup_memory_length,
-                            info.support_indirect_command_buffers,
-                            d.threadgroup_size_matches_tile_size,
-                        )
+                        match translator.compile_tile_pipeline(d, &Budget::standard()) {
+                            Ok(pipeline) => {
+                                let info = pipeline.metal_info;
+                                format!(
+                                    "tile {what}: maxTotalThreadsPerThreadgroup {} (Metal's {}) \
+                                     threadExecutionWidth {} staticThreadgroupMemoryLength {} \
+                                     supportIndirectCommandBuffers {} \
+                                     threadgroupSizeMatchesTileSize {}",
+                                    info.max_total_threads_per_threadgroup,
+                                    info.metal_max_total_threads_per_threadgroup,
+                                    info.thread_execution_width,
+                                    info.static_threadgroup_memory_length,
+                                    info.support_indirect_command_buffers,
+                                    d.threadgroup_size_matches_tile_size,
+                                )
+                            }
+                            Err(error) => format!("tile {what}: refused: {error}"),
+                        }
                     }
                 });
             }
