@@ -106,6 +106,7 @@ mod opengl_mode;
 mod over;
 mod over_aliases;
 mod over_causes;
+mod over_reads;
 mod pass;
 mod patch;
 mod pixel_format_info;

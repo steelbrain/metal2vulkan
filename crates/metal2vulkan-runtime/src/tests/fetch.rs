@@ -486,6 +486,128 @@ mod on_device {
         });
     }
 
+    /// A target over a Shared buffer laid in place, a linear image on the buffer's memory, is
+    /// fetched as a texture of an image of its own is: `exf_fetch_count` over N draws, exact in the
+    /// buffer at its pitch, through the feedback loop where its linear image took the feedback
+    /// usage, else through its shadow, counted as on a texture of its own image. The `RGBA32Uint`
+    /// target is `SIDE` a side, its rows the texels rounded up to the device's linear alignment
+    /// answer; each device prints whether it lies in place and its form. A device without the
+    /// attachment reads refuses the first draw, `Gap::Draw { FetchedAttachment }`.
+    #[test]
+    fn every_device_fetches_a_target_over_a_buffer_in_place() {
+        const AT: u64 = 65_536;
+        let Some(d) = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        ) else {
+            return;
+        };
+        each_device("fetch_over", |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let reads = device.core().attachment_reads;
+            let state = state(name, &device, &d);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA32Uint))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let row = u64::from(SIDE) * 16;
+            let pitch = row.next_multiple_of(answer);
+            let rows = u64::from(SIDE) * pitch;
+            let mut counts = Vec::new();
+            let (mut looped, mut in_place) = (false, false);
+            for (at, &draws) in DRAWS.iter().enumerate() {
+                let block = (device.take_block(MemoryClass::Shared, AT + rows))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let buffer = (device.new_buffer(block.id, AT, rows, None))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let mut t = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::RGBA32Uint,
+                    SIDE,
+                    SIDE,
+                );
+                t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                t.storage_mode = crate::StorageMode::Shared;
+                let color = (buffer.new_texture(&t, Some(4096 + at as u32), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (looped, in_place) = (color.looped(), color.copied_over().is_none());
+                let (drew, counted) =
+                    pass_of((name, &device, &queue), &state, &color, clear, draws);
+                if !reads {
+                    assert_eq!(
+                        format!("{drew:?}"),
+                        format!(
+                            "{:?}",
+                            Err::<(), _>(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::FetchedAttachment
+                            }))
+                        ),
+                        "{name}: a device without the attachment reads"
+                    );
+                    drop((color, buffer));
+                    (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    continue;
+                }
+                drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
+                let contents = buffer.contents().expect("a Shared buffer");
+                // SAFETY: the buffer is alive, `rows` bytes long, and no GPU work uses it.
+                let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), rows as usize) };
+                let texels: Vec<u8> = (bytes.chunks(pitch as usize))
+                    .flat_map(|line| &line[..row as usize])
+                    .copied()
+                    .collect();
+                assert_eq!(
+                    texels,
+                    counted_texels(draws),
+                    "{name}: {draws} draws, every texel in the buffer"
+                );
+                counts.push(counted);
+                drop((color, buffer));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
+            if !reads {
+                println!("fetch-over: {name}: no attachment reads; the fetching draw refused");
+                return;
+            }
+            let draws = DRAWS[1];
+            let (want, loop_reads) = more(looped, draws, 16);
+            assert_eq!(
+                less(counts[1], counts[0]),
+                want,
+                "{name}: {draws} draws against 1"
+            );
+            assert_eq!(
+                counts[1].loop_reads, loop_reads,
+                "{name}: {draws} draws through the loop"
+            );
+            assert!(
+                looped || !device.core().feedback_loop || in_place,
+                "{name}: an image of its own on a device with the loop reads through it"
+            );
+            println!(
+                "fetch-over: {name}: {SIDE}x{SIDE} RGBA32Uint at pitch {pitch}, {}: {draws} \
+                 fetching draws exact through {}: {:?} against one draw's {:?}",
+                match in_place {
+                    true => "in place",
+                    false => "copied",
+                },
+                match looped {
+                    true => "the feedback loop",
+                    false => "copies into the shadow",
+                },
+                counts[1],
+                counts[0],
+            );
+        });
+    }
+
     /// A surface plane fetched as a texture of an image of its own is: for each handle the device
     /// exports and each format the compositor's fetches carry (`RGBA16Float`, `BGRA8Unorm` and
     /// `RGBA8Unorm`), a one-plane surface of a shader-read render target, whose image takes the
