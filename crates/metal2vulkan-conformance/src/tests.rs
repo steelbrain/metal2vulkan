@@ -4117,8 +4117,8 @@ fn a_divergence_row_is_held_in_both_directions() {
 
 /// A row may list more than one answer at its site, with ` | ` between them, for a venue whose
 /// hosts answer the site differently by a property its description does not state: llvmpipe of
-/// one Mesa and LLVM stores the `x3` sites of `fetch-ordered-*-srgb` at 6,304 elements on some
-/// x86-64 AVX-512 hosts and at 6,496 on others. The row covers each answer it lists and no other,
+/// one Mesa and LLVM stores the `x3` sites of `fetch-ordered-*-srgb` at 6,304 elements on one
+/// x86-64 AVX-512 host and at 6,496 on others. The row covers each answer it lists and no other,
 /// and is held while the run answers any of them; a row of one answer is held as before.
 #[test]
 fn a_ledger_row_of_two_answers_covers_either_and_no_third() {

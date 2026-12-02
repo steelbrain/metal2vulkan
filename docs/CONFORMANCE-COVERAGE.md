@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1339 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7963 |
+| ledger rows (a case whose gap is recorded) | 7958 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2697,8 +2697,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `fetch-ordered-bgra8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-bgra8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-bgra8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
-| `fetch-ordered-bgra8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
-| `fetch-ordered-bgra8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-bgra8unorm-unknown-usage` | The device's own answer (rule 1): a fragment function's colour write into an 8-bit unorm attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-bgra8unorm-unknown-usage` | The device's own answer (rule 1): a fragment function's colour write into an 8-bit unorm attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-bgra8unorm-unknown-usage` | The device's own answer (rule 1): a fragment function's colour write into an 8-bit unorm attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
@@ -2759,8 +2757,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `fetch-ordered-rgba8unorm-red-alpha` | The device's own answer (rule 1): a fragment function's colour write into an 8-bit unorm attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-rgba8unorm-red-alpha` | The device's own answer (rule 1): a fragment function's colour write into an 8-bit unorm attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-rgba8unorm-red-alpha` | The device's own answer (rule 1): a fragment function's colour write into an 8-bit unorm attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
-| `fetch-ordered-rgba8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
-| `fetch-ordered-rgba8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-rgba8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-rgba8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
 | `fetch-ordered-rgba8unorm-srgb` | The device's own answers (rule 1): a fragment function's colour write into an 8-bit sRGB attachment it also fetches (the `x1` to `x3` sites fetch, halve and sto… |
@@ -4755,7 +4751,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours are a code apart at this site, which writes the colour unblended (`off`) or blends it by one and zero (`one-zero-add`): the de… |
-| `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |
 | `blend-interaction-format-srgb8` | Metal's stored sRGB code and ours differ at this site, and the row's count and bound are this venue's. Two of the device's own answers meet in it: the device en… |

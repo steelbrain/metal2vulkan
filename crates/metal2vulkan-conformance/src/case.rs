@@ -715,10 +715,11 @@ pub struct Venue {
     pub lossless_compression: bool,
     /// For a CPU implementation (`DeviceKind::Cpu`), the host's widest vector instruction set
     /// ([`host_vector_isa`]), which its shader compiler targets; `None` for a GPU. The device's
-    /// name and driver do not carry it, and its answers follow it: one llvmpipe build (Mesa 26.2.6,
-    /// LLVM 23.1.4) stored a code from Metal's at 6,496 texels of `fetch-ordered-rgba8unorm-srgb`'s
-    /// `x3` on a host with AVX-512 (a Ryzen 7 7840HS) and at 6,304 on one with AVX2 alone (an
-    /// i9-13900H).
+    /// name and driver do not carry it. Answers can also part by a finer property of the host than
+    /// this: llvmpipe of Mesa 26.2.4 and LLVM 23.1.1 stored a code from Metal's at 6,304 texels of
+    /// `fetch-ordered-rgba8unorm-srgb`'s `x3` on the x86-64 AVX-512 runner of one CI run and at
+    /// 6,496 on those of two others, so the ledger's row there lists both answers
+    /// ([`crate::known_gaps::KnownGap::answers`]).
     pub host: Option<String>,
 }
 

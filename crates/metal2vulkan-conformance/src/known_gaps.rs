@@ -47,6 +47,16 @@
 //! A row is held only against the cases a run selected, so replaying one case does not read every
 //! other row as fixed.
 //!
+//! # More than one answer
+//!
+//! A row's answer is one answer, except where the hosts a venue's description covers answer the
+//! site differently by a property that description does not state: llvmpipe of one Mesa and LLVM
+//! stores the `x3` sites of `fetch-ordered-*-srgb` at 6,304 elements on one x86-64 AVX-512 host
+//! and at 6,496 on others. Such a row lists each answer recorded there, with [`ANSWER_SEPARATOR`]
+//! between them, and its gap names the run each came from. It covers each answer it lists and no
+//! other, and is held while the run answers any of them ([`KnownGap::answers`]): a third answer is
+//! still a new gap, and a site that no longer diverges still reads the row as fixed.
+//!
 //! # Typed reasons
 //!
 //! Three reasons are the ledger's own vocabulary ([`Reason`]), stated at the head of a row's last
@@ -73,6 +83,9 @@ pub const LEDGER_FILE: &str = "known-gaps-rt.tsv";
 
 /// The venue field of a row that applies to every venue.
 pub const EVERY_VENUE: &str = "*";
+
+/// What stands between the answers of a row that lists more than one ([`KnownGap::answers`]).
+pub const ANSWER_SEPARATOR: &str = " | ";
 
 /// The verdict a row expects at its site.
 ///
@@ -135,7 +148,9 @@ pub struct KnownGap {
     /// What the run answers there, as the report prints it: our typed error for a refusal, and for
     /// a divergence the one leaf fact that moved, which names Metal's value and ours. Part of the
     /// row's identity, so a gap that changed into another gap at the same site is a new gap rather
-    /// than this one.
+    /// than this one. Where the venue's hosts answer the site differently by a property its
+    /// description does not state, it lists each answer recorded there, with [`ANSWER_SEPARATOR`]
+    /// between them ([`KnownGap::answers`]).
     pub answer: String,
     /// The gap the row is waiting on, in words: what Metal does, what we do instead, and where the
     /// fix belongs. Not compared — it is what a reader needs — but a row must carry one.
@@ -150,10 +165,17 @@ impl KnownGap {
         Reason::of(&self.waiting_on).unwrap_or(Reason::Words)
     }
 
-    /// What identifies the row within a venue: the case, the verdict it expects, the site and the
-    /// answer there.
-    fn key(&self) -> (&str, Expects, &str, &str) {
-        (&self.case, self.expects, &self.site, &self.answer)
+    /// The answers the row covers at its site: its answer, or each of the answers it lists with
+    /// [`ANSWER_SEPARATOR`] between them.
+    pub fn answers(&self) -> impl Iterator<Item = &str> {
+        self.answer.split(ANSWER_SEPARATOR).map(str::trim)
+    }
+
+    /// Whether the row, within a venue it covers, is the gap a run held: the same case, verdict
+    /// and site, and one of its answers.
+    fn covers(&self, (case, expects, site, answer): (&str, Expects, &str, &str)) -> bool {
+        (self.case.as_str(), self.expects, self.site.as_str()) == (case, expects, site)
+            && self.answers().any(|listed| listed == answer)
     }
 
     /// Whether the row is expected on `venue`.
@@ -623,7 +645,7 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
         for (case, expects, site, answer) in gaps {
             let listed = ledger.iter().any(|gap| {
                 gap.covers_venue(&row.venue)
-                    && gap.key() == (case, *expects, site.as_str(), answer.as_str())
+                    && gap.covers((case, *expects, site.as_str(), answer.as_str()))
             });
             if !listed {
                 let listed = ledger
@@ -654,7 +676,7 @@ pub fn against(rows: &[Replayed], ledger: &[KnownGap]) -> Vec<Expectation> {
                 continue;
             }
             let still = gaps.iter().any(|(case, expects, site, answer)| {
-                (*case, *expects, site.as_str(), answer.as_str()) == gap.key()
+                gap.covers((case, *expects, site.as_str(), answer.as_str()))
             });
             if !still {
                 let now = if matches!(row.verdict, Verdict::LacksFeature { .. }) {

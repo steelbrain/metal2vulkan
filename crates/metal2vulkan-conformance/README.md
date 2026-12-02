@@ -112,7 +112,7 @@ another's: a pipeline the runtime refuses on MoltenVK for a structural reason ca
 lavapipe, and a global row would then fail the lavapipe run for existing. The field is held, without
 case, against the venue's own description — its device name, for a CPU implementation the host's
 widest vector instruction set (`llvmpipe (LLVM 23.1.4, 256 bits) on x86-64 AVX-512`, which its
-compiler targets and its answers follow), then its driver and API version — so a row can name one
+compiler targets), then its driver and API version — so a row can name one
 device (`Apple M3 Max`), one implementation (`llvmpipe`), one host's (`on x86-64 AVX2`) or a family
 of them, and a venue that joins later needs no new vocabulary. `*` means every venue, and it is the
 **stronger** claim rather than the looser one: the row is then held on every venue the run selected
@@ -134,7 +134,12 @@ replaying one case does not read every other row as fixed, and a run on one venu
 another venue's rows as fixed.
 
 A row's identity is its case, the verdict it expects, the site and the answer there, so a gap that
-changed into another gap at the same site is a new gap and not the old one.
+changed into another gap at the same site is a new gap and not the old one. Where the hosts a venue
+covers answer a site differently by a property the venue does not state, the row lists each answer
+recorded there with ` | ` between them, and its gap names the run each came from: llvmpipe of one
+Mesa and LLVM stores the `x3` sites of `fetch-ordered-*-srgb` at 6304 elements on one x86-64
+AVX-512 host and at 6496 on others. Such a row covers each answer it lists and no other, and is
+held while the run answers any of them.
 
 For a divergence the answer says **how much** moved — how many of the site's leaves differ, and the
 largest difference where the values are numbers — and never where the walk first noticed. Two
