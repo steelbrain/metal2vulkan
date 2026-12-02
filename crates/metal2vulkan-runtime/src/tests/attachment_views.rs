@@ -15,18 +15,22 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, CommandBuffer, CommandQueue, Device, LoadAction, PixelFormat,
+        ClearColor, CommandBuffer, CommandQueue, Device, IndexClass, LoadAction, PixelFormat,
         RenderPassDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
         TextureUsage,
     };
 
-    /// A 4x4 `R8Unorm` render target of one level, of `texture_type` and `array_length`.
+    /// A 4x4 `R8Unorm` render target of one level, of `texture_type` and `array_length`, at
+    /// texture index 4096, which a colour render target takes (`Refusal::TextureIndex`).
     fn target(device: &Device, texture_type: TextureType, array_length: u32) -> Texture {
+        device
+            .grant_indices(IndexClass::Texture, 4096, 1)
+            .expect("a grant");
         let mut d = TextureDescriptor::new(texture_type, PixelFormat::R8Unorm, 4, 4);
         d.array_length = array_length;
         d.usage = TextureUsage::RENDER_TARGET;
         d.storage_mode = StorageMode::Private;
-        device.new_texture(&d, None).expect("a render target")
+        device.new_texture(&d, Some(4096)).expect("a render target")
     }
 
     /// One pass in `command_buffer` that clears `layers` layers of `texture` from `slice`.
