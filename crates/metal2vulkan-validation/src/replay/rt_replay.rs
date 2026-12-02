@@ -4073,9 +4073,9 @@ fn a_two_copy_stream_s_managed_buffers_start_from_the_bytes_they_were_made_with(
 }
 
 /// A buffer made as a video surface's pages plays through the surface call: one surface for its
-/// two textures over its planes, each picture landed the surface's acquire, and a surface made in
-/// place waited for once at its ready point, as the consumer waits before the other API's first
-/// write into it. A dma-buf is a Unix host's handle.
+/// two textures over its planes, each picture landed the surface's acquire, and the surface, in
+/// place or copied, waited for once at its ready point, as the consumer waits before the other
+/// API's first write into it. A dma-buf is a Unix host's handle.
 #[cfg(unix)]
 #[test]
 fn a_video_surface_is_waited_for_at_its_ready_point_once() {
@@ -4133,8 +4133,9 @@ fn a_video_surface_is_waited_for_at_its_ready_point_once() {
     assert_eq!(in_place + executed["video_surfaces_copied"], 1, "{lines:?}");
     assert_eq!(executed["video_surface_textures"], 2, "{executed:?}");
     assert_eq!(executed["video_surface_acquires"], 2, "{executed:?}");
-    // A wait counts only in place; the copy form's returns at once.
-    assert_eq!(executed["surface_waits"], in_place, "{executed:?}");
+    // The wait counts in both forms: in place it waits for the planes' making, in the copy form
+    // for its block's (`Surface::wait_until_ready`).
+    assert_eq!(executed["surface_waits"], 1, "{executed:?}");
     eprintln!("REPLAY video-ready in place {in_place}");
 }
 
