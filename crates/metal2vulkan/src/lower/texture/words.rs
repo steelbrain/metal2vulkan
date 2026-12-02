@@ -397,7 +397,7 @@ pub(super) fn emit(
     w: &Words,
 ) -> BResult<Option<SValue>> {
     let (element, word) = element_word(cx, fb, w.image)?;
-    let held = held_test(fb, word, cx.decl.families.texture.words.codes)?;
+    let held = held_test(fb, word, cx.plan.families.texture.words.codes)?;
     let routine = match w.routine {
         Some(r) => match cx.decl.families.texture.words.routines.get(&r) {
             Some(f) => Some(*f),

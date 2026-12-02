@@ -3210,7 +3210,12 @@ impl Backend for NewRuntime {
         match self.objects.get(&object)? {
             Object::Texture(texture) => {
                 let descriptor = texture.descriptor();
-                let word = TextureWord::of(descriptor.pixel_format, descriptor.swizzle);
+                let word = match descriptor.texture_type {
+                    rt::TextureType::TextureBuffer => {
+                        TextureWord::of_texture_buffer(descriptor.pixel_format, descriptor.width)
+                    }
+                    _ => TextureWord::of(descriptor.pixel_format, descriptor.swizzle),
+                };
                 word.map(|word| word.0)
             }
             Object::Sampler(sampler) => Some(SamplerWord::of(sampler.descriptor()).0),

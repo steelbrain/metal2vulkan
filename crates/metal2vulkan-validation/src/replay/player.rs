@@ -152,7 +152,8 @@ pub trait Backend {
     /// The `gpuResourceID` the runtime gives `object`; none where its getter raises.
     fn resource_id(&mut self, object: u64) -> Result<Option<u64>, PlayError>;
     /// The high word docs/RESOURCE-ID.md gives `object`'s ID: its function of the descriptor the
-    /// backend made the object of (a texture's `TextureWord`, a sampler state's `SamplerWord`).
+    /// backend made the object of (a texture's `TextureWord`, a texture buffer's
+    /// `TextureWord::of_texture_buffer`, a sampler state's `SamplerWord`).
     /// The player then compares only the ID's low word, its index, with the recording's, and
     /// checks the high word against this one. None where the runtime lays out no such word: the
     /// player compares the whole ID with the recording's.

@@ -144,6 +144,12 @@
 //!   stand-in for the other API wrote (its checks match our bytes), and each frame's hand-overs
 //!   (`external_acquires`, `external_releases`) are what the runtime's documented contract gives
 //!   for the frame's records; where the device exports no such handle, the refusal is counted.
+//! - Texture buffers over a Shared buffer (`newTextureWithDescriptor:offset:bytesPerRow:` of a
+//!   texture buffer's descriptor) of five formats, each read, written, and read then written by the
+//!   owned fixture `tb_word_formats`, play with the IDs the stream recorded (each its index and
+//!   `TextureWord::of_texture_buffer`, which is the same on every device), no `id` line, and the
+//!   texels and values the CPU decodes, whichever form the device holds each format in
+//!   (`metal::format::texel_buffer_form`: its own view or words), which the test prints.
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
@@ -161,6 +167,8 @@ use crate::replay::{
     StreamReader, StreamWriter, Value, HELD, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
+use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
+use metal2vulkan::metal::resource_word::TextureWord;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
@@ -2296,6 +2304,268 @@ fn a_kernel_reads_and_writes_the_textures_a_range_binds() {
         .collect();
     assert_eq!(rows, inverse, "{lines:?}");
     assert_eq!(report.first_skip, None);
+}
+
+/// A texture buffer format of [`texture_buffer_stream`]: its `MTLPixelFormat`, its texel's bytes,
+/// and its texel's value from its bytes (each channel's code over its largest, correctly rounded
+/// in `f32`, as the CPU's division is; a missing colour channel 0, a missing alpha 1).
+struct TexelBufferCase {
+    format: metal2vulkan_runtime::PixelFormat,
+    bytes: usize,
+    value: fn(&[u8]) -> [f32; 4],
+}
+
+/// Each channel's code over its largest.
+fn unorm(code: u32, bits: u32) -> f32 {
+    code as f32 / ((1u32 << bits) - 1) as f32
+}
+
+/// The cases of [`texture_buffer_stream`]: a format Vulkan requires as a storage texel buffer
+/// (`RGBA8Unorm`), and four a device holds as words or as their own view as it answers.
+fn texel_buffer_cases() -> Vec<TexelBufferCase> {
+    use metal2vulkan_runtime::PixelFormat as P;
+    vec![
+        TexelBufferCase {
+            format: P::RGBA8Unorm,
+            bytes: 4,
+            value: |b| [0, 1, 2, 3].map(|i| unorm(u32::from(b[i]), 8)),
+        },
+        TexelBufferCase {
+            format: P::R8Unorm,
+            bytes: 1,
+            value: |b| [unorm(u32::from(b[0]), 8), 0.0, 0.0, 1.0],
+        },
+        TexelBufferCase {
+            format: P::BGRA8Unorm,
+            bytes: 4,
+            value: |b| [2, 1, 0, 3].map(|i| unorm(u32::from(b[i]), 8)),
+        },
+        TexelBufferCase {
+            format: P::B5G6R5Unorm,
+            bytes: 2,
+            value: |b| {
+                let c = u32::from(u16::from_le_bytes([b[0], b[1]]));
+                [
+                    unorm(c >> 11, 5),
+                    unorm((c >> 5) & 63, 6),
+                    unorm(c & 31, 5),
+                    1.0,
+                ]
+            },
+        },
+        TexelBufferCase {
+            format: P::RGBA16Unorm,
+            bytes: 8,
+            value: |b| {
+                let at = |i: usize| u32::from(u16::from_le_bytes([b[2 * i], b[2 * i + 1]]));
+                [0, 1, 2, 3].map(|i| unorm(at(i), 16))
+            },
+        },
+    ]
+}
+
+/// The texels of a texture buffer [`texture_buffer_stream`] makes, and the byte outside them.
+const TB_WIDTH: usize = 5;
+const TB_THREADS: usize = 8;
+const TB_SENTINEL: u8 = 0x5a;
+/// Where the read, the written and the read-written texture buffers lie in the data buffer.
+const TB_PLACES: [usize; 3] = [1024, 2048, 3072];
+
+/// The five texels of `case`'s source: byte `i` of the texels is `37 i + 11`.
+fn tb_texels(case: &TexelBufferCase) -> Vec<u8> {
+    (0..TB_WIDTH * case.bytes)
+        .map(|i| (37 * i + 11) as u8)
+        .collect()
+}
+
+/// Texel `t` of `texels`.
+fn tb_texel<'a>(case: &TexelBufferCase, texels: &'a [u8], t: usize) -> &'a [u8] {
+    &texels[t * case.bytes..(t + 1) * case.bytes]
+}
+
+/// A stream of `case`'s three texture buffers (read at slot 0, written at slot 1, read then
+/// written at slot 2) over Shared data buffer #10, at indices 1 to 3 with the IDs the program saw
+/// recorded, and one dispatch of `tb_word_formats` over eight threads: buffer #11 the values
+/// thread `t` writes (texel `t`'s value), #12 and #13 what it reads, #14 the widths.
+fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
+    let ll = metal2vulkan_devtools::engine_dir().join("tb_word_formats.ll");
+    let texels = tb_texels(case);
+    written(dir, |w| {
+        let library = w.blob(&library_of(dir, &ll, &[("tb_word_formats", 2, 0)]))?;
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        let data = [Value::Blob(library)];
+        w.call("newLibraryWithData:error:", 1, 3, &data, &[])?;
+        let kernel = [Value::Str("tb_word_formats".into())];
+        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        let made = "newComputePipelineStateWithFunction:error:";
+        w.call(made, 1, 5, &[Value::Object(4)], &[])?;
+        let mut bytes = vec![TB_SENTINEL; 4096];
+        let [src, _, rw] = TB_PLACES;
+        bytes[src..src + texels.len()].copy_from_slice(&texels);
+        // The read-written texture buffer starts with the texels in reverse.
+        for t in 0..TB_WIDTH {
+            let at = rw + t * case.bytes;
+            let texel = tb_texel(case, &texels, TB_WIDTH - 1 - t);
+            bytes[at..at + case.bytes].copy_from_slice(texel);
+        }
+        let mut values = Vec::new();
+        for t in 0..TB_THREADS {
+            let v = match t < TB_WIDTH {
+                true => (case.value)(tb_texel(case, &texels, t)),
+                false => [0.25, 0.5, 0.75, 1.0],
+            };
+            values.extend(v.iter().flat_map(|x| x.to_le_bytes()));
+        }
+        let buffers = [
+            (10, bytes),
+            (11, values),
+            (12, vec![0; 16 * TB_THREADS]),
+            (13, vec![0; 16 * TB_THREADS]),
+            (14, vec![0; 16]),
+        ];
+        for (id, data) in buffers {
+            let len = data.len() as u64;
+            let args = [Value::Bytes(data), Value::Uint(len), Value::Uint(0)];
+            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
+        }
+        for (i, (at, usage)) in TB_PLACES.into_iter().zip([1, 2, 3]).enumerate() {
+            let id = 20 + i as u64;
+            let descriptor = uints(&[
+                ("textureType", 9),
+                ("pixelFormat", u64::from(case.format.as_raw())),
+                ("width", TB_WIDTH as u64),
+                ("height", 1),
+                ("usage", usage),
+                ("storageMode", 0),
+            ]);
+            let args = [descriptor, Value::Uint(at as u64), Value::Uint(256)];
+            w.call(
+                "newTextureWithDescriptor:offset:bytesPerRow:",
+                10,
+                id,
+                &args,
+                &[],
+            )?;
+            let word = TextureWord::of_texture_buffer(case.format, TB_WIDTH as u32)
+                .expect("a texture buffer's word")
+                .0;
+            let index = 1 + i as u64;
+            let seen = [("gpuResourceID", Value::Uint(index | u64::from(word) << 32))];
+            w.call("gpuResourceID", id, 0, &[], &seen)?;
+        }
+        w.call("commandBuffer", 2, 30, &[], &[])?;
+        w.call("computeCommandEncoder", 30, 31, &[], &[])?;
+        w.call("setComputePipelineState:", 31, 0, &[Value::Object(5)], &[])?;
+        for (buffer, index) in [(11, 0), (12, 1), (13, 2), (14, 3)] {
+            let args = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
+            w.call("setBuffer:offset:atIndex:", 31, 0, &args, &[])?;
+        }
+        for (texture, index) in [(20, 0), (21, 1), (22, 2)] {
+            let args = [Value::Object(texture), Value::Uint(index)];
+            w.call("setTexture:atIndex:", 31, 0, &args, &[])?;
+        }
+        let size = |n| uints(&[("width", n), ("height", 1), ("depth", 1)]);
+        let dispatch = "dispatchThreads:threadsPerThreadgroup:";
+        w.call(
+            dispatch,
+            31,
+            0,
+            &[size(TB_THREADS as u64), size(TB_THREADS as u64)],
+            &[],
+        )?;
+        w.call("endEncoding", 31, 0, &[], &[])?;
+        w.call("commit", 30, 0, &[], &[])?;
+        w.call(WAIT_COMPLETED, 30, 0, &[], &[])
+    })
+}
+
+/// Texture buffers of five formats play with the IDs the stream recorded and the CPU's texels and
+/// values, in the form the device holds each (the module's docs).
+#[test]
+fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
+    let mut failed = Vec::new();
+    for case in texel_buffer_cases() {
+        let dir = ScratchDir::new("rt-replay-texture-buffers").unwrap();
+        let path = texture_buffer_stream(&dir, &case);
+        let cache = ScratchCache::new().unwrap();
+        let device = rt_device(&cache);
+        let form = match texel_buffer_form(case.format, device.translator().profile()) {
+            Some(TexelBufferForm::Words(_)) => "words",
+            Some(TexelBufferForm::View(_)) => "own view",
+            None => "refused",
+        };
+        let test = format!("texture-buffers-{:?}", case.format);
+        let (report, lines, read) = play_on(device, &test, &path, |backend| {
+            [10, 12, 13, 14].map(|object| backend.read(object).unwrap())
+        });
+        let [data, reads, rw_reads, widths] = read;
+        let texels = tb_texels(&case);
+        let mut wrong = Vec::new();
+        let ids: Vec<String> = (report.lines().iter())
+            .filter(|l| l.starts_with("id "))
+            .cloned()
+            .collect();
+        if !ids.is_empty() {
+            wrong.push(format!("IDs other than the recorded ones: {ids:?}"));
+        }
+        if report.first_skip.is_some() {
+            wrong.push(format!("skipped: {lines:?}"));
+        }
+        let floats = |b: &[u8], t: usize| -> [f32; 4] {
+            [0, 1, 2, 3].map(|c| {
+                let at = 16 * t + 4 * c;
+                f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+            })
+        };
+        for t in 0..TB_WIDTH {
+            let read = (case.value)(tb_texel(&case, &texels, t));
+            if floats(&reads, t) != read {
+                wrong.push(format!(
+                    "read {t}: {:?}, the CPU's {read:?}",
+                    floats(&reads, t)
+                ));
+            }
+            let first = (case.value)(tb_texel(&case, &texels, TB_WIDTH - 1 - t));
+            if floats(&rw_reads, t) != first {
+                wrong.push(format!(
+                    "read_write {t}: {:?}, the CPU's {first:?}",
+                    floats(&rw_reads, t)
+                ));
+            }
+        }
+        // The written and the read-written texels are the source's codes; the bytes after them
+        // keep the sentinel.
+        for at in [TB_PLACES[1], TB_PLACES[2]] {
+            let end = at + texels.len();
+            if data[at..end] != texels[..] {
+                wrong.push(format!("texels at {at}: {:02x?}", &data[at..end]));
+            }
+            if data[end..at + 256].iter().any(|&b| b != TB_SENTINEL) {
+                wrong.push(format!("bytes after the texels at {at} changed"));
+            }
+        }
+        let widths: Vec<u32> = (widths.as_chunks::<4>().0.iter().take(3))
+            .map(|&c| u32::from_le_bytes(c))
+            .collect();
+        if widths != [5, 5, 5] {
+            wrong.push(format!("widths {widths:?}"));
+        }
+        match wrong.is_empty() {
+            true => eprintln!(
+                "TEXTURE-BUFFERS {:?} ({form}): recorded IDs, the CPU's texels and values",
+                case.format
+            ),
+            false => {
+                for w in &wrong {
+                    eprintln!("TEXTURE-BUFFERS {:?} ({form}): {w}", case.format);
+                }
+                failed.push(case.format);
+            }
+        }
+        drop(cache);
+    }
+    assert!(failed.is_empty(), "formats that differ: {failed:?}");
 }
 
 /// A compute encoder's four residency declarations play through the runtime before a dispatch:
