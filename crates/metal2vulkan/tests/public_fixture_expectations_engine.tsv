@@ -702,6 +702,10 @@ engine/dfl_half_edge_fast.air.ll	dfl_half_edge_fast	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/dfl_half_edge_fast.ll	dfl_half_edge_fast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/dfl_precise_trig_fast.air.ll	dfl_precise_trig_fast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/dfl_precise_trig_fast.ll	dfl_precise_trig_fast	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dic_post_process.air.ll	dic_full_screen	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dic_post_process.air.ll	dic_post_process	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dic_post_process.ll	dic_full_screen	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dic_post_process.ll	dic_post_process	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/dispatch_builtins.air.ll	thread_index_marker	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/dispatch_builtins.air.ll	grid_position_marker	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/dispatch_builtins.air.ll	group_position_marker	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
