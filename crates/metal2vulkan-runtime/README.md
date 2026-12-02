@@ -772,8 +772,12 @@ hand-over contract), in which a linear image and the buffer are host-accessible 
 the bytes alike (section 12.11), because Vulkan's note on such an acquire says "the layout
 specified as part of this transition will be the true initial layout of the image. The undefined
 layout specified when creating it is a placeholder", and no layout is implied for a dma-buf
-(Table 17 lists Direct3D 11 handles alone). No command names an image made with external memory
-info in the preinitialized layout: Vulkan names that layout as one an image is made in, which
+(Table 17 lists Direct3D 11 handles alone). The first acquire names the general layout although
+the runtime has released nothing yet and the image was made undefined: for a Direct3D 11 plane,
+section 12.10.1 with Table 17 gives that layout, but no sentence of the spec names one for a
+dma-buf, so the first acquire's old layout is general by the same convention as the later ones
+(Known gaps of memory blocks); the undefined layout there would discard the bytes. No command
+names an image made with external memory info in the preinitialized layout: Vulkan names that layout as one an image is made in, which
 such an image may not be (`VUID-VkImageCreateInfo-pNext-01443`), and, under its memory aliasing,
 as the old layout of a move after host writes through an alias. The buffer's range is in the
 barrier because an acquire of the image alone would leave undefined "the contents of any portion of
@@ -1137,6 +1141,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
 
 - Vulkan promises host access only; a write by another device into host-pointer memory is taken as a host write once that API reports the copy complete.
 - Vulkan defines host access only through its own mapping and through host-pointer imports. For an aliased write to an imported dma-buf, the order rests on the pages being the same and the type being host-coherent, measured on the Radeon 780M (RADV), not on a sentence of the spec.
+- The first acquire of a texture in place over a dma-buf's import names the general layout as its old one, though the runtime has released nothing yet and the image was made undefined. Table 17 implies a layout for Direct3D 11 handles alone, so the first acquire's old layout is by the same convention as later ones, not by a sentence.
 
 - On a device whose Shared type is not host-coherent (Shared memory's coherence), the flushes and
   invalidates are that device's cost: before each submission over what its command buffers reach,
