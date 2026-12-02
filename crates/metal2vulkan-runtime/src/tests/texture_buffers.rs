@@ -20,6 +20,8 @@
 //! - an `RGBA8Unorm` texture buffer over a buffer placed in a Private heap, filled by a blit from a
 //!   Shared buffer, reads back the filled texels through a blit out of it, through its buffer's
 //!   bytes and through a kernel, and the bytes around them keep theirs;
+//! - blit copies between two texture buffers and between a texture buffer and a 2D texture, both
+//!   ways, move the region's texels and no other byte;
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
 //!   texels past the buffer, a descriptor of more than one row, level, slice or sample, a swizzle
 //!   with writes) and what the runtime does not build (a texture buffer made other than over a
@@ -519,6 +521,70 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             );
             println!("{name}: a texture buffer filled by a blit and read back three ways");
             drop((command_buffer, queue, texels));
+        });
+    }
+
+    /// Blit copies between texture buffers and a texture (`copy_from_texture`), which Metal makes:
+    /// two `RGBA8Unorm` texture buffers of 64 texels over a Shared buffer, A at offset 0 holding
+    /// known bytes and B at offset 1024 holding 0x5a, and a Private 2D texture of 16 x 4. A blit
+    /// copies texels 8 to 23 of A into texels 4 to 19 of B, texels 0 to 15 of A into row 2 of the
+    /// texture, and that row back into texels 32 to 47 of B. B then holds A's bytes at both places
+    /// and 0x5a around them, and A keeps its own.
+    #[test]
+    fn every_device_copies_between_texture_buffers_and_a_texture_by_a_blit() {
+        each_device("texture buffer copies", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
+            let data = (device.new_buffer(block.id, DATA.0, DATA.1, Some(0))).expect("a buffer");
+            let known: Vec<u8> = (0..256u32).map(|k| (k * 5 + 1) as u8).collect();
+            let known_words: Vec<u32> = (known.chunks(4))
+                .map(|word| u32::from_ne_bytes(word.try_into().expect("a word")))
+                .collect();
+            set_words(&data, 0, &known_words);
+            set_words(&data, 256, &[0x5a5a_5a5a; 64]);
+            let d = descriptor(PixelFormat::RGBA8Unorm, 64, TextureUsage::SHADER_READ);
+            let a = (data.new_texture(&d, Some(1), 0, 256))
+                .unwrap_or_else(|error| panic!("{name}: texture buffer A: {error}"));
+            let b = (data.new_texture(&d, Some(2), 1024, 256))
+                .unwrap_or_else(|error| panic!("{name}: texture buffer B: {error}"));
+            let mut plain =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 4);
+            plain.usage = TextureUsage::SHADER_READ;
+            plain.storage_mode = StorageMode::Private;
+            let texture = (device.new_texture(&plain, Some(3)))
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer
+                .blit_command_encoder()
+                .expect("a blit encoder");
+            let at = |x: u32, y: u32| TexturePlace {
+                slice: 0,
+                level: 0,
+                origin: [x, y, 0],
+            };
+            (blit.copy_from_texture(&a, at(8, 0), [16, 1, 1], &b, at(4, 0)))
+                .unwrap_or_else(|error| panic!("{name}: A into B: {error}"));
+            (blit.copy_from_texture(&a, at(0, 0), [16, 1, 1], &texture, at(0, 2)))
+                .unwrap_or_else(|error| panic!("{name}: A into the texture: {error}"));
+            (blit.copy_from_texture(&texture, at(0, 2), [16, 1, 1], &b, at(32, 0)))
+                .unwrap_or_else(|error| panic!("{name}: the texture into B: {error}"));
+            blit.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let bytes: Vec<u8> = words(&data)
+                .iter()
+                .flat_map(|word| word.to_ne_bytes())
+                .collect();
+            let mut expected = vec![0x5a_u8; 256];
+            expected[16..80].copy_from_slice(&known[32..96]);
+            expected[128..192].copy_from_slice(&known[..64]);
+            assert_eq!(bytes[..256], known[..], "{name}: A keeps its bytes");
+            assert_eq!(bytes[1024..1280], expected[..], "{name}: B's bytes");
+            println!("{name}: texture buffers copied into each other and through a texture");
+            drop((command_buffer, queue, a, b, texture));
         });
     }
 
