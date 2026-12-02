@@ -2225,6 +2225,15 @@ made, with no lock, and never rewritten for layouts.
   m3-max-79685); the RTX 2080 (NVIDIA 620.70.06) does not, so a Shared heap's texture is that gap
   there (job m3-max-79682), and is expected to be on the RTX 3090, which runs the same driver and
   was not run.
+- On a discrete device whose images take the Shared type, a Shared heap's texture lies in system
+  memory, and every read and write of it crosses the device's link; nothing is copied. A Mac whose
+  Metal makes Shared heap textures has unified memory, where no such cost arises. Measured on the
+  RX 7900 XTX (RADV, Mesa 26.2.6) behind a PCIe 4.0 x4 link (job m3-max-79841): a kernel sampled a
+  4096 by 4096 `RGBA16Float` texture of incompressible texels, 10 times over in each command
+  buffer. A command buffer took 203.1 ms with the texture in a Shared heap and 2.10 ms with it in
+  a Private heap, 97 times as long, about 6.6 GB/s against 640 GB/s. Each figure is the median of
+  7 command buffers, the two alternated in one job, and they ranged 203.08 to 203.18 ms and
+  2.093 to 2.103 ms.
 - A heap texture whose bytes another resource of its heap wrote moves out of
   `VK_IMAGE_LAYOUT_UNDEFINED` before its next use that writes it (`Metrics::heap_moves`), as
   Vulkan's memory aliasing asks: "each of those image subresources must have its layout
