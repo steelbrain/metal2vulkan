@@ -2075,6 +2075,176 @@ attributes #1 = { convergent nounwind willreturn }
         });
     }
 
+    /// Threads of a threadgroup that is one whole SIMD group of 32 and a partial one.
+    const PARTIAL_SIZE: u32 = 48;
+
+    /// `state`'s `dispatchThreads` over `threads` threads in threadgroups of [`PARTIAL_SIZE`],
+    /// reading `source` at slot 0 and writing `out` at slot 1, in a command buffer of its own,
+    /// waited for.
+    fn dispatch_ragged(
+        name: &str,
+        device: &Device,
+        state: &ComputePipelineState,
+        (source, out): (&Buffer, &Buffer),
+        threads: u32,
+    ) {
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer
+            .compute_command_encoder(DispatchType::Serial)
+            .expect("an encoder");
+        encoder.set_compute_pipeline_state(state).expect("a state");
+        encoder.set_buffer(Some(source), 0, 0).expect("a buffer");
+        encoder.set_buffer(Some(out), 0, 1).expect("a buffer");
+        encoder
+            .dispatch_threads([threads, 1, 1], [PARTIAL_SIZE, 1, 1])
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}");
+    }
+
+    /// The words of a `wps_shuffles` kernel's input of `words` words.
+    fn wps_input(words: u32) -> Vec<u32> {
+        (0..words)
+            .map(|i| (i ^ 0x5bd1_e995).wrapping_mul(0x9e37_79b9).rotate_left(13))
+            .collect()
+    }
+
+    /// `wps_uint_k24_s32` and `wps_uint_k8_s48` of `engine/wps_shuffles` over a `dispatchThreads`
+    /// grid of 184 threads in threadgroups of 48: three whole threadgroups and one of 40, each
+    /// threadgroup one whole SIMD group of 32 and a partial one. Where the kernel's
+    /// partial-threadgroups variant runs only whole SIMD groups (a subgroup tier), the ragged grid
+    /// runs that variant on emulated SIMD groups (`Metrics::emulated_simdgroup_dispatches`);
+    /// elsewhere the variant emulates its SIMD groups already and runs the grid itself.
+    /// `k8_s48`'s dispatches follow a `prepare_dispatch` of their shape, as a consumer's pre-pass
+    /// calls it. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
+    /// shuffles read lanes past it, which Metal does not promise, MSL 4.1 section 6.10.2), and
+    /// every word past the grid keeps its fill. Prints whether the variant runs only whole SIMD
+    /// groups.
+    #[test]
+    fn every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups() {
+        use crate::pipeline::Which;
+        use crate::Dispatch;
+
+        const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
+        const SPAN: u32 = 4 * PARTIAL_SIZE;
+        const FILL: u32 = 0xEEEE_EEEE;
+        for (entry, k, s, prepare) in [
+            ("wps_uint_k24_s32", 24, 32, false),
+            ("wps_uint_k8_s48", 8, 48, true),
+        ] {
+            let Some(descriptor) = descriptor_of("wps_shuffles", entry) else {
+                return;
+            };
+            let input = wps_input(THREADS * k as u32);
+            each_device("compute_wps_partial_simdgroups", |name, _, device| {
+                let state = state(name, &device, &descriptor);
+                let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
+                    panic!("{name}: the partial-threadgroups variant is refused")
+                }))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let whole_only = !partial.interface.multiples.is_empty();
+                let count = SPAN as usize * k;
+                let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
+                let source = buffers.buffer(4 * count as u64);
+                let out = buffers.buffer(4 * count as u64);
+                write(&source, 0, &le_bytes(&input));
+                write(&out, 0, &le_bytes(&vec![FILL; count]));
+                let before = device.counters().metrics();
+                if prepare {
+                    let shape = Dispatch::Threads([THREADS, 1, 1]);
+                    (state.prepare_dispatch(shape, [PARTIAL_SIZE, 1, 1], &[], [1, 1]))
+                        .unwrap_or_else(|error| panic!("{name}: prepared: {error}"));
+                }
+                for _ in 0..2 {
+                    dispatch_ragged(name, &device, &state, (&source, &out), THREADS);
+                }
+                let after = device.counters().metrics();
+                assert_eq!(
+                    after.partial_variant_ragged_grids - before.partial_variant_ragged_grids,
+                    2,
+                    "{name} {entry}: on a partial-threadgroups variant"
+                );
+                assert_eq!(
+                    after.emulated_simdgroup_dispatches - before.emulated_simdgroup_dispatches,
+                    2 * u64::from(whole_only),
+                    "{name} {entry}: on emulated SIMD groups"
+                );
+                let got = words(&out, 0, count);
+                for group in 0..THREADS.div_ceil(PARTIAL_SIZE) as usize {
+                    let first = group * PARTIAL_SIZE as usize * k;
+                    let simdgroup = first..first + 32 * k;
+                    let want = wps_uint(k, s, &input[simdgroup.clone()]);
+                    assert_eq!(
+                        got[simdgroup],
+                        want[..],
+                        "{name} {entry}: threadgroup {group}'s whole SIMD group"
+                    );
+                }
+                let grid = THREADS as usize * k;
+                assert!(
+                    got[grid..].iter().all(|&word| word == FILL),
+                    "{name} {entry}: a word past the grid was written"
+                );
+                println!(
+                    "{name} {entry}: the partial-threadgroups variant runs only whole SIMD groups: \
+                     {whole_only}"
+                );
+            });
+        }
+    }
+
+    /// The device's map of compiled contents, capped at 1 and filled past it, frees what a
+    /// content's ragged grid at threadgroups of 48 made with the content's last state:
+    /// `wps_uint_k24_s32`'s dispatch, as in
+    /// [`every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups`], then
+    /// `wps_uint_k8_s48`'s state, which takes the map's one entry; once the first state goes, its
+    /// compiled kernel and every `VkPipeline` of its modules go with it (`Gauges::kernels`,
+    /// `Gauges::kernel_variants`), and the device's teardown reads every gauge at 0.
+    #[test]
+    fn every_device_frees_a_ragged_grid_s_modules_with_its_content() {
+        const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
+        let (Some(one), Some(two)) = (
+            descriptor_of("wps_shuffles", "wps_uint_k24_s32"),
+            descriptor_of("wps_shuffles", "wps_uint_k8_s48"),
+        ) else {
+            return;
+        };
+        each_device("compute_wps_partial_simdgroups_freed", |name, _, device| {
+            device.core().kernels.set_cap(1);
+            let counters = device.counters();
+            let gauges = || {
+                let gauges = counters.gauges();
+                (gauges.kernels, gauges.kernel_variants)
+            };
+            let (kernels, variants) = gauges();
+            let first = state(name, &device, &one);
+            let count = 4 * PARTIAL_SIZE as usize * 24;
+            let mut buffers = Buffers::new(&device, 8 * count as u64 + (1 << 16));
+            let source = buffers.buffer(4 * count as u64);
+            let out = buffers.buffer(4 * count as u64);
+            write(&source, 0, &le_bytes(&wps_input(THREADS * 24)));
+            dispatch_ragged(name, &device, &first, (&source, &out), THREADS);
+            let (first_kernels, first_variants) = gauges();
+            let second = state(name, &device, &two);
+            let (both_kernels, both_variants) = gauges();
+            assert_eq!(both_kernels, first_kernels + 1, "{name}: two kernels");
+            drop(first);
+            let freed = (
+                both_kernels - (first_kernels - kernels),
+                both_variants - (first_variants - variants),
+            );
+            within("the first content freed", || gauges() == freed);
+            drop(second);
+            println!(
+                "{name}: the first content's {} VkPipelines went with its state",
+                first_variants - variants
+            );
+        });
+    }
+
     /// [`QUAD_EDGE`] over `dispatchThreads` grids that are not whole threadgroups: in threadgroups
     /// of 64 threads (or of the variant's largest SIMD-group multiple, where that is larger), two
     /// whole threadgroups and one of 22, whose last quad has two threads, and one threadgroup of
