@@ -574,12 +574,12 @@ pub enum Refusal {
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422:
     /// `setTexture:atIndex:` binds the texture and plain Metal reads and writes its texels; Metal's
-    /// validation asserts at the dispatch "Compute Function(k_read): reads texture (t[0]) whose
-    /// usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)", "writes texture (t[0]) whose
-    /// usage (0x01) doesn't specify MTLTextureUsageShaderWrite (0x02)" for an `access::write`
-    /// argument the function only asks the width of, and at the draw "Fragment Function(f_first):
-    /// Shader reads texture (t[0]) whose usage (0x04) doesn't specify MTLTextureUsageShaderRead
-    /// (0x01)").
+    /// validation asserts at the dispatch "Compute Function(k_read): reads texture (`t[0]`) whose
+    /// usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)", "writes texture (`t[0]`)
+    /// whose usage (0x01) doesn't specify MTLTextureUsageShaderWrite (0x02)" for an
+    /// `access::write` argument the function only asks the width of, and at the draw "Fragment
+    /// Function(f_first): Shader reads texture (`t[0]`) whose usage (0x04) doesn't specify
+    /// MTLTextureUsageShaderRead (0x01)").
     TextureUsageAtSlot {
         /// The function's stage: [`Stage::Kernel`](crate::Stage::Kernel),
         /// [`Stage::Vertex`](crate::Stage::Vertex) or [`Stage::Fragment`](crate::Stage::Fragment).
