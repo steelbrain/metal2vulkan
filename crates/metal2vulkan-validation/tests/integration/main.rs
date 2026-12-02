@@ -15,16 +15,17 @@
 macro_rules! bin_exe {
     ($name:literal) => {
         std::env::var_os(concat!("NEXTEST_BIN_EXE_", $name))
+            // `option_env!`, not `env!`: Cargo sets `CARGO_BIN_EXE_<name>` for a build of the test,
+            // not for `cargo clippy --all-targets`, which only checks it.
+            .or_else(|| option_env!(concat!("CARGO_BIN_EXE_", $name)).map(std::ffi::OsString::from))
             .map(std::path::PathBuf::from)
             .unwrap_or_else(|| {
-                // `option_env!`, not `env!`: Cargo sets `CARGO_BIN_EXE_<name>` for a build of the
-                // test, but not for `cargo clippy --all-targets`, which only checks it.
-                std::path::PathBuf::from(option_env!(concat!("CARGO_BIN_EXE_", $name)).expect(
-                    concat!(
-                        "Cargo sets CARGO_BIN_EXE_",
-                        $name,
-                        " when it builds this test"
-                    ),
+                panic!(concat!(
+                    "neither NEXTEST_BIN_EXE_",
+                    $name,
+                    " nor CARGO_BIN_EXE_",
+                    $name,
+                    " is set"
                 ))
             })
     };
