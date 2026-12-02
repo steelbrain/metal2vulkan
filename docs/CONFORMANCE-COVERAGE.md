@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1339 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7979 |
+| ledger rows (a case whose gap is recorded) | 7962 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -8373,29 +8373,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
-| `sample-positions-custom-left` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-custom-mixed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-custom-right` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-fewer-left-of-the-middle` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-fewer-right-of-a-far-edge` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-fewer-right-of-the-middle` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-high` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-off-grid` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-off-grid-low` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
 | `sample-positions-option-under-resolve` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The r… |
 | `sample-positions-option-under-store-and-resolve` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The r… |
-| `sample-positions-rounded-0-53125` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-rounded-0-55` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-rounded-0-5624` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-rounded-0-5625` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-rounded-0-99` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
-| `sample-positions-custom-2x` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
 | `sample-positions-default-2x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
 | `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-custom-2x` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
 | `sample-positions-default-2x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
 | `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-custom-2x` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no setSamplePositions:count:). The rt side of th… |
 | `sample-positions-default-2x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
 | `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
 | `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
