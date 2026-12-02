@@ -16,9 +16,9 @@ metallib | AIR bitcode
                     leaves the entry no larger, private arrays
                     allocated as far as bounded indices reach,
                     linked functions resolved, pointee types erased,
-                    a block's last store moved into both ways of        lower::access::quad
-                    its branch where one opens with the three
-                    stores after it
+                    where the profile orders no lanes, a block's last   lower::access::quad
+                    store moved into both ways of its branch where
+                    one opens with the three stores after it
   ── analyze ─────► MemoryPlan: provenance, one representation          memory
                     per value, slot windows
   ── select ──────► Plan: a strategy per instruction and interface      lower::select, lower::strategy

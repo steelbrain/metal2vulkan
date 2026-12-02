@@ -10,8 +10,10 @@
 //!   slot's `uvec4` view where the kernel binds its buffers (`DeviceProfile::binds_kernel_buffers`)
 //!   and at its device address elsewhere, beside the word stores of the other arm and of the
 //!   kernel's other ways.
-//! - Under the descriptor profiles, whose lockstep order puts a barrier between each two of the
-//!   stores, the stores stay words: a quad never moves a store past a barrier.
+//! - Under the descriptor profiles, whose key orders lanes (`lower::simd::lockstep`), no store
+//!   moves into the ways of a branch, so `sst_split`'s stay words; `sst_block`'s four are one
+//!   16-byte store where its order puts no barrier between them, and words where it does: a quad
+//!   never moves a store past a barrier.
 //! - On the interpreter, which traps a device-address access its `Aligned` operand does not divide,
 //!   with `out` bound at offsets 0, 4, 8 and 12 and rows of 5 to 8 `float`s (so rows start at every
 //!   residue of 16), every word of `out` is the one the kernel's stores leave there, in each form.
@@ -49,8 +51,9 @@ const SENTINEL: u32 = 0xEEEE_EEEE;
 /// The buffers' device addresses: `in`, `out` and the arguments, each a multiple of 16.
 const ADDRESSES: [u64; 3] = [0x1_0000_0000, 0x2_0000_1000, 0x3_0000_2000];
 
-/// The word stores of kernel `k` beside its one 16-byte store: the quad's other arm, and
-/// `sst_split`'s first word where the row holds fewer than four, then its two and its one.
+/// The word stores of kernel `k` beside its one 16-byte store under the identity domains: the
+/// quad's other arm, and `sst_split`'s first word where the row holds fewer than four, then its two
+/// and its one.
 fn word_stores(k: &str) -> usize {
     match k {
         "sst_split" => 4 + 1 + 2 + 1,
@@ -245,13 +248,13 @@ fn four_word_stores_of_one_block_are_one_sixteen_byte_store_where_aligned() {
     assert_eq!(seen.len(), 2, "both forms ran: {seen:?}");
 }
 
-/// Under the descriptor profiles every word of `out` is each kernel's on the interpreter. Where
-/// the kernel's lockstep order puts a barrier between its stores (`lower::simd::lockstep`) no store
-/// joins another, and every store is a word store (`sst_split`'s first word moved to both ways of
-/// its branch all the same); on the others the four are one 16-byte store, as under the identity
-/// domains.
+/// Under the descriptor profiles, whose key orders lanes (`lower::simd::lockstep`), every word of
+/// `out` is each kernel's on the interpreter. No store moves into the ways of a branch there, so
+/// `sst_split`'s first word stays in its block and its seven stores stay words. Where `sst_block`'s
+/// lockstep order puts a barrier between its stores no store joins another; elsewhere its four are
+/// one 16-byte store, as under the identity domains.
 #[test]
-fn a_store_a_barrier_orders_joins_no_other() {
+fn under_a_key_that_orders_no_store_moves_and_a_barrier_joins_none() {
     let Some(bc) = assemble_file(FIXTURE) else {
         return;
     };
@@ -266,16 +269,13 @@ fn a_store_a_barrier_orders_joins_no_other() {
                 .iter()
                 .flat_map(|b| &b.insts)
                 .any(|n| matches!(n.inst, Inst::ControlBarrier { .. }));
-            let (wide, views) = match barriers {
-                true => (0, 1),
-                false => (1, 2),
+            let (wide, words, views) = match (k, barriers) {
+                ("sst_split", _) => (0, 1 + 3 + 2 + 1, 1),
+                (_, true) => (0, 4, 1),
+                (_, false) => (1, 4, 2),
             };
             ordered += usize::from(barriers);
-            assert_eq!(
-                stores(&m),
-                (wide, word_stores(k)),
-                "{what}: (vector, word) stores"
-            );
+            assert_eq!(stores(&m), (wide, words), "{what}: (vector, word) stores");
             assert_eq!(views_of(&m, 1), views, "{what}: views of out");
             check_values(&what, k, &plan, &m);
         }

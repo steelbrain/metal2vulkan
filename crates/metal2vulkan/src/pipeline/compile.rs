@@ -510,10 +510,12 @@ fn specialize_request(
 ) -> Result<air::Entry, Error> {
     let linked = linked_modules(&decoded.abi, r.linked, m)?;
     let dynamic = dynamic_links(&decoded.module, &linked, &r.dynamic, m)?;
-    let spec = air::specialize_dynamic(decoded, req, (&linked, &dynamic), m)?;
-    // A block's last store that begins a run of four word stores in the successor its branch
-    // takes moves to both successors (`lower::access::quad::sink`).
-    crate::lower::access::quad::sink(spec, m)
+    Ok(air::specialize_dynamic(
+        decoded,
+        req,
+        (&linked, &dynamic),
+        m,
+    )?)
 }
 
 /// Run `f` under `catch_unwind`: a panic is `Internal(Panic)`.
@@ -2819,7 +2821,12 @@ fn ordered_entry(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Sp
 }
 
 /// The specialized entry `specialized` ordered for `key` ([`lockstep::order`]), its work weighing
-/// [`weights::LOCKSTEP`].
+/// [`weights::LOCKSTEP`]. Under a key that orders nothing (`OrderKey::orders_nothing`: the identity
+/// domains), a block's last store that begins a run of four word stores in the successor its
+/// branch takes then moves to both successors (`lower::access::quad::sink`). Under a key that
+/// orders, it stays: lockstep pairs only accesses that reach each other on one path, so the store
+/// moved into each way of a branch whose lanes diverge would lose its pairs with the other way's
+/// accesses, and the order the program's store had with them.
 fn order_specialized(
     specialized: Specialized,
     key: OrderKey,
@@ -2832,6 +2839,10 @@ fn order_specialized(
         before,
     } = specialized;
     let spec = m.weighted(weights::LOCKSTEP, |m| lockstep::order(spec, key, m))?;
+    let spec = match key.orders_nothing() {
+        true => crate::lower::access::quad::sink(spec, m)?,
+        false => spec,
+    };
     Ok(Specialized {
         air_hash,
         entry,

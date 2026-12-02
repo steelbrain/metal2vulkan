@@ -642,6 +642,11 @@ pub struct OrderKey {
 }
 
 impl OrderKey {
+    /// Whether the key orders no pair (the identity domains): [`order`] inserts no barrier.
+    pub fn orders_nothing(self) -> bool {
+        self.unordered
+    }
+
     /// The key of a device of profile `p`. Under the identity domains (`lower::access::identity`)
     /// the key orders nothing: [`order`] finds the kernel's pairs and inserts no barrier.
     pub fn of(p: &DeviceProfile) -> OrderKey {
