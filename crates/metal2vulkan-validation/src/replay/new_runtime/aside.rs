@@ -37,6 +37,11 @@ pub(super) struct Asides {
 }
 
 impl Asides {
+    /// The asides live, a buffer of the play's own each.
+    pub(super) fn held(&self) -> u64 {
+        self.buffers.len() as u64
+    }
+
     /// The stream's header marks its announced bytes recorded.
     pub(super) fn mark(&mut self) {
         self.marked = true;

@@ -1143,7 +1143,15 @@ bytes, the staging bytes, the translator's entries and their bytes, and the byte
 of the blocks the backend holds for the stream by class, `shared_block_bytes` and
 `private_block_bytes`; at the ends of frames 100 and 200, the gauges once they hold still: read
 every 10 ms until no release waits and two reads in a row agree on every kind the gauge records
-below carry, for at most 2 seconds, a wait of the player's own that no frame's time holds),
+below carry, for at most 2 seconds, a wait of the player's own that no frame's time holds, and
+with them the play's own objects of each of those kinds, `buffers_held`, `textures_held`,
+`samplers_held` and `events_held`: the stream's live ones the backend made, and the backend's own
+that stand for them, the CPU copies of Managed buffers played with two (and both copies of a
+released one whose named ranges the next commit still copies), the asides, the guest RAM copies'
+scratches, the planes' shapes (one texture a plane and shape, which the plane's surface textures
+and their views are views of, kept while one views it, while dirty or while one of its buffer's
+four most recently used that none views, until its buffer's release) and the video and exported
+surfaces' planes),
 `devices apart from the guest's: #ID ...` where the stream recorded devices besides the one the
 guest makes its objects on (section 4), `check ID frame F SHA256 match|differs|unrecorded|covered|receiver` (`F` the frame it was read in, the presents played before it), ending `(CPU copy)` or `(device copy, read back)` for a buffer with two copies (above), `id ID RECORDED PLAYED` for each object whose runtime
 gives another `gpuResourceID` than the program saw (both in hex, `PLAYED` `none` where the
@@ -1260,18 +1268,16 @@ metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace
 on one card gave alike, which the matrix's rule (`scripts/matrix/results.py`) holds equal to the
 base's, failing a play whose base has a record it lacks; a play that did not finish its range
 prints none; where the play ended frame 200 and the backend skipped nothing by then, the matrix's
-gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/GAUGE@F N` for `F` 100 and 200 and
-each count of a kind of object the runtime keeps live on the frame's `end` line (its blocks,
-imports, exports, surface imports, surface buffers, buffers, textures and those copied over, samplers,
-LOD clamp variants, level elements, pipelines, kernels, kernel variants and entries, render
-contents, attachment views, command buffers, descriptor slots, events, device samplers, shadows,
-resolve images, plane stand-ins, timestamp, occlusion and buffer set pools, indirect command
-buffers and the translator's entries), which the matrix's rule holds equal between the two
-frames (`blocks`, the pool's allocations, no higher at 200), as it holds the harness's between
-its 100th and 200th runs; the handles out (1 while the play holds the device), the releases
-waiting (which the runtime's own thread lowers whenever it runs), the Private units (a layout of
-memory that follows the bytes the program holds) and every byte and age gauge (which follow the
-program's content and the pool's idle clock) are not records,
+gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N` for `F` 100 and
+200 and each kind the program makes one object at a time, `buffers`, `textures`, `samplers` and
+`events`: `N` the runtime's live objects of the kind on the frame's `end` line less the play's own
+(`KIND_held`), what the runtime holds of its own, which the matrix's rule holds equal between the
+two frames, as it holds the harness's gauges between its 100th and 200th runs (an `N` below zero,
+the play holding more than the runtime, is written as it is, which the rule takes for no count);
+the runtime's other kinds follow the program's objects and the work it does with them, not one
+object each, and are not records here (the harness's loops hold those its workloads reach, and the
+matrix holds every kind at zero at the device's drop), nor are the handles out, the releases
+waiting, the Private units or any byte or age gauge,
 then `ok`, `ids: played to the end; N objects' gpuResourceID differ from the recording's` where
 the play ended but objects whose ID the program saw have other IDs in the runtime, or
 `error WHAT`. Where the backend skipped anything, the `skipped` line and the last

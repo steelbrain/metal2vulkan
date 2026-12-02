@@ -153,6 +153,13 @@ struct Counts {
 }
 
 impl Videos {
+    /// The textures of the runtime's the video surfaces hold, their planes, which the stream's
+    /// textures over them are views of.
+    pub(super) fn held(&self) -> u64 {
+        let planes = self.made.values().map(|video| video.surface.planes().len());
+        planes.sum::<usize>() as u64
+    }
+
     pub(super) fn new(handle: VideoHandle) -> Videos {
         Videos {
             handle,

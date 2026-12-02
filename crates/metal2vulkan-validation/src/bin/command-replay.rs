@@ -46,7 +46,7 @@
 //! finished its range and skipped nothing the matrix's judged metrics (`M2V-MATRIX metric
 //! replay-rt/STEM/RANGE/NAME N`, `docs/REPLAY-STREAM.md`, section 10), where it ended frame 200
 //! and skipped nothing by then its gauge records at frames 100 and 200 (`M2V-MATRIX gauge
-//! replay-rt/STEM/GAUGE@F N`), then `ok`, `ids: ...` or
+//! replay-rt/STEM/KIND_excess@F N`), then `ok`, `ids: ...` or
 //! `error WHAT`, the skipped line and this one ending `; not a verdict past frame F, call C` where
 //! the backend skipped anything (`F` and `C` the first skip's frame and stream position); a play
 //! that ends where an object's ID differs, the compute pipeline states' typed gap aside, ends

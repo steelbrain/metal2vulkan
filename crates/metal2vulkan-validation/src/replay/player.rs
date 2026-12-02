@@ -29,7 +29,8 @@ pub type Counters = BTreeMap<&'static str, u64>;
 
 /// The frames (counted from 0) at whose end the player reads the runtime's gauges once they hold
 /// still ([`Backend::settled_live`]): a play's loop iterations 100 and 200, between which the
-/// matrix holds each kind of object the runtime keeps live flat (`gauge_records`).
+/// matrix holds the runtime's objects past the play's own of each kind the program makes one by
+/// one equal (`gauge_records`).
 pub const GAUGE_FRAMES: [usize; 2] = [100, 200];
 
 /// The counts the stream fixes, the same on every play of it on any runtime: the calls played,

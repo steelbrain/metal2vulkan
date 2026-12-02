@@ -3,55 +3,35 @@
 //! play as the runtime executed it, each an `M2V-MATRIX metric` record that the matrix holds equal
 //! to its base's (`docs/VALIDATION.md`, "Records and rules"). A play that did not finish its range
 //! gives none, so the base's records it lacks fail it. And the matrix's gauge records of a play:
-//! each kind of object the runtime keeps live, at the ends of frames 100 and 200, which the
-//! matrix holds flat.
+//! the runtime's live objects of each kind the program makes one at a time past the play's own, at
+//! the ends of frames 100 and 200, which the matrix holds equal.
 
 use crate::replay::player::{PlayError, Report, GAUGE_FRAMES};
 use crate::replay::range::stem;
 use std::path::Path;
 
-/// The gauges of a play's end lines (`Backend::live`) that its gauge records carry
-/// ([`gauge_records`]): each a count of one kind of object the runtime keeps live, which the
-/// matrix holds equal at frames 100 and 200 (`blocks`, the memory pool's allocations, no higher
-/// at 200), as it holds the harness's between its 100th and 200th runs. Left out:
-/// `handles_out`, 1 while the play holds the device; `releases_waiting`, which the runtime's
-/// block-maker thread lowers as the work before each release retires, whenever it runs;
-/// `private_units`, the pool's allocations that hold the Private blocks taken, a layout of memory
-/// that follows the bytes the program holds; and every byte and age gauge, which follows the
-/// program's content and the pool's idle clock (the pipeline cache's data, within its bound of
-/// 128 MiB; the translator's entries' bytes, within 64 MiB; the staging bytes; the allocations',
-/// takes' and blocks' bytes, idle, reserved or in use; the shadows', resolve images' and stand-ins'
-/// bytes, whose counts are here).
-pub const GAUGED: [&str; 29] = [
-    "blocks",
-    "imports",
-    "exports",
-    "surface_imports",
-    "surface_buffers",
-    "buffers",
-    "textures",
-    "textures_copied_over",
-    "samplers",
-    "lod_clamp_variants",
-    "level_elements",
-    "pipelines",
-    "kernels",
-    "kernel_variants",
-    "kernel_entries",
-    "render_contents",
-    "attachment_views",
-    "command_buffers",
-    "descriptor_slots",
-    "events",
-    "device_samplers",
-    "shadows",
-    "resolve_images",
-    "plane_stand_ins",
-    "timestamp_pools",
-    "occlusion_pools",
-    "buffer_set_pools",
-    "indirect_command_buffers",
-    "stage_entries",
+/// The kinds of object the matrix holds against the program's ([`gauge_records`]): each a gauge of
+/// the play's end lines (`Backend::live`) that counts the runtime's live objects of a kind the
+/// program makes one by one, and the key that counts, at the ends of frames 100 and 200, the
+/// play's own objects of that kind: the stream's live ones, and the player's own that stand for
+/// them (`NewRuntime`'s CPU copies of Managed buffers played with two, asides and scratches; its
+/// planes' shapes and its surfaces' planes). The runtime's objects of a kind past the play's are
+/// what the runtime holds of its own, which the matrix holds equal at frames 100 and 200.
+///
+/// The runtime's other kinds follow the program's objects and the work it does with them, not one
+/// object each (`blocks`, `pipelines`, `kernels`, `kernel_variants`, `kernel_entries`,
+/// `render_contents`, `attachment_views`, `descriptor_slots`, `device_samplers`,
+/// `lod_clamp_variants`, `level_elements`, `stage_entries`, `command_buffers`, `timestamp_pools`,
+/// `occlusion_pools`, `buffer_set_pools`, `shadows`, `resolve_images`, `plane_stand_ins`,
+/// `textures_copied_over`, `imports`, `exports`, `surface_imports`, `surface_buffers`,
+/// `indirect_command_buffers`): a play holds none flat, and the harness's loops hold those its
+/// workloads reach. Nor are the byte and age gauges here, which follow the program's bytes and the
+/// pool's idle clock. The matrix holds every kind at zero at the device's drop.
+pub const HELD: [(&str, &str); 4] = [
+    ("buffers", "buffers_held"),
+    ("textures", "textures_held"),
+    ("samplers", "samplers_held"),
+    ("events", "events_held"),
 ];
 
 /// Each judged metric: its name, the executed counters it adds and the one it takes away. A new
@@ -101,10 +81,12 @@ pub fn judged_records(
 }
 
 /// The gauge records of the play of the stream whose first segment is `first`, with `report`, one
-/// line each: `M2V-MATRIX gauge replay-rt/STEM/GAUGE@F N`, `STEM` as [`judged_records`] has it,
-/// for each gauge of [`GAUGED`] at the end of each frame `F` of [`GAUGE_FRAMES`], read once the
-/// gauges held still (`Backend::settled_live`). A play that ended no frame 200, and one whose
-/// backend skipped anything by then, give none.
+/// line each: `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N`, `STEM` as [`judged_records`] has
+/// it, for each kind of [`HELD`] at the end of each frame `F` of [`GAUGE_FRAMES`], read once the
+/// gauges held still (`Backend::settled_live`): `N` the runtime's live objects of the kind less the
+/// play's own, written as it is where the play holds more (`-N`, which the matrix takes for no
+/// count). A play that ended no frame 200, and one whose backend skipped anything by then, give
+/// none.
 pub fn gauge_records(first: &Path, report: &Report) -> Vec<String> {
     let last = GAUGE_FRAMES[GAUGE_FRAMES.len() - 1];
     let skipped = (report.first_skip).is_some_and(|(frame, _)| frame <= last as u64);
@@ -115,10 +97,10 @@ pub fn gauge_records(first: &Path, report: &Report) -> Vec<String> {
     let stream = &stream;
     let records = GAUGE_FRAMES.iter().flat_map(|&frame| {
         let live = &report.ends[frame].live;
-        GAUGED.iter().filter_map(move |&gauge| {
-            let value = live.get(gauge)?;
+        HELD.iter().filter_map(move |&(gauge, held)| {
+            let excess = i128::from(*live.get(gauge)?) - i128::from(*live.get(held)?);
             Some(format!(
-                "M2V-MATRIX gauge replay-rt/{stream}/{gauge}@{frame} {value}"
+                "M2V-MATRIX gauge replay-rt/{stream}/{gauge}_excess@{frame} {excess}"
             ))
         })
     });

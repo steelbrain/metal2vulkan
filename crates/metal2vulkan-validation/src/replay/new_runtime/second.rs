@@ -56,6 +56,13 @@ pub(super) struct Named {
 }
 
 impl Seconds {
+    /// The buffers of the runtime's the CPU copies hold that the stream's live buffers do not: each
+    /// live buffer's CPU copy, and both copies of each released buffer whose named ranges the next
+    /// commit still copies.
+    pub(super) fn held(&self) -> u64 {
+        (self.buffers.len() + 2 * self.leaving.len()) as u64
+    }
+
     /// Object `object`'s CPU copy `cpu`, in `place`, of its GPU copy `gpu`.
     pub(super) fn insert(&mut self, object: u64, cpu: rt::Buffer, place: Place, gpu: rt::Buffer) {
         self.made += 1;

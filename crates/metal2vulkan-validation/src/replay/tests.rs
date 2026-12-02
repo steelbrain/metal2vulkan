@@ -929,17 +929,23 @@ fn the_player_settles_the_gauges_at_frames_100_and_200_alone() {
     assert_eq!(settled, [(100, 1), (200, 2)]);
 }
 
-/// The matrix's gauge records of a play are its end lines' counts of the kinds the matrix holds
-/// flat, at frames 100 and 200, under the stream's first segment's stem (whitespace made `_`):
-/// `M2V-MATRIX gauge replay-rt/STEM/GAUGE@F N`, in the kinds' order, a kind the backend does not
-/// report left out, and no other gauge (here `handles_out` and `shadow_bytes`). A play that ended
-/// no frame 200, and one whose backend skipped anything by then, give none.
+/// The matrix's gauge records of a play are, at frames 100 and 200, the runtime's objects of each
+/// kind the matrix holds against the play's own less the play's own, under the stream's first
+/// segment's stem (whitespace made `_`): `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N`, in the
+/// kinds' order, a kind whose count or the play's the end does not carry left out, and no other
+/// gauge (here `blocks`, `handles_out` and `shadow_bytes`). An excess below zero (the play holding
+/// more than the runtime) is written as it is, which the matrix takes for no count. A play that
+/// ended no frame 200, and one whose backend skipped anything by then, give none.
 #[test]
-fn the_gauge_records_are_the_counted_kinds_at_frames_100_and_200() {
+fn the_gauge_records_are_the_runtime_s_objects_past_the_play_s_at_frames_100_and_200() {
     let first = std::path::Path::new("streams/a b.0000.m2vr");
-    let live = |textures: u64| {
+    let live = |textures: u64, held: u64| {
         Counters::from([
             ("textures", textures),
+            ("textures_held", held),
+            ("samplers", 2),
+            ("samplers_held", 2),
+            ("buffers", 5),
             ("blocks", 2),
             ("handles_out", 1),
             ("shadow_bytes", textures * 64),
@@ -949,17 +955,20 @@ fn the_gauge_records_are_the_counted_kinds_at_frames_100_and_200() {
         ends: vec![End::default(); 201],
         ..Report::default()
     };
-    report.ends[100].live = live(3);
-    report.ends[200].live = live(4);
+    report.ends[100].live = live(9, 6);
+    report.ends[200].live = live(42, 39);
     let records = [
-        "M2V-MATRIX gauge replay-rt/a_b/blocks@100 2",
-        "M2V-MATRIX gauge replay-rt/a_b/textures@100 3",
-        "M2V-MATRIX gauge replay-rt/a_b/blocks@200 2",
-        "M2V-MATRIX gauge replay-rt/a_b/textures@200 4",
+        "M2V-MATRIX gauge replay-rt/a_b/textures_excess@100 3",
+        "M2V-MATRIX gauge replay-rt/a_b/samplers_excess@100 0",
+        "M2V-MATRIX gauge replay-rt/a_b/textures_excess@200 3",
+        "M2V-MATRIX gauge replay-rt/a_b/samplers_excess@200 0",
     ];
     assert_eq!(gauge_records(first, &report), records);
     report.first_skip = Some((201, 7));
     assert_eq!(gauge_records(first, &report), records);
+    report.ends[200].live = live(38, 39);
+    let below = "M2V-MATRIX gauge replay-rt/a_b/textures_excess@200 -1";
+    assert_eq!(gauge_records(first, &report)[2], below);
     let none: [String; 0] = [];
     report.first_skip = Some((200, 7));
     assert_eq!(gauge_records(first, &report), none);

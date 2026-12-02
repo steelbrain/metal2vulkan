@@ -80,10 +80,11 @@ class ParseTests(unittest.TestCase):
             "M2V-MATRIX metric a/y 1.5",
             "M2V-MATRIX time a/t 1.5us",
             "M2V-MATRIX gauge a/buffers 3",
+            "M2V-MATRIX gauge replay-rt/s/textures_excess@200 -1",
             "M2V-MATRIX metric a/z 1",
             "M2V-MATRIX metric a/z 2",
         ])
-        self.assertEqual(len(suite["problems"]), 5, suite["problems"])
+        self.assertEqual(len(suite["problems"]), 6, suite["problems"])
         self.assertEqual(suite["records"]["metric"], {"a/z": 1})
 
 
@@ -172,12 +173,11 @@ class RuleTests(unittest.TestCase):
             "gauge harness-new/creates/device/blocks: 1 live at device drop",
             "gauge harness-new/long_4cb/blocks: 8 at iteration 100, 9 at 200"])
 
-    def test_a_plays_gauges_at_frames_100_and_200_are_held_flat_as_the_harness_s(self):
-        play = {"replay-rt/s/textures@100": 40, "replay-rt/s/textures@200": 41,
-                "replay-rt/s/blocks@100": 9, "replay-rt/s/blocks@200": 8,
-                "replay-rt/s/render_contents@100": 5, "replay-rt/s/render_contents@200": 5}
+    def test_a_plays_excess_at_frames_100_and_200_is_held_flat_as_the_harness_s_gauges(self):
+        play = {"replay-rt/s/textures_excess@100": 4, "replay-rt/s/textures_excess@200": 5,
+                "replay-rt/s/buffers_excess@100": 0, "replay-rt/s/buffers_excess@200": 0}
         self.assertEqual(self.problems(recs(gauge=play), None),
-                         ["gauge replay-rt/s/textures: 40 at iteration 100, 41 at 200"])
+                         ["gauge replay-rt/s/textures_excess: 4 at iteration 100, 5 at 200"])
 
     def test_a_failed_suite_fails_the_leg(self):
         leg = leg_of(recs(), code=100)

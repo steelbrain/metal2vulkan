@@ -86,7 +86,7 @@ pub(super) mod unwritten;
 mod videos;
 
 pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
-pub use judged::{gauge_records, judged_records, GAUGED};
+pub use judged::{gauge_records, judged_records, HELD};
 
 use super::args::{arg, data, metal, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
@@ -1050,6 +1050,27 @@ impl Drop for NewRuntime {
 }
 
 impl NewRuntime {
+    /// The play's own objects of each kind of [`HELD`], in its order: the stream's live objects of
+    /// the kind the backend made, and the backend's own of it that stand for them (the CPU copies
+    /// of Managed buffers played with two and the released ones a commit still copies, the asides,
+    /// the guest RAM copies' scratches; the planes' shapes, and the video and exported surfaces'
+    /// planes).
+    fn play_holds(&self) -> [u64; 4] {
+        let [mut buffers, mut textures, mut samplers, mut events] = [0u64; 4];
+        for (&id, object) in &self.objects {
+            match object {
+                Object::Buffer(..) => buffers += 1,
+                Object::Texture(_) if !self.exported.is_plane(id) => textures += 1,
+                Object::Sampler(_) => samplers += 1,
+                Object::Event(_) | Object::SharedEvent(_) => events += 1,
+                _ => {}
+            }
+        }
+        buffers += self.seconds.held() + self.asides.held() + self.guest_ram.held();
+        textures += self.surfaces.shapes() + self.videos.held() + self.exported.held();
+        [buffers, textures, samplers, events]
+    }
+
     /// The backend on `device`, of `device_type`: every texture and sampler index granted to it,
     /// and each wait for a command buffer bounded under the hang protocol (`gpu::wait`).
     pub fn new(device: rt::Device, device_type: DeviceType) -> Result<Self, rt::Error> {
@@ -3513,20 +3534,22 @@ impl Backend for NewRuntime {
     /// program released goes on the block-maker and reaper threads once the work committed before
     /// the release retired, after the waits that end the frame. Read every `SETTLE_STEP` until no
     /// release waits and two reads in a row agree on every gauge the matrix's records carry
-    /// ([`GAUGED`]), for at most `SETTLE_LIMIT`, past which the last read stands.
+    /// ([`HELD`]), for at most `SETTLE_LIMIT`, past which the last read stands. With them, the
+    /// play's own objects of each of those kinds (`play_holds`).
     fn settled_live(&mut self) -> Counters {
         let deadline = std::time::Instant::now() + SETTLE_LIMIT;
         let mut live = self.live();
         while std::time::Instant::now() < deadline {
             std::thread::sleep(SETTLE_STEP);
             let next = self.live();
-            let still = (judged::GAUGED.iter()).all(|&gauge| live.get(gauge) == next.get(gauge));
+            let still = (HELD.iter()).all(|&(gauge, _)| live.get(gauge) == next.get(gauge));
             let waiting = next.get("releases_waiting").copied().unwrap_or(0);
             live = next;
             if still && waiting == 0 {
                 break;
             }
         }
+        live.extend((HELD.iter().map(|&(_, held)| held)).zip(self.play_holds()));
         live
     }
 

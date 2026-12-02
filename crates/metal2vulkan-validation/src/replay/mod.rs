@@ -25,7 +25,7 @@ pub use compare::{compare_plays, shown_differences};
 pub use covers::SlotStage;
 pub use dumps::{compare_dumps, CommandBufferList, Comparison, Difference, Part};
 pub use new_runtime::{
-    gauge_records, judged_records, Ended, ManagedCopies, NewRuntime, VideoHandle, GAUGED,
+    gauge_records, judged_records, Ended, ManagedCopies, NewRuntime, VideoHandle, HELD,
 };
 pub use pixels::Shape;
 pub use player::{

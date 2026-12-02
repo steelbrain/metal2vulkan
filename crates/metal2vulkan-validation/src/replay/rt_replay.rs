@@ -143,8 +143,8 @@
 use crate::candidate::LayerOn;
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
-    Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader,
-    StreamWriter, Value, GAUGED, WAIT_COMPLETED,
+    gauge_records, Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report,
+    StreamReader, StreamWriter, Value, HELD, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
@@ -3344,19 +3344,125 @@ fn an_index_released_after_a_held_commit_is_kept_back_though_it_names_nothing() 
     kept_back("held-unnamed", &held_placement(&dir, other, Held::Unnamed));
 }
 
-/// The runtime backend's end lines carry every gauge the matrix's gauge records of a play carry
-/// (`GAUGED`), as they stand and once they hold still (`Backend::settled_live`).
+/// The runtime backend's end lines carry the runtime's count of every kind the matrix's gauge
+/// records of a play carry ([`HELD`]), as they stand and once they hold still
+/// (`Backend::settled_live`), and the settled ones the play's own count of each.
 #[test]
-fn the_end_lines_carry_every_gauge_the_gauge_records_carry() {
+fn the_end_lines_carry_every_kind_the_gauge_records_carry_and_the_settled_ones_the_play_s_own() {
     let cache = ScratchCache::new().unwrap();
     let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
-    for live in [backend.live(), backend.settled_live()] {
-        let missing: Vec<&str> = (GAUGED.iter().copied())
-            .filter(|gauge| !live.contains_key(gauge))
-            .collect();
-        assert!(missing.is_empty(), "gauges the end lines lack: {missing:?}");
-    }
+    let live = backend.live();
+    let missing: Vec<&str> = (HELD.iter().map(|&(gauge, _)| gauge))
+        .filter(|gauge| !live.contains_key(gauge))
+        .collect();
+    assert!(missing.is_empty(), "gauges the end lines lack: {missing:?}");
+    let settled = backend.settled_live();
+    let missing: Vec<&str> = (HELD.iter().flat_map(|&(gauge, held)| [gauge, held]))
+        .filter(|key| !settled.contains_key(key))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "keys the settled end lines lack: {missing:?}"
+    );
     backend.end().result().unwrap();
+}
+
+/// The runtime's objects past the play's own hold still while the program makes and releases
+/// objects of every kind the matrix holds against the play's (`HELD`) between frames 100 and 200:
+/// the play's own count takes the textures of the planes' shapes, which hold a plane's surface
+/// textures' texels (one a plane and shape, and one no texture views kept), as the stream's.
+#[test]
+fn the_runtime_s_objects_past_the_play_s_hold_still_while_the_program_makes_and_releases_them() {
+    let dir = ScratchDir::new("rt-replay-excess").unwrap();
+    // RGBA8Unorm, shader read, Shared, `width` by `height`, over plane 0 of #2's pages from their
+    // start, rows `pitch` apart.
+    let surface = |w: &mut StreamWriter<File>, id: u64, width: u64, height: u64, pitch: u64| {
+        let texture = uints(&[
+            ("textureType", 2),
+            ("pixelFormat", 70),
+            ("width", width),
+            ("height", height),
+            ("usage", 1),
+            ("storageMode", 0),
+        ]);
+        let plane = Value::Map(vec![
+            ("plane".into(), Value::Uint(0)),
+            ("offset".into(), Value::Uint(0)),
+            ("bytesPerRow".into(), Value::Uint(pitch)),
+            ("planar".into(), Value::Bool(false)),
+            ("facts".into(), Value::Nil),
+        ]);
+        let made = "newTextureWithDescriptor:iosurface:plane:";
+        w.call(made, 2, id, &[texture, plane], &[])
+    };
+    let presents = |w: &mut StreamWriter<File>, count: usize| {
+        (0..count).try_for_each(|_| w.call("m2v.present", 1, 0, &[Value::Nil], &[]))
+    };
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        let pages = [Value::Uint(4096), Value::Uint(0)];
+        w.call("newBufferWithLength:options:", 1, 2, &pages, &[])?;
+        surface(w, 3, 1, 1, 4)?;
+        w.call(
+            "newSamplerStateWithDescriptor:",
+            1,
+            4,
+            &[sampler(None)],
+            &[],
+        )?;
+        w.call("newEvent", 1, 5, &[], &[])?;
+        // Private (MTLResourceStorageModePrivate).
+        let private = [Value::Uint(256), Value::Uint(32)];
+        w.call("newBufferWithLength:options:", 1, 6, &private, &[])?;
+        // Frames 0 to 100.
+        presents(w, 101)?;
+        // Two shapes more: another plane (a pitch of 8), and another shape of #3's plane. #3's
+        // shape, no texture viewing it, stays as one of the pages' four kept.
+        surface(w, 7, 2, 1, 8)?;
+        surface(w, 8, 1, 2, 4)?;
+        w.call(
+            "newSamplerStateWithDescriptor:",
+            1,
+            9,
+            &[sampler(None)],
+            &[],
+        )?;
+        w.call("newSharedEvent", 1, 10, &[], &[])?;
+        let shared = [Value::Uint(256), Value::Uint(0)];
+        w.call("newBufferWithLength:options:", 1, 11, &shared, &[])?;
+        w.call("release", 6, 0, &[], &[])?;
+        w.call("release", 3, 0, &[], &[])?;
+        // Frames 101 to 200.
+        presents(w, 100)
+    });
+    let (report, _) = play("excess", &path);
+    let records = gauge_records(&path, &report);
+    let value = |at: &str| {
+        let record = records.iter().find(|record| record.contains(at));
+        let record = record.unwrap_or_else(|| panic!("no {at} in {records:?}"));
+        record.rsplit(' ').next().unwrap().to_owned()
+    };
+    let end = |frame: usize, key: &str| report.ends[frame].live.get(key).copied();
+    // #3 and its shape at 100; #7, #8 and the three shapes at 200.
+    assert_eq!(
+        end(100, "textures_held"),
+        Some(2),
+        "{:?}",
+        report.ends[100].live
+    );
+    assert_eq!(
+        end(200, "textures_held"),
+        Some(5),
+        "{:?}",
+        report.ends[200].live
+    );
+    for &(gauge, _) in &HELD {
+        let (before, after) = (
+            format!("/{gauge}_excess@100 "),
+            format!("/{gauge}_excess@200 "),
+        );
+        assert_eq!(value(&before), value(&after), "{gauge}: {records:?}");
+    }
 }
 
 /// A play that ends with a command buffer held on an event no record signals still ends its

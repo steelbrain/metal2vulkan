@@ -84,6 +84,9 @@ pub(super) struct Exported {
     /// The textures whose texels lie in an exported surface: planes, views of them, and the old
     /// video path's textures over its surfaces' planes.
     shared: HashSet<u64>,
+    /// Of those, the planes themselves (`m2v.surfacePlane`), each the surface's own texture: its
+    /// surface and the plane's index.
+    planes: HashMap<u64, (u64, u64)>,
     /// The render pass descriptors with such a texture as an attachment: by descriptor, the
     /// attachment slots and properties that hold one now ([`Exported::attached`]). A descriptor
     /// whose slots hold none is not here.
@@ -142,6 +145,24 @@ fn listed(counts: &BTreeMap<String, u64>) -> String {
 }
 
 impl Exported {
+    /// The textures of the runtime's the surfaces hold: each live surface's planes, and each
+    /// plane of a released surface that a live object of the stream still is
+    /// (`m2v.surfacePlane`).
+    pub(super) fn held(&self) -> u64 {
+        let planes = self
+            .live
+            .values()
+            .map(|live| live.surface.planes().len() as u64);
+        let outliving =
+            (self.planes.values()).filter(|(surface, _)| !self.live.contains_key(surface));
+        planes.sum::<u64>() + outliving.collect::<HashSet<_>>().len() as u64
+    }
+
+    /// Whether object `object` is a surface's plane itself, which [`held`](Self::held) counts.
+    pub(super) fn is_plane(&self, object: u64) -> bool {
+        self.planes.contains_key(&object)
+    }
+
     /// The surfaces made through `--video-handle`'s route.
     pub(super) fn with_route(&mut self, route: VideoHandle) {
         self.route = Some(route);
@@ -254,6 +275,7 @@ impl Exported {
     /// `object` released.
     pub(super) fn released(&mut self, object: u64) {
         self.shared.remove(&object);
+        self.planes.remove(&object);
         self.passes.remove(&object);
         self.users.remove(&object);
         if self.live.remove(&object).is_some() {
@@ -448,6 +470,7 @@ impl NewRuntime {
                 })?;
                 let texture = texture.clone();
                 self.exported.shared.insert(call.result);
+                self.exported.planes.insert(call.result, (id, plane));
                 unaddressed(Object::Texture(texture))
             }
             "m2v.exportSurface" => {
