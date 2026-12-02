@@ -1523,7 +1523,7 @@ impl<'a> Cx<'a> {
     /// The fact of GEP `id` into an array field ([`array_geps`]) over `base` whose roots are
     /// stack allocations only: its offsets are its constant displacement plus at most the array
     /// field's bytes past its first element; `f`, the unbounded fact, for any other GEP. Lowering
-    /// clamps each such GEP's run-time indices into the private arena to their arrays
+    /// sends such a GEP's private-arena access to the sink where a run-time index is past its array
     /// (`lower::access::local`), and a typed object's access never leaves its levels
     /// (`memory::alloca`), so no run reaches past the field.
     fn array_bound(

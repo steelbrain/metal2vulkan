@@ -45,7 +45,8 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 /// Heap handles stored into fields no load reads compile, write nothing there, and pass L3 where
-/// the profile has the sampled heap; the run-time indices into the struct's arrays are clamped.
+/// the profile has the sampled heap; the struct's arrays are reached at run-time indices, each
+/// access bounded to its array.
 #[test]
 fn heap_handles_parked_where_nothing_reads_them_compile() {
     let Some(bc) = fixture() else { return };
