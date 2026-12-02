@@ -48,27 +48,23 @@ fn signal(
 
 /// The values of `event`'s signals submitted and not yet seen, lowest first.
 fn pending(event: &Event) -> Vec<u64> {
-    lock(&event.inner().state).pending.iter().copied().collect()
+    (lock(&event.inner().state).pending.iter())
+        .map(|&(_, value)| value)
+        .collect()
 }
 
-/// The value of `event`'s semaphore a host wait confirmed: an `MTLEvent`'s value, which no host
-/// call sets.
+/// The semaphore's counts of `event`'s signals submitted and not yet seen, lowest first.
+fn pending_counts(event: &Event) -> Vec<u64> {
+    (lock(&event.inner().state).pending.iter())
+        .map(|&(count, _)| count)
+        .collect()
+}
+
+/// The value of the signal whose count of `event`'s semaphore a host wait confirmed: an
+/// `MTLEvent`'s value, which no host call sets.
 fn counter(event: &Event) -> u64 {
-    (event.inner().reached(None)).expect("the semaphore's value")
-}
-
-/// The device's `maxTimelineSemaphoreValueDifference`: how far a timeline semaphore's signal or
-/// wait may lie from its value and from every signal and wait pending on it.
-fn timeline_limit(device: &Device) -> u64 {
-    let core = device.core();
-    let mut vulkan12 = ash::vk::PhysicalDeviceVulkan12Properties::default();
-    let mut properties = ash::vk::PhysicalDeviceProperties2::default().push_next(&mut vulkan12);
-    // SAFETY: the physical device is the instance's and of Vulkan 1.3, which defines the
-    // structure, and both structures live through the call.
-    unsafe {
-        (core.instance.vk()).get_physical_device_properties2(core.physical, &mut properties);
-    }
-    vulkan12.max_timeline_semaphore_value_difference
+    let state = lock(&event.inner().state);
+    (event.inner().reached(&state, None)).expect("the semaphore's value")
 }
 
 /// The holds for an event's value the submit thread made, of every length.
@@ -235,6 +231,11 @@ fn many_pending_signals_each_take_the_next_count() {
             !held.is_empty() && held[..] == values[..held.len()],
             "{name}: the first signals, in order: {held:?}"
         );
+        assert_eq!(
+            pending_counts(event.as_event()),
+            (1..=held.len() as u64).collect::<Vec<_>>(),
+            "{name}: the counts 1 on"
+        );
         assert_eq!(on_semaphore(&device, event.as_event()), 0, "{name}");
         busy.open();
         finished(name, &command_buffer);
@@ -364,20 +365,12 @@ fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
 
 /// The largest value is kept: a signal of `u64::MAX` reaches the event, which reads it, a second
 /// is left out, and a host set of it changes nothing. Metal's values are `uint64_t` (MTLEvent.h's
-/// `signaledValue`). The validation layer checks the semaphore's signal of it, which Vulkan bounds
-/// by the device's `maxTimelineSemaphoreValueDifference` from the semaphore's value
-/// (`VUID-VkSubmitInfo2-semaphore-03883`). So it runs only where that limit covers the jump from
-/// 0 to `u64::MAX`, and prints the limit; on a device whose limit is lower (Vulkan lets it be as
-/// low as 2,147,483,647) it prints that it did not run and checks nothing.
+/// `signaledValue`). The semaphore counts the signal as its first, so the validation layer's
+/// check of its distance from the semaphore's value (`VUID-VkSubmitInfo2-semaphore-03883`) holds
+/// on every device, whatever its `maxTimelineSemaphoreValueDifference`.
 #[test]
 fn the_largest_value_is_kept() {
     each_device("event_largest_value", |name, _, device| {
-        let limit = timeline_limit(&device);
-        if limit < u64::MAX {
-            println!("{name}: not run: the device's limit is {limit}");
-            return;
-        }
-        println!("{name}: the device's limit is {limit}");
         let event = shared_event(&device);
         let queue = queue(&device);
         let first = signal(name, &device, &queue, event.as_event(), u64::MAX);
@@ -389,6 +382,7 @@ fn the_largest_value_is_kept() {
         event.set_signaled_value(u64::MAX);
         assert_eq!(event.signaled_value(), u64::MAX, "{name}");
         assert_eq!(counter(event.as_event()), u64::MAX, "{name}");
+        assert_eq!(on_semaphore(&device, event.as_event()), 1, "{name}");
         drop((first, second, queue, event, device));
     });
 }
@@ -427,13 +421,13 @@ fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
         );
         // A signal pending: the completion thread waits on the GPU for it.
         let busy = Busy::new(&device);
-        // A value no progress value of the device's reaches, so the GPU wait's values name it
-        // alone, and within the device's limit of the event's value 5 (at least 2^31 - 1).
-        let later = 5 + timeline_limit(&device).min(1 << 40);
+        // The event's second signal, which the GPU wait names as its semaphore's count, 2.
+        let later = 1 << 40;
         let second = signal(name, &device, &queue, event.as_event(), later);
         assert_eq!(pending(event.as_event()), [later], "{name}");
+        assert_eq!(pending_counts(event.as_event()), [2], "{name}");
         within(name, || {
-            (device.core().done.gpu_wait()).is_some_and(|values| values.contains(&later))
+            (device.core().done.gpu_wait()).is_some_and(|values| values.contains(&2))
         });
         let idle = counters.event_reads();
         std::thread::sleep(Duration::from_millis(200));

@@ -2592,13 +2592,19 @@ made, with no lock, and never rewritten for layouts.
   last, and read as they retire: `Metrics::runtime_command_buffers` counts them and
   `Metrics::runtime_command_buffer_gpu_nanos` sums their spans, which no Metal command buffer's
   GPU times hold.
-- `Event` and `SharedEvent` are timeline semaphores whose values are Metal's values. A host set
-  (`SharedEvent::set_signaled_value`) raises a floor and never signals the semaphore. A wait
-  submits no semaphore wait: it is held until the floor meets it or a signal of its value is
-  submitted, earlier on the one `VkQueue`, whose segment's end barrier orders the waiter's commands
-  after the signaller's. A GPU signal not above the highest value submitted or set is left out, so
-  the semaphore only rises and never races a host set.
-  `signaled_value` is the higher of the semaphore and the floor. `notify_listener` runs its
+- `Event` and `SharedEvent` are timeline semaphores that count the event's signals: the k-th GPU
+  signal submitted signals the semaphore to k, and the event keeps each pending signal's count
+  with its Metal value, so every signal moves the semaphore by one however far Metal's value
+  jumps, within any device's `maxTimelineSemaphoreValueDifference`
+  (`VUID-VkSubmitInfo2-semaphore-03883`). A host set (`SharedEvent::set_signaled_value`) raises a
+  floor and never signals the semaphore. A wait submits no semaphore wait: it is held until the
+  floor meets it or a signal of its value is submitted, earlier on the one `VkQueue`, whose
+  segment's end barrier orders the waiter's commands after the signaller's. A GPU signal not above
+  the highest value submitted or set is left out (Metal keeps the higher of two signals in either
+  order: the conformance case `event-highest-signal`), so the semaphore only rises and never
+  races a host set.
+  `signaled_value` is the higher of the value of the signal the semaphore's count reached and the
+  floor. `notify_listener` runs its
   listener on the completion thread when the value is reached, at a signal in the middle of a
   command buffer as well as at its end; `wait_until_signaled_value` wakes then too. A value the
   host sees that a GPU signal raised (`signaled_value`, `wait_until_signaled_value`, a
@@ -2945,14 +2951,6 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   m3-max-68314), and 1 failing suite run of 11 (m3-max-68142). No other device the suites run on
   shows it, no split dispatch has shown it, and a kernel that checks each of its reads met no wrong
   one in 5 runs (m3-max-68367). The cause is not found.
-- An event's encoded signal or wait puts Metal's value on the event's timeline semaphore as it is.
-  Vulkan requires that value to lie within the device's `maxTimelineSemaphoreValueDifference` of
-  the semaphore's value and of every signal and wait pending on it
-  (`VUID-VkSubmitInfo2-semaphore-03883`, `VUID-VkSubmitInfo2-semaphore-03884`), and a device may
-  report a limit as low as 2,147,483,647. So on a device whose limit is below the jump, a program
-  whose encoded signal or wait moves an event's value further than that limit is outside Vulkan's
-  valid usage. A host's `set_signaled_value` raises the event's host value without signalling the
-  semaphore, so it meets no such limit.
 
 ## Compute encoders
 

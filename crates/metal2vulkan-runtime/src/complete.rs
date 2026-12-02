@@ -77,7 +77,7 @@ struct DoneState {
     lost: bool,
     /// For the device tests: the values the completion thread's last GPU wait waits for, in its
     /// order: the progress semaphore's where it waits for it, each watched event's next pending
-    /// value, then the wake semaphore's ([`Done::stall`]).
+    /// signal's count, then the wake semaphore's ([`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     waits_for: Vec<u64>,
 }
@@ -746,12 +746,10 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             let mut index = 0;
             while index < state.watched.len() {
-                let event = &state.watched[index];
-                // Only a value a host wait confirmed is the event's (`EventInner::reached`); a
-                // value read that none confirmed leaves the event watched, and the round's GPU
-                // wait below blocks on its next pending value.
-                let reached = event.reached(event.next_pending()).ok();
-                if event.observe(reached, &mut fire) {
+                // Only a count a host wait confirmed is the event's (`EventInner::take_in`); a
+                // count read that none confirmed leaves the event watched, and the round's GPU
+                // wait below blocks on its next pending signal.
+                if state.watched[index].take_in(&mut fire) {
                     index += 1;
                 } else {
                     state.watched.swap_remove(index);
@@ -910,9 +908,9 @@ pub(crate) fn run(core: Arc<Core>) {
             values.push(value);
         }
         for event in &state.watched {
-            if let Some(value) = event.next_pending() {
+            if let Some(count) = event.next_pending() {
                 semaphores.push(event.semaphore);
-                values.push(value);
+                values.push(count);
             }
         }
         semaphores.push(done.wake);

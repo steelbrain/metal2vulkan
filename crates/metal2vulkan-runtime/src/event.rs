@@ -1,5 +1,19 @@
-//! Events: Metal's event values carried by timeline semaphores, and the host floor of a shared
-//! event.
+//! Events: Metal's event values, carried by timeline semaphores that count the events' signals,
+//! and the host floor of a shared event.
+//!
+//! **The semaphore counts signals.** An event's semaphore does not take Metal's values: the k-th
+//! signal the submit thread hands to `vkQueueSubmit2` signals it to k, and the event keeps each
+//! pending signal's count with its Metal value ([`EventState::pending`]). Metal's values only
+//! rise, so the counts and the values rise together, and the event's value is the value of the
+//! signal its semaphore's count reached. So no signal lies further from the semaphore's value, or
+//! from any signal pending on it, than the signals pending on it, which Vulkan bounds by the
+//! device's `maxTimelineSemaphoreValueDifference` (`VUID-VkSubmitInfo2-semaphore-03883`; at least
+//! 2,147,483,647), whatever Metal's values jump by: a first signal of `u64::MAX`, or a GPU signal
+//! just above a host value far above the last GPU signal, moves the semaphore by one. A wait for a
+//! Metal value waits for the count of the first pending signal that reaches it. The runtime
+//! submits no semaphore wait for an event (`crate::submit`'s `stage`), so only signals are bound.
+//! A count of 64 bits does not wrap: at one signal a nanosecond it would take 2^64 ns, about 584
+//! years.
 
 use crate::counters::Gauge;
 use crate::device::{lock, Core, Device};
@@ -11,11 +25,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// `MTLEvent`: a timeline semaphore whose values are Metal's values.
+/// `MTLEvent`: a timeline semaphore that counts the event's signals, each count standing for its
+/// signal's Metal value (the module doc).
 ///
 /// Metal's values only rise, so a signal not above the highest value already submitted or set
-/// changes nothing: the submit thread leaves it out, and the semaphore only rises. A cheap handle:
-/// clones share one event. It holds the device.
+/// changes nothing (an Apple M3 Max keeps the higher of two signals in either order: the
+/// conformance case `event-highest-signal`): the submit thread leaves it out, and it takes no
+/// count. A cheap handle: clones share one event. It holds the device.
 #[derive(Clone)]
 pub struct Event {
     inner: Arc<EventInner>,
@@ -46,19 +62,26 @@ pub(crate) struct EventInner {
     /// in flight may write was settled for the host (`crate::coherence`); 0, and never read, where
     /// the Shared type is host-coherent.
     settled: AtomicU64,
-    /// The highest value of the semaphore a host wait confirmed ([`EventInner::reached`]).
+    /// The highest count of the semaphore a host wait confirmed ([`EventInner::confirm`]).
     confirmed: AtomicU64,
 }
 
 pub(crate) struct EventState {
     /// The highest value of a signal handed to `vkQueueSubmit2`.
     pub(crate) submitted: u64,
+    /// The signals handed to `vkQueueSubmit2`: the count the last of them signals the semaphore
+    /// to.
+    pub(crate) signals: u64,
     /// The highest value the host set.
     pub(crate) floor: u64,
-    /// The highest semaphore value the completion thread has seen.
+    /// The value of the signal whose count the completion thread has seen, the highest seen.
     observed: u64,
-    /// Values of submitted signals the completion thread has not yet seen, lowest first.
-    pub(crate) pending: VecDeque<u64>,
+    /// The semaphore's count the completion thread has seen.
+    observed_count: u64,
+    /// The submitted signals the completion thread has not yet seen, as their counts and their
+    /// Metal values, lowest first: both rise. One entry each, 16 bytes, which the command buffers
+    /// in flight bound: no other bound applies.
+    pub(crate) pending: VecDeque<(u64, u64)>,
     /// In the completion thread's watch list: while signals are pending.
     pub(crate) watched: bool,
     listeners: Vec<(u64, Listener)>,
@@ -80,8 +103,10 @@ impl Device {
                 core: Arc::clone(core),
                 state: Mutex::new(EventState {
                     submitted: 0,
+                    signals: 0,
                     floor: 0,
                     observed: 0,
+                    observed_count: 0,
                     pending: VecDeque::new(),
                     watched: false,
                     listeners: Vec::new(),
@@ -141,31 +166,25 @@ impl Event {
 }
 
 impl SharedEvent {
-    /// `signaledValue`: the higher of the semaphore's value and the host's floor, the semaphore's
-    /// value being one a host wait confirmed: a counter read finds it, and a wait with a timeout
-    /// of 0 confirms it where it is above the value last confirmed. Where the
-    /// semaphore's value rose since the host last saw it, the Shared memory command buffers in
-    /// flight may write is flushed and invalidated first (`crate::coherence`), so the host reads
-    /// what the GPU wrote before its signal.
+    /// `signaledValue`: the higher of the value of the signal the semaphore's count reached and the
+    /// host's floor, that count being one a host wait confirmed: a counter read finds it, and a
+    /// wait with a timeout of 0 confirms it where it is above the count last confirmed. Where the
+    /// value rose since the host last saw it, the Shared memory command buffers in flight may
+    /// write is flushed and invalidated first (`crate::coherence`), so the host reads what the GPU
+    /// wrote before its signal.
     pub fn signaled_value(&self) -> u64 {
         let inner = &self.event.inner;
-        let Some(coherence) = &inner.core.coherence else {
+        let (signalled, floor) = {
             let state = lock(&inner.state);
-            let floor = state.observed.max(state.floor);
             // A lost device answers with what was seen before the loss.
-            return inner
-                .reached(None)
-                .map_or(floor, |reached| reached.max(floor));
+            let signalled = inner
+                .reached(&state, None)
+                .map_or(state.observed, |reached| reached.max(state.observed));
+            (signalled, state.floor)
         };
-        let (observed, floor) = {
-            let state = lock(&inner.state);
-            (state.observed, state.floor)
-        };
-        // A lost device answers with what was seen before the loss.
-        let signalled = inner
-            .reached(None)
-            .map_or(observed, |reached| reached.max(observed));
-        inner.seen(coherence, signalled);
+        if let Some(coherence) = &inner.core.coherence {
+            inner.seen(coherence, signalled);
+        }
         signalled.max(floor)
     }
 
@@ -211,7 +230,7 @@ impl SharedEvent {
                 None => {
                     if state.floor.max(state.observed) >= value
                         || inner
-                            .reached(Some(value))
+                            .reached(&state, Some(value))
                             .is_ok_and(|reached| reached >= value)
                     {
                         return Ok(true);
@@ -222,7 +241,7 @@ impl SharedEvent {
                     // writes before it are the host's first.
                     let met = match state.floor.max(state.observed) >= value {
                         true => Some(state.observed),
-                        false => (inner.reached(Some(value)).ok())
+                        false => (inner.reached(&state, Some(value)).ok())
                             .filter(|&reached| reached >= value)
                             .map(|reached| reached.max(state.observed)),
                     };
@@ -309,15 +328,26 @@ impl EventInner {
         }
     }
 
-    /// The semaphore's value a host wait confirmed, which a value the host sees that a GPU signal
-    /// raised never passes: a counter read finds the value, and a wait on it with a timeout of 0
-    /// (`complete::reached_by_wait`) confirms it (the completion thread's module doc). A value
-    /// read at or below the highest one confirmed asks for no wait. Where the wait does not
-    /// confirm the value read, `lower` is waited for instead where it lies between the two, and
-    /// otherwise the highest value confirmed stands.
+    /// The Metal value of the signal whose count a host wait confirmed ([`confirm`](Self::confirm)),
+    /// which a value the host sees that a GPU signal raised never passes. `state` is the event's,
+    /// which the caller holds. `lower` is a value the caller waits for: where the count read is
+    /// not confirmed, the count of the first signal that reaches `lower` is waited for in its
+    /// place ([`EventState::count_reaching`]).
     ///
     /// Err: [`Error::Vulkan`] where the read or a wait fails.
-    pub(crate) fn reached(&self, lower: Option<u64>) -> Result<u64, Error> {
+    pub(crate) fn reached(&self, state: &EventState, lower: Option<u64>) -> Result<u64, Error> {
+        let lower = lower.and_then(|value| state.count_reaching(value));
+        Ok(state.value_of(self.confirm(lower)?))
+    }
+
+    /// The semaphore's count a host wait confirmed: a counter read finds the count, and a wait on
+    /// it with a timeout of 0 (`complete::reached_by_wait`) confirms it (the completion thread's
+    /// module doc). A count read at or below the highest one confirmed asks for no wait. Where the
+    /// wait does not confirm the count read, `lower` is waited for instead where it lies between
+    /// the two, and otherwise the highest count confirmed stands.
+    ///
+    /// Err: [`Error::Vulkan`] where the read or a wait fails.
+    fn confirm(&self, lower: Option<u64>) -> Result<u64, Error> {
         let confirmed = self.confirmed.load(Ordering::Acquire);
         let read = self.counter()?;
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -328,18 +358,18 @@ impl EventInner {
             return Ok(confirmed);
         }
         let lower = lower.filter(|&lower| confirmed < lower && lower < read);
-        for value in std::iter::once(read).chain(lower) {
+        for count in std::iter::once(read).chain(lower) {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             self.core
                 .counters
                 .event_read(crate::counters::event_step::WAIT);
-            let by = crate::complete::reached_by_wait(&self.core.device, self.semaphore, value)
+            let by = crate::complete::reached_by_wait(&self.core.device, self.semaphore, count)
                 .map_err(|loss| Error::Vulkan {
                     call: loss.call,
                     result: loss.result,
                 })?;
             if by {
-                return Ok(self.confirmed.fetch_max(value, Ordering::AcqRel).max(value));
+                return Ok(self.confirmed.fetch_max(count, Ordering::AcqRel).max(count));
             }
         }
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -353,24 +383,39 @@ impl EventInner {
         Ok(confirmed)
     }
 
-    /// The semaphore's value now, as a counter read finds it: no host operation is ordered after
-    /// the signal that raised it ([`reached`](Self::reached) is).
+    /// The semaphore's count now, as a counter read finds it: no host operation is ordered after
+    /// the signal that raised it ([`confirm`](Self::confirm) is).
     fn counter(&self) -> Result<u64, Error> {
         // SAFETY: the semaphore is a timeline semaphore of the device, live while `self` is.
         unsafe { self.core.device.get_semaphore_counter_value(self.semaphore) }
             .map_err(Error::vulkan("vkGetSemaphoreCounterValue"))
     }
 
-    /// On the completion thread: takes in the semaphore's value (`counter`, where read), wakes the
-    /// host waits it meets, and takes out the listeners the event's value now reaches, with that
-    /// value. Returns whether signals are still pending.
-    pub(crate) fn observe(&self, counter: Option<u64>, fire: &mut Vec<(Listener, u64)>) -> bool {
+    /// On the completion thread: confirms the semaphore's count, waiting for the next pending
+    /// signal's count where the count read is not confirmed ([`confirm`](Self::confirm)), and
+    /// takes it in ([`observe`](Self::observe)): only a count a host wait confirmed is the event's.
+    /// A count read that none confirmed leaves the event watched, and the round's GPU wait blocks
+    /// on its next pending signal. Returns whether signals are still pending.
+    pub(crate) fn take_in(&self, fire: &mut Vec<(Listener, u64)>) -> bool {
+        let next = self.next_pending();
+        self.observe(self.confirm(next).ok(), fire)
+    }
+
+    /// On the completion thread: takes in the semaphore's `count`, where read: the signals it
+    /// reached are seen, and the event's value is the last one's. Wakes the host waits it meets,
+    /// and takes out the listeners the event's value now reaches, with that value. Returns
+    /// whether signals are still pending.
+    pub(crate) fn observe(&self, count: Option<u64>, fire: &mut Vec<(Listener, u64)>) -> bool {
         let mut state = lock(&self.state);
-        if let Some(counter) = counter.filter(|&counter| counter > state.observed) {
-            state.observed = counter;
-            while state.pending.front().is_some_and(|&value| value <= counter) {
+        if let Some(count) = count.filter(|&count| count > state.observed_count) {
+            while let Some(&(signal, value)) = state.pending.front() {
+                if signal > count {
+                    break;
+                }
+                state.observed = value;
                 state.pending.pop_front();
             }
+            state.observed_count = count;
             self.changed.notify_all();
         }
         let value = state.observed.max(state.floor);
@@ -395,9 +440,39 @@ impl EventInner {
         self.changed.notify_all();
     }
 
-    /// The value the completion thread waits for next: the lowest pending signal.
+    /// The count the completion thread waits for next: the lowest pending signal's.
     pub(crate) fn next_pending(&self) -> Option<u64> {
-        lock(&self.state).pending.front().copied()
+        lock(&self.state).pending.front().map(|&(count, _)| count)
+    }
+}
+
+impl EventState {
+    /// The Metal value of the signal whose count is `count`: the value of the last signal the
+    /// completion thread saw where `count` is at or below the count it saw (0 before any), else
+    /// the pending signal's of that count. The counts the host confirms never pass the signals
+    /// submitted, so a pending signal has it but after a loss, which forgets them and answers the
+    /// value seen.
+    fn value_of(&self, count: u64) -> u64 {
+        if count <= self.observed_count {
+            return self.observed;
+        }
+        let at = self.pending.partition_point(|&(signal, _)| signal < count);
+        (self.pending.get(at))
+            .filter(|&&(signal, _)| signal == count)
+            .map_or(self.observed, |&(_, value)| value)
+    }
+
+    /// The count of the first signal whose Metal value reaches `value`: the count the completion
+    /// thread saw where its value does, else the first pending signal's that does; `None` where no
+    /// signal submitted reaches it. Both the counts and the values of the pending signals rise.
+    fn count_reaching(&self, value: u64) -> Option<u64> {
+        if self.observed >= value {
+            return Some(self.observed_count);
+        }
+        let at = self
+            .pending
+            .partition_point(|&(_, pending)| pending < value);
+        self.pending.get(at).map(|&(count, _)| count)
     }
 }
 

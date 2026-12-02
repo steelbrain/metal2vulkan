@@ -2392,7 +2392,9 @@ fn ready(segment: &Segment) -> bool {
 /// every wait is met by the host's value or by a signal already submitted on the device's one
 /// `VkQueue`, earlier in its submission order, and the barrier ending each segment with commands
 /// (`record::end`) orders every later command after the signaller's, as a semaphore wait would. A
-/// signal not above the highest value submitted or set is left out, so the semaphore only rises.
+/// signal not above the highest value submitted or set is left out; each other signals the
+/// event's semaphore to its next count, so the semaphore only rises, by one a signal
+/// (`crate::event`).
 /// The consumer's binary semaphores of a presenting command buffer's last segment are signalled
 /// with it.
 fn stage(segment: &Segment, watch: &mut Vec<Arc<EventInner>>) -> Staged {
@@ -2407,8 +2409,12 @@ fn stage(segment: &Segment, watch: &mut Vec<Arc<EventInner>>) -> Staged {
         if *value <= state.submitted.max(state.floor) {
             continue;
         }
+        // The semaphore counts the event's signals (`crate::event`): this one signals it to the
+        // next count, which stands for its Metal value.
         state.submitted = *value;
-        state.pending.push_back(*value);
+        state.signals += 1;
+        let count = state.signals;
+        state.pending.push_back((count, *value));
         if !state.watched {
             state.watched = true;
             watch.push(Arc::clone(event));
@@ -2416,7 +2422,7 @@ fn stage(segment: &Segment, watch: &mut Vec<Arc<EventInner>>) -> Staged {
         staged.signals.push(
             vk::SemaphoreSubmitInfo::default()
                 .semaphore(event.semaphore)
-                .value(*value)
+                .value(count)
                 .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
         );
     }
