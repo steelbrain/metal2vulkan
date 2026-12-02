@@ -1480,7 +1480,7 @@ mod on_device {
             // are queried with the execution's pipeline).
             let clamped = Raster {
                 clamp: true,
-                lines: false,
+                ..Raster::default()
             };
             let other = ok(
                 name,

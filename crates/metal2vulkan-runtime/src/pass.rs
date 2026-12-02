@@ -434,8 +434,20 @@ pub struct RenderPassDescriptor {
     pub visibility_result_type: VisibilityResultType,
     /// `setSamplePositions:count:` and `getSamplePositions:count:`: where the pass's samples lie
     /// in each pixel, sample `i` at position `i`, or empty, Metal's default, for the device's own
-    /// positions. Held, and not applied yet: every multisample pass rasterizes at Vulkan's
-    /// standard sample locations.
+    /// positions. The pass rasterizes at them, each coordinate taken to the nearest sixteenth of
+    /// a pixel (a tie up, at most 15/16) and each sample past them at the pixel's corner, as an
+    /// Apple M4 took them, through `VK_EXT_sample_locations`
+    /// ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
+    /// A set that comes to Metal's default positions at 1, 2 or 4 samples (Vulkan's standard
+    /// locations) rasterizes as an empty one, on every device.
+    ///
+    /// Refused ([`Refusal::SamplePositions`](crate::Refusal::SamplePositions)), as Metal's
+    /// validation stops the descriptor: more positions than the pass's samples, a coordinate
+    /// outside `[0, 1)`, other positions in a pass of one sample, or on a device that answers no.
+    /// Not built ([`RenderPassKind::SamplePositions`](crate::RenderPassKind::SamplePositions)):
+    /// other positions at a sample count whose locations the device does not offer, or in a pass
+    /// with a depth attachment. A draw whose fragment function interpolates at a sample in such a
+    /// pass is not built either ([`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)).
     pub sample_positions: Vec<crate::SamplePosition>,
 }
 
@@ -763,6 +775,10 @@ pub(crate) struct Pass {
     /// Whether any attachment resolves: a pass that resolves nothing walks no resolve as its
     /// encoder begins and ends ([`Pass::resolves`]).
     pub(crate) resolving: bool,
+    /// The sample locations the pass rasterizes at, where its descriptor sets positions other
+    /// than the defaults (`crate::positions::check`): its draws take pipelines made for them, and
+    /// the encoder records them before its first draw.
+    pub(crate) positions: Option<crate::positions::PassPositions>,
 }
 
 #[cfg(test)]
@@ -868,7 +884,8 @@ impl Pass {
     /// Err: [`Refusal::OtherDevice`] for another device's texture or visibility result buffer;
     /// [`Refusal::AttachmentUsage`]; [`Refusal::AttachmentPlace`]; [`Refusal::AttachmentFormat`];
     /// [`Refusal::ResolveTexture`]; [`Refusal::ResolveFormat`]; [`Refusal::NoAttachmentPass`];
-    /// [`Gap::RenderPass`]; what a marked plane's stand-in refuses (`TextureObject::stand_in`);
+    /// [`Refusal::SamplePositions`]; [`Gap::RenderPass`]; what a marked plane's stand-in refuses
+    /// (`TextureObject::stand_in`);
     /// [`Error::Vulkan`] where an attachment's view or a stand-in cannot be made.
     pub(crate) fn check(core: &Arc<Core>, d: &RenderPassDescriptor) -> Result<Pass, Error> {
         let gap = |kind| Error::Unsupported(Gap::RenderPass { kind });
@@ -1097,6 +1114,7 @@ impl Pass {
             samples: vk::SampleCountFlags::empty(),
             layers,
             resolving: any_resolve,
+            positions: None,
         };
         let colors = pass.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())
@@ -1168,6 +1186,12 @@ impl Pass {
             pass.area[axis] = area;
             pass.reach[axis] = area.next_multiple_of(REACH).min(level[axis]);
         }
+        pass.positions = crate::positions::check(
+            core.sample_locations.as_ref(),
+            &d.sample_positions,
+            pass.samples,
+            pass.depth.is_some(),
+        )?;
         Ok(pass)
     }
 }

@@ -293,6 +293,11 @@ pub(crate) struct Core {
     pub(crate) linear_attachments: bool,
     /// The depth and stencil resolve modes a render pass may resolve by.
     pub(crate) resolve_modes: ResolveModes,
+    /// `VK_EXT_sample_locations`' commands and sample counts, where device creation enabled it
+    /// and its properties hold what a pass's sample positions need
+    /// ([`Locations::offered`](crate::positions::Locations::offered)): the device answers
+    /// `programmableSamplePositionsSupported` yes.
+    pub(crate) sample_locations: Option<crate::positions::Locations>,
     /// The longest block: the device's `maxMemoryAllocationSize` or `maxBufferSize`, whichever is
     /// less.
     pub(crate) max_block_len: u64,
@@ -800,6 +805,28 @@ impl Device {
             .extensions
             .contains(&ash::ext::device_fault::NAME))
         .then(|| ash::ext::device_fault::Device::new(vk_instance, &device));
+        let sample_locations = (capabilities.extensions)
+            .contains(&ash::ext::sample_locations::NAME)
+            .then(|| {
+                let mut locations = vk::PhysicalDeviceSampleLocationsPropertiesEXT::default();
+                {
+                    let mut properties =
+                        vk::PhysicalDeviceProperties2::default().push_next(&mut locations);
+                    // SAFETY: as for the floor check; the device lists the extension, which
+                    // defines the structure.
+                    unsafe { vk_instance.get_physical_device_properties2(raw, &mut properties) };
+                }
+                // The translator's flags are its own `vk`'s: the same bits.
+                let raster = translator.metal_properties().raster_sample_counts.as_raw();
+                let raster = vk::SampleCountFlags::from_raw(raster);
+                crate::positions::Locations::offered(&locations, raster).then(|| {
+                    crate::positions::Locations {
+                        loader: ash::ext::sample_locations::Device::new(vk_instance, &device),
+                        counts: locations.sample_location_sample_counts,
+                    }
+                })
+            })
+            .flatten();
         let indirect = (capabilities.indirect_commands).and_then(|limits| {
             // SAFETY: the device was made from `vk_instance`, with the extension, as the limits
             // are there.
@@ -880,6 +907,7 @@ impl Device {
             linear_attachments: (capabilities.features.linear_attachment).linear_color_attachment
                 == vk::TRUE,
             resolve_modes,
+            sample_locations,
             max_block_len,
             max_allocations,
             granularity,
@@ -1020,6 +1048,21 @@ impl Device {
             .metal_properties()
             .raster_sample_counts;
         count.is_power_of_two() && count <= 64 && counts.as_raw() & count != 0
+    }
+
+    /// `programmableSamplePositionsSupported`: whether a render pass rasterizes at the sample
+    /// positions its descriptor sets
+    /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)).
+    /// True where the device lists `VK_EXT_sample_locations` (one of the floor's
+    /// [`OPTIONAL_EXTENSIONS`](crate::floor::OPTIONAL_EXTENSIONS)) with locations at each sample
+    /// count above 1 that [`supports_texture_sample_count`](Device::supports_texture_sample_count)
+    /// answers, one set for every pixel, every sixteenth of a pixel from 0 to 15/16 (Metal's
+    /// grid), and locations that may differ between the pipelines of one command buffer
+    /// (`variableSampleLocations`). False elsewhere, where a pass whose positions differ from the
+    /// defaults is refused ([`Refusal::SamplePositions`](crate::Refusal::SamplePositions)), as
+    /// Metal refuses positions on a device that does not support them.
+    pub fn programmable_sample_positions_supported(&self) -> bool {
+        self.shared.core.sample_locations.is_some()
     }
 
     /// No Metal counterpart: the device extensions enabled: the floor's first, then each of the

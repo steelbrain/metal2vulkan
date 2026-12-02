@@ -790,14 +790,11 @@ contract (below) where the surface is made, and each check matches where the sta
   Visibility results play as the runtime's: a pass's `visibilityResultBuffer` and
   `visibilityResultType`, and each `setVisibilityResultMode:offset:` (`[mode, offset]`), whose
   counts the runtime writes into the buffer at the pass's end.
-  `setSamplePositions:count:` plays as the runtime treats it, with no refusal: the runtime's
-  descriptor has no field for it, and every multisample pass rasterizes at Vulkan's standard
-  sample locations, which are Metal's default positions at 1, 2 and 4 samples. The report's
-  `passes at sample positions other than Metal's defaults N` line counts the render encoders the
-  runtime made of a pass whose positions differ from Metal's defaults for the pass's sample count
-  (its attachments'), each coordinate compared as an `f32`, with the first one's frame and call. A
-  set at a sample count whose Metal defaults the player does not hold (any but 1, 2 and 4)
-  counts as differing.
+  `setSamplePositions:count:` sets the runtime's descriptor's `sample_positions`: the pass
+  rasterizes at them on a device that answers `programmableSamplePositionsSupported` yes. A set
+  the runtime refuses, as Metal's validation does or on a device that answers no, ends the play
+  with that refusal at the render encoder; a pass at custom positions the runtime does not build
+  (beside a depth attachment) is a skipped encoder, counted by its gap.
   What the runtime does not build yet it skips and counts, and never fakes:
   - objects: libraries from source, and whatever a call makes of a skipped object
     (`skipped_objects`). A call that makes an object on a skipped receiver or naming a skipped

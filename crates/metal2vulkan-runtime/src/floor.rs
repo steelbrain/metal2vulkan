@@ -61,8 +61,10 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// report is read once, at its first loss ([`DeviceLoss::fault`](crate::DeviceLoss::fault)),
 /// `VK_EXT_pipeline_robustness`, with its `pipelineRobustness` feature where the device reports it,
 /// through which a kernel's pipeline contains its buffer arguments' storage buffers by robust
-/// buffer access 2, and `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
-/// optional feature of its own.
+/// buffer access 2, `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
+/// optional feature of its own, and `VK_EXT_sample_locations`, which has no feature, through which
+/// a render pass rasterizes at the sample positions its descriptor sets, where its properties
+/// hold them ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
 pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::khr::shader_maximal_reconvergence::NAME,
     ash::khr::shader_subgroup_uniform_control_flow::NAME,
@@ -82,6 +84,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::device_fault::NAME,
     ash::ext::pipeline_robustness::NAME,
     MAINTENANCE8,
+    ash::ext::sample_locations::NAME,
 ];
 
 /// `VK_KHR_maintenance8`, which ash 0.38 does not bind: one of [`OPTIONAL_EXTENSIONS`], for its
@@ -232,6 +235,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::ExtExternalMemoryHost)
     } else if name == ash::ext::pipeline_robustness::NAME {
         Some(VkExtension::ExtPipelineRobustness)
+    } else if name == ash::ext::sample_locations::NAME {
+        Some(VkExtension::ExtSampleLocations)
     } else {
         None
     }

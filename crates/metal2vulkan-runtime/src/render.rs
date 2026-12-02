@@ -16,19 +16,21 @@
 //! their compile does not read are two contents, each compiled.
 //!
 //! What a `VkPipeline` bakes is what Vulkan 1.3 cannot leave dynamic: the content, the topology
-//! class (point, line or triangle) of the draws it serves, and the encoder's depth clip mode and
-//! triangle fill mode ([`Raster`]). Everything Metal sets on the
-//! encoder that Vulkan 1.3 makes dynamic without a feature is dynamic state: the viewports and
-//! scissors with their count,
-//! cull mode, front face, the primitive topology within its class and primitive restart, the
-//! depth test, write and compare, the stencil test, operations, masks and reference, depth bias
-//! and blend constants. Vertex buffer strides are the descriptor's, so the content's: they are
-//! baked, and a layout whose stride is set per bind (`MTLBufferLayoutStrideDynamic`), which the
-//! replay streams' never are, is refused. A draw under the depth clip mode `Clamp` or the triangle
-//! fill mode `Lines` takes a `VkPipeline` of its class made for that raster state, by the first
-//! such draw of the content, which waits for it, as a draw of a class not made yet does: Metal
-//! sets both per encoder and compiles nothing for them. The fill mode is a triangle's
-//! alone, in Metal and in Vulkan, so the line and point classes take the clip mode alone.
+//! class (point, line or triangle) of the draws it serves, the encoder's depth clip mode and
+//! triangle fill mode, and whether its pass sets sample positions ([`Raster`]). Everything Metal
+//! sets on the encoder that Vulkan 1.3 makes dynamic without a feature is dynamic state: the
+//! viewports and scissors with their count, cull mode, front face, the primitive topology within
+//! its class and primitive restart, the depth test, write and compare, the stencil test,
+//! operations, masks and reference, depth bias and blend constants; a pass's sample positions are
+//! the dynamic state of the pipelines made for them. Vertex buffer strides are the descriptor's,
+//! so the content's: they are baked, and a layout whose stride is set per bind
+//! (`MTLBufferLayoutStrideDynamic`), which the replay streams' never are, is refused. A draw under
+//! the depth clip mode `Clamp` or the triangle fill mode `Lines` takes a `VkPipeline` of its class
+//! made for that raster state, by the first such draw of the content, which waits for it, as a
+//! draw of a class not made yet does: Metal sets both per encoder and compiles nothing for them.
+//! The fill mode is a triangle's alone, in Metal and in Vulkan, so the line and point classes take
+//! the clip mode alone. A draw in a pass that sets sample positions of its own takes a `VkPipeline`
+//! of its class made for custom locations the same way, one that serves every set of positions.
 //!
 //! What a draw supplies is the content's [`Draws`]: each function's slots with their accesses,
 //! its push fields (addresses, resource IDs and indices of the slots, in the floor's one push
@@ -343,7 +345,7 @@ pub(crate) struct RenderCompiled {
     /// The content's other `VkPipeline`s, each by its class's list topology and its raster state,
     /// each made by the first draw that takes it: the line and the point class's at the default
     /// raster state where the descriptor names neither, and those under other raster states. At
-    /// most 7: the triangle or patch class's three other raster states, and two of each other
+    /// most 15: the triangle or patch class's seven other raster states, and four of each other
     /// class.
     later: Mutex<Vec<(vk::PrimitiveTopology, Raster, vk::Pipeline)>>,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
@@ -352,6 +354,11 @@ pub(crate) struct RenderCompiled {
     /// Metal rasterizes no point of such a function and runs its vertex function all the same
     /// (`metal2vulkan::pipeline::GraphicsState::writes_point_size`).
     rasterizes_points: bool,
+    /// Whether the fragment module interpolates an input at a sample
+    /// (`metal2vulkan::pipeline::GraphicsState::interpolates_at_sample`), which Vulkan does not
+    /// take in a pipeline that rasterizes at custom sample locations
+    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`).
+    interpolates_at_sample: bool,
     /// The translator's notes of where the pipeline's answers may differ from Metal's, and its
     /// functions' constexpr samplers' (`constexpr_notes`).
     notes: Vec<PrecisionNote>,
@@ -379,14 +386,20 @@ pub(crate) struct RenderCompiled {
 
 /// What the render encoder sets that a `VkPipeline` bakes: `setDepthClipMode:` and
 /// `setTriangleFillMode:`, in `VkPipelineRasterizationStateCreateInfo`, which only
-/// `VK_EXT_extended_dynamic_state3` makes dynamic, and the floor does not require it. The default
-/// is Metal's, `Clip` and `Fill`.
+/// `VK_EXT_extended_dynamic_state3` makes dynamic, and the floor does not require it, and whether
+/// its pass sets sample positions, which only a pipeline made with `sampleLocationsEnable` takes.
+/// The default is Metal's, `Clip` and `Fill`, at the default positions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Raster {
     /// `MTLDepthClipModeClamp`: `depthClampEnable`.
     pub(crate) clamp: bool,
     /// `MTLTriangleFillModeLines`: `polygonMode` `LINE`.
     pub(crate) lines: bool,
+    /// The pass rasterizes at positions of its own (`crate::positions`): the pipeline chains
+    /// `VkPipelineSampleLocationsStateCreateInfoEXT` with `sampleLocationsEnable`, the locations
+    /// its dynamic state (`VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT`), which the encoder records
+    /// before the pass's first draw.
+    pub(crate) positions: bool,
 }
 
 /// One of a content's main `VkPipeline`s ([`RenderCompiled::primary`],
@@ -1413,6 +1426,7 @@ impl RenderCompiled {
             later: Mutex::new(Vec::new()),
             rasterizes_points: pipeline.graphics.writes_point_size
                 || lowered.input_primitive_topology == PrimitiveTopologyClass::Point,
+            interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
             notes,
             digest: pipeline.content_digest(),
             draws,
@@ -1484,18 +1498,26 @@ impl RenderCompiled {
     /// counted as a main pipeline's before its `finish_pipeline` made it, as the line or point
     /// class's at the default raster state, and as a raster state's otherwise.
     ///
-    /// Err: [`Error::Vulkan`] where the pipeline cannot be made.
+    /// Err: [`Gap::Draw`] of [`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)
+    /// where `raster` sets sample positions and the fragment module interpolates at a sample;
+    /// [`Error::Vulkan`] where the pipeline cannot be made.
     pub(crate) fn pipeline(
         &self,
         topology: vk::PrimitiveTopology,
         raster: Raster,
     ) -> Result<vk::Pipeline, Error> {
         use vk::PrimitiveTopology as T;
+        if raster.positions && self.interpolates_at_sample {
+            return Err(Error::Unsupported(Gap::Draw {
+                kind: crate::DrawKind::SamplePositions,
+            }));
+        }
         let class = self.class(topology);
         let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
         let raster = Raster {
             clamp: raster.clamp,
             lines: raster.lines && polygons,
+            positions: raster.positions,
         };
         let counters = &self.core.counters;
         if polygons && raster == Raster::default() {
@@ -1649,6 +1671,25 @@ impl RenderCompiled {
         if let Some(words) = &words {
             multisample = multisample.sample_mask(&words[..count.min(words.len())]);
         }
+        // A pass's own positions: the locations are dynamic state, so the ones given here, each
+        // sample at the pixel's centre, are ignored, and the structure is valid all the same (the
+        // pass's count is one of the device's `sampleLocationSampleCounts`, `crate::positions`).
+        let centre = vk::SampleLocationEXT { x: 0.5, y: 0.5 };
+        let centres = vec![centre; fixed.samples.as_raw() as usize];
+        let mut locations = vk::PipelineSampleLocationsStateCreateInfoEXT::default()
+            .sample_locations_enable(true)
+            .sample_locations_info(
+                vk::SampleLocationsInfoEXT::default()
+                    .sample_locations_per_pixel(fixed.samples)
+                    .sample_location_grid_size(vk::Extent2D {
+                        width: 1,
+                        height: 1,
+                    })
+                    .sample_locations(&centres),
+            );
+        if raster.positions {
+            multisample = multisample.push_next(&mut locations);
+        }
         let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default();
         let mut blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&fixed.blends);
         if let Some(op) = fixed.logic_op {
@@ -1663,6 +1704,11 @@ impl RenderCompiled {
                 fixed
                     .discard
                     .then_some(vk::DynamicState::RASTERIZER_DISCARD_ENABLE),
+            )
+            .chain(
+                raster
+                    .positions
+                    .then_some(vk::DynamicState::SAMPLE_LOCATIONS_EXT),
             )
             .collect();
         let dynamic_states = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);

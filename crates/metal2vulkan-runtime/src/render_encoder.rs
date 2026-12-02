@@ -195,10 +195,10 @@ pub struct IndexBuffer<'a> {
 const MAX_VIEWPORTS: usize = 16;
 
 /// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the
-/// front face, the depth test, the stencil references, the blend constants, the depth bias and
-/// the stencil test. A setter marks its state only where the value it sets differs from the one
-/// it replaces, and a draw records of the depth and stencil tests only the fields that differ from
-/// the ones the encoder last recorded.
+/// front face, the depth test, the stencil references, the blend constants, the depth bias, the
+/// stencil test and the pass's sample locations, where it sets its own. A setter marks its state
+/// only where the value it sets differs from the one it replaces, and a draw records of the depth
+/// and stencil tests only the fields that differ from the ones the encoder last recorded.
 const VIEWPORT: u32 = 1;
 const CULL: u32 = 2;
 const FRONT: u32 = 4;
@@ -207,7 +207,8 @@ const REFERENCE: u32 = 16;
 const BLEND: u32 = 32;
 const BIAS: u32 = 64;
 const STENCIL: u32 = 128;
-const ALL: u32 = 255;
+const LOCATIONS: u32 = 256;
+const ALL: u32 = 511;
 
 /// An image the pass moved whole to the feedback layout, which its second barrier moves home.
 struct Moved {
@@ -767,7 +768,8 @@ pub struct RenderCommandEncoder {
     /// The line width `set_line_width` set last, Metal's 1 until set.
     line_width: f32,
     /// The depth clip mode and triangle fill mode set last, Metal's `Clip` and `Fill` until set,
-    /// which each draw's `VkPipeline` takes.
+    /// and whether the pass sets sample positions of its own, which each draw's `VkPipeline`
+    /// takes.
     raster: Raster,
     /// The depth bias's constant, slope scale and clamp, Metal's `depthBias`, `slopeScale` and
     /// `clamp`.
@@ -841,6 +843,10 @@ impl CommandBuffer {
         match begin(&mut building, &core, descriptor) {
             Ok((pass, command, visibility)) => {
                 let [width, height] = pass.area;
+                let raster = Raster {
+                    positions: pass.positions.is_some(),
+                    ..Raster::default()
+                };
                 Ok(RenderCommandEncoder {
                     command_buffer: self.clone(),
                     core,
@@ -868,7 +874,7 @@ impl CommandBuffer {
                     blend_color: [0.0; 4],
                     alpha_test: alpha_test_code(1.0),
                     line_width: 1.0,
-                    raster: Raster::default(),
+                    raster,
                     depth_bias: [0.0; 3],
                     biased: false,
                     hidden: false,
@@ -3748,6 +3754,15 @@ impl RenderCommandEncoder {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
                 self.topology = Some((topology, restart));
+            }
+            // A pass's own sample locations, once, before its first draw: the dynamic state of
+            // every pipeline its draws take (`Raster::positions`), which no other pipeline's bind
+            // disturbs between them. The command buffer records on a device that enabled the
+            // extension, as the pass's positions are there.
+            if let Some(positions) =
+                (self.pass.positions.as_ref()).filter(|_| dirty & LOCATIONS != 0)
+            {
+                positions.record(command);
             }
         }
     }

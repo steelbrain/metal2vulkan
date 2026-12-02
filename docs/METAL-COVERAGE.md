@@ -10,12 +10,12 @@ Every public item of the macOS 27.2 SDK (Xcode 27.2, 27B52)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 639 | 29 |
-| missing | 1072 | 34 |
+| implemented | 643 | 29 |
+| missing | 1068 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 282; by the translator's values: 357. Missing by size: S 181, M 202, L 313, XL 376.
+Implemented by the runtime: 286; by the translator's values: 357. Missing by size: S 179, M 200, L 313, XL 376.
 
 ## Missing, in build order
 
@@ -28,11 +28,11 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | command queue descriptor | S | 3 | `MTLCommandQueueDescriptor`, `MTLCommandQueueDescriptor.maxCommandBufferCount`, `MTLDevice.newCommandQueueWithDescriptor:` |
 | compute, blit and resource-state pass descriptors | S | 10 | `MTLBlitPassDescriptor`, `MTLBlitPassDescriptor.blitPassDescriptor`, `MTLCommandBuffer.computeCommandEncoderWithDescriptor:`, ... |
 | libraries from a file path or URL | S | 2 | `MTLDevice.newLibraryWithFile:error:`, `MTLDevice.newLibraryWithURL:error:` |
-| device, state and resource queries | S | 70 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
-| plain-value constructors (`MTLOriginMake` and the rest) | S | 7 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
+| device, state and resource queries | S | 69 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
+| plain-value constructors (`MTLOriginMake` and the rest) | S | 6 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
-| render pass descriptor fields | S/M/L | 7 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
+| render pass descriptor fields | S/M/L | 5 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
 | encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 23 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
 | `textureBarrier` and queue-stage barriers | S/M | 2 | `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:`, `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
@@ -1454,7 +1454,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
 | `MTLDevice.maxThreadgroupMemoryLength` | property | implemented | `Device::max_threadgroup_memory_length` (runtime) |
 | `MTLDevice.maxArgumentBufferSamplerCount` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLDevice.programmableSamplePositionsSupported` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
+| `MTLDevice.programmableSamplePositionsSupported` | property | implemented | `Device::programmable_sample_positions_supported` (runtime) |
 | `MTLDevice.getDefaultSamplePositions:count:` | method | missing | S: the standard positions a pass without `sample_positions` rasterizes at |
 | `MTLDevice.newArgumentEncoderWithArguments:` | method | missing | M: argument encoders |
 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:` | method | missing | L: rasterization rate maps; the render pass descriptor has no field for one |
@@ -2187,8 +2187,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPassDescriptor.defaultRasterSampleCount` | property | missing | M: a pass with no attachment, which is refused (`RenderPassKind::NoAttachment`) |
 | `MTLRenderPassDescriptor.renderTargetWidth` | property | implemented | `RenderPassDescriptor.render_target_width` (runtime) |
 | `MTLRenderPassDescriptor.renderTargetHeight` | property | implemented | `RenderPassDescriptor.render_target_height` (runtime) |
-| `MTLRenderPassDescriptor.setSamplePositions:count:` | method | missing | M: programmable sample positions |
-| `MTLRenderPassDescriptor.getSamplePositions:count:` | method | missing | M: programmable sample positions |
+| `MTLRenderPassDescriptor.setSamplePositions:count:` | method | implemented | `RenderPassDescriptor.sample_positions` (runtime) |
+| `MTLRenderPassDescriptor.getSamplePositions:count:` | method | implemented | `RenderPassDescriptor.sample_positions` (runtime) |
 | `MTLRenderPassDescriptor.rasterizationRateMap` | property | missing | L: rasterization rate maps |
 | `MTLRenderPassDescriptor.sampleBufferAttachments` | property | missing | M: counter sample buffers |
 | `MTLRenderPassDescriptor.visibilityResultType` | property | implemented | `RenderPassDescriptor.visibility_result_type` (runtime) |
@@ -2627,7 +2627,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRegionMake1D` | function | missing | S: a plain value's constructor |
 | `MTLRegionMake2D` | function | missing | S: a plain value's constructor |
 | `MTLRegionMake3D` | function | missing | S: a plain value's constructor |
-| `MTLSamplePositionMake` | function | missing | S: a plain value's constructor |
+| `MTLSamplePositionMake` | function | implemented | `SamplePosition::new` (runtime) |
 | `MTLCoordinate2DMake` | function | missing | S: a plain value's constructor |
 
 ### MTLVertexDescriptor.h

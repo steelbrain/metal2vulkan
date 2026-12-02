@@ -999,6 +999,28 @@ pub enum Refusal {
         /// `defaultRasterSampleCount`.
         samples: u32,
     },
+    /// A render pass's sample positions (`setSamplePositions:count:`) other than the device's
+    /// own: more positions than the pass's samples; a coordinate outside `[0, 1)`; positions in a
+    /// pass of one sample; or positions on a device whose
+    /// [`programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)
+    /// answers no. A set that comes to the device's own positions is no such set
+    /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)).
+    ///
+    /// Basis: metal-documented (`MTLRenderPass.h`: the positions are "to be used in MSAA rendering
+    /// (i.e. when sample count > 1)" and the count "must be a valid sample count"; `MTLTypes.h`:
+    /// a position's range is "[0,1) for both x and y"; `MTLDevice.h`'s
+    /// `programmableSamplePositionsSupported`; Metal's validation stops a pass of more positions
+    /// than samples, a coordinate outside the pixel and positions in a pass of one sample, and one
+    /// position past the samples ends plain Metal's process on an Apple M4, the conformance
+    /// suite's `sample_positions` module).
+    SamplePositions {
+        /// Which of them.
+        kind: SamplePositionsKind,
+        /// The positions set.
+        count: u32,
+        /// The pass's samples.
+        samples: u32,
+    },
     /// A draw whose vertex descriptor reads a vertex buffer at an offset at or past the buffer's
     /// length.
     ///
@@ -1750,6 +1772,21 @@ pub enum StageInKind {
     IndexedStepRate,
 }
 
+/// Which sample positions a render pass refuses ([`Refusal::SamplePositions`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SamplePositionsKind {
+    /// The device answers no
+    /// [`programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported).
+    Unsupported,
+    /// More positions than the pass's samples.
+    Count,
+    /// A coordinate outside `[0, 1)`, or NaN.
+    Coordinate,
+    /// Positions other than the device's own in a pass of one sample.
+    OneSample,
+}
+
 /// What a draw asks that the runtime does not build ([`Gap::Draw`]).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1842,6 +1879,14 @@ pub enum DrawKind {
     /// segment, whose count each draw would add to. Metal tests and writes the stencil against the
     /// output in one draw.
     StencilOutput,
+    /// A draw in a pass of custom sample positions
+    /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions))
+    /// whose fragment function interpolates a varying at a sample (`interpolate_at_sample`, or a
+    /// sample-qualified varying read in the loop over its covered samples): its module uses
+    /// `InterpolateAtSample`, which Vulkan forbids in a pipeline drawn at custom sample locations
+    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`). Metal interpolates such a
+    /// varying at the sample's own position.
+    SamplePositions,
 }
 
 /// What a render pass asks that the runtime does not build ([`Gap::RenderPass`]).
@@ -1928,6 +1973,16 @@ pub enum RenderPassKind {
     /// `Unknown` with a resolve texture: the rendering began resolving into the texture, as Vulkan
     /// fixes the resolve as the rendering begins.
     LateStore,
+    /// Custom sample positions
+    /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions))
+    /// at a sample count the device's `sampleLocationSampleCounts` lacks (a count past those
+    /// [`Device::supports_texture_sample_count`](crate::Device::supports_texture_sample_count)
+    /// answers), or in a pass with a multisample depth attachment: Vulkan draws such a pass only
+    /// into a depth image made sample-locations-compatible
+    /// (`VUID-vkCmdDraw-sampleLocationsEnable-02689`), whose depth reads with other locations than
+    /// its last writes', and whose layout transitions without those locations, leave it undefined,
+    /// which Metal's depth after a pass at custom positions is not.
+    SamplePositions,
     /// An attachment that is neither a level of a 2D texture, a 2D array, a cube, a cube array or a
     /// 2D multisample texture or array, nor a depth plane of a 3D texture's level that a color
     /// attachment renders in a pass of one layer: a 1D texture's; a 3D texture's in a layered pass
@@ -2828,6 +2883,24 @@ impl fmt::Display for Refusal {
                 f,
                 "a pass with no attachment of {width} by {height} pixels at {samples} samples"
             ),
+            Refusal::SamplePositions {
+                kind,
+                count,
+                samples,
+            } => {
+                let why = match kind {
+                    SamplePositionsKind::Unsupported => {
+                        "the device has no programmable sample positions"
+                    }
+                    SamplePositionsKind::Count => "more positions than samples",
+                    SamplePositionsKind::Coordinate => "a coordinate outside [0, 1)",
+                    SamplePositionsKind::OneSample => "positions in a pass of one sample",
+                };
+                write!(
+                    f,
+                    "{count} sample positions for a pass of {samples} samples: {why}"
+                )
+            }
             Refusal::ResolveTexture => {
                 write!(f, "a store action resolves an attachment with no resolve texture")
             }

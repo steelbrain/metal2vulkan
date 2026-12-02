@@ -85,6 +85,7 @@ impl Refusal {
             Refusal::AttachmentPlace { .. } => RefusalBasis::Ours,
             Refusal::AttachmentFormat { .. } => RefusalBasis::MetalDocumented,
             Refusal::NoAttachmentPass { .. } => RefusalBasis::MetalMeasured,
+            Refusal::SamplePositions { .. } => RefusalBasis::MetalDocumented,
             Refusal::VertexBufferOffset { .. } => RefusalBasis::MetalDocumented,
             Refusal::IndexBufferOffset { .. } => RefusalBasis::MetalDocumented,
             Refusal::TessellationFactorOffset { .. } => RefusalBasis::MetalDocumented,

@@ -456,9 +456,9 @@ impl RtSide<'_> {
             VisibilityResultType::Reset => rt::VisibilityResultType::Reset,
             VisibilityResultType::Accumulate => rt::VisibilityResultType::Accumulate,
         };
-        if !pass.positions.is_empty() {
-            return Err(Failure::unavailable("setSamplePositions:count:"));
-        }
+        descriptor.sample_positions = (pass.positions.iter())
+            .map(|p| rt::SamplePosition::new(p.x, p.y))
+            .collect();
         let mut encoder = (command_buffer.render_command_encoder(&descriptor)).map_err(of_rt)?;
         let encoded = (pass.steps.iter()).try_for_each(|step| self.step(&mut encoder, step));
         encoder.end_encoding();

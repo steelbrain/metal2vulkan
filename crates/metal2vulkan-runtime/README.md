@@ -94,6 +94,13 @@ them over this crate's items:
   `Device::with_present_queue` runs the consumer's presents on the presenting queue under its lock
   (see "Presenting"). The runtime keeps owning every handle.
 - `Device::has_unified_memory` is true where Vulkan's device type is integrated or CPU.
+- `Device::programmable_sample_positions_supported` answers `programmableSamplePositionsSupported`:
+  true where the device lists `VK_EXT_sample_locations` with locations at every sample count above
+  1 that `Device::supports_texture_sample_count` answers, one set for every pixel, every sixteenth
+  of a pixel from 0 to 15/16, and `variableSampleLocations`. A pass then rasterizes at the
+  positions its descriptor sets (`RenderPassDescriptor::sample_positions`), each coordinate taken
+  to the nearest sixteenth (a tie up, at most 15/16) and each sample past the positions given at
+  the pixel's corner, as an Apple M4 takes them.
 - `Device::max_threadgroup_memory_length` answers `maxThreadgroupMemoryLength`: the device's
   `maxComputeSharedMemorySize` less the 4-byte vote word a kernel's partial-threadgroups variant
   may take beside its threadgroup memory, rounded down to 16, and at most Metal's 32,768. A kernel
@@ -5182,14 +5189,23 @@ cache is answered compile-required on both.
   streams' passes render into one or two color attachments and a stencil attachment or a
   `Depth32Float` depth attachment, each a level of a 2D texture of one sample, with `Load`,
   `Clear` and `DontCare` loads and `Store`, `DontCare` and `Unknown` stores.
-- Programmable sample positions are not built. The descriptor has no field for
-  `setSamplePositions:count:`, and the runtime answers no `programmableSamplePositionsSupported`.
-  Every multisample pass rasterizes at Vulkan's standard sample locations
-  (`standardSampleLocations`, under Floor), which are Metal's default positions at 1, 2 and 4
-  samples. Metal rasterizes a pass at the positions the program sets; a pass whose set differs
-  from the defaults samples here at the defaults, with no refusal. A consumer that answers the
-  query YES owns counting and dropping a set that differs from the defaults. Vulkan's form for
-  such positions is `VK_EXT_sample_locations`, which device creation does not enable.
+- Programmable sample positions (`RenderPassDescriptor::sample_positions`) are built through
+  `VK_EXT_sample_locations`, on a device whose properties hold Metal's grid at every sample count
+  it renders (`Device::programmable_sample_positions_supported`). A device without the extension,
+  or whose properties fall short of that (a sample count it renders missing from
+  `sampleLocationSampleCounts`, a coordinate range short of 15/16, fewer than 4 sub-pixel bits,
+  or no `variableSampleLocations`), answers no; a pass there that sets positions other than the
+  defaults is refused (`Refusal::SamplePositions` of `Unsupported`), as Metal refuses positions on
+  a device that does not support them, and a set that comes to the defaults rasterizes as none.
+  Two shapes are not built. A pass that sets other positions and has a depth attachment is
+  `Gap::RenderPass` of `SamplePositions`: Vulkan takes such a pass only into a depth image made
+  sample-locations-compatible, whose depth its layout transitions leave undefined unless each
+  names the locations the image was last rendered at. A draw in such a pass whose fragment
+  function interpolates at a sample (`interpolate_at_sample`, or a sample-qualified input read
+  per covered sample) is `Gap::Draw` of `SamplePositions`: Vulkan forbids `InterpolateAtSample` in
+  a pipeline drawn at custom sample locations. `getDefaultSamplePositions:count:` is not
+  answered; a pass that sets none rasterizes at Vulkan's standard sample locations
+  (`standardSampleLocations`, under Floor), which are Metal's defaults at 1, 2 and 4 samples.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
   resolve texture with fewer slices from its own `slice` than the pass's length
   (`Refusal::AttachmentPlace`, naming the last slice the pass would render), a 3D texture's
@@ -5665,6 +5681,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
+| `VK_EXT_sample_locations` | device, where listed | a render pass's sample positions (`RenderPassDescriptor::sample_positions`), as the dynamic sample locations of pipelines made for them, where its properties hold what `Device::programmable_sample_positions_supported` asks; it has no feature |
 | `VK_EXT_custom_border_color` | device, where reported from the image | Vulkan requires it of a device that enables the border swizzle below; none of its features is enabled |
 | `VK_EXT_border_color_swizzle` | device, where reported from the image | an opaque-black border sampled through a view whose component mapping is not the identity, defined and read through that mapping (Border swizzle, below) |
 | `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs (Indirect command buffers, above) |

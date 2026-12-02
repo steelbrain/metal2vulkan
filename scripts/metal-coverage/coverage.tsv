@@ -1118,7 +1118,7 @@ MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithMeshDescriptor:options:re
 MTLDevice.h	MTLDevice	method	newRenderPipelineStateWithMeshDescriptor:options:completionHandler:		M			mesh render pipelines; metal2vulkan-runtime makes none	L	mesh
 MTLDevice.h	MTLDevice	property	maxThreadgroupMemoryLength		I	runtime	Device::max_threadgroup_memory_length			
 MTLDevice.h	MTLDevice	property	maxArgumentBufferSamplerCount		M			a query or call metal2vulkan-runtime does not answer	S	queries
-MTLDevice.h	MTLDevice	property	programmableSamplePositionsSupported		M			a query or call metal2vulkan-runtime does not answer	S	queries
+MTLDevice.h	MTLDevice	property	programmableSamplePositionsSupported		I	runtime	Device::programmable_sample_positions_supported			
 MTLDevice.h	MTLDevice	method	getDefaultSamplePositions:count:		M			the standard positions a pass without `sample_positions` rasterizes at	S	queries
 MTLDevice.h	MTLDevice	method	newArgumentEncoderWithArguments:		M			argument encoders	M	argument-encoders
 MTLDevice.h	MTLDevice	method	supportsRasterizationRateMapWithLayerCount:		M			rasterization rate maps; the render pass descriptor has no field for one	L	rasterization
@@ -1726,8 +1726,8 @@ MTLRenderPass.h	MTLRenderPassDescriptor	property	tileHeight		M			tile render pip
 MTLRenderPass.h	MTLRenderPassDescriptor	property	defaultRasterSampleCount		M			a pass with no attachment, which is refused (`RenderPassKind::NoAttachment`)	M	render-pass
 MTLRenderPass.h	MTLRenderPassDescriptor	property	renderTargetWidth		I	runtime	RenderPassDescriptor.render_target_width			
 MTLRenderPass.h	MTLRenderPassDescriptor	property	renderTargetHeight		I	runtime	RenderPassDescriptor.render_target_height			
-MTLRenderPass.h	MTLRenderPassDescriptor	method	setSamplePositions:count:		M			programmable sample positions	M	render-pass
-MTLRenderPass.h	MTLRenderPassDescriptor	method	getSamplePositions:count:		M			programmable sample positions	M	render-pass
+MTLRenderPass.h	MTLRenderPassDescriptor	method	setSamplePositions:count:		I	runtime	RenderPassDescriptor.sample_positions			
+MTLRenderPass.h	MTLRenderPassDescriptor	method	getSamplePositions:count:		I	runtime	RenderPassDescriptor.sample_positions			
 MTLRenderPass.h	MTLRenderPassDescriptor	property	rasterizationRateMap		M			rasterization rate maps	L	render-pass
 MTLRenderPass.h	MTLRenderPassDescriptor	property	sampleBufferAttachments		M			counter sample buffers	M	counters
 MTLRenderPass.h	MTLRenderPassDescriptor	property	visibilityResultType		I	runtime	RenderPassDescriptor.visibility_result_type			
@@ -2106,7 +2106,7 @@ MTLTypes.h		function	MTLSizeMake		M			a plain value's constructor	S	values
 MTLTypes.h		function	MTLRegionMake1D		M			a plain value's constructor	S	values
 MTLTypes.h		function	MTLRegionMake2D		M			a plain value's constructor	S	values
 MTLTypes.h		function	MTLRegionMake3D		M			a plain value's constructor	S	values
-MTLTypes.h		function	MTLSamplePositionMake		M			a plain value's constructor	S	values
+MTLTypes.h		function	MTLSamplePositionMake		I	runtime	SamplePosition::new			
 MTLTypes.h		function	MTLCoordinate2DMake		M			a plain value's constructor	S	values
 MTLVertexDescriptor.h	MTLVertexBufferLayoutDescriptor	class	MTLVertexBufferLayoutDescriptor		I	translator	VertexBufferLayoutDescriptor			
 MTLVertexDescriptor.h	MTLVertexBufferLayoutDescriptor	property	stride		I	translator	VertexBufferLayoutDescriptor.stride			

@@ -14,9 +14,10 @@
 //! - `setLineWidth:` plays: at width 1 a draw of lines after it plays; at width 2 a draw of
 //!   triangles plays and one of lines is the runtime's gap, skipped and counted, and the report
 //!   says the play is no verdict past it: its gap, frame and call.
-//! - `setSamplePositions:count:` on a pass descriptor plays as the runtime treats it, nothing
-//!   refused or skipped: of two passes over a 4-sample target, the report counts the one whose
-//!   positions differ from Metal's defaults of 4 samples, and not the one at the defaults.
+//! - `setSamplePositions:count:` on a pass descriptor plays through the runtime's descriptor: on
+//!   a device that answers `programmableSamplePositionsSupported` yes, two passes over a 4-sample
+//!   target, one at Metal's default positions and one at four others, play, nothing refused or
+//!   skipped.
 //! - A pass's visibility results play as the runtime's: in a `Reset` pass, `Counting` and
 //!   `Boolean` modes before draws of the whole target write its 16 samples into their words, and
 //!   a word no mode took keeps its bytes, nothing skipped; the backend's gauges read the one
@@ -1060,12 +1061,19 @@ fn a_line_width_plays_and_a_line_drawn_at_another_width_is_skipped() {
     assert!(lines.iter().any(|l| l == line), "{lines:?}");
 }
 
-/// `setSamplePositions:count:` plays as the runtime treats it: two passes over a 4-sample target
-/// (#3), one at Metal's default positions of 4 samples (#4) and one at four others (#5), each
-/// set on the pass descriptor, play through with nothing refused or skipped, and the report
-/// counts the second pass alone, at its encoder (call 12).
+/// `setSamplePositions:count:` plays through the runtime's descriptor: on a device that answers
+/// `programmableSamplePositionsSupported` yes, two passes over a 4-sample target (#3), one at
+/// Metal's default positions of 4 samples (#4) and one at four others (#5), each set on the pass
+/// descriptor, play with nothing refused or skipped. A device that answers no is printed, and
+/// plays nothing.
 #[test]
-fn sample_positions_play_and_a_pass_at_other_positions_is_counted() {
+fn sample_positions_play_through_the_runtime_s_descriptor() {
+    let cache = ScratchCache::new().unwrap();
+    let device = rt_device(&cache);
+    if !device.programmable_sample_positions_supported() {
+        eprintln!("REPLAY sample-positions the device has no programmable sample positions");
+        return;
+    }
     let dir = ScratchDir::new("rt-replay-sample-positions").unwrap();
     let path = written(&dir, |w| {
         w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
@@ -1130,16 +1138,13 @@ fn sample_positions_play_and_a_pass_at_other_positions_is_counted() {
         w.call("commit", 6, 0, &[], &[])?;
         w.call(WAIT_COMPLETED, 6, 0, &[], &[])
     });
-    let (report, lines) = play("sample-positions", &path);
+    let (report, _, ()) = play_on(device, "sample-positions", &path, |_| ());
     let executed = &report.total.executed;
     for skipped in ["skipped_encoders", "skipped_calls", "skipped_objects"] {
         assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
     }
     assert!(executed["passes"] >= 2, "{executed:?}");
     assert_eq!(report.first_skip, None);
-    let line = "passes at sample positions other than Metal's defaults 1: rasterized at the \
-                defaults, Vulkan's standard locations; the first at frame 0, call 12";
-    assert!(lines.iter().any(|l| l == line), "{lines:?}");
 }
 
 /// A word of a visibility result buffer that no mode wrote: its bytes as made.
