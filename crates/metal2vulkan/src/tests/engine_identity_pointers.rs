@@ -17,10 +17,10 @@
 //!   addresses name, and `ab_slot_address` stores each element's Metal address (the slot's
 //!   address, `gpuAddress` plus its bind offset, plus the element's offset) and increments it.
 //!   Nothing else is written.
-//! - A slot pointer stored through another slot (`sp_into_slot`, generated) is stored as its
-//!   address and passes L3; one stored through a pointer loaded from memory
-//!   (`sp_through_loaded`) or into a thread cell whose bytes are read at an offset only the run
-//!   knows, an open cell (`sp_open_cell`), is `Unsupported{Lowering(Access)}`, not implemented.
+//! - A slot pointer stored as a value is its Metal address, an 8-byte store, through another slot
+//!   (`sp_into_slot`, generated), through a pointer loaded from memory (`sp_through_loaded`), and
+//!   into a thread cell whose bytes are read at an offset only the run knows, an open cell
+//!   (`sp_open_cell`): each passes L3 and stores Metal's address on the CPU interpreter.
 //! - A thread's array of slot pointers read and written at run-time indices
 //!   (`engine/kernel_buffer_pointer_arrays`) is a closed cell, its address carried by value in an
 //!   `array_ref` or the array zero-filled beside those accesses: each element is its slot
@@ -30,16 +30,16 @@
 
 use std::collections::BTreeMap;
 
-use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
+use super::engine_word_phases::{
+    bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
+};
 use crate::device::profile::DeviceProfile;
-use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
-    AssembleError,
+    compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::TypedModule;
@@ -358,12 +358,21 @@ define void @sp_open_cell(ptr addrspace(1) noundef %out, ptr addrspace(1) nounde
 !13 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"uint**", !"air.arg_name", !"holder"}
 "#;
 
-/// A slot pointer stored through another slot is its address, stored as an 8-byte leaf through a
-/// static destination: `sp_into_slot` compiles in the identity form and passes L3. Stored through
-/// a pointer loaded from memory, or into an open thread cell, it is refused, not implemented,
-/// as `Unsupported{Lowering(Access)}` on every profile the identity domains derive.
+/// Where the interpreter holds the cells `sp_through_loaded` stores into, 64 bytes past their
+/// buffer's start: only the address its first slot holds names them.
+const CELLS: u64 = 0x5_0000_0000;
+const CELLS_AT: u64 = 64;
+
+/// A slot pointer stored as a value is its Metal address: the slot's address (bound 16 bytes past
+/// its buffer's start) plus the element's offset, whatever it is stored through. Thread `i` stores
+/// `&buf[i]` through another slot (`sp_into_slot`) and through the pointer loaded from the first
+/// slot (`sp_through_loaded`: 8 bytes at the loaded address), and `sp_open_cell` stores `&buf[i]`
+/// and `&buf[i + 1]` into a thread cell and reads back as an integer, at an index only the run
+/// knows, the one `i & 1` names. On every profile the identity domains derive each compiles in the
+/// identity form, passes L3, and on the CPU interpreter writes those addresses and nothing else;
+/// on the profiles that bind a kernel's buffers each compiles and passes L3.
 #[test]
-fn a_slot_pointer_stored_through_a_loaded_pointer_or_into_an_open_cell_is_refused() {
+fn a_slot_pointer_stored_through_a_loaded_pointer_or_into_an_open_cell_is_its_metal_address() {
     let bc = match llvm_assemble_text(STORED_SLOT_POINTERS) {
         Ok(bc) => bc,
         Err(AssembleError::Missing(why)) => {
@@ -372,25 +381,60 @@ fn a_slot_pointer_stored_through_a_loaded_pointer_or_into_an_open_cell_is_refuse
         }
         Err(e) => panic!("stored slot pointers: {e:?}"),
     };
+    const BIND: u64 = 16;
+    let n = THREADS as u64;
+    let buf = vec![0x5A; (BIND + 4 * (n + 1)) as usize];
+    let element = |k: u64| SLOT1 + BIND + 4 * k;
+    // One spare 8-byte cell past the last thread's, which no thread may write.
+    let spare = |bytes: &mut Vec<u8>| bytes.extend_from_slice(&[0xC3; 8]);
+    let mut cells = vec![0xC3; 8 * THREADS];
+    spare(&mut cells);
+    let mut want_cells = addresses(&(0..n).map(element).collect::<Vec<_>>());
+    spare(&mut want_cells);
+    let mut loaded = vec![0xC3; CELLS_AT as usize];
+    loaded.extend_from_slice(&cells);
+    let mut want_loaded = vec![0xC3; CELLS_AT as usize];
+    want_loaded.extend_from_slice(&want_cells);
+    let holder = addresses(&[CELLS + CELLS_AT]);
+    let mut want_out = addresses(&(0..n).map(|i| element(i + (i & 1))).collect::<Vec<_>>());
+    spare(&mut want_out);
     let profiles = identity_profiles();
     assert!(
         !profiles.is_empty(),
         "no profile the identity domains derive"
     );
     for (stem, p) in profiles {
-        compiled(&bc, ("sp_into_slot", true), &stem, &p);
-        for entry in ["sp_through_loaded", "sp_open_cell"] {
-            match compile(&bc, entry, &p) {
-                Err(Error::Unsupported(u)) => assert_eq!(
-                    (u.feature, u.needs),
-                    (
-                        Feature::Lowering(LowerFamily::Access),
-                        Needs::NotImplemented
-                    ),
-                    "{stem}: {entry}"
+        let run_entry = |entry: &str, first: &[u8], others: &[(u64, &[u8])]| {
+            let (plan, module) = compiled(&bc, (entry, true), &stem, &p);
+            let what = format!("{stem}: {entry}");
+            let mut at = vec![(SLOT0, first), (SLOT1, &buf[..])];
+            at.extend_from_slice(others);
+            let res = Resources {
+                push: push(
+                    &plan,
+                    &what,
+                    &[(SLOT0, 0, first.len()), (SLOT1, BIND, buf.len())],
                 ),
-                other => panic!("{stem}: {entry}: {:?}", other.map(|_| ())),
-            }
+                buffers: buffers(&at),
+                spec: spec(),
+            };
+            let got = run(&module, &config(), res).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(got.buffers[1], buf, "{what}: buf");
+            got.buffers
+        };
+        let got = run_entry("sp_into_slot", &cells[..], &[]);
+        assert_eq!(got[0], want_cells, "{stem}: into a slot");
+        let got = run_entry("sp_through_loaded", &holder[..], &[(CELLS, &loaded[..])]);
+        assert_eq!(got[0], holder, "{stem}: through a loaded pointer: holder");
+        assert_eq!(got[2], want_loaded, "{stem}: through a loaded pointer");
+        let got = run_entry("sp_open_cell", &cells[..], &[]);
+        assert_eq!(got[0], want_out, "{stem}: into an open cell");
+    }
+    for (stem, p) in bound_identity_profiles() {
+        for entry in ["sp_into_slot", "sp_through_loaded", "sp_open_cell"] {
+            let (a, _, _) =
+                compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
         }
     }
 }
