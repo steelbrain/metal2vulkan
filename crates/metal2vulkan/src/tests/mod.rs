@@ -120,6 +120,7 @@ mod engine_offset_arms;
 mod engine_offsets_to_2gib;
 mod engine_opencl_mode;
 mod engine_padded_blends;
+mod engine_parked_handles;
 mod engine_partial_threadgroups;
 mod engine_places;
 mod engine_pointer_cells;

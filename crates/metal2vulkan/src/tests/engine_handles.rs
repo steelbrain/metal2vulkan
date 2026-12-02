@@ -1261,7 +1261,7 @@ fn the_reflection_fixture_samples_its_nested_argument_buffer_s_texture() {
 
 /// Whether `p` has what a sampled heap array needs: a runtime, partially bound, update-after-bind
 /// array indexed non-uniformly.
-fn has_sampled_heap(p: &DeviceProfile) -> bool {
+pub(super) fn has_sampled_heap(p: &DeviceProfile) -> bool {
     let d = &p.fields().descriptors;
     d.runtime_descriptor_array
         && d.partially_bound
