@@ -1149,8 +1149,10 @@ that stand for them, the CPU copies of Managed buffers played with two (and both
 released one whose named ranges the next commit still copies), the asides, the guest RAM copies'
 scratches, the planes' shapes (one texture a plane and shape, which the plane's surface textures
 and their views are views of, kept while one views it, while dirty or while one of its buffer's
-four most recently used that none views, until its buffer's release) and the video and exported
-surfaces' planes),
+four most recently used that none views, until its buffer's release), the video and exported
+surfaces' planes, and the buffer over its exported block of each in the copy form, which its
+planes are textures over (an exported surface's while it or a plane of it the stream holds
+lives)),
 `devices apart from the guest's: #ID ...` where the stream recorded devices besides the one the
 guest makes its objects on (section 4), `check ID frame F SHA256 match|differs|unrecorded|covered|receiver` (`F` the frame it was read in, the presents played before it), ending `(CPU copy)` or `(device copy, read back)` for a buffer with two copies (above), `id ID RECORDED PLAYED` for each object whose runtime
 gives another `gpuResourceID` than the program saw (both in hex, `PLAYED` `none` where the

@@ -1053,8 +1053,8 @@ impl NewRuntime {
     /// The play's own objects of each kind of [`HELD`], in its order: the stream's live objects of
     /// the kind the backend made, and the backend's own of it that stand for them (the CPU copies
     /// of Managed buffers played with two and the released ones a commit still copies, the asides,
-    /// the guest RAM copies' scratches; the planes' shapes, and the video and exported surfaces'
-    /// planes).
+    /// the guest RAM copies' scratches, and the buffer of each video and exported surface in the
+    /// copy form; the planes' shapes, and the video and exported surfaces' planes).
     fn play_holds(&self) -> [u64; 4] {
         let [mut buffers, mut textures, mut samplers, mut events] = [0u64; 4];
         for (&id, object) in &self.objects {
@@ -1067,6 +1067,7 @@ impl NewRuntime {
             }
         }
         buffers += self.seconds.held() + self.asides.held() + self.guest_ram.held();
+        buffers += self.videos.held_buffers() + self.exported.held_buffers();
         textures += self.surfaces.shapes() + self.videos.held() + self.exported.held();
         [buffers, textures, samplers, events]
     }

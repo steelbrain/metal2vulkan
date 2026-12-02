@@ -14,9 +14,10 @@ use std::path::Path;
 /// the play's end lines (`Backend::live`) that counts the runtime's live objects of a kind the
 /// program makes one by one, and the key that counts, at the ends of frames 100 and 200, the
 /// play's own objects of that kind: the stream's live ones, and the player's own that stand for
-/// them (`NewRuntime`'s CPU copies of Managed buffers played with two, asides and scratches; its
-/// planes' shapes and its surfaces' planes). The runtime's objects of a kind past the play's are
-/// what the runtime holds of its own, which the matrix holds equal at frames 100 and 200.
+/// them (`NewRuntime`'s CPU copies of Managed buffers played with two, asides, scratches and its
+/// copy-form surfaces' buffers; its planes' shapes and its surfaces' planes). The runtime's objects
+/// of a kind past the play's are what the runtime holds of its own, which the matrix holds equal
+/// at frames 100 and 200.
 ///
 /// The runtime's other kinds follow the program's objects and the work it does with them, not one
 /// object each (`blocks`, `pipelines`, `kernels`, `kernel_variants`, `kernel_entries`,

@@ -87,6 +87,10 @@ pub(super) struct Exported {
     /// Of those, the planes themselves (`m2v.surfacePlane`), each the surface's own texture: its
     /// surface and the plane's index.
     planes: HashMap<u64, (u64, u64)>,
+    /// The surfaces made in the copy form whose buffer over their exported block the runtime
+    /// still holds: each while it lives or a plane of it that a live object of the stream is
+    /// (`planes`) holds the buffer.
+    copied: HashSet<u64>,
     /// The render pass descriptors with such a texture as an attachment: by descriptor, the
     /// attachment slots and properties that hold one now ([`Exported::attached`]). A descriptor
     /// whose slots hold none is not here.
@@ -156,6 +160,13 @@ impl Exported {
         let outliving =
             (self.planes.values()).filter(|(surface, _)| !self.live.contains_key(surface));
         planes.sum::<u64>() + outliving.collect::<HashSet<_>>().len() as u64
+    }
+
+    /// The buffers of the runtime's the surfaces hold: in the copy form, each surface's buffer
+    /// over its exported block, which its planes are textures over, while the surface lives or a
+    /// plane of it that a live object of the stream still is.
+    pub(super) fn held_buffers(&self) -> u64 {
+        self.copied.len() as u64
     }
 
     /// Whether object `object` is a surface's plane itself, which [`held`](Self::held) counts.
@@ -283,6 +294,11 @@ impl Exported {
                 stand_in.forget(object);
             }
         }
+        // A copy form's buffer goes with the last of its surface and the planes' objects.
+        let (live, planes) = (&self.live, &self.planes);
+        self.copied.retain(|surface| {
+            live.contains_key(surface) || planes.values().any(|&(of, _)| of == *surface)
+        });
     }
 
     /// The stand-in, before the runtime's device goes: its device lives on the runtime's instance.
@@ -433,6 +449,7 @@ impl NewRuntime {
                     .copied
                     .entry(format!("{why:?}"))
                     .or_default() += 1;
+                self.exported.copied.insert(call.result);
             }
         }
         self.exported.making();

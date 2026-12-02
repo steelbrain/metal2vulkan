@@ -120,8 +120,9 @@ impl VideoHandle {
 /// A buffer's surface.
 struct Video {
     surface: rt::Surface,
-    /// The handle the other API would import, kept open while the surface lives.
-    _export: rt::SurfaceExport,
+    /// The handle the other API would import, kept open while the surface lives, and the form
+    /// the surface took.
+    export: rt::SurfaceExport,
 }
 
 /// The play's video surfaces.
@@ -158,6 +159,14 @@ impl Videos {
     pub(super) fn held(&self) -> u64 {
         let planes = self.made.values().map(|video| video.surface.planes().len());
         planes.sum::<usize>() as u64
+    }
+
+    /// The buffers of the runtime's the video surfaces hold: in the copy form, each surface's
+    /// buffer over its exported block, which its planes are textures over.
+    pub(super) fn held_buffers(&self) -> u64 {
+        let copied = (self.made.values())
+            .filter(|video| matches!(video.export.form, rt::SurfaceForm::Copy(_)));
+        copied.count() as u64
     }
 
     pub(super) fn new(handle: VideoHandle) -> Videos {
@@ -330,10 +339,7 @@ impl NewRuntime {
                     .or_default() += 1;
             }
         }
-        Ok(Some(Video {
-            surface,
-            _export: export,
-        }))
+        Ok(Some(Video { surface, export }))
     }
 
     /// `m2v.externalWriteDone` on video surface pages `call.receiver`: a picture landed, the
