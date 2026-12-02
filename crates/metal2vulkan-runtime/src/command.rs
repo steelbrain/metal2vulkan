@@ -287,7 +287,7 @@ pub(crate) struct Building {
 /// The push constant bytes a command buffer holds, from offset 0, as its pushes left them.
 ///
 /// Every pipeline, compute and graphics, has the device's one layout and its one push range of
-/// [`PUSH_STAGES`](crate::pipeline::PUSH_STAGES), so a push stays across pipeline binds and both
+/// [`PUSH_STAGES`], so a push stays across pipeline binds and both
 /// bind points until the next one: a dispatch or a draw whose push bytes are already there
 /// records none, as a Metal argument set once stays bound for the commands after it.
 #[derive(Default)]
