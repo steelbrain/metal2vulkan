@@ -3465,6 +3465,134 @@ fn the_runtime_s_objects_past_the_play_s_hold_still_while_the_program_makes_and_
     }
 }
 
+/// The play's own count of textures takes the planes of its video surfaces and of its exported
+/// surfaces, a plane's object that outlives its surface among them: between frames 100 and 200
+/// the program makes a second video surface, releases its exported surface and its plane 1 while
+/// it keeps plane 0's object, and makes another exported surface, and the runtime's textures past
+/// the play's own hold still. Where the device makes every surface, the play holds 6 at frame
+/// 100 (a video surface's two planes and the stream's two textures over them, and the exported
+/// surface's two planes) and 11 at frame 200 (two video surfaces' eight, plane 0's object, and
+/// the second exported surface's two). A dma-buf, the video surfaces' handle, is a Unix host's.
+#[cfg(unix)]
+#[test]
+fn the_play_s_own_textures_take_its_video_and_exported_surface_planes() {
+    use crate::replay::VideoHandle;
+    let dir = ScratchDir::new("rt-replay-excess-planes").unwrap();
+    // Pages #`pages` of a 64 by 64 two-plane 4:2:0 picture, with a texture over each plane,
+    // #`pages + 1` and #`pages + 2`.
+    let video = |w: &mut StreamWriter<File>, pages: u64| -> std::io::Result<()> {
+        let made = [Value::Uint(6144), Value::Uint(32), Value::Nil];
+        w.call(
+            "m2v.newDmaBufBufferOfLengthPaddingUnobserved",
+            1,
+            pages,
+            &made,
+            &[],
+        )?;
+        let facts = Value::Map(vec![
+            (
+                "pixelFormat".into(),
+                Value::Uint(u64::from(u32::from_be_bytes(*b"420v"))),
+            ),
+            ("planeCount".into(), Value::Uint(2)),
+            ("width".into(), Value::Uint(64)),
+            ("height".into(), Value::Uint(64)),
+            ("chromaOffset".into(), Value::Uint(4096)),
+            ("chromaBytesPerRow".into(), Value::Uint(64)),
+            ("ycbcrMatrix".into(), Value::Nil),
+        ]);
+        for (at, format, side, offset) in [(0, 10, 64, 0), (1, 30, 32, 4096)] {
+            // Private, shader read and write.
+            let texture = uints(&[
+                ("textureType", 2),
+                ("pixelFormat", format),
+                ("width", side),
+                ("height", side),
+                ("usage", 3),
+                ("storageMode", 2),
+            ]);
+            let plane = Value::Map(vec![
+                ("plane".into(), Value::Uint(at)),
+                ("offset".into(), Value::Uint(offset)),
+                ("bytesPerRow".into(), Value::Uint(64)),
+                ("planar".into(), Value::Bool(true)),
+                ("facts".into(), facts.clone()),
+            ]);
+            let surface = "newTextureWithDescriptor:iosurface:plane:";
+            w.call(surface, pages, pages + 1 + at, &[texture, plane], &[])?;
+        }
+        Ok(())
+    };
+    // Exported surface #`surface` of the opaque handle, R8Unorm and RG8Unorm planes of shader
+    // read, with an object of each plane, #`surface + 1` and #`surface + 2`.
+    let exported = |w: &mut StreamWriter<File>, surface: u64| -> std::io::Result<()> {
+        let planes = [(10, 64), (30, 32)].map(|(format, side)| {
+            uints(&[
+                ("pixelFormat", format),
+                ("width", side),
+                ("height", side),
+                ("usage", 1),
+                ("rowsBelow", 0),
+            ])
+        });
+        let spec = [
+            Value::Str(VideoHandle::OpaqueFd.record_name().into()),
+            Value::Uint(4),
+            Value::Uint(1),
+            Value::List(Vec::from(planes)),
+        ];
+        w.call("m2v.newExportedSurface", 1, surface, &spec, &[])?;
+        for plane in 0..2 {
+            let at = [Value::Uint(plane)];
+            w.call("m2v.surfacePlane", surface, surface + 1 + plane, &at, &[])?;
+        }
+        Ok(())
+    };
+    let presents = |w: &mut StreamWriter<File>, count: usize| {
+        (0..count).try_for_each(|_| w.call("m2v.present", 1, 0, &[Value::Nil], &[]))
+    };
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        video(w, 2)?;
+        exported(w, 10)?;
+        // Frames 0 to 100.
+        presents(w, 101)?;
+        video(w, 20)?;
+        w.call("release", 12, 0, &[], &[])?;
+        w.call("release", 10, 0, &[], &[])?;
+        exported(w, 30)?;
+        // Frames 101 to 200.
+        presents(w, 100)
+    });
+    let (report, lines) = play("excess-planes", &path);
+    let executed = &report.total.executed;
+    let videos = executed["video_surfaces_in_place"] + executed["video_surfaces_copied"];
+    let surfaces = executed["exported_surfaces_in_place"] + executed["exported_surfaces_copied"];
+    assert_eq!(videos, 2, "{lines:?}");
+    eprintln!(
+        "REPLAY excess-planes video surfaces {videos}, exported surfaces {surfaces}, refused {}",
+        executed["exported_surfaces_refused"]
+    );
+    let records = gauge_records(&path, &report);
+    let value = |at: &str| {
+        let record = records.iter().find(|record| record.contains(at));
+        let record = record.unwrap_or_else(|| panic!("no {at} in {records:?}"));
+        record.rsplit(' ').next().unwrap().to_owned()
+    };
+    if surfaces == 2 {
+        let end = |frame: usize| report.ends[frame].live.get("textures_held").copied();
+        assert_eq!(end(100), Some(6), "{:?}", report.ends[100].live);
+        assert_eq!(end(200), Some(11), "{:?}", report.ends[200].live);
+    }
+    for &(gauge, _) in &HELD {
+        let (before, after) = (
+            format!("/{gauge}_excess@100 "),
+            format!("/{gauge}_excess@200 "),
+        );
+        assert_eq!(value(&before), value(&after), "{gauge}: {records:?}");
+    }
+}
+
 /// A play that ends with a command buffer held on an event no record signals still ends its
 /// device: once it dropped, every gauge reads zero, and each goes out as the matrix's line,
 /// `M2V-MATRIX gauge KEY@drop 0`.
