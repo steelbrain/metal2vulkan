@@ -293,6 +293,7 @@ mod on_device {
             let counters = device.counters();
             let entries = || counters.gauges().kernel_entries;
             let lowered = || counters.metrics().translations;
+            let at_encode = || counters.metrics().translations_at_encode;
             let nanos = || counters.metrics().translation_nanos;
             let mut buffers = Buffers::new(&device);
             let width = buffers.of(&device, &WIDTH.to_le_bytes());
@@ -304,9 +305,10 @@ mod on_device {
                 (dispatch(&device, state, texture, &values, &width))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             };
-            let (start, begun) = (lowered(), nanos());
+            let (start, begun, encoded) = (lowered(), nanos(), at_encode());
             run(&float, &rgba);
             let (each, variant) = (lowered() - start, nanos() - begun);
+            assert_eq!(at_encode() - encoded, 1, "{name}: one make at encode");
             assert!(
                 each > 0,
                 "{name}: the variant lowered at its first dispatch"
@@ -314,6 +316,7 @@ mod on_device {
             run(&float, &bgra);
             run(&float, &unorm);
             assert_eq!(lowered() - start, each, "{name}: one variant, kept");
+            assert_eq!(at_encode() - encoded, 1, "{name}: a reuse makes nothing");
             assert_eq!(entries(), 2, "{name}: the state's content and its variant");
             // The half kernel's content and its variant fill the map past its cap: the float
             // kernel's content goes, then its variant.

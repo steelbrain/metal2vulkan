@@ -3458,9 +3458,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   whole threadgroups at a threadgroup that is not whole subgroups. The state's creation does not
   lower it: the first `prepare_dispatch` call (below) or dispatch that needs it lowers it, once,
   through the cache directory, on its calling thread, and a thread that needs it meanwhile waits
-  for that one. A dispatch's lowering of it is counted in
-  `Metrics::variant_translations_at_dispatch`, which a consumer whose pre-pass prepares every
-  dispatch keeps at 0. Its dispatches count in `emulated_simdgroup_dispatches` and
+  for that one. A dispatch's lowering of it is counted in `Metrics::translations_at_encode`
+  (Known gaps of pipeline states, below), which a consumer whose pre-pass prepares every dispatch
+  keeps at 0 for it. Its dispatches count in `emulated_simdgroup_dispatches` and
   `partial_variant_ragged_grids`. Its lowering is the same bounded translation as any other; the
   translator's refusal of it is the dispatch's `Gap::PartialThreadgroups` (site `SimdGroups`), and
   any other failure is reported as itself.
@@ -4226,10 +4226,21 @@ cache is answered compile-required on both.
   a state's creation lowers up to three functions where Metal compiles one, each through the
   cache directory. An observing kernel's fourth, its partial-threadgroups variant on emulated SIMD
   groups, is lowered at its first `prepare_dispatch` call or dispatch instead (Compute pipeline
-  states, above): a dispatch that lowers it waits for that translation on the encoding thread
-  (`Metrics::variant_translations_at_dispatch`), where Metal compiled it with the state. For the observing kernel the device tests run, a grid template over
-  threadgroup memory, one lowering took 0.61 to 0.63 ms on an RX 7900 XTX in a release build; a
-  larger kernel's lowering takes longer.
+  states, above): a dispatch that lowers it waits for that translation on the encoding thread,
+  where Metal compiled it with the state. For the observing kernel the device tests run, a grid
+  template over threadgroup memory, one lowering took 0.61 to 0.63 ms on an RX 7900 XTX in a
+  release build; a larger kernel's lowering takes longer.
+- A draw or dispatch waits on the encoding thread for each translation made at encode, where
+  Metal compiled the state whole at its creation: an observing kernel's partial-threadgroups
+  variant on emulated SIMD groups that no `prepare_dispatch` call lowered first; a compute
+  state's content for a dispatch's buffers bound at a multiple of 4 below their alignment, or for
+  its 8-bit sRGB textures' UNORM twins; a render state's content for a draw's buffers bound so;
+  and a render state's content for a pass it does not render into as made (a colour attachment
+  the pass lacks, or a fetched colour in a 2D array). Each is made once and kept, with its content
+  or in the device's map of contents, so a reuse makes nothing; a content the map forgot is made
+  again. `Metrics::translations_at_encode` counts these makes, made or refused, and
+  `translation_at_encode_max_nanos` holds the longest one. Only the first kind has a pre-pass
+  that moves it off the encoding thread.
 - On Intel's Windows driver (101.2145) for the UHD 630, the driver's compile of a tiling kernel's
   `VkPipeline`, the state's main one, took medians of 6,680 to 6,853 µs for the harness's
   `create_state` kernel, in three processes of 40 compiles each with no driver cache hit. The

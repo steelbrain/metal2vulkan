@@ -2233,7 +2233,7 @@ impl ComputePipelineState {
     /// a partial-threadgroups variant that runs only whole ones: the first call here or dispatch
     /// that needs it lowers it, once, through the cache directory, on its calling thread, and a
     /// thread that needs it meanwhile waits for that one. A dispatch's lowering of it is counted
-    /// in [`Metrics::variant_translations_at_dispatch`](crate::Metrics::variant_translations_at_dispatch),
+    /// in [`Metrics::translations_at_encode`](crate::Metrics::translations_at_encode),
     /// which a pre-pass that calls this for every dispatch keeps at 0. A consumer that reads a command buffer's dispatches before it encodes them may call this for
     /// each, in their order, on threads of its own; the runtime starts none.
     ///
@@ -2510,7 +2510,8 @@ impl PipelineInner {
     /// (`LoweringInputs::word_bound_buffers`): the one the device's map of contents holds under
     /// the state's key with both, else lowered now and kept there, so the map bounds how many
     /// live. It numbers the state's samplers, as it lowers the same function. `None` for a kernel
-    /// the consumer compiled, which has no function to lower it from.
+    /// the consumer compiled, which has no function to lower it from. A make, at the dispatch that
+    /// needs it, counts in [`Metrics::translations_at_encode`](crate::Metrics).
     ///
     /// Err: the translator's errors of its lowering, as the state's creation reports them;
     /// [`Gap::KernelInput`] of a constexpr sampler where it samples one the state's module does
@@ -2526,6 +2527,7 @@ impl PipelineInner {
         if let Some(compiled) = core.kernels.find(&key) {
             return Some(Ok(compiled));
         }
+        let began = host_time();
         let made =
             Compiled::of(core, descriptor, (srgb, words)).and_then(|compiled| {
                 match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
@@ -2533,6 +2535,7 @@ impl PipelineInner {
                     false => Err(gap(KernelInputKind::ConstexprSampler)),
                 }
             });
+        (core.counters).translation_at_encode(host_time().saturating_sub(began));
         Some(made)
     }
 }
@@ -2577,8 +2580,8 @@ impl Compiled {
     }
 
     /// The module of [`Compiled::emulated_partial`], lowered now where no caller made it before
-    /// (counted as [`Metrics::variant_translations_at_dispatch`](crate::Metrics) where `need` is
-    /// a dispatch's): once, a caller that finds another thread making it waiting for that one. Its
+    /// (counted as [`Metrics::translations_at_encode`](crate::Metrics) where `need` is a
+    /// dispatch's): once, a caller that finds another thread making it waiting for that one. Its
     /// lowering is the translator's bounded one, as at a state's make, kept in the cache directory
     /// as every variant is.
     ///
@@ -2610,19 +2613,19 @@ impl Compiled {
             return Err(refused(VariantRefusal::Translator));
         };
         let lowered = lazy.lowered.get_or_init(|| {
-            if dispatch {
-                self.core
-                    .counters
-                    .count(Metric::VariantTranslationsAtDispatch);
-            }
-            lower_variant(
+            let began = host_time();
+            let lowered = lower_variant(
                 &self.core,
                 descriptor,
                 function,
                 &lazy.inputs,
                 Found::Unlowered,
                 &self.whole.interface,
-            )
+            );
+            if dispatch {
+                (self.core.counters).translation_at_encode(host_time().saturating_sub(began));
+            }
+            lowered
         });
         lowered.kernel(refused).map(Some)
     }

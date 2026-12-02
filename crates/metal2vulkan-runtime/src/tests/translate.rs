@@ -2118,7 +2118,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// partial-threadgroups variant runs only whole SIMD groups (a subgroup tier), the ragged grid
     /// runs that variant on emulated SIMD groups (`Metrics::emulated_simdgroup_dispatches`),
     /// which the state's make does not lower: `k24_s32`'s first dispatch lowers it, counted in
-    /// `Metrics::variant_translations_at_dispatch`, and its second lowers nothing more;
+    /// `Metrics::translations_at_encode`, and its second lowers nothing more;
     /// `k8_s48`'s `prepare_dispatch` of the dispatches' shape, as a consumer's pre-pass calls it,
     /// lowers it, so its dispatches count none. Elsewhere the variant emulates its SIMD groups
     /// already and runs the grid itself, and nothing is lowered at a dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
@@ -2175,10 +2175,13 @@ attributes #1 = { convergent nounwind willreturn }
                     "{name} {entry}: on emulated SIMD groups"
                 );
                 assert_eq!(
-                    after.variant_translations_at_dispatch
-                        - before.variant_translations_at_dispatch,
+                    after.translations_at_encode - before.translations_at_encode,
                     u64::from(whole_only && !prepare),
                     "{name} {entry}: lowered at a dispatch"
+                );
+                assert!(
+                    !(whole_only && !prepare) || after.translation_at_encode_max_nanos > 0,
+                    "{name} {entry}: the longest make at encode"
                 );
                 let got = words(&out, 0, count);
                 for group in 0..THREADS.div_ceil(PARTIAL_SIZE) as usize {
@@ -2207,7 +2210,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// The device's map of compiled contents, capped at 1 and filled past it, frees what a
     /// content's ragged grid at threadgroups of 48 made with the content's last state, the
     /// partial-threadgroups variant on emulated SIMD groups among it where the dispatch lowered
-    /// it (`Metrics::variant_translations_at_dispatch`):
+    /// it (`Metrics::translations_at_encode`):
     /// `wps_uint_k24_s32`'s dispatch, as in
     /// [`every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups`], then
     /// `wps_uint_k8_s48`'s state, which takes the map's one entry; once the first state goes, its
@@ -2236,7 +2239,7 @@ attributes #1 = { convergent nounwind willreturn }
             let source = buffers.buffer(4 * count as u64);
             let out = buffers.buffer(4 * count as u64);
             write(&source, 0, &le_bytes(&wps_input(THREADS * 24)));
-            let lowered = || counters.metrics().variant_translations_at_dispatch;
+            let lowered = || counters.metrics().translations_at_encode;
             let before = lowered();
             dispatch_ragged(name, &device, &first, (&source, &out), THREADS);
             let at_dispatch = lowered() - before;
@@ -4089,7 +4092,8 @@ attributes #1 = { convergent nounwind willreturn }
     /// the state's key with their slots' mask (`KernelKey::words`): `vwp_vec16` with both its
     /// `float4` buffers 4 and 8 bytes past a multiple of 16 lowers one variant at its first
     /// dispatch and none at its second; with only `a` so bound, another. Filled past a cap of 2,
-    /// the map holds 2, and a variant it forgot lowers again at its next dispatch.
+    /// the map holds 2, and a variant it forgot lowers again at its next dispatch. Each make
+    /// counts once in `Metrics::translations_at_encode`, a reuse not at all.
     #[test]
     fn every_device_keeps_a_word_bound_variant_in_the_bounded_map_of_contents() {
         use metal2vulkan_devtools::vector_word_phases::{inputs, FIXTURE, THREADS, VEC16, WORDS};
@@ -4103,6 +4107,7 @@ attributes #1 = { convergent nounwind willreturn }
             let counters = device.counters();
             let entries = || counters.gauges().kernel_entries;
             let lowered = || counters.metrics().translations;
+            let at_encode = || counters.metrics().translations_at_encode;
             let before = inputs();
             let mut buffers = Buffers::new(&device, 64 * 1024);
             let (a, b) = (
@@ -4130,12 +4135,14 @@ attributes #1 = { convergent nounwind willreturn }
                 assert_eq!(command_buffer.error(), None, "{name}: binds {binds:?}");
             };
             let start = lowered();
+            let encoded = at_encode();
             run([16, 64]);
             assert_eq!(
                 lowered(),
                 start,
                 "{name}: binds at multiples of 16 run the state's own"
             );
+            assert_eq!(at_encode(), encoded, "{name}: nothing made at encode");
             assert_eq!(entries(), 1, "{name}: the state's content");
             run([4, 8]);
             let each = lowered() - start;
@@ -4143,8 +4150,10 @@ attributes #1 = { convergent nounwind willreturn }
                 each > 0,
                 "{name}: the variant lowered at its first dispatch"
             );
+            assert_eq!(at_encode() - encoded, 1, "{name}: one make at encode");
             run([4, 8]);
             assert_eq!(lowered() - start, each, "{name}: one variant, kept");
+            assert_eq!(at_encode() - encoded, 1, "{name}: a reuse makes nothing");
             assert_eq!(entries(), 2, "{name}: the state's content and its variant");
             // Another mask is another variant: the map holds its cap, the state's content gone.
             run([4, 64]);
@@ -4163,6 +4172,11 @@ attributes #1 = { convergent nounwind willreturn }
                 lowered() - forgotten,
                 each,
                 "{name}: a forgotten variant lowered again"
+            );
+            assert_eq!(
+                at_encode() - encoded,
+                3,
+                "{name}: the second mask's and the forgotten variant's makes at encode"
             );
             assert_eq!(entries(), 2, "{name}: the map holds its cap");
             drop((vec16, words));

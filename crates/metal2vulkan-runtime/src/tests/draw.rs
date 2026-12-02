@@ -2875,6 +2875,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             );
             let queue = device.new_command_queue(4).expect("a queue");
             let lowered = || device.counters().metrics().translations;
+            let at_encode = || device.counters().metrics().translations_at_encode;
             for (case, state, [p, c, w], drawn, variant) in [
                 ("aligned", &weighted, [16, 16, 16], WEIGHED, false),
                 ("vertex", &plain, [20, 24, 16], GREEN, true),
@@ -2884,7 +2885,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             ] {
                 let (positions, colors, weights) =
                     (placed(p, &top), placed(c, &colors), placed(w, &weights));
-                let start = lowered();
+                let (start, encoded) = (lowered(), at_encode());
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                     .unwrap_or_else(|error| panic!("{name} {case}: {error}"));
@@ -2902,6 +2903,11 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     lowered() > start,
                     variant,
                     "{name} {case}: a content lowered at the draw"
+                );
+                assert_eq!(
+                    at_encode() - encoded,
+                    u64::from(variant),
+                    "{name} {case}: makes at encode"
                 );
                 let want = texels(|_, y| match y {
                     0..4 => drawn,

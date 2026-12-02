@@ -259,8 +259,6 @@ pub(crate) enum Metric {
     PartialVariantWholeGrids,
     /// [`Metrics::partial_variant_ragged_grids`].
     PartialVariantRaggedGrids,
-    /// [`Metrics::variant_translations_at_dispatch`].
-    VariantTranslationsAtDispatch,
     /// [`Metrics::extended_view_dispatches`].
     ExtendedViewDispatches,
     /// [`Metrics::level_field_commands`].
@@ -390,7 +388,6 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::EmulatedSimdgroupDispatches,
     Metric::PartialVariantWholeGrids,
     Metric::PartialVariantRaggedGrids,
-    Metric::VariantTranslationsAtDispatch,
     Metric::ExtendedViewDispatches,
     Metric::LevelFieldCommands,
     Metric::PrivateArenaPieces,
@@ -831,7 +828,8 @@ struct Atomics {
     emulated_simdgroup_dispatches: AtomicU64,
     partial_variant_whole_grids: AtomicU64,
     partial_variant_ragged_grids: AtomicU64,
-    variant_translations_at_dispatch: AtomicU64,
+    translations_at_encode: AtomicU64,
+    translation_at_encode_max_nanos: AtomicU64,
     extended_view_dispatches: AtomicU64,
     level_field_commands: AtomicU64,
     private_arena_pieces: AtomicU64,
@@ -1092,7 +1090,6 @@ impl Counters {
             Metric::EmulatedSimdgroupDispatches => &a.emulated_simdgroup_dispatches,
             Metric::PartialVariantWholeGrids => &a.partial_variant_whole_grids,
             Metric::PartialVariantRaggedGrids => &a.partial_variant_ragged_grids,
-            Metric::VariantTranslationsAtDispatch => &a.variant_translations_at_dispatch,
             Metric::ExtendedViewDispatches => &a.extended_view_dispatches,
             Metric::LevelFieldCommands => &a.level_field_commands,
             Metric::PrivateArenaPieces => &a.private_arena_pieces,
@@ -1537,6 +1534,13 @@ impl Counters {
         let answer = call();
         self.timed(part, bytes, crate::host_time() - started, false);
         answer
+    }
+
+    /// A make at encode that took `nanos` nanoseconds ([`Metrics::translations_at_encode`]).
+    pub(crate) fn translation_at_encode(&self, nanos: u64) {
+        let a = &self.atomics;
+        a.translations_at_encode.fetch_add(1, Relaxed);
+        a.translation_at_encode_max_nanos.fetch_max(nanos, Relaxed);
     }
 
     /// A call that waited `nanos` nanoseconds for the block-maker thread's make of an internal it
@@ -2145,7 +2149,8 @@ impl Counters {
             emulated_simdgroup_dispatches: a.emulated_simdgroup_dispatches.load(Relaxed),
             partial_variant_whole_grids: a.partial_variant_whole_grids.load(Relaxed),
             partial_variant_ragged_grids: a.partial_variant_ragged_grids.load(Relaxed),
-            variant_translations_at_dispatch: a.variant_translations_at_dispatch.load(Relaxed),
+            translations_at_encode: a.translations_at_encode.load(Relaxed),
+            translation_at_encode_max_nanos: a.translation_at_encode_max_nanos.load(Relaxed),
             extended_view_dispatches: a.extended_view_dispatches.load(Relaxed),
             level_field_commands: a.level_field_commands.load(Relaxed),
             private_arena_pieces: a.private_arena_pieces.load(Relaxed),
@@ -2875,6 +2880,26 @@ pub struct Metrics {
     /// The longest of those waits, in nanoseconds of [`host_time`](crate::host_time); a maximum
     /// since the device was made, so the difference of two reads does not apply to it.
     pub maker_wait_max_nanos: u64,
+    /// Translations made at encode, on the encoding thread, which the draw or dispatch that needs
+    /// one waits for: each the make of a module or content the state's creation did not make,
+    /// whether the translator lowers it or the cache directory holds its lowering, and whether it
+    /// is made or refused. Four makes count: an observing kernel's partial-threadgroups variant
+    /// on emulated SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`) that a dispatch
+    /// lowers because no
+    /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch)
+    /// of its shape lowered it first; a compute state's content for a dispatch's buffers bound
+    /// at a multiple of 4 below their alignment or its 8-bit sRGB textures' UNORM twins; a
+    /// render state's content for a draw's buffers bound at a multiple of 4 below their
+    /// alignment; and a render state's content for a pass it does not render into as made (a
+    /// colour attachment the pass lacks, or a fetched colour in a 2D array). Each is made once and
+    /// kept in the device's map of contents, or with its content, so a reuse counts nothing; a
+    /// content the map forgot counts again when it is made again. A consumer whose pre-pass
+    /// prepares every dispatch reads none of the first kind; the other three have no pre-pass.
+    /// No Metal counterpart: Metal compiles a state whole when it is made.
+    pub translations_at_encode: u64,
+    /// The longest of those makes, in nanoseconds of [`host_time`](crate::host_time); a maximum
+    /// since the device was made, so the difference of two reads does not apply to it.
+    pub translation_at_encode_max_nanos: u64,
     /// `vkAllocateMemory` and `vkFreeMemory` calls made ahead of need, off the consumer's calls:
     /// the block-maker thread's (the runtime's fixed-size internals, the pool's units, and the
     /// frees of idle allocations and of the imported and exported blocks given back), and each
@@ -2935,16 +2960,6 @@ pub struct Metrics {
     /// variant cannot take is refused, and counted nowhere. No Metal counterpart: Metal runs the
     /// grid on the one function it compiled.
     pub partial_variant_ragged_grids: u64,
-    /// Lowerings of an observing kernel's partial-threadgroups variant on emulated SIMD groups
-    /// (`KernelVariant::EmulatedPartialThreadgroups`), each a translation or a read of one the
-    /// cache directory kept, that a dispatch made because no
-    /// [`ComputePipelineState::prepare_dispatch`](crate::ComputePipelineState::prepare_dispatch)
-    /// of its shape made it first: the variant is not lowered with its state, and the content's
-    /// first `dispatchThreads` grid that is not whole threadgroups, at a threadgroup that is not
-    /// whole SIMD groups of a partial-threadgroups variant that runs only whole ones, lowers it on
-    /// the encoding thread. A consumer whose pre-pass prepares every dispatch reads 0. No Metal
-    /// counterpart: Metal compiles a compute state whole when it is made.
-    pub variant_translations_at_dispatch: u64,
     /// Dispatches whose kernel writes, at one of its texture slots, a view through the storage
     /// usage its texture's image took for that view's format alone: a texture made for shader
     /// writes whose own format the device does not store, made with

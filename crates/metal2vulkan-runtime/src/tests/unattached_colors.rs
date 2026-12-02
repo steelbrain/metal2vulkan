@@ -148,10 +148,11 @@ mod on_device {
                     after.1 - before.1,
                     after.0.translations - before.0.translations,
                     after.0.pipelines_created - before.0.pipelines_created,
+                    after.0.translations_at_encode - before.0.translations_at_encode,
                 ),
-                (0, 0, 0),
+                (0, 0, 0, 0),
                 "{name}: matching draws: states without colours asked for, translations, \
-                 pipelines made"
+                 pipelines made, makes at encode"
             );
 
             // The pass of colour 0 alone, twice, each in an encoder of its own.
@@ -180,13 +181,14 @@ mod on_device {
                     after.0.translations > before.0.translations,
                     after.0.pipelines_created - before.0.pipelines_created,
                     after.0.first_use_unfinished_waits - before.0.first_use_unfinished_waits,
+                    after.0.translations_at_encode - before.0.translations_at_encode,
                 ));
             }
             assert_eq!(
                 each,
-                vec![(1, true, 1, 1), (1, false, 0, 0)],
+                vec![(1, true, 1, 1, 1), (1, false, 0, 0, 0)],
                 "{name}: each lacking pass: states without colours asked for, whether it lowered a \
-                 function, pipelines made, first-use waits"
+                 function, pipelines made, first-use waits, makes at encode"
             );
             let want: Vec<u8> = (0..SIDE * SIDE)
                 .flat_map(|at| {

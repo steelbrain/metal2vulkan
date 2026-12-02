@@ -642,7 +642,7 @@ impl crate::Device {
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         let stages = std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
-        (self.render_pipeline_state(descriptor, (0, 0), sampler_ids))
+        (self.render_pipeline_state(descriptor, (0, 0, false), sampler_ids))
             .map_err(|error| error.of_stages(stages))
     }
 
@@ -653,11 +653,13 @@ impl crate::Device {
     /// slot `i`, bit `32 + i` the fragment function's), the content that holds those slots to
     /// what their accesses need (`LoweringInputs::word_bound_buffers`), which the device's map of
     /// contents keeps under the descriptor's key with them, and whose record the cache directory
-    /// neither reads nor keeps (the record is the descriptor's own content's).
+    /// neither reads nor keeps (the record is the descriptor's own content's). Where `encode`, the
+    /// caller is a render encoder's, and a content made here counts in
+    /// [`Metrics::translations_at_encode`](crate::Metrics).
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
-        (arrays, words): (u8, u64),
+        (arrays, words, encode): (u8, u64, bool),
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         refuse(descriptor)?;
@@ -672,56 +674,63 @@ impl crate::Device {
         let compiled = match core.kernels.find_render(&key) {
             Some(compiled) => compiled,
             None => {
-                let budget = Budget::standard();
-                let content = key.pipeline.digest();
-                // A content for a pass's 2D arrays or for its draws' buffers has no record of its
-                // own.
-                let record = match (arrays, words) {
-                    (0, 0) => recorded(core, descriptor, content),
-                    _ => None,
-                };
-                let lowered = match record {
-                    Some(lowered) => lowered,
-                    None => {
-                        let entries = &core.entries;
-                        let mut keys = translating(core, || {
-                            (core.translator).render_variant_key(
-                                descriptor,
-                                &VariantKey::new(),
-                                &budget,
-                                entries,
-                            )
-                        })
-                        .map_err(Error::translation)?;
-                        let word_bound = |stage, first: u32| {
-                            (0..BUFFER_SLOTS)
-                                .filter(|&index| words >> (first + index) & 1 == 1)
-                                .map(|index| SlotRef {
-                                    stage,
-                                    class: SlotClass::Buffer,
-                                    index,
-                                })
-                                .collect()
-                        };
-                        if let Some(inputs) = keys.vertex_inputs.as_mut() {
-                            inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
+                let began = host_time();
+                let made = (|| -> Result<Arc<RenderCompiled>, Error> {
+                    let budget = Budget::standard();
+                    let content = key.pipeline.digest();
+                    // A content for a pass's 2D arrays or for its draws' buffers has no record of its
+                    // own.
+                    let record = match (arrays, words) {
+                        (0, 0) => recorded(core, descriptor, content),
+                        _ => None,
+                    };
+                    let lowered = match record {
+                        Some(lowered) => lowered,
+                        None => {
+                            let entries = &core.entries;
+                            let mut keys = translating(core, || {
+                                (core.translator).render_variant_key(
+                                    descriptor,
+                                    &VariantKey::new(),
+                                    &budget,
+                                    entries,
+                                )
+                            })
+                            .map_err(Error::translation)?;
+                            let word_bound = |stage, first: u32| {
+                                (0..BUFFER_SLOTS)
+                                    .filter(|&index| words >> (first + index) & 1 == 1)
+                                    .map(|index| SlotRef {
+                                        stage,
+                                        class: SlotClass::Buffer,
+                                        index,
+                                    })
+                                    .collect()
+                            };
+                            if let Some(inputs) = keys.vertex_inputs.as_mut() {
+                                inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
+                            }
+                            if let Some(inputs) = keys.fragment_inputs.as_mut() {
+                                inputs.arrayed_fetches =
+                                    (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
+                                inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
+                            }
+                            let lowered = lower_stages(core, descriptor, &keys, &budget, entries);
+                            core.note_entries();
+                            let (lowered, lowerings) = lowered?;
+                            if (arrays, words) == (0, 0) {
+                                cache::keep_record(core, content, &lowerings);
+                            }
+                            lowered
                         }
-                        if let Some(inputs) = keys.fragment_inputs.as_mut() {
-                            inputs.arrayed_fetches =
-                                (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
-                            inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
-                        }
-                        let lowered = lower_stages(core, descriptor, &keys, &budget, entries);
-                        core.note_entries();
-                        let (lowered, lowerings) = lowered?;
-                        if (arrays, words) == (0, 0) {
-                            cache::keep_record(core, content, &lowerings);
-                        }
-                        lowered
-                    }
-                };
-                let compiled = RenderCompiled::of(core, &lowered, arrays, &budget)?;
-                (core.kernels).keep_render(key, Arc::new(compiled), &core.counters)
+                    };
+                    let compiled = RenderCompiled::of(core, &lowered, arrays, &budget)?;
+                    Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
+                })();
+                if encode {
+                    (core.counters).translation_at_encode(host_time().saturating_sub(began));
+                }
+                made?
             }
         };
         let numbered = number_samplers(
@@ -1816,12 +1825,15 @@ impl RenderPipelineState {
             }
         }
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
-        let state = device.render_pipeline_state(&descriptor, (arrays, 0), |samplers| {
-            match samplers == numbered.0.as_slice() {
-                true => Ok(numbered.1.clone()),
-                false => Err(refused()),
-            }
-        })?;
+        let state =
+            device.render_pipeline_state(
+                &descriptor,
+                (arrays, 0, true),
+                |samplers| match samplers == numbered.0.as_slice() {
+                    true => Ok(numbered.1.clone()),
+                    false => Err(refused()),
+                },
+            )?;
         match state.inner.compiled.renders_into(pass) {
             true => Ok(state),
             false => Err(refused()),
@@ -1868,7 +1880,7 @@ impl RenderPipelineState {
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
         let arrays = self.inner.compiled.draws.arrays;
         let descriptor = &self.inner.descriptor;
-        device.render_pipeline_state(descriptor, (arrays, words), |samplers| {
+        device.render_pipeline_state(descriptor, (arrays, words, true), |samplers| {
             match samplers == numbered.0.as_slice() {
                 true => Ok(numbered.1.clone()),
                 false => Err(crate::pipeline::gap(
