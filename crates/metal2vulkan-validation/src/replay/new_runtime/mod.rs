@@ -23,7 +23,60 @@ pub(super) mod places;
 mod prepass;
 mod render;
 pub(super) mod second;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod standin;
+/// No stand-in for the other API that writes an exported surface's pictures where the crate has no
+/// bounded fence wait (`crate::gpu::wait::vulkan`, Linux's and macOS's), which the stand-in's
+/// writes take: [`StandIn::new`](standin::StandIn::new) says so, and each landing is counted
+/// unwritten with that reason (`exported`).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+mod standin {
+    use super::exported::Rows;
+    use super::videos::VideoHandle;
+    use crate::gpu::wait::SubmissionBackend;
+    use metal2vulkan_runtime as rt;
+
+    /// No stand-in is made here.
+    pub(super) struct StandIn(std::convert::Infallible);
+
+    impl StandIn {
+        pub(super) fn new(
+            _runtime: &rt::Device,
+            _backend: SubmissionBackend,
+        ) -> Result<Self, String> {
+            Err(
+                "none on this host: its writes wait under the validation crate's bounded fence \
+                 waits, which only Linux and macOS have"
+                    .into(),
+            )
+        }
+
+        pub(super) fn import(
+            &mut self,
+            _surface: u64,
+            _handle: VideoHandle,
+            _export: &rt::Export,
+        ) -> Result<(), String> {
+            match self.0 {}
+        }
+
+        pub(super) fn imported(&self, _surface: u64) -> bool {
+            match self.0 {}
+        }
+
+        pub(super) fn write(&mut self, _surface: u64, _planes: &[Rows<'_>]) -> Result<(), String> {
+            match self.0 {}
+        }
+
+        pub(super) fn fill(&mut self, _surface: u64, _byte: u8) -> Result<(), String> {
+            match self.0 {}
+        }
+
+        pub(super) fn forget(&mut self, _surface: u64) {
+            match self.0 {}
+        }
+    }
+}
 mod states;
 mod surfaces;
 #[cfg(test)]

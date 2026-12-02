@@ -23,7 +23,7 @@
 //! them (`videos`); the surfaces whose making a submission carried; the pictures landed; and the
 //! CPU's calls on such a texture, whose submissions the backend does not see.
 
-use super::standin::{Rows, StandIn};
+use super::standin::StandIn;
 use super::videos::VideoHandle;
 use super::{failed, unaddressed, NewRuntime, Object};
 use crate::replay::args::{arg, list, refuse, uint, Fields};
@@ -32,6 +32,10 @@ use crate::replay::stream::Call;
 use crate::replay::value::Value;
 use metal2vulkan_runtime as rt;
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// One plane's rows for the stand-in to write: the plane's first byte and row pitch in the memory,
+/// the bytes of a row, and the picture's bytes of the plane, rows packed.
+pub(super) type Rows<'a> = (u64, u64, u64, &'a [u8]);
 
 /// The counters of what the runtime's hand-overs follow from (`handover`).
 pub(in crate::replay) const PARTS: &str = "handover_parts";
@@ -474,12 +478,7 @@ impl NewRuntime {
                         );
                         return Err(refuse(call, why));
                     }
-                    rows.push(Rows {
-                        offset: layout.offset,
-                        pitch: layout.row_pitch,
-                        row,
-                        bytes,
-                    });
+                    rows.push((layout.offset, layout.row_pitch, row, bytes));
                 }
                 Some(rows)
             }
@@ -502,7 +501,7 @@ impl NewRuntime {
                 c.bytes += rows
                     .iter()
                     .flatten()
-                    .map(|r| r.bytes.len() as u64)
+                    .map(|&(_, _, _, bytes)| bytes.len() as u64)
                     .sum::<u64>();
             }
             Ok(false) => c.patterned += 1,

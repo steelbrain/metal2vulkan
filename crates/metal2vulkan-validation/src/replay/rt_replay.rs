@@ -124,8 +124,8 @@
 //!   Private target, read back through a blit, green at every texel, and covering nothing.
 //! - A layered pass plays as the runtime builds it, not skipped: a draw renders the layer its
 //!   vertex function selects, the clear covers the other, and a blit and a dump read both slices.
-//! - The exported-surface snippet (`snippets::video_surfaces`) plays for each handle the host
-//!   has: where the runtime makes the surface, each of its three frames reads back the picture the
+//! - The exported-surface snippet (`snippets::video_surfaces`) plays for each fd handle, on Linux
+//!   and macOS (the stand-in's hosts), under the validation layer: where the runtime makes the surface, each of its three frames reads back the picture the
 //!   stand-in for the other API wrote (its checks match our bytes), and each frame's hand-overs
 //!   (`external_acquires`, `external_releases`) are what the runtime's documented contract gives
 //!   for the frame's records; where the device exports no such handle, the refusal is counted.
@@ -135,8 +135,8 @@
 
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
-    video_surfaces, Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report,
-    StreamReader, StreamWriter, Value, VideoHandle, VIDEO_PICTURES, WAIT_COMPLETED,
+    Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader,
+    StreamWriter, Value, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
@@ -4082,6 +4082,7 @@ fn a_video_surface_is_waited_for_at_its_ready_point_once() {
 
 /// The validation tools `device`'s physical device lists as active (`VK_LAYER_KHRONOS_validation`
 /// where the loader found it).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn validation_tools(device: &metal2vulkan_runtime::Device) -> usize {
     use ash::vk;
     let raw = device.raw();
@@ -4106,18 +4107,17 @@ fn validation_tools(device: &metal2vulkan_runtime::Device) -> usize {
 /// API wrote it, and the runtime's reads see it through the hand-over), and every frame's
 /// acquires and releases are what the runtime's documented contract gives for the frame's
 /// records (the report's `hand-over` line); where the device exports no such handle, the
-/// refusal is counted and the handle passed over. Each frame's numbers are printed. On Linux and
-/// macOS each play runs under the Khronos validation layer, as the candidate runs do
-/// (`candidate::validated`): the device lists it as an active tool, and any message it logs, the
-/// stand-in's device's among them (it lives on the runtime's instance), fails the test.
+/// refusal is counted and the handle passed over. Each frame's numbers are printed. Each play runs
+/// under the Khronos validation layer, as the candidate runs do (`candidate::validated`): the
+/// device lists it as an active tool, and any message it logs, the stand-in's device's among them
+/// (it lives on the runtime's instance), fails the test. Linux's and macOS's: the stand-in is
+/// theirs alone (`new_runtime::standin`).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() {
-    #[cfg(unix)]
-    let handles = [VideoHandle::DmaBuf, VideoHandle::OpaqueFd];
-    #[cfg(windows)]
-    let handles = [VideoHandle::OpaqueWin32];
+    use crate::replay::{video_surfaces, VideoHandle, VIDEO_PICTURES};
     let mut made = 0;
-    for handle in handles {
+    for handle in [VideoHandle::DmaBuf, VideoHandle::OpaqueFd] {
         let name = format!("video-handover-{}", handle.name());
         let dir = ScratchDir::new(&name).unwrap();
         let path = written(&dir, |w| video_surfaces(w, handle));
@@ -4128,16 +4128,10 @@ fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() 
             let (report, lines, ()) = play_on(device, &name, &path, |_| ());
             (report, lines, tools)
         };
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let (report, lines) = {
-            let ((report, lines, tools), messages) = crate::candidate::validated(played);
-            assert!(tools > 0, "{name}: the device lists no validation tool");
-            assert_eq!(messages, None, "{name}: the validation layer's messages");
-            eprintln!("REPLAY {name} validation tools {tools}, no layer message");
-            (report, lines)
-        };
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        let (report, lines, _) = played();
+        let ((report, lines, tools), messages) = crate::candidate::validated(played);
+        assert!(tools > 0, "{name}: the device lists no validation tool");
+        assert_eq!(messages, None, "{name}: the validation layer's messages");
+        eprintln!("REPLAY {name} validation tools {tools}, no layer message");
         let total = &report.total.executed;
         if total["exported_surfaces_refused"] > 0 {
             assert_eq!(total["exported_surfaces_refused"], 1, "{lines:?}");

@@ -534,6 +534,7 @@ pub mod metal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(not(windows))]
     use std::path::PathBuf;
 
     struct Fake {
@@ -579,6 +580,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn completion_passes_and_ordinary_failure_is_an_error() {
         let timeout = Duration::from_millis(250);
         let mut completed = Fake::new(WaitOutcome::Completed);
@@ -623,6 +625,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn an_unresolved_wait_is_a_hang() {
         let mut unresolved = Fake::new(WaitOutcome::Unresolved("fence status unknown".into()));
         let Verdict::Hang(record) = judge(
@@ -652,6 +655,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn fault_status_is_a_suspected_fault() {
         let mut faulted = Fake::new(WaitOutcome::SuspectedFault("page fault".into()));
         let Verdict::Fault(record) = judge(
@@ -667,6 +671,7 @@ mod tests {
         assert_eq!(record.case_id, None);
     }
 
+    #[cfg(not(windows))]
     fn scratch_tripwire() -> (crate::ScratchDir, PathBuf) {
         let scratch = crate::ScratchDir::new("gpu-wait").unwrap();
         let path = scratch.path().join("m2v-gpu.hang");
@@ -674,6 +679,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(windows))]
     fn gpu_incidents_write_the_tripwire_and_cpu_incidents_do_not() {
         let mut faulted = Fake::new(WaitOutcome::SuspectedFault("VK_ERROR_DEVICE_LOST".into()));
         for (backend, writes) in [

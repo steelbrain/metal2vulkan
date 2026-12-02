@@ -989,12 +989,14 @@ contract (below) where the surface is made, and each check matches where the sta
   a skipped object, counted by its reason; a handle this host has none of (an NT handle on Unix,
   an fd on Windows) stops the play, which `--video-handle` avoids. At `m2v.exportSurface` the
   player waits for the surface's ready point (`Surface::wait_until_ready`). The other API that
-  wrote the pictures where the stream was recorded is not there on replay, so a Vulkan device of
-  the player's own, on the runtime's instance and physical device, stands in for it: at the
-  surface's first export it imports the handle as one buffer over the whole memory (an opaque
-  handle at the size and memory type it was exported with, in an allocation dedicated to the
-  buffer only where the driver requires one; a dma-buf into a memory type its fd's query lists,
-  dedicated). At `m2v.surfaceWritesDone` the player first waits for every committed command
+  wrote the pictures where the stream was recorded is not there on replay, so on Linux and macOS
+  a Vulkan device of the player's own, on the runtime's instance and physical device, stands in
+  for it: at the surface's first export it imports the handle, an fd, as one buffer over the whole
+  memory (an opaque fd at the size and memory type it was exported with, in an allocation
+  dedicated to the buffer only where the driver requires one; a dma-buf into a memory type its
+  fd's query lists, dedicated). On Windows nothing stands in for it: the stand-in's writes wait
+  under the validation crate's bounded fence waits, which only Linux and macOS have, so there
+  each landing is counted unwritten with that reason. At `m2v.surfaceWritesDone` the player first waits for every committed command
   buffer that can complete, as the other API writes a picture after the work before it; then the
   stand-in copies each plane's rows into the memory at the play's layout (`SurfaceExport::planes`:
   each plane's first byte and row pitch), or, where the record holds no bytes, fills the whole

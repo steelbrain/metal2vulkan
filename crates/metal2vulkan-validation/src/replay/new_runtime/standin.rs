@@ -11,34 +11,28 @@
 //! memory outside every queue of the runtime's, so the runtime's commands see them only through
 //! its hand-over of the memory.
 //!
+//! The module is Linux's and macOS's (the handles are fds): its writes wait under the crate's
+//! bounded fence waits (`crate::gpu::wait::vulkan`), which those hosts alone have. Elsewhere the
+//! backend's stand-in is the absent one (`super::standin` there), which says why.
+//!
 //! An opaque handle is imported at the size and memory type it was exported with, as Vulkan asks
 //! of an import of the API's own opaque payload, and in an allocation dedicated to the buffer only
 //! where the driver requires one; a dma-buf, into a memory type its fd's query lists, dedicated to
 //! the buffer. The device holds a handle of the runtime's device, so the instance it lives on
 //! outlives it, and frees its imports and itself before that handle goes.
 //!
-//! On Linux and macOS the device keeps its loader word as the candidate's context does
+//! The device keeps its loader word as the candidate's context does
 //! (`candidate`'s `LoaderWord`): recorded as `vkCreateDevice` returns it, and put back before each
 //! call the loader serves itself (`vkGetDeviceQueue`, `vkAllocateCommandBuffers`,
 //! `vkDestroyDevice`), which a driver that writes over it while reporting a message would fault.
 
+use super::exported::Rows;
 use super::videos::VideoHandle;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::candidate::LoaderWord;
 use crate::gpu::wait::{self, SubmissionBackend};
 use ash::vk;
 use metal2vulkan_runtime as rt;
 use std::collections::HashMap;
-
-/// One plane's rows to write: where they go in the memory, and the picture's bytes of them, rows
-/// packed.
-pub(super) struct Rows<'a> {
-    pub(super) offset: u64,
-    pub(super) pitch: u64,
-    /// The bytes of a row.
-    pub(super) row: u64,
-    pub(super) bytes: &'a [u8],
-}
 
 /// The stand-in's buffer over one surface's memory.
 struct Import {
@@ -59,7 +53,6 @@ struct Staging {
 pub(super) struct StandIn {
     device: ash::Device,
     /// The device's loader word (the module's docs).
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
     word: LoaderWord,
     queue: vk::Queue,
     family: u32,
@@ -67,7 +60,6 @@ pub(super) struct StandIn {
     command: vk::CommandBuffer,
     fence: vk::Fence,
     types: vk::PhysicalDeviceMemoryProperties,
-    #[cfg(unix)]
     fds: ash::khr::external_memory_fd::Device,
     staging: Option<Staging>,
     /// Each surface's import, by the surface's stream id.
@@ -81,19 +73,20 @@ pub(super) struct StandIn {
 /// `VK_EXT_queue_family_foreign`'s family: a dma-buf's other API.
 const FOREIGN: u32 = vk::QUEUE_FAMILY_FOREIGN_EXT;
 
-fn handle_type(handle: VideoHandle) -> vk::ExternalMemoryHandleTypeFlags {
+/// The handle type of an fd `handle`; Err for an NT handle, which no surface of these hosts has
+/// (`exported` refuses one before it is made).
+fn handle_type(handle: VideoHandle) -> Result<vk::ExternalMemoryHandleTypeFlags, String> {
     match handle {
-        VideoHandle::DmaBuf => vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT,
-        VideoHandle::OpaqueFd => vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD,
-        VideoHandle::OpaqueWin32 => vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32,
+        VideoHandle::DmaBuf => Ok(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT),
+        VideoHandle::OpaqueFd => Ok(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD),
+        VideoHandle::OpaqueWin32 => Err("an NT handle, which the stand-in imports none of".into()),
     }
 }
 
 impl StandIn {
     /// The stand-in on `runtime`'s instance and physical device: a device of one queue of the
-    /// first family that copies, with the external-memory extensions of the host's handles that
-    /// the physical device offers. Err where it offers no fd's (an NT handle's on Windows) or the
-    /// device cannot be made.
+    /// first family that copies, with the external-memory extensions of fds that the physical
+    /// device offers. Err where it offers no fd's or the device cannot be made.
     #[expect(
         clippy::disallowed_methods,
         reason = "the stand-in's own device: its queue as vkCreateDevice returns it, its command \
@@ -114,16 +107,11 @@ impl StandIn {
         let offers = |name: &std::ffi::CStr| {
             (offered.iter()).any(|e| e.extension_name_as_c_str().is_ok_and(|n| n == name))
         };
-        #[cfg(unix)]
-        let (needed, optional) = (
-            ash::khr::external_memory_fd::NAME,
-            [
-                ash::ext::external_memory_dma_buf::NAME,
-                ash::ext::queue_family_foreign::NAME,
-            ],
-        );
-        #[cfg(windows)]
-        let (needed, optional) = (ash::khr::external_memory_win32::NAME, []);
+        let needed = ash::khr::external_memory_fd::NAME;
+        let optional = [
+            ash::ext::external_memory_dma_buf::NAME,
+            ash::ext::queue_family_foreign::NAME,
+        ];
         if !offers(needed) {
             return Err(format!("the device offers no {needed:?}"));
         }
@@ -142,12 +130,10 @@ impl StandIn {
         let device = unsafe { instance.create_device(physical, &info, None) }
             .map_err(|error| format!("vkCreateDevice: {error}"))?;
         // SAFETY: the loader just returned the handle; the stand-in destroys it last.
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let word = unsafe { LoaderWord::of_device(device.handle()) };
         let word_back = || {
             // SAFETY: the device is live, and only this thread calls the loader with it.
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            let _ = unsafe { word.restore() };
+            unsafe { word.restore() };
         };
         // SAFETY: the device is new, and its one queue of `family` exists; nothing has reported
         // on the device since its word was recorded.
@@ -194,10 +180,8 @@ impl StandIn {
         // SAFETY: as above.
         let types = unsafe { instance.get_physical_device_memory_properties(physical) };
         Ok(StandIn {
-            #[cfg(unix)]
             fds: ash::khr::external_memory_fd::Device::new(instance, &device),
             device,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
             word,
             queue,
             family,
@@ -226,7 +210,7 @@ impl StandIn {
         handle: VideoHandle,
         export: &rt::Export,
     ) -> Result<(), String> {
-        let kind = handle_type(handle);
+        let kind = handle_type(handle)?;
         let len = export.size;
         let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(kind);
         let info = vk::BufferCreateInfo::default()
@@ -237,7 +221,7 @@ impl StandIn {
         // SAFETY: the device is live; the buffer's handle type is one its extensions import.
         let buffer = unsafe { self.device.create_buffer(&info, None) }
             .map_err(|error| format!("the import's vkCreateBuffer: {error}"))?;
-        let memory = self.import_memory(buffer, handle, export);
+        let memory = self.import_memory(buffer, handle, kind, export);
         let memory = match memory {
             Ok(memory) => memory,
             Err(why) => {
@@ -270,13 +254,15 @@ impl StandIn {
         Ok(())
     }
 
-    /// The memory of `export`'s import for `buffer` (the module's docs).
+    /// The memory of `export`'s import, an fd of `kind`, for `buffer` (the module's docs).
     fn import_memory(
         &self,
         buffer: vk::Buffer,
         handle: VideoHandle,
+        kind: vk::ExternalMemoryHandleTypeFlags,
         export: &rt::Export,
     ) -> Result<vk::DeviceMemory, String> {
+        use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
         let mut dedicated_needs = vk::MemoryDedicatedRequirements::default();
         let mut needs2 = vk::MemoryRequirements2::default().push_next(&mut dedicated_needs);
         let asked = vk::BufferMemoryRequirementsInfo2::default().buffer(buffer);
@@ -293,72 +279,49 @@ impl StandIn {
                 needs.size, export.size
             ));
         }
-        let dedicated = required || !opaque;
-        let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
-        #[cfg(unix)]
-        {
-            use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
-            let (size, index) = match handle {
-                VideoHandle::DmaBuf => {
-                    let mut properties = vk::MemoryFdPropertiesKHR::default();
-                    // SAFETY: the fd is a dma-buf the runtime's device exported.
-                    unsafe {
-                        self.fds.get_memory_fd_properties(
-                            handle_type(handle),
-                            export.handle.as_raw_fd(),
-                            &mut properties,
-                        )
-                    }
-                    .map_err(|error| format!("vkGetMemoryFdPropertiesKHR: {error}"))?;
-                    let bits = properties.memory_type_bits & needs.memory_type_bits;
-                    let index = match bits & (1 << export.memory_type) {
-                        0 if bits == 0 => return Err("no memory type takes the dma-buf".into()),
-                        0 => bits.trailing_zeros(),
-                        _ => export.memory_type,
-                    };
-                    (export.size.max(needs.size), index)
+        let (size, index) = match opaque {
+            true => (export.size, export.memory_type),
+            false => {
+                let mut properties = vk::MemoryFdPropertiesKHR::default();
+                // SAFETY: the fd is a dma-buf the runtime's device exported.
+                unsafe {
+                    (self.fds).get_memory_fd_properties(
+                        kind,
+                        export.handle.as_raw_fd(),
+                        &mut properties,
+                    )
                 }
-                _ => (export.size, export.memory_type),
-            };
-            let fd = (export.handle.try_clone())
-                .map_err(|error| format!("a new fd of the export: {error}"))?
-                .into_raw_fd();
-            let mut import = vk::ImportMemoryFdInfoKHR::default()
-                .handle_type(handle_type(handle))
-                .fd(fd);
-            let mut info = vk::MemoryAllocateInfo::default()
-                .allocation_size(size)
-                .memory_type_index(index)
-                .push_next(&mut import);
-            if dedicated {
-                info = info.push_next(&mut dedicated_info);
+                .map_err(|error| format!("vkGetMemoryFdPropertiesKHR: {error}"))?;
+                let bits = properties.memory_type_bits & needs.memory_type_bits;
+                let index = match bits & (1 << export.memory_type) {
+                    0 if bits == 0 => return Err("no memory type takes the dma-buf".into()),
+                    0 => bits.trailing_zeros(),
+                    _ => export.memory_type,
+                };
+                (export.size.max(needs.size), index)
             }
-            // SAFETY: an import of the fd, of the type and size the module's docs name; a
-            // successful import owns the fd, a failed one leaves it the caller's.
-            unsafe { self.device.allocate_memory(&info, None) }.map_err(|error| {
-                // SAFETY: the fd is ours again, and nothing else holds it.
-                drop(unsafe { OwnedFd::from_raw_fd(fd) });
-                format!("the import's vkAllocateMemory: {error}")
-            })
+        };
+        let fd = (export.handle.try_clone())
+            .map_err(|error| format!("a new fd of the export: {error}"))?
+            .into_raw_fd();
+        let mut import = vk::ImportMemoryFdInfoKHR::default()
+            .handle_type(kind)
+            .fd(fd);
+        let mut dedicated_info = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
+        let mut info = vk::MemoryAllocateInfo::default()
+            .allocation_size(size)
+            .memory_type_index(index)
+            .push_next(&mut import);
+        if required || !opaque {
+            info = info.push_next(&mut dedicated_info);
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawHandle;
-            let mut import = vk::ImportMemoryWin32HandleInfoKHR::default()
-                .handle_type(handle_type(handle))
-                .handle(export.handle.as_raw_handle() as vk::HANDLE);
-            let mut info = vk::MemoryAllocateInfo::default()
-                .allocation_size(export.size)
-                .memory_type_index(export.memory_type)
-                .push_next(&mut import);
-            if dedicated {
-                info = info.push_next(&mut dedicated_info);
-            }
-            // SAFETY: an import of the NT handle, which stays the export's, at the size and type
-            // it was exported with.
-            unsafe { self.device.allocate_memory(&info, None) }
-                .map_err(|error| format!("the import's vkAllocateMemory: {error}"))
-        }
+        // SAFETY: an import of the fd, of the type and size the module's docs name; a successful
+        // import owns the fd, a failed one leaves it the caller's.
+        unsafe { self.device.allocate_memory(&info, None) }.map_err(|error| {
+            // SAFETY: the fd is ours again, and nothing else holds it.
+            drop(unsafe { OwnedFd::from_raw_fd(fd) });
+            format!("the import's vkAllocateMemory: {error}")
+        })
     }
 
     /// Whether surface `surface` has an import.
@@ -431,7 +394,10 @@ impl StandIn {
     /// Writes `planes`' rows into surface `surface`'s memory, then releases it to its handle's
     /// queue family, and waits for that work.
     pub(super) fn write(&mut self, surface: u64, planes: &[Rows<'_>]) -> Result<(), String> {
-        let len: u64 = planes.iter().map(|p| p.bytes.len() as u64).sum();
+        let len: u64 = planes
+            .iter()
+            .map(|&(_, _, _, bytes)| bytes.len() as u64)
+            .sum();
         let (staging, memory) = self.staging(len.max(4))?;
         let flags = vk::MemoryMapFlags::empty();
         // SAFETY: the memory is host-visible and unmapped, and no command uses it: each write
@@ -441,22 +407,18 @@ impl StandIn {
             .cast::<u8>();
         let mut regions = Vec::new();
         let mut at = 0u64;
-        for plane in planes {
+        for &(offset, pitch, row, bytes) in planes {
             // SAFETY: the mapping is at least `len` bytes long.
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    plane.bytes.as_ptr(),
-                    mapped.add(at as usize),
-                    plane.bytes.len(),
-                );
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapped.add(at as usize), bytes.len());
             }
-            let rows = plane.bytes.len() as u64 / plane.row.max(1);
+            let rows = bytes.len() as u64 / row.max(1);
             regions.extend((0..rows).map(|y| vk::BufferCopy {
-                src_offset: at + y * plane.row,
-                dst_offset: plane.offset + y * plane.pitch,
-                size: plane.row,
+                src_offset: at + y * row,
+                dst_offset: offset + y * pitch,
+                size: row,
             }));
-            at += plane.bytes.len() as u64;
+            at += bytes.len() as u64;
         }
         // SAFETY: the memory is mapped; its coherent type needs no flush.
         unsafe { self.device.unmap_memory(memory) };
@@ -577,8 +539,7 @@ impl Drop for StandIn {
             }
             self.device.destroy_fence(self.fence, None);
             self.device.destroy_command_pool(self.pool, None);
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            let _ = self.word.restore();
+            self.word.restore();
             self.device.destroy_device(None);
         }
     }
