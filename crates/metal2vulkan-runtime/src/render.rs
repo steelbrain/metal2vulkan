@@ -397,6 +397,9 @@ pub(crate) struct RenderCompiled {
     notes: Vec<PrecisionNote>,
     /// The translator's content digest of the pipeline (`RenderPipeline::content_digest`).
     digest: Hash256,
+    /// Metal's `allocatedSize` of the content: the bytes of its stages' translated SPIR-V,
+    /// summed, taken from the translation (no module is kept for it).
+    allocated_size: u64,
     /// What a draw supplies.
     pub(crate) draws: Draws,
     /// The samplers a state numbers, the vertex function's then the fragment function's, each in
@@ -1497,6 +1500,9 @@ impl RenderCompiled {
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
             notes,
             digest: pipeline.content_digest(),
+            allocated_size: (pipeline.stages.iter())
+                .map(|stage| size_of_val(&*stage.spirv) as u64)
+                .sum(),
             draws,
             numbered,
             constexprs,
@@ -1979,6 +1985,17 @@ impl RenderPipelineState {
     /// in it. Computed once per content, when its translation is made.
     pub fn content_digest(&self) -> Hash256 {
         self.inner.compiled.digest
+    }
+
+    /// `allocatedSize` (`MTLAllocation`, which Metal's render pipeline state adopts): the bytes of
+    /// the translated SPIR-V of the state's stages, summed, taken as a number when the state's
+    /// content is made. It is our code's size, not the driver's compiled binary, which the
+    /// runtime does not measure, so it differs from Metal's answer. A content the runtime makes
+    /// later for a draw's pass, one that lacks some of the state's colours or fetches a 2D array
+    /// attachment, does not count, so the answer never changes once a state is made, and the
+    /// states of one content answer one size.
+    pub fn allocated_size(&self) -> u64 {
+        self.inner.compiled.allocated_size
     }
 
     /// No Metal counterpart as such: each texture slot `stage`'s function uses

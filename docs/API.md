@@ -2683,6 +2683,14 @@ named states the rule in full.
   multisample, `Depth32Float`) is held to steps 1 and 2.
 - **Apple's private texture usage bits are kept** in `TextureUsage` (`NO_CONCURRENT_ACCESS`,
   `VIDEO`, `BLOCK_WRITES_ONLY`).
+- **A pipeline state's `allocatedSize` is the bytes of its translated SPIR-V**
+  (`metal2vulkan-runtime`'s `ComputePipelineState::allocated_size` and
+  `RenderPipelineState::allocated_size`): a compute state's kernel module, a render state's
+  stages' modules summed, taken as a number when the state's content is made. It is our code's
+  size, not the driver's compiled binary, which the runtime does not measure, so it is not Metal's
+  number for the same state, and the conformance suite does not compare the two. No variant the
+  runtime makes later for a dispatch or a pass counts, so a state's answer never changes once it
+  is made.
 - **A heap's buffer and texture over the same bytes alias them, in the device's layout**, not
   Apple's tiled or compressed one.
 - **The runtime's Managed copies read the consumer's bytes when the GPU reaches them**

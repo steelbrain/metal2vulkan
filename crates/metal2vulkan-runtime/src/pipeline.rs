@@ -249,6 +249,8 @@ struct Answers {
     imageblock: Option<bool>,
     /// `requiredThreadsPerThreadgroup`: the descriptor's, zeros where it set none.
     required_threads_per_threadgroup: [u32; 3],
+    /// `allocatedSize`: the bytes of the whole module's SPIR-V.
+    allocated_size: u64,
 }
 
 impl Answers {
@@ -259,6 +261,7 @@ impl Answers {
             thread_execution_width: pipeline.metal_info.thread_execution_width,
             imageblock,
             required_threads_per_threadgroup: [0; 3],
+            allocated_size: size_of_val(&*pipeline.stage.spirv) as u64,
         }
     }
 }
@@ -2413,6 +2416,17 @@ impl ComputePipelineState {
         self.inner.compiled.answers.required_threads_per_threadgroup
     }
 
+    /// `allocatedSize` (`MTLAllocation`, which Metal's compute pipeline state adopts): the bytes
+    /// of the kernel's translated SPIR-V, the module its interface is read from, taken as a number
+    /// when the state's content is made. It is our code's size, not the driver's compiled binary,
+    /// which the runtime does not measure, so it differs from Metal's answer. No variant of the
+    /// kernel counts, whether lowered with the state (emulated SIMD groups, the
+    /// partial-threadgroups variant beside an observing kernel) or at a dispatch, so the answer
+    /// never changes once a state is made, and the states of one content answer one size.
+    pub fn allocated_size(&self) -> u64 {
+        self.inner.compiled.answers.allocated_size
+    }
+
     /// `supportIndirectCommandBuffers`: false on every state the runtime makes, as a descriptor
     /// that asks for indirect command buffers is refused at the making
     /// ([`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::ComputeCommands`]).
@@ -2965,6 +2979,12 @@ impl Kernel {
             ids,
             data,
         }
+    }
+
+    /// For the device tests: the bytes of the module the kernel keeps.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn module_bytes(&self) -> u64 {
+        size_of_val(self.code.words()) as u64
     }
 
     /// For the device tests: the words a create of `variant` makes its shader module of.

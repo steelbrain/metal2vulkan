@@ -2123,8 +2123,8 @@ attributes #1 = { convergent nounwind willreturn }
     /// lowers it, so its dispatches count none. Elsewhere the variant emulates its SIMD groups
     /// already and runs the grid itself, and nothing is lowered at a dispatch. Every thread of a whole SIMD group has the CPU's words (a partial SIMD group's
     /// shuffles read lanes past it, which Metal does not promise, MSL 4.1 section 6.10.2), and
-    /// every word past the grid keeps its fill. Prints whether the variant runs only whole SIMD
-    /// groups.
+    /// every word past the grid keeps its fill. The state answers the `allocatedSize` it answered
+    /// before the dispatches. Prints whether the variant runs only whole SIMD groups.
     #[test]
     fn every_device_runs_a_ragged_grid_of_partial_simdgroups_on_emulated_simdgroups() {
         use crate::pipeline::Which;
@@ -2155,6 +2155,7 @@ attributes #1 = { convergent nounwind willreturn }
                 write(&source, 0, &le_bytes(&input));
                 write(&out, 0, &le_bytes(&vec![FILL; count]));
                 let before = device.counters().metrics();
+                let size = state.allocated_size();
                 if prepare {
                     let shape = Dispatch::Threads([THREADS, 1, 1]);
                     (state.prepare_dispatch(shape, [PARTIAL_SIZE, 1, 1], &[], [1, 1]))
@@ -2182,6 +2183,11 @@ attributes #1 = { convergent nounwind willreturn }
                 assert!(
                     !(whole_only && !prepare) || after.translation_at_encode_max_nanos > 0,
                     "{name} {entry}: the longest make at encode"
+                );
+                assert_eq!(
+                    state.allocated_size(),
+                    size,
+                    "{name} {entry}: allocatedSize past a variant made later"
                 );
                 let got = words(&out, 0, count);
                 for group in 0..THREADS.div_ceil(PARTIAL_SIZE) as usize {

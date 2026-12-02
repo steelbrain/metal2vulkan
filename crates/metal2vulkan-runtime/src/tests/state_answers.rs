@@ -7,7 +7,9 @@
 //! float at its alignment), and 8 by 8 pixels of one sample 512 bytes. No state the runtime makes
 //! supports indirect command buffers. A render state answers its pipeline's content digest, the
 //! translator's of the state's descriptor: one for two states of one content, another for a state
-//! of another fragment function.
+//! of another fragment function. A state answers `allocatedSize` as the bytes of its translated
+//! SPIR-V: a compute state its kernel's module, a render state its stages' modules summed, the
+//! translator's of its descriptor; never zero, and one size for two states of one content.
 //!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
@@ -103,6 +105,60 @@ mod on_device {
             let other = state(name, &device, &colored).content_digest();
             assert_ne!(other, digest, "{name}: another fragment function");
             println!("{name}: a render state answers its pipeline's content digest");
+        });
+    }
+
+    #[test]
+    fn every_device_s_states_answer_their_translated_spirv_s_bytes_as_allocated_size() {
+        let Some(workloads) = library(&fixtures_dir().join("harness/workloads.ll")) else {
+            return;
+        };
+        let Some(examples) = examples() else {
+            return;
+        };
+        let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
+        each_device("allocated_size", |name, _, device| {
+            // `block_scan` observes its threadgroup partition and keeps its plain module;
+            // `sample_down` does not, and keeps its partial-threadgroups variant.
+            for function in ["block_scan", "sample_down"] {
+                let kernel = workloads.function(function).expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(kernel),
+                ));
+                let made = || {
+                    (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
+                        .unwrap_or_else(|error| panic!("{name}: {function}: {error}"))
+                };
+                let compute = made();
+                let size = compute.allocated_size();
+                assert_ne!(size, 0, "{name}: {function}");
+                assert_eq!(
+                    size,
+                    compute.inner.compiled.whole.module_bytes(),
+                    "{name}: {function}: the module the state keeps"
+                );
+                assert_eq!(
+                    made().allocated_size(),
+                    size,
+                    "{name}: {function}: two states of one content"
+                );
+            }
+            let render = state(name, &device, &first);
+            let size = render.allocated_size();
+            assert_ne!(size, 0, "{name}: the render state");
+            let translated = (device.translator())
+                .compile_render_pipeline(&first, &Budget::standard())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let stages: u64 = (translated.stages.iter())
+                .map(|stage| size_of_val(&*stage.spirv) as u64)
+                .sum();
+            assert_eq!(size, stages, "{name}: the translator's stages");
+            assert_eq!(
+                state(name, &device, &first).allocated_size(),
+                size,
+                "{name}: two states of one content"
+            );
+            println!("{name}: a state answers its translated SPIR-V's bytes as allocatedSize");
         });
     }
 }

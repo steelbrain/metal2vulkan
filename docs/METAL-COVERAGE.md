@@ -881,7 +881,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
 | `MTLAllocation` | protocol | implemented | `Buffer` (runtime) |
-| `MTLAllocation.allocatedSize` | property | missing | S: a buffer's, texture's or heap's allocated bytes |
+| `MTLAllocation.allocatedSize` | property | missing | S: a buffer's, texture's or heap's allocated bytes (a pipeline state's is answered: `ComputePipelineState::allocated_size`, `RenderPipelineState::allocated_size`) |
 
 ### MTLArgument.h
 
