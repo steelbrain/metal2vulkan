@@ -498,7 +498,7 @@ fn a_request_is_a_key_a_consumer_joins_fills_by() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::Scratch;
-    use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::{devices_of_the_cfgs_kind, keeps_creations};
     use crate::{
         serve_stage, ComputePipelineDescriptor, Device, DeviceOptions, Dispatch, Error,
         FunctionDescriptor, Gap, Library, StageBreach, StageGap, StageRequest, StageSource,
@@ -557,14 +557,25 @@ mod on_device {
         let Some(descriptor) = tiled() else {
             return;
         };
-        crate::stage::TEST_BOUND.store(1, Relaxed);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         let make = |device: &Device| {
             device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
         };
-        for (name, physical) in &devices {
+        // Whether each driver keeps a creation in its pipeline cache, asked while the kernel is
+        // within the bound and compiles in this process.
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    let state = make(device).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    (state.finish_pipeline())
+                        .unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, Relaxed);
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let refused = make(&on(name, physical, None, 0)).err();
             assert!(
                 matches!(
@@ -624,6 +635,22 @@ mod on_device {
             assert!(spans.compile_nanos > 0, "{name}: {spans:?}");
             let counters = device.counters();
             assert_eq!(counters.metrics().stage_fills, 1, "{name}");
+            if !keeps {
+                // The fill's entry is the helper's cache data, which holds nothing of its compile
+                // on this driver: the make is answered compile-required, kept as a breach.
+                let refused = make(&device).err();
+                assert!(
+                    matches!(
+                        refused,
+                        Some(Error::Unsupported(Gap::StageSize {
+                            cause: StageGap::Breach(StageBreach::CompileRequired),
+                            ..
+                        }))
+                    ),
+                    "{name}: {refused:?}"
+                );
+                continue;
+            }
             let state = make(&device).unwrap_or_else(|error| panic!("{name}: {error}"));
             let metrics = counters.metrics();
             assert_eq!(metrics.pipelines_from_stage_fills, 1, "{name}");

@@ -32,7 +32,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, within};
-    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob};
+    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::StageInKind;
     use crate::{
         host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -2400,6 +2400,7 @@ attributes #1 = { convergent nounwind willreturn }
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
+            let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &tiled)));
             let dir = std::env::temp_dir().join(format!("m2v-rt-cache-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let mut first = Vec::new();
@@ -2436,7 +2437,7 @@ attributes #1 = { convergent nounwind willreturn }
                         written >= bytes,
                         "{name}: {written} written, {bytes} in files"
                     );
-                    let want = usize::from(kept);
+                    let want = usize::from(kept && keeps);
                     assert_eq!(blobs(&files).len(), want, "{name}: the device's blob");
                     first = files;
                 } else {
@@ -2911,8 +2912,9 @@ attributes #1 = { convergent nounwind willreturn }
         for (name, physical) in &devices {
             let dir = std::env::temp_dir().join(format!("m2v-rt-cache2-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
+            let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &tiled)));
             let device = on_directory(name, physical, &dir);
-            let kept = usize::from(keeps_a_blob(name, &device));
+            let kept = usize::from(keeps_a_blob(name, &device) && keeps);
             let counters = device.counters();
             drop(state(name, &device, &tiled));
             drop(device);
@@ -3046,8 +3048,10 @@ attributes #1 = { convergent nounwind willreturn }
             let dir = std::env::temp_dir().join(format!("m2v-rt-bound-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
-            // A cache whose data holds no header holds nothing to bound.
-            if !keeps_a_blob(name, &device) {
+            // A cache whose data holds no header, or that keeps nothing of a creation, holds
+            // nothing to bound.
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &first)));
+            if !keeps_a_blob(name, &device) || !keeps() {
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3177,7 +3181,8 @@ attributes #1 = { convergent nounwind willreturn }
                 std::env::temp_dir().join(format!("m2v-rt-quiesce-blob-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
-            if !keeps_a_blob(name, &device) {
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
+            if !keeps_a_blob(name, &device) || !keeps() {
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3253,7 +3258,8 @@ attributes #1 = { convergent nounwind willreturn }
                 std::env::temp_dir().join(format!("m2v-rt-quiesce-skip-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
-            if !keeps_a_blob(name, &device) {
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
+            if !keeps_a_blob(name, &device) || !keeps() {
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3302,7 +3308,8 @@ attributes #1 = { convergent nounwind willreturn }
                 std::env::temp_dir().join(format!("m2v-rt-quiesce-late-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
-            if !keeps_a_blob(name, &device) {
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
+            if !keeps_a_blob(name, &device) || !keeps() {
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3383,7 +3390,9 @@ attributes #1 = { convergent nounwind willreturn }
                 std::env::temp_dir().join(format!("m2v-rt-blob-writes-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
-            if !keeps_a_blob(name, &device) {
+            let keeps =
+                || keeps_creations(name, physical, |d| drop(state(name, d, &descriptors[0])));
+            if !keeps_a_blob(name, &device) || !keeps() {
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3501,6 +3510,7 @@ attributes #1 = { convergent nounwind willreturn }
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
+            let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &tiled)));
             let other = {
                 let mut header = vec![0; 32];
                 header[..4].copy_from_slice(&32u32.to_le_bytes());
@@ -3516,7 +3526,7 @@ attributes #1 = { convergent nounwind willreturn }
                     std::env::temp_dir().join(format!("m2v-rt-refuse-{}", std::process::id()));
                 let _ = std::fs::remove_dir_all(&dir);
                 let device = on_directory(name, physical, &dir);
-                if !keeps_a_blob(name, &device) {
+                if !keeps_a_blob(name, &device) || !keeps {
                     drop(device);
                     let _ = std::fs::remove_dir_all(&dir);
                     break;
@@ -3566,6 +3576,7 @@ attributes #1 = { convergent nounwind willreturn }
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
+            let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &tiled)));
             let dir = std::env::temp_dir().join(format!("m2v-rt-header-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             for round in 0..2 {
@@ -3593,7 +3604,7 @@ attributes #1 = { convergent nounwind willreturn }
                 let kept = blobs(&files(&dir)).len();
                 assert_eq!(
                     kept,
-                    usize::from(header.is_some()),
+                    usize::from(header.is_some() && keeps),
                     "{name}: device {round}'s blobs"
                 );
                 println!(
@@ -3625,7 +3636,8 @@ attributes #1 = { convergent nounwind willreturn }
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
             // With no blob there is no seed to take.
-            if !keeps_a_blob(name, &device) {
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &first)));
+            if !keeps_a_blob(name, &device) || !keeps() {
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;

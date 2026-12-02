@@ -273,6 +273,37 @@ pub(crate) fn keeps_a_blob(name: &str, device: &crate::Device) -> bool {
     kept
 }
 
+/// Whether the driver of `physical` keeps what a pipeline creation compiles in its pipeline
+/// cache: on a device on no cache directory, `make` makes a pipeline, and the cache's data grew.
+/// A driver may keep nothing there, its data staying the header alone, as lavapipe of Mesa 26.0
+/// does: then the runtime has nothing to write to a blob, a stage fill's cache data makes no
+/// pipeline, and this is printed.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+pub(crate) fn keeps_creations(
+    name: &str,
+    physical: &crate::PhysicalDevice,
+    make: impl FnOnce(&crate::Device),
+) -> bool {
+    let device = crate::Device::new(physical, crate::DeviceOptions::default())
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    let core = device.core();
+    crate::tests::command::on_device::within("the seed", || core.caches.is_seeded());
+    let len = || {
+        // SAFETY: the device is the caches'.
+        unsafe { core.caches.data(&core.device) }.map_or(0, |data| data.len())
+    };
+    let before = len();
+    make(&device);
+    let after = len();
+    if after <= before {
+        println!(
+            "{name}: its pipeline cache keeps nothing of a creation ({before} bytes of data before \
+             it, {after} after), so it writes no blob"
+        );
+    }
+    after > before
+}
+
 /// Each physical device of the device cfg's kind the loader lists, with its name: CPU devices
 /// under `m2v_cpu_icd`, the others under `m2v_gpu`. The legs pick one with `VK_DRIVER_FILES` and
 /// `MESA_VK_DEVICE_SELECT`.

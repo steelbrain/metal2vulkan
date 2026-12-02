@@ -31,7 +31,7 @@ mod on_device {
     use crate::cache::{hex, read_record};
     use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::ABSENT_READ;
-    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob};
+    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap, Gauges,
         Library, Metrics, PhysicalDevice, PixelFormat, RenderPipelineDescriptor,
@@ -332,6 +332,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
+            let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &d)));
             let dir = std::env::temp_dir().join(format!("m2v-rt-render-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let mut first = Vec::new();
@@ -359,7 +360,7 @@ mod on_device {
                 within("the teardown", || counters.gauges() == Gauges::default());
                 let files = blobs(&dir);
                 if round == 0 {
-                    let want = usize::from(kept);
+                    let want = usize::from(kept && keeps);
                     assert_eq!(
                         files.len(),
                         want,
