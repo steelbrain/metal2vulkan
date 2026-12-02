@@ -105,6 +105,9 @@ mod platform;
     any(target_os = "linux", target_os = "macos")
 ))]
 pub(crate) use platform::validated;
+/// The replay stand-in's device keeps its loader word as the candidate's context does.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use platform::LoaderWord;
 #[cfg(test)]
 pub(crate) mod tests;
 

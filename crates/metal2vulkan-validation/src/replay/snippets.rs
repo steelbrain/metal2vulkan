@@ -123,11 +123,11 @@ fn read_back<W: Write>(
 }
 
 /// The exported-surface snippet (the module's docs), its surface of `handle`. Each frame `n`
-/// (from 0) lands picture `n + 1` ([`video_picture`]), then commits command buffer `100 (n + 1)
-/// + 1`, whose blit reads the luma plane through its view into a Shared buffer, cut by
-/// `m2v.split` into a second part, whose blit reads the chroma plane into another; then a command
-/// buffer whose blit fills a third Shared buffer, which uses none of the surface; then checks the
-/// two buffers against the picture's bytes, and presents.
+/// (from 0) lands picture `n + 1` ([`video_picture`]), then commits command buffer
+/// `100 (n + 1) + 1`, whose blit reads the luma plane through its view into a Shared buffer, cut
+/// by `m2v.split` into a second part, whose blit reads the chroma plane into another; then a
+/// command buffer whose blit fills a third Shared buffer, which uses none of the surface; then
+/// checks the two buffers against the picture's bytes, and presents.
 pub fn video_surfaces<W: Write>(w: &mut StreamWriter<W>, handle: VideoHandle) -> io::Result<()> {
     w.call("MTLCreateSystemDefaultDevice", 0, DEVICE, &[], &[])?;
     w.call("newCommandQueue", DEVICE, QUEUE, &[], &[])?;
