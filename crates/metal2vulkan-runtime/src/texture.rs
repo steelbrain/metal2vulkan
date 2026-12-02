@@ -1386,17 +1386,42 @@ impl Device {
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<SizeAndAlign, Error> {
+        let (requirements, dedicated) = self.heap_image_requirements(descriptor)?;
+        heap_fit(self.core(), descriptor, &requirements, dedicated)
+    }
+
+    /// The memory requirements of the device's image of `descriptor`, and whether the device
+    /// requires an allocation of its own for it.
+    ///
+    /// Err: as [`Device::heap_texture_size_and_align`], but for [`Gap::HeapTexture`].
+    fn heap_image_requirements(
+        &self,
+        descriptor: &TextureDescriptor,
+    ) -> Result<(vk::MemoryRequirements, bool), Error> {
         let (shape, plan, _) = self.prepare(descriptor)?;
-        let core = self.core();
         let mut list = plan.format_list();
         let info = image_info(descriptor, &shape, &plan, &mut list);
         let mut dedicated = vk::MemoryDedicatedRequirements::default();
         let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
         let query = vk::DeviceImageMemoryRequirements::default().create_info(&info);
         // SAFETY: the device is live, and `plan` was checked against its image format query.
-        unsafe { (core.device).get_device_image_memory_requirements(&query, &mut needs) };
+        unsafe { (self.core().device).get_device_image_memory_requirements(&query, &mut needs) };
         let requirements = needs.memory_requirements;
-        heap_fit(core, descriptor, &requirements, &dedicated)
+        Ok((
+            requirements,
+            dedicated.requires_dedicated_allocation != vk::FALSE,
+        ))
+    }
+
+    /// For the device tests: whether the device's image of `d` takes the memory type of `class`
+    /// with no allocation of its own, as a texture in a heap of `class` asks.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn heap_image_fits(&self, d: &TextureDescriptor, class: MemoryClass) -> bool {
+        self.heap_image_requirements(d)
+            .is_ok_and(|(requirements, dedicated)| {
+                !dedicated
+                    && requirements.memory_type_bits & (1 << self.core().memory_type(class)) != 0
+            })
     }
 
     /// `minimumLinearTextureAlignmentForPixelFormat:`: the device's linear row rounding, the
@@ -3545,18 +3570,18 @@ fn image_info<'a, 'b: 'a>(
 /// A heap texture's size and alignment from its image's `requirements`: rounded to the device's
 /// buffer-image granularity, so that no buffer shares a granularity page with the image.
 ///
+/// `dedicated`: the device requires an allocation of its own for the image.
+///
 /// Err: [`Gap::HeapTexture`] where the image requires an allocation of its own or does not take
 /// the Private memory type.
 fn heap_fit(
     core: &Core,
     d: &TextureDescriptor,
     requirements: &vk::MemoryRequirements,
-    dedicated: &vk::MemoryDedicatedRequirements,
+    dedicated: bool,
 ) -> Result<SizeAndAlign, Error> {
     let private = 1 << core.memory_type(MemoryClass::Private);
-    if dedicated.requires_dedicated_allocation != vk::FALSE
-        || requirements.memory_type_bits & private == 0
-    {
+    if dedicated || requirements.memory_type_bits & private == 0 {
         return Err(Error::Unsupported(Gap::HeapTexture {
             pixel_format: d.pixel_format,
         }));
@@ -3684,7 +3709,8 @@ impl Made {
             offset,
         } = bind
         {
-            let fit = heap_fit(core, d, &requirements, &dedicated)?;
+            let dedicated = dedicated.requires_dedicated_allocation != vk::FALSE;
+            let fit = heap_fit(core, d, &requirements, dedicated)?;
             let refused = Error::Refused(Refusal::HeapTexturePlace {
                 offset,
                 size: fit.size,

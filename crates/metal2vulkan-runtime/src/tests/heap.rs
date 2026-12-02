@@ -2,8 +2,9 @@
 //! answer is the device's image's own size rounded to its buffer-image granularity; textures
 //! placed first-fit by that answer in one heap range of a Private block take no allocation and no
 //! texture block, and each keeps its own bytes; a texture may alias another; a placement past the
-//! heap's end, one off the image's alignment, a heap range past its block and a heap in a Shared
-//! block are refused; and every gauge reads zero after teardown. A compute encoder's `use_heap`
+//! heap's end, one off the image's alignment and a heap range past its block are refused; and
+//! every gauge reads zero after teardown. A Shared heap's textures are `sampling.rs`'s, and an
+//! exported block's heap `export.rs`'s. A compute encoder's `use_heap`
 //! holds the heap's block for its command buffer once, past the consumer's release, until the
 //! command buffer retires, and a released block's number names nothing. A texture for views
 //! placed in a heap takes no allocation, and its view writes and reads the heap's bytes. On no
@@ -15,7 +16,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::texture::TextureObject;
     use crate::{
-        DispatchType, Error, Gap, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, Region,
+        DispatchType, Error, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, Region,
         StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use std::sync::Arc;
@@ -53,7 +54,7 @@ mod on_device {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             d.usage = TextureUsage::RENDER_TARGET;
-            d.storage_mode = StorageMode::Shared;
+            d.storage_mode = StorageMode::Private;
             let fit = (device.heap_texture_size_and_align(&d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let granularity = core.granularity.max(1);
@@ -145,38 +146,22 @@ mod on_device {
                 ..heap
             };
             refused(outside, 0, "a heap past its block");
-            let shared = (device.take_block(MemoryClass::Shared, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let in_shared = HeapRange {
-                block: shared.id,
-                ..heap
-            };
-            match device.new_heap_texture(&d, None, in_shared, 0) {
-                Err(Error::Unsupported(Gap::HeapTexture { pixel_format })) => {
-                    assert_eq!(pixel_format, PixelFormat::RGBA8Unorm, "{name}")
-                }
-                Err(error) => panic!("{name}: a Shared heap: {error}"),
-                Ok(_) => panic!("{name}: a Shared heap's texture was made"),
-            }
             println!(
                 "heap: {name}: {} textures of {fit:?} in {} bytes, granularity {granularity}",
                 textures.len(),
                 heap.len
             );
             drop((textures, alias));
-            for block in [block, shared] {
-                device
-                    .release_block(block)
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-            }
+            device
+                .release_block(block)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
     /// A texture for views placed in a heap range of a Private block: its make allocates nothing
     /// (no texture's allocation of its own, no texture block, no block), a view of it reads what
     /// the texture's writes left and the texture what the view's writes left, and the heap rule's
-    /// refusals are the indexed texture's: a placement off the image's alignment, and a heap in a
-    /// Shared block.
+    /// refusal is the indexed texture's: a placement off the image's alignment.
     #[test]
     fn every_device_places_a_texture_for_views_in_a_heap() {
         each_device("heap_views", |name, _, device| {
@@ -198,7 +183,7 @@ mod on_device {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             d.usage = TextureUsage::RENDER_TARGET;
-            d.storage_mode = StorageMode::Shared;
+            d.storage_mode = StorageMode::Private;
             let fit = (device.heap_texture_size_and_align(&d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let offset = fit.size.next_multiple_of(fit.align);
@@ -256,24 +241,13 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a read through the view: {error}"));
             assert!(read == again, "{name}: the view reads the texture's write");
 
-            // The heap rule's refusals.
+            // The heap rule's refusal.
             if fit.align > 1 {
                 match device.new_heap_texture_for_views(&d, heap, fit.align / 2) {
                     Err(Error::Refused(Refusal::HeapTexturePlace { .. })) => {}
                     Err(error) => panic!("{name}: off the alignment: {error}"),
                     Ok(_) => panic!("{name}: off the alignment: made"),
                 }
-            }
-            let shared = (device.take_block(MemoryClass::Shared, 1))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let in_shared = HeapRange {
-                block: shared.id,
-                ..heap
-            };
-            match device.new_heap_texture_for_views(&d, in_shared, 0) {
-                Err(Error::Unsupported(Gap::HeapTexture { .. })) => {}
-                Err(error) => panic!("{name}: a Shared heap: {error}"),
-                Ok(_) => panic!("{name}: a Shared heap's texture was made"),
             }
             println!(
                 "heap views: {name}: a texture for views at {offset} in a heap of {} bytes \
@@ -282,11 +256,9 @@ mod on_device {
                 heap.len, after.0.texture_allocations, after.0.texture_block_allocations
             );
             drop((view, texture));
-            for block in [block, shared] {
-                device
-                    .release_block(block)
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-            }
+            device
+                .release_block(block)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 

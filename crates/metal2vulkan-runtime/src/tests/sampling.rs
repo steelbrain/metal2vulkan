@@ -13,20 +13,22 @@
 //! over a texture and a sampler state the program released while a command buffer that used
 //! them is still pending. A texture made for its views has no index of its own: `sample_down`
 //! samples and writes it through views at their own indices, twins and a view of a view among
-//! them, while a texture shaders reach made without an index is still refused.
+//! them, while a texture shaders reach made without an index is still refused. Textures placed in
+//! a heap of a Shared block are written, read back and sampled where the device's image takes the
+//! Shared memory type, and are `Gap::HeapTexture` where it does not.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, finished, shared_event, PATIENCE};
+    use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
     use crate::{
         CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineDescriptor,
-        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library,
-        Limit, NumberedSampler, PixelFormat, Refusal, Region, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
+        IndexClass, Library, Limit, MemoryClass, NumberedSampler, PixelFormat, Refusal, Region,
+        SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
 
@@ -560,6 +562,130 @@ mod on_device {
             }
             drop((queue, down, sampler, first, twin, of_twin));
             drop((written, written_twin, source, target));
+        });
+    }
+
+    /// Textures placed in a heap range of a Shared block, as in Metal's Shared heap. Where the
+    /// device's image of a Shared descriptor takes the Shared memory type with no allocation of
+    /// its own (the Vulkan query, `Device::heap_image_fits`), the size query answers it, and a
+    /// source and a target placed first-fit by its answers allocate nothing: the source, written
+    /// by `replace_region`, reads back by `get_bytes`, and `sample_down` samples it into the
+    /// target, which holds the linear filter's mean. Where the query excludes the type, the size
+    /// query and the placement are `Gap::HeapTexture`.
+    #[test]
+    fn every_device_samples_textures_placed_in_a_shared_heap() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device("sampling_shared_heap", |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            let _grants = [(IndexClass::Texture, 1, 2), (IndexClass::Sampler, 1, 1)].map(
+                |(class, first, count)| {
+                    (device.grant_indices(class, first, count))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                },
+            );
+            let block = (device.take_block(MemoryClass::Shared, MemoryClass::Shared.block_len()))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            // The take left the class no wholly free unit: the block-maker thread makes the next,
+            // which the gauge read below must not count.
+            core.pool.await_internals();
+            within("a wholly free unit in each class", || {
+                core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
+            });
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: 4 << 20,
+            };
+            let shared = |side, usage| {
+                let mut d = TextureDescriptor::new(
+                    TextureType::Type2D,
+                    PixelFormat::RGBA16Float,
+                    side,
+                    side,
+                );
+                d.usage = usage;
+                d.storage_mode = StorageMode::Shared;
+                d
+            };
+            let read = TextureUsage::SHADER_READ;
+            let descriptors = [
+                shared(SIDE, read),
+                shared(SIDE / 2, read | TextureUsage::SHADER_WRITE),
+            ];
+            let fits = descriptors.map(|d| device.heap_image_fits(&d, MemoryClass::Shared));
+            if fits != [true, true] {
+                for (d, fits) in descriptors.iter().zip(fits) {
+                    if fits {
+                        continue;
+                    }
+                    let refused = |result: Result<(), Error>| {
+                        matches!(
+                            result,
+                            Err(Error::Unsupported(Gap::HeapTexture {
+                                pixel_format: PixelFormat::RGBA16Float
+                            }))
+                        )
+                    };
+                    let sized = device.heap_texture_size_and_align(d).map(drop);
+                    assert!(refused(sized), "{name}: {d:?}: the size query");
+                    let placed = device.new_heap_texture(d, Some(1), heap, 0).map(drop);
+                    assert!(refused(placed), "{name}: {d:?}: the placement");
+                }
+                println!(
+                    "shared heap: {name}: the image does not take the Shared type ({fits:?}): \
+                     the size query and the placement are Gap::HeapTexture"
+                );
+                device
+                    .release_block(block)
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                return;
+            }
+            let [source_fit, target_fit] = descriptors.map(|d| {
+                (device.heap_texture_size_and_align(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
+            });
+            let target_at = source_fit.size.next_multiple_of(target_fit.align);
+            let allocated = || {
+                let metrics = counters.metrics();
+                (
+                    metrics.texture_allocations,
+                    metrics.texture_block_allocations,
+                    counters.gauges().blocks,
+                )
+            };
+            let before = allocated();
+            let [source_d, target_d] = descriptors;
+            let source = (device.new_heap_texture(&source_d, Some(1), heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: the source: {error}"));
+            let target = (device.new_heap_texture(&target_d, Some(2), heap, target_at))
+                .unwrap_or_else(|error| panic!("{name}: the target: {error}"));
+            assert_eq!(
+                allocated(),
+                before,
+                "{name}: heap textures allocate nothing"
+            );
+            fill(name, &source);
+            let written: Vec<f32> = (0..SIDE)
+                .flat_map(|y| (0..SIDE).flat_map(move |x| texel(x, y)))
+                .collect();
+            assert_eq!(texels(&source, SIDE), written, "{name}: the source's bytes");
+            let sampler = linear(name, &device, 1);
+            let down = down_state(name, &device, &library);
+            let queue = device.new_command_queue(4).expect("a queue");
+            sample_down(name, &queue, (&down, &sampler), [&source, &target]);
+            let (got, want) = (texels(&target, SIDE / 2), means());
+            assert!(near(&got, &want), "{name}: sampled {got:?} {want:?}");
+            println!(
+                "shared heap: {name}: a source of {source_fit:?} at 0 and a target of \
+                 {target_fit:?} at {target_at} in a Shared heap: written, read back and sampled"
+            );
+            drop((queue, down, sampler, source, target));
+            device
+                .release_block(block)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
