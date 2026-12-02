@@ -787,9 +787,9 @@ fn slot_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, slot: SlotRef) -
 /// Buffer slot `slot`'s Metal address, the bound buffer's `gpuAddress` plus the bind offset, as a
 /// `u64` (needs `shaderInt64`): its `SlotGuestBase` word, plus
 /// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) where the word is biased ([`biased`]), added to
-/// the low word with the carry into the high word (`psb::add_slot_offset`). Made once where it
-/// dominates. What a pointer compare, a converted or stored pointer, and an access from the word
-/// below it read.
+/// the low word with the carry into the high word (`psb::add_slot_offset`). Made once, before the
+/// body ([`make_ahead`]). What a pointer compare, a converted or stored pointer, and an access
+/// from the word below it read.
 pub(super) fn slot_address(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -811,13 +811,27 @@ pub(super) fn slot_address(
     Ok(address)
 }
 
+/// Make buffer slot `slot`'s direct base ([`direct_base`]) and Metal address ([`slot_address`])
+/// in the open block, where every later block recalls them: `EmitCx::load_push_fields` makes them
+/// in the function's first block, before the body, so no application of a function the body
+/// repeats makes them inside itself.
+pub(crate) fn make_ahead(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    slot: SlotRef,
+) -> BResult<()> {
+    direct_base(cx, fb, slot)?;
+    slot_address(cx, fb, slot)?;
+    Ok(())
+}
+
 /// Buffer slot `slot`'s Metal address less [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as its
 /// low and high words: its biased `SlotGuestBase` word ([`biased`]). The base an access reached
-/// from the slot's own address adds its biased offset to (`psb::prepare_direct`), made once where
-/// it dominates, so each access adds its offset to the low word and the carry to the high word,
-/// and no more. Only the identity domains reach a slot so, and they refuse a device-replay
-/// variant, whose word is not biased (`select::identity_admits`): an unbiased word here is an
-/// invariant error.
+/// from the slot's own address adds its biased offset to (`psb::prepare_direct`), made once,
+/// before the body ([`make_ahead`]), so each access adds its offset to the low word and the carry
+/// to the high word, and no more. Only the identity domains reach a slot so, and they refuse a
+/// device-replay variant, whose word is not biased (`select::identity_admits`): an unbiased word
+/// here is an invariant error.
 pub(super) fn direct_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
