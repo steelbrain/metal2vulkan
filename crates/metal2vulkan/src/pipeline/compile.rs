@@ -87,9 +87,10 @@ pub enum InputsFrom<'a> {
     /// this vertex descriptor over the attributes the specialized entry reads
     /// (`link::vertex::vertex_fetch_projection_for`), the key's vertex-stage inputs (`VariantKey::lowering_inputs`), the pipeline's
     /// `maxVertexCallStackDepth` (the `u32`), whether the pipeline's fragment function reads
-    /// `[[primitive_id]]` where the device carries it through a varying
+    /// `[[primitive_id]]` where the pipeline carries it through a varying
     /// ([`reads_primitive_id_varying`]). A vertex function writes the primitive ID's varying where
-    /// the device cannot declare a fragment `PrimitiveId` (`LoweringInputs::primitive_id_varying`),
+    /// the device cannot declare a fragment `PrimitiveId`, and a post-tessellation one on every
+    /// device (`LoweringInputs::primitive_id_varying`),
     /// and whether the pipeline state is made for indirect command buffers
     /// (`supportIndirectCommandBuffers`): a vertex function then pulls every attribute it reads
     /// and tests its command against the execution range (`LoweringInputs::indirect_range`).
@@ -1653,8 +1654,8 @@ pub(crate) fn primitive_id_varying_on(p: &DeviceProfile) -> bool {
 /// specialized entry (the one `entries` holds, else one made there now under `m`) declares the
 /// parameter, or a `Compiled` stage whose interface reads the varying or Vulkan's `PrimitiveId`
 /// (link refuses the second behind a vertex function that writes the varying). Called only on a
-/// device without a fragment `PrimitiveId` ([`primitive_id_varying_on`]), so no other decodes
-/// anything.
+/// device without a fragment `PrimitiveId` ([`primitive_id_varying_on`]) and behind a
+/// post-tessellation vertex function, so no other pipeline decodes anything for it.
 pub(crate) fn reads_primitive_id_varying(
     fragment: Option<&crate::pipeline::descriptor::StageSource>,
     depth: u32,
@@ -2631,8 +2632,7 @@ fn lower_inputs(
             let mut out = variant.lowering_inputs(crate::pipeline::sym::Stage::Vertex);
             out.vertex_fetch = Some(projection);
             out.max_call_stack_depth = call_stack_input(depth);
-            // A fragment function that reads `[[primitive_id]]` behind it is refused under the
-            // field (`lower::stage_io`).
+            // On every device: Vulkan's `PrimitiveId` behind it is not Metal's (`lower::stage_io`).
             out.primitive_id_varying = primitive_id;
             Ok(key::canonical_inputs(&out))
         }

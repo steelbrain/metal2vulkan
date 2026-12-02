@@ -149,9 +149,10 @@ fn multiview_tessellation_needs_its_feature() {
     control_plan(None, stage(), 2, &profile("amd-780m-radv")).expect("radv");
 }
 
-/// A fragment stage reading `[[primitive_id]]` behind an evaluation stage is not implemented.
+/// A fragment stage behind an evaluation stage reads `[[primitive_id]]` from the varying the
+/// evaluation stage writes: one compiled to read Vulkan's `PrimitiveId` needs that input.
 #[test]
-fn a_fragment_primitive_id_is_refused() {
+fn a_fragment_primitive_id_builtin_needs_the_varying() {
     let mut fs = crate::pipeline::link::tests::iface(
         crate::pipeline::sym::Stage::Fragment,
         Vec::new(),
@@ -160,10 +161,10 @@ fn a_fragment_primitive_id_is_refused() {
     check_fragment(Some(&fs)).expect("no primitive id");
     check_fragment(None).expect("no fragment stage");
     fs.io.builtins.push(StageBuiltin::PrimitiveId);
-    match check_fragment(Some(&fs)) {
-        Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::Tessellation),
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(
+        check_fragment(Some(&fs)),
+        Err(Error::NeedsInput(crate::error::RuntimeInput::PrimitiveId))
+    );
 }
 
 /// The control stage's push range takes the first 4-aligned gap of its size no stage's range

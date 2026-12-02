@@ -235,7 +235,8 @@ pub struct LoweringInputs {
     /// The function's render pipeline carries Metal's `[[primitive_id]]` from its vertex function
     /// to its fragment function through a flat `uint` varying (`IoRole::PrimitiveId`), which a
     /// fragment function reads as its `[[primitive_id]]`: on a device that cannot declare a
-    /// fragment `PrimitiveId` (neither `geometryShader` nor `tessellationShader`).
+    /// fragment `PrimitiveId` (neither `geometryShader` nor `tessellationShader`), and behind a
+    /// post-tessellation vertex function on every device.
     ///
     /// Under this field a vertex function writes the varying. A plain one writes it at each
     /// return: `(VertexIndex - first) / n` in wrapping `u32` arithmetic, `first` the draw's first
@@ -246,12 +247,15 @@ pub struct LoweringInputs {
     /// `n · i` of a list's primitive `i` and `i` of a strip's, so every fragment reads its
     /// primitive's index in its instance, Metal's
     /// `[[primitive_id]]` (Metal probes on the M3 Max, macOS 27.0.1). A post-tessellation vertex
-    /// function is refused under it (`NotImplemented(Tessellation)`).
+    /// function writes Metal's patch index there, the patch's position in its draw, patch start
+    /// included, in every instance (`lower::tessellation`), where Vulkan's `PrimitiveId` counts
+    /// the draw's patches from 0 in each instance.
     ///
     /// A fragment function reads `[[primitive_id]]` from the varying under this field, as it does
     /// without it on a device that cannot declare a fragment `PrimitiveId`.
     /// `Device::compile_render_pipeline` sets it for a `Function` vertex stage whose pipeline's
-    /// fragment function reads `[[primitive_id]]`, on a device that cannot declare it. Link refuses a vertex function compiled without it behind a
+    /// fragment function reads `[[primitive_id]]`, on a device that cannot declare it and for a
+    /// post-tessellation vertex function. Link refuses a vertex function compiled without it behind a
     /// fragment function that reads the varying, and a fragment function that reads Vulkan's
     /// `PrimitiveId` behind a vertex function that writes the varying, as
     /// `NeedsInput(PrimitiveId)`. Any other function compiles as without it.

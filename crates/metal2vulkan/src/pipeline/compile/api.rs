@@ -349,8 +349,9 @@ impl Device {
             let zeroed = with_zeroed_colors(d, v)?;
             let d = zeroed.as_ref();
             // The vertex function writes the primitive ID a fragment function reads from its
-            // varying, on a device without a fragment `PrimitiveId`.
-            let primitive_id = match primitive_id_varying_on(p) {
+            // varying, on a device without a fragment `PrimitiveId` and behind a
+            // post-tessellation vertex function.
+            let primitive_id = match primitive_id_varying_on(p) || post_tessellation(&d.vertex) {
                 true => reads_primitive_id_varying(
                     d.fragment.as_ref(),
                     d.max_fragment_call_stack_depth,
@@ -772,10 +773,11 @@ impl Device {
         let zeroed = with_zeroed_colors(d, v)?;
         let d = zeroed.as_ref();
         let pass = || FragmentPass::from(d);
-        // On a device without a fragment `PrimitiveId`, whether the vertex function writes the
-        // primitive ID's varying: the fragment entry specialized for that is the one its compile
-        // reads.
-        let entries = primitive_id_varying_on(p).then(StageEntries::new);
+        // On a device without a fragment `PrimitiveId`, and behind a post-tessellation vertex
+        // function, whether the vertex function writes the primitive ID's varying: the fragment
+        // entry specialized for that is the one its compile reads.
+        let entries =
+            (primitive_id_varying_on(p) || post_tessellation(&d.vertex)).then(StageEntries::new);
         let primitive_id = match &entries {
             Some(e) => reads_primitive_id_varying(
                 d.fragment.as_ref(),
@@ -1753,4 +1755,15 @@ fn dependencies(stages: &[&FunctionArtifact], dev: &Device) -> Vec<RuntimeDepend
         }
     }
     out
+}
+
+/// Whether a render pipeline's vertex stage `src` is a post-tessellation vertex function, from
+/// what its library says without decoding it (`Function::post_tessellation`) or its compiled
+/// interface: its fragment function's `[[primitive_id]]` is then the varying it writes
+/// (`LoweringInputs::primitive_id_varying`).
+fn post_tessellation(src: &StageSource) -> bool {
+    match src {
+        StageSource::Function(f) => f.function.post_tessellation(),
+        StageSource::Compiled(c) => c.artifact().interface.tessellation.is_some(),
+    }
 }

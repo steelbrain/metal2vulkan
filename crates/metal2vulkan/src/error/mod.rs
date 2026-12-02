@@ -1224,10 +1224,11 @@ pub enum RuntimeInput {
     RenderTargetArrayIndex,
     /// A fragment function reads its `[[primitive_id]]` from the varying its pipeline's vertex
     /// function writes (`IoRole::PrimitiveId`, on a device that cannot declare a fragment
-    /// `PrimitiveId`), and the vertex function was compiled without
-    /// `LoweringInputs::primitive_id_varying`, so it writes none; or the vertex function writes it
-    /// and the fragment function, compiled for another vertex function, reads Vulkan's
-    /// `PrimitiveId`. It is compiled for the pipeline again.
+    /// `PrimitiveId`, and behind a post-tessellation vertex function), and the vertex function was
+    /// compiled without `LoweringInputs::primitive_id_varying`, so it writes none; or the vertex
+    /// function writes it, or is post-tessellation, and the fragment function, compiled for
+    /// another vertex function, reads Vulkan's `PrimitiveId`. It is compiled for the pipeline
+    /// again.
     PrimitiveId,
     /// A fragment function writes a color attachment whose format converts its float output (a
     /// normalized, sRGB or half-float format) and was compiled for other attachments, another

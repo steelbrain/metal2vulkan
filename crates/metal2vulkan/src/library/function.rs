@@ -122,6 +122,9 @@ struct FunctionEntry {
     /// The function's bitcode in that allocation.
     bitcode: Range<usize>,
     source: EntrySource,
+    /// A post-tessellation vertex function: a metallib function with a `TESS` tag (its
+    /// `patchType`), a module's vertex entry with `air.patch` metadata.
+    post_tessellation: bool,
 }
 
 /// Where an entry's AIR comes from, with what its compile needs besides the bitcode.
@@ -522,6 +525,7 @@ fn from_metallib(ml: &container::Metallib<'_>, whole: Option<Hash256>) -> Result
                     .find(|t| &t.fourcc == b"TESS")
                     .map(|t| t.bytes.into()),
             }),
+            post_tessellation: f.raw_tags.iter().any(|t| &t.fourcc == b"TESS"),
         };
         functions.push((entry, range_in(bytes, f.bitcode)?));
     }
@@ -581,6 +585,7 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
             module: 0,
             bitcode: 0..0,
             source: EntrySource::Module { index },
+            post_tessellation: matches!(e.stage, AbiStage::Vertex { patch: Some(_) }),
         };
         functions.push((entry, 0..bytes.len()));
     }
@@ -600,6 +605,7 @@ fn from_module(bytes: &[u8], hash: Hash256) -> Result<Library, Error> {
             module: 0,
             bitcode: 0..0,
             source: EntrySource::Visible { index },
+            post_tessellation: false,
         };
         functions.push((entry, 0..bytes.len()));
     }
@@ -844,6 +850,13 @@ impl Function {
             .ok_or_else(|| invariant("a library function outside its module"))?;
             crate::reflection::module_constants(&decoded.module, abi, func, &e.name, m)
         })
+    }
+
+    /// Whether the function is a post-tessellation vertex function, from what the library says
+    /// without decoding its bitcode (a metallib function's `TESS` tag, a module entry's
+    /// `air.patch`).
+    pub(crate) fn post_tessellation(&self) -> bool {
+        self.entry().is_ok_and(|e| e.post_tessellation)
     }
 
     /// The function's row of its library's table.

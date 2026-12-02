@@ -50,12 +50,17 @@
 //!   `SpecKey::AmplificationCount` constant, as in a vertex function. A multiview pipeline with
 //!   tessellation stages also needs `multiviewTessellationShader`, the pipeline's to require.
 //!
+//! A fragment function's `[[primitive_id]]` behind the function is the flat varying it writes at
+//! each return under `LoweringInputs::primitive_id_varying`: Metal's patch index, its patch input
+//! (`stage_io::PrimitiveIdStore::Patch`). Metal's value there is the patch's position in its
+//! draw, patch start included, the same in every instance and at every triangle the tessellator
+//! makes of the patch (measured on an Apple M3 Max); Vulkan's `PrimitiveId` counts the draw's
+//! patches from 0 and restarts in each instance.
+//!
 //! # Without `tessellationShader`
 //!
 //! A device without `tessellationShader` has no stage to run the function in: it is refused
-//! (`Unsupported{Tessellation}`, naming the feature). Behind an evaluation stage a fragment
-//! `[[primitive_id]]` is refused (`NotImplemented(Tessellation)`): its primitive IDs are not
-//! built.
+//! (`Unsupported{Tessellation}`, naming the feature).
 //!
 //! Every attribute is pulled, so the lowering inputs must project each one it reads
 //! (`VertexFetch::Pulled`); without a projection the compile needs the vertex descriptor
@@ -465,6 +470,13 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         params: Vec::new(),
         reads,
     });
+    Ok(())
+}
+
+/// Declare the patch-index input, which the function's primitive ID varying is
+/// (`stage_io::PrimitiveIdStore::Patch`).
+pub fn read_patch_index(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    eval(cx)?.patch = true;
     Ok(())
 }
 
@@ -922,6 +934,12 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
         cx.hold(v, x);
     }
     Ok(())
+}
+
+/// Metal's patch index, the patch-index input ([`read_patch_index`]), loaded here.
+pub fn patch_index(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let patch = cx.decl.families.tessellation.patch;
+    load(cx, fb, patch)
 }
 
 /// The value of builtin `b` of the evaluation entry in its lowered representation, loaded at

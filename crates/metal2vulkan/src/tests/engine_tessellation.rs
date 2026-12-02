@@ -1047,9 +1047,8 @@ fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation(
 }
 
 /// What the control stage does not implement or the device lacks is a typed refusal: a factor
-/// maximum Metal rejects, a fragment function reading `[[primitive_id]]`, and multiview
-/// tessellation without `multiviewTessellationShader` (MoltenVK's profile; RADV's has it and the
-/// pipeline requires it).
+/// maximum Metal rejects, and multiview tessellation without `multiviewTessellationShader`
+/// (MoltenVK's profile; RADV's has it and the pipeline requires it).
 #[test]
 fn what_the_control_stage_cannot_do_is_refused_typed() {
     let Some(bc) = fixture() else { return };
@@ -1059,23 +1058,6 @@ fn what_the_control_stage_cannot_do_is_refused_typed() {
     let dev = device("moltenvk-m3");
     let budget = Budget::standard();
     let compile = |d: &RenderPipelineDescriptor| dev.compile_render_pipeline(d, &budget);
-    let not_implemented = |r: Result<_, Error>, what: &str| match r {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::Tessellation, "{what}");
-            assert_eq!(u.needs, Needs::NotImplemented, "{what}");
-        }
-        other => panic!("{what}: {:?}", other.map(|_| ())),
-    };
-    not_implemented(
-        compile(&tessellation_pipeline(
-            &bc,
-            &fragments,
-            "tess_quad_buffer",
-            Some("tess_fragment_primitive"),
-            None,
-        )),
-        "primitive id",
-    );
     let t = TessellationDescriptor {
         max_tessellation_factor: 24,
         ..Default::default()
@@ -1118,6 +1100,69 @@ fn what_the_control_stage_cannot_do_is_refused_typed() {
     for m in &p.stages {
         check_words_valid(&m.spirv, &p.requirements, radv.profile())
             .unwrap_or_else(|e| panic!("{:?}: L3: {e}", m.stage));
+    }
+}
+
+/// A fragment function's `[[primitive_id]]` behind a post-tessellation function is the flat
+/// varying the evaluation stage writes from its patch-index input, Metal's patch index, on
+/// MoltenVK's profile and RADV's, which both declare a fragment `PrimitiveId`: the evaluation
+/// stage reads the patch input at `TessellationStage::PATCH_INDEX_LOCATION`, the fragment stage
+/// reads one flat input and no `PrimitiveId`, and every module passes L3.
+#[test]
+fn a_fragment_primitive_id_behind_tessellation_is_the_patch_index_varying() {
+    let Some(bc) = fixture() else { return };
+    let Some(fragments) = assemble_text("fragments", FRAGMENTS) else {
+        return;
+    };
+    let budget = Budget::standard();
+    let d = tessellation_pipeline(
+        &bc,
+        &fragments,
+        "tess_quad_buffer",
+        Some("tess_fragment_primitive"),
+        None,
+    );
+    for stem in ["moltenvk-m3", "amd-780m-radv"] {
+        let dev = device(stem);
+        let p =
+            (dev.compile_render_pipeline(&d, &budget)).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let module = |stage: vk::ShaderStage| {
+            let m = p.stages.iter().find(|m| m.stage == stage);
+            m.unwrap_or_else(|| panic!("{stem}: no {stage:?} stage"))
+        };
+        for m in &p.stages {
+            check_words_valid(&m.spirv, &p.requirements, dev.profile())
+                .unwrap_or_else(|e| panic!("{stem} {:?}: L3: {e}", m.stage));
+        }
+        let flat = |words: &[u32]| {
+            instructions(words, crate::spv::Op::Decorate)
+                .iter()
+                .filter(|d| d[1] == crate::spv::Decoration::Flat as u32)
+                .count()
+        };
+        let builtin = |words: &[u32], b: crate::spv::BuiltIn| {
+            instructions(words, crate::spv::Op::Decorate)
+                .iter()
+                .any(|d| {
+                    d[1] == crate::spv::Decoration::BuiltIn as u32 && d.get(2) == Some(&(b as u32))
+                })
+        };
+        let evaluation = &module(vk::ShaderStage::TESSELLATION_EVALUATION).spirv;
+        assert_evaluation(
+            evaluation,
+            crate::spv::ExecutionMode::Quads,
+            &[TessellationStage::PATCH_INDEX_LOCATION],
+        );
+        let fragment = &module(vk::ShaderStage::FRAGMENT).spirv;
+        assert_eq!(
+            flat(fragment),
+            1,
+            "{stem}: the fragment stage's flat inputs"
+        );
+        assert!(
+            !builtin(fragment, crate::spv::BuiltIn::PrimitiveId),
+            "{stem}: the fragment stage reads Vulkan's PrimitiveId"
+        );
     }
 }
 
