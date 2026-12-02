@@ -38,8 +38,11 @@
 //!   `LoweringInputs::uniform_varyings`), and the varying packs with the flat ones. One compiled
 //!   for a vertex or mesh function that does not list the key among its `StageIo::uniform_outputs`
 //!   was compiled for another pipeline (`NeedsInput(UniformVaryings)`).
-//! - **Limits.** The vertex outputs must fit `maxVertexOutputComponents / 4` locations and every
-//!   fragment input location must be below `maxFragmentInputComponents / 4`. When the dense
+//! - **Limits.** The vertex outputs must fit `maxVertexOutputComponents / 4` locations, a
+//!   post-tessellation vertex function's, an evaluation shader's outputs,
+//!   `maxTessellationEvaluationOutputComponents / 4` (the Vulkan specification's table of shader
+//!   input and output locations), and every fragment input location must be below
+//!   `maxFragmentInputComponents / 4`. When the dense
 //!   numbering does not fit, link packs as little as the limits need:
 //!   1. **unread outputs only**: the varyings the fragment stage reads keep one whole location
 //!      each, densely in output order, and the unmatched vertex outputs follow, first-fit by
@@ -397,19 +400,20 @@ pub fn assign(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Result<Locatio
         }
     }
     let varyings = varyings(vertex, fragment)?;
+    let output = output_limit(stages, p);
     let dense: Vec<(u32, u32)> = (0..varyings.len()).map(|i| (i as u32, 0)).collect();
-    let placed = match check_limits(&varyings, &dense, vertex.is_some(), p) {
+    let placed = match check_limits(&varyings, &dense, output, p) {
         Ok(()) => dense,
         Err(e) => {
             let unread = varyings.iter().filter(|v| v.read.is_none());
             let outputs_only = pack(&varyings, Pack::UnreadOnly);
             if packable(stages, unread.map(|v| v.key))
-                && check_limits(&varyings, &outputs_only, vertex.is_some(), p).is_ok()
+                && check_limits(&varyings, &outputs_only, output, p).is_ok()
             {
                 outputs_only
             } else if packable(stages, varyings.iter().map(|v| v.key)) {
                 let packed = pack(&varyings, Pack::Everything);
-                check_limits(&varyings, &packed, vertex.is_some(), p)?;
+                check_limits(&varyings, &packed, output, p)?;
                 packed
             } else {
                 return Err(e);
@@ -511,12 +515,34 @@ fn packable<'k>(stages: &[&FunctionArtifact], keys: impl Iterator<Item = &'k Var
     })
 }
 
-/// The vertex output and fragment input location limits for `placed` (one `(location,
-/// component)` per varying).
+/// The output location limit of `stages`' vertex stage and its components: a vertex function's
+/// outputs fit `maxVertexOutputComponents / 4` locations, and a post-tessellation vertex
+/// function's, whose module is a tessellation evaluation entry
+/// ([`StageInterface::tessellation`](crate::pipeline::interface::StageInterface::tessellation)),
+/// `maxTessellationEvaluationOutputComponents / 4` (the Vulkan specification's table of shader
+/// input and output locations). `None` without a vertex stage.
+fn output_limit(stages: &[&FunctionArtifact], p: &DeviceProfile) -> Option<(VkLimit, u32)> {
+    let l = &p.fields().limits;
+    let vertex = stages.iter().find(|a| a.interface.stage == Stage::Vertex)?;
+    Some(match vertex.interface.tessellation {
+        Some(_) => (
+            VkLimit::MaxTessellationEvaluationOutputComponents,
+            l.max_tessellation_evaluation_output_components,
+        ),
+        None => (
+            VkLimit::MaxVertexOutputComponents,
+            l.max_vertex_output_components,
+        ),
+    })
+}
+
+/// The output location limit of the stage before the fragment stage, `output` (a vertex
+/// function's limit and its components, or an evaluation stage's: [`output_limit`]), and the
+/// fragment input location limit, for `placed` (one `(location, component)` per varying).
 fn check_limits(
     varyings: &[Varying<'_>],
     placed: &[(u32, u32)],
-    has_vertex: bool,
+    output: Option<(VkLimit, u32)>,
     p: &DeviceProfile,
 ) -> Result<(), Error> {
     let l = &p.fields().limits;
@@ -529,14 +555,10 @@ fn check_limits(
             .max()
             .unwrap_or(0)
     };
-    if has_vertex {
+    if let Some((limit, components)) = output {
         let need = end(false);
-        if need.saturating_mul(4) > u64::from(l.max_vertex_output_components) {
-            return Err(limit_error(
-                VkLimit::MaxVertexOutputComponents,
-                need,
-                l.max_vertex_output_components,
-            ));
+        if need.saturating_mul(4) > u64::from(components) {
+            return Err(limit_error(limit, need, components));
         }
     }
     let need = end(true);
