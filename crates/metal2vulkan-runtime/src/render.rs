@@ -849,6 +849,12 @@ fn draws(
             // the `SpecKey::SampleCount` constant, which the state's creation sets to its
             // `rasterSampleCount`, the count of every pass it draws in (`renders_into`).
             RuntimeFact::SampleCount => {}
+            // The vertex amplification count (`[[amplification_count]]`): the
+            // `SpecKey::AmplificationCount` constant, which the state's creation sets to 1, the
+            // count of every draw of it: the runtime makes no state whose
+            // `maxVertexAmplificationCount` is above 1 (`RenderPipelineKind::VertexAmplification`),
+            // and its render encoder sets no count, so each draw has Metal's default.
+            RuntimeFact::AmplificationCount => {}
             // The pulled attributes and their layouts' strides of a post-tessellation function and
             // of a state made for indirect command buffers, which pulls every attribute: the
             // content's own descriptor, whose projection link checked. A stride set per bind is
