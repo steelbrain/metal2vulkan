@@ -11,6 +11,10 @@
 //!     to its pixels. The pass is one submission, its two barriers and the segment's end, makes no
 //!     pipeline and copies no byte of the runtime's own; a memory barrier after draws that wrote
 //!     no memory records nothing.
+//!   - viewports past the device's `viewportBoundsRange` or `maxViewportDimensions`, on one side
+//!     each and over no pixel of the target, draw nothing, set alone or among several, and a
+//!     draw after them through a viewport that fits lands where Metal puts it; a viewport wider
+//!     than the device's largest, over the target, is refused.
 //!   - 2,000 draws in one encoder move none of the device's counters while it is open; its end
 //!     adds the pass, the push and the 1,999 pushes held.
 //!   - on a GPU, the lock budget (`crate::tests::locks`): 2,000 draws more in a recording, and
@@ -420,6 +424,117 @@ pub(crate) mod on_device {
             });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: three draws in one pass, 1 barrier, no pipeline made");
+        });
+    }
+
+    /// A viewport past the device's `viewportBoundsRange` or `maxViewportDimensions` that covers
+    /// no pixel of the render area draws nothing, as Metal draws nothing through it, and a draw
+    /// after it through a viewport that fits lands where Metal puts it; one past them that covers
+    /// a pixel is refused. The layer checks each viewport recorded against the device's limits
+    /// (`VUID-VkViewport-x-01232` and the rest of `VkViewport`'s).
+    #[test]
+    fn every_device_draws_nothing_through_a_viewport_past_its_bounds() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device("viewport_past_bounds", |name, _, device| {
+            let limits = &device.core().limits;
+            let [low, high] = limits.viewport_bounds.map(f64::from);
+            let [wide, tall] = limits.max_viewport.map(f64::from);
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            encoder.set_cull_mode(CullMode::None);
+            let side = f64::from(SIDE);
+            let at = |x, y, width, height| Viewport {
+                origin_x: x,
+                origin_y: y,
+                width,
+                height,
+                znear: 0.0,
+                zfar: 1.0,
+            };
+            // Each past one of the device's limits, over no pixel of the target: an origin whose
+            // x plus the width passes the range's top (a WebGL page's far viewport), an origin
+            // below the range's bottom, the same two in y, a flipped one whose origin passes the
+            // top, and one wider, and one taller, than the device's largest viewport.
+            let past = [
+                (
+                    "x plus width past the range",
+                    at(high - 4.0, 0.0, side, side),
+                ),
+                ("x below the range", at(low - 2.0 * side, 0.0, side, side)),
+                (
+                    "y plus height past the range",
+                    at(0.0, high - 4.0, side, side),
+                ),
+                ("y below the range", at(0.0, low - 2.0 * side, side, side)),
+                (
+                    "a flipped y past the range",
+                    at(0.0, high + 4.0, side, -side),
+                ),
+                (
+                    "wider than the largest",
+                    at(-(wide + 2.0), 0.0, wide + 1.0, side),
+                ),
+                (
+                    "taller than the largest",
+                    at(0.0, -(tall + 2.0), side, tall + 1.0),
+                ),
+            ];
+            for (case, viewport) in past {
+                (encoder.set_viewport(viewport))
+                    .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                // The whole of clip space, in white.
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+            }
+            // Through several, the function selecting none: viewport 0, past the range.
+            draw(encoder.set_viewports(&[past[0].1, at(0.0, 0.0, side, side)]));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
+            // Wider than the largest, over the target: no Vulkan viewport maps clip space as it
+            // does.
+            assert_eq!(
+                format!(
+                    "{:?}",
+                    encoder.set_viewport(at(-wide / 2.0, 0.0, wide + side, side))
+                ),
+                format!(
+                    "{:?}",
+                    Err::<(), _>(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::Viewport
+                    }))
+                ),
+                "{name}: a viewport wider than the largest, over the target"
+            );
+            // The whole of clip space in blue, through the left half's viewport.
+            draw(encoder.set_viewport(at(0.0, 0.0, side / 2.0, side)));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let want = texels(|x, _| match x < SIDE / 2 {
+                true => BLUE,
+                false => BLACK,
+            });
+            assert_eq!(read(&color, 4), want, "{name}: the texels");
+            println!(
+                "{name}: {} viewports past bounds [{low}, {high}] and dimensions [{wide}, {tall}] \
+                 drew nothing",
+                past.len() + 1
+            );
         });
     }
 
