@@ -2534,9 +2534,10 @@ pub struct Metrics {
     /// feedback layout, one at a draw that reads an attachment after a memory barrier owed to it,
     /// and two around the copies a draw that reads an attachment makes into its image's shadow
     /// ([`attachment_read_copies`](Self::attachment_read_copies)), or the clear of the shadow
-    /// that stands for a copy of what its pass cleared, one for each acquire of an exported
-    /// block ([`external_acquires`](Self::external_acquires)), and one for each release of one
-    /// ([`external_releases`](Self::external_releases)). Any other draw takes none. An upload
+    /// that stands for a copy of what its pass cleared. Any other draw takes none. The hand-overs
+    /// of memory another API shares are the runtime's own command buffers' barriers
+    /// ([`external_acquires`](Self::external_acquires),
+    /// [`external_releases`](Self::external_releases)). An upload
     /// adds one where it moves new textures' images to their home layouts, one more after the
     /// zeroing of those it zeroes ([`texture_clear_barriers`](Self::texture_clear_barriers)), two
     /// around each copy between a texture's image and the staging region or a named buffer
@@ -3248,25 +3249,26 @@ pub struct Metrics {
     /// value, the order Vulkan defines for what the guest then reads; this counts a driver whose
     /// counter runs ahead of its wait.
     pub waits_behind_counter: u64,
-    /// Acquires of another API's writes into exported blocks recorded
-    /// ([`Block::external_writes_done`](crate::Block::external_writes_done)) and into exported
-    /// surfaces ([`Surface::external_writes_done`](crate::Surface::external_writes_done), and an
-    /// in-place surface's buffer at the [`Surface::buffer`](crate::Surface::buffer) call that
-    /// makes it): one barrier each, in the upload, also counted in [`barriers`](Self::barriers).
-    /// Also one for each texture in place over a buffer in a dma-buf's import
-    /// (`Device::import_dma_buf`, on Unix), whose move home acquires its image and the buffer's
-    /// range under it from the foreign queue family, in the barrier of the upload's moves home.
-    /// Also one for each `vkQueueSubmit2` that uses a Direct3D 11 plane
-    /// ([`d3d11_plane_submissions`](Self::d3d11_plane_submissions)), in a command buffer of its
-    /// own.
+    /// Acquires of memory another API shares, one for each `vkQueueSubmit2` whose command buffers
+    /// or uploads use any (an exported block, an exported surface's planes in place or its buffer,
+    /// a Direct3D 11 plane, `Device::import_d3d11_surface` on Windows): one barrier of everything
+    /// the call uses of it, from the other API's queue family, in a command buffer of the
+    /// runtime's own ahead of everything in the call, after a global barrier from and to every
+    /// stage; both counted in [`barriers`](Self::barriers). A group sent member by member acquires
+    /// in each of its calls that uses any. Also one for each texture in place over a buffer in a
+    /// dma-buf's import (`Device::import_dma_buf`, on Unix), whose move home acquires its image
+    /// and the buffer's range under it from the foreign queue family, in the barrier of the
+    /// upload's moves home. No Metal counterpart: an IOSurface needs no hand-over between APIs.
     pub external_acquires: u64,
-    /// Releases of exported blocks and surfaces to another API recorded
-    /// ([`BlitCommandEncoder::release_to_external`](crate::BlitCommandEncoder::release_to_external),
-    /// [`BlitCommandEncoder::release_surface_to_external`](crate::BlitCommandEncoder::release_surface_to_external)):
-    /// one barrier each, in the command buffer's work, also counted in
-    /// [`barriers`](Self::barriers). Also one for each `vkQueueSubmit2` that uses a Direct3D 11
-    /// plane ([`d3d11_plane_submissions`](Self::d3d11_plane_submissions)), in a command buffer of
-    /// its own.
+    /// Releases of memory another API shares: one for each `vkQueueSubmit2` that acquired it
+    /// ([`external_acquires`](Self::external_acquires)), one barrier of what it acquired, in a
+    /// command buffer of the runtime's own after everything in the call, which takes the call's
+    /// last signals; and one for each submission that carries the making of exported memory
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block),
+    /// [`Device::new_exported_surface`](crate::Device::new_exported_surface)), one barrier of
+    /// what was made, a plane's first move out of the undefined layout among it, in a command
+    /// buffer at the submission's head, ahead of any acquire. Each counted in
+    /// [`barriers`](Self::barriers). No Metal counterpart, as above.
     pub external_releases: u64,
     /// `vkQueueSubmit2` calls whose command buffers keep a plane of a Direct3D 11 surface
     /// (`Device::import_d3d11_surface`, on Windows), or whose uploads copy into or out of one:
@@ -3307,10 +3309,12 @@ pub struct Metrics {
     /// address went out; 0 where none went out, as for a surface's block in the copy form whose
     /// buffer's address nothing read.
     pub exported_blocks_addressed: u64,
-    /// Waits of surfaces made in place for the submission that moves their planes to the general
-    /// layout ([`Surface::wait_until_ready`](crate::Surface::wait_until_ready)), on the
-    /// consumer's thread: one per call. The make
-    /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) waits for none.
+    /// Waits for the submission that carries the making of an exported surface or block
+    /// ([`Surface::wait_until_ready`](crate::Surface::wait_until_ready),
+    /// [`Block::wait_until_ready`](crate::Block::wait_until_ready)), on the consumer's thread:
+    /// one per call that waits (a Direct3D 11 import's waits for nothing). The makes
+    /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface),
+    /// [`Device::new_exported_block`](crate::Device::new_exported_block)) wait for none.
     pub surface_waits: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) the surface waits took, in total.
     pub surface_wait_nanos: u64,
@@ -3318,9 +3322,9 @@ pub struct Metrics {
     /// difference of two reads does not apply to it.
     pub surface_wait_max_nanos: u64,
     /// The runtime's submissions the surface waits waited for, in total: at each wait's start,
-    /// those of the device not yet complete, through the one that moves the planes, which is
+    /// those of the device not yet complete, through the one that carries the making, which is
     /// among them unless it had completed before the wait began (a submission made after the
-    /// make, for any command buffer, takes the moves). Another API's work is not counted: a wait
+    /// make, for any command buffer, takes the making). Another API's work is not counted: a wait
     /// much longer than these submissions' GPU times waited behind work the runtime did not
     /// submit.
     pub surface_wait_submissions: u64,

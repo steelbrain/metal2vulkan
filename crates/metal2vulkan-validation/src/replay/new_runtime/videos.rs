@@ -5,9 +5,10 @@
 //! height), and every texture over a plane a view of that plane's texture at the texture's own
 //! index. The surface is waited for at its ready point (`rt::Surface::wait_until_ready`) once it is
 //! made, as the consumer waits before the other API's first write into it, so a picture lands
-//! only after its planes' images left the undefined layout. A picture landed
-//! (`m2v.externalWriteDone`) is the surface's acquire
-//! (`rt::Surface::external_writes_done`). The stream holds no bytes of the pictures (the buffer is
+//! only after its making (its planes' images out of the undefined layout and released to the other
+//! API). A picture landed (`m2v.externalWriteDone`) is the surface's mark
+//! (`rt::Surface::external_writes_done`); each submission that uses the planes acquires and
+//! releases them itself. The stream holds no bytes of the pictures (the buffer is
 //! Private, and another API wrote it), so the play writes none: what the textures read is the
 //! surface's memory as it is, as the recorded buffer's was. The buffer stays, and the textures
 //! read nothing of it.

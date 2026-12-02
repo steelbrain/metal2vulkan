@@ -142,9 +142,8 @@ impl Device {
     /// ([`Metrics::d3d11_plane_parts`](crate::Metrics::d3d11_plane_parts)). The acquire follows
     /// a global barrier from and to every stage, so an earlier submission's release on rt's one
     /// queue happens before it (Vulkan 1.4, section 7.7.6).
-    /// [`Surface::external_writes_done`] and
-    /// [`release_surface_to_external`](crate::BlitCommandEncoder::release_surface_to_external)
-    /// record nothing for such a surface and change nothing. No keyed mutex is used, by rt or on
+    /// [`Surface::external_writes_done`] records nothing for such a surface and changes nothing.
+    /// No keyed mutex is used, by rt or on
     /// the textures: each is made with
     /// `D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE`, not
     /// `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX`, whose mutex the device that makes the texture and
@@ -449,6 +448,7 @@ impl Device {
             view_formats: list,
             block: None,
             d3d11: true,
+            family: vk::QUEUE_FAMILY_EXTERNAL,
             linear_attachment: false,
         };
         self.surface_texture(d, plane.index, made, unit)

@@ -12,7 +12,7 @@
 //! staging copies (`CopyResource`, `Map`). Each of rt's three submissions keeps the planes,
 //! acquires them from `VK_QUEUE_FAMILY_EXTERNAL` at its start and releases them at its end: three
 //! in `Metrics::d3d11_plane_submissions`, three acquires and three releases, the consumer's
-//! `external_writes_done` and `release_surface_to_external` calls, still made, recording none.
+//! `external_writes_done` calls, still made, recording none.
 //! Two reads committed back to back on queues of their own, the first not waited for before the
 //! second commits, read picture 1 exactly and count two plane-keeping submissions, two acquires
 //! and two releases; on an instance without the validation layer, 64 reads committed back to back
@@ -381,8 +381,8 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: the import: {error}"))
         }
 
-        /// rt writes `bytes` (packed) into both planes and releases them to Direct3D 11, and
-        /// waits for the command buffer.
+        /// rt writes `bytes` (packed) into both planes, its submission releasing them to
+        /// Direct3D 11 at its end, and waits for the command buffer.
         fn rt_write(name: &str, device: &Device, surface: &Surface, bytes: &[u8]) {
             let len = bytes.len() as u64;
             let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
@@ -404,8 +404,6 @@ mod on_device {
                 (encoder.copy_from_buffer(&from, layout, size, texture, TexturePlace::default()))
                     .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
             }
-            (encoder.release_surface_to_external(surface))
-                .unwrap_or_else(|error| panic!("{name}: the release: {error}"));
             encoder.end_encoding();
             command_buffer.commit().expect("a commit");
             finished(name, &command_buffer);

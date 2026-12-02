@@ -10,12 +10,12 @@
 //! buffers export it (`vkGetPhysicalDeviceExternalBufferProperties`), and refused elsewhere.
 
 use crate::block::Block;
-use crate::counters::{Metric, Part};
+use crate::counters::Part;
 use crate::device::Device;
 use crate::error::{Error, Limit, Refusal};
 use crate::floor;
+use crate::handed::Handed;
 use crate::memory::{self, Own};
-use crate::submit::Held;
 use ash::vk;
 use std::ffi::CStr;
 use std::sync::Arc;
@@ -208,13 +208,23 @@ impl Device {
     /// it, which counts in
     /// [`Metrics::exported_blocks_addressed`](crate::Metrics::exported_blocks_addressed).
     ///
+    /// The call makes no submission and waits for nothing. The block is the runtime's until its
+    /// making, the release of its buffer to the other API's queue family in one barrier, at the
+    /// head of the runtime's submission that carries the next commit, ahead of every command
+    /// buffer committed after the make. The other API's first access waits for that submission
+    /// ([`Block::wait_until_ready`]), which has it go at once where none has. From then the other
+    /// API owns the block between the runtime's submissions: each `vkQueueSubmit2` that uses it
+    /// acquires it at its head and releases it at its end
+    /// ([`Block::external_writes_done`]).
+    ///
     /// Err: [`Limit::NoExport`] where the device does not export the handle;
     /// [`Limit::ExportType`] for a dma-buf on a device without the foreign queue family, or where
     /// the buffer's memory requirements do not list the Private type;
     /// [`Limit::BlockLen`] past the device's longest allocation or
     /// buffer; [`Limit::MemoryAllocations`];
     /// [`Limit::BlockIds`]; [`Error::Vulkan`] where the buffer, the
-    /// allocation, its binding or the handle fails; [`Error::Quiesced`].
+    /// allocation, its binding, the handle or the upload's command buffer fails;
+    /// [`Error::Quiesced`].
     pub fn new_exported_block(
         &self,
         handle: ExportHandle,
@@ -240,6 +250,10 @@ impl Device {
         let raw = memory.device_memory();
         let claiming = crate::host_time();
         let block = Block::claim(core, info, memory::Block::new(memory, Arc::clone(core)));
+        // Its buffer goes to the other API in the next commit's submission, which the make does
+        // not wait for: the consumer waits for it on its own thread (`Block::wait_until_ready`).
+        let (_, made) = block.held()?;
+        block.set_ready(core.work.create(core, &[Handed::Block(made)])?);
         let exporting = crate::host_time();
         (core.counters).timed(Part::ExportClaim, size, exporting - claiming, false);
         // A failure here gives the block back with its memory as `block` drops.
@@ -257,66 +271,65 @@ impl Device {
 }
 
 impl Block {
-    /// No Metal counterpart: the other API's accesses of this exported block
-    /// ([`Device::new_exported_block`]) are done, and the runtime's commands may now read and
-    /// write it. The consumer calls it once the other API's work that accessed the block (work
-    /// that wrote it, or that read it after a release) has completed (its own wait on the
-    /// decoder, for one), and before it commits the command buffers that use the block.
+    /// No Metal counterpart: the other API's writes into this exported block
+    /// ([`Device::new_exported_block`]) are done, and the runtime's commands may now read them.
+    /// The consumer calls it once the other API's work that wrote the block has completed (its
+    /// own wait on the decoder, for one), and before it commits the command buffers that read
+    /// what it wrote.
     ///
-    /// The call records the block's acquire from the other API's queue family: the whole
-    /// block, from `VK_QUEUE_FAMILY_EXTERNAL` for an opaque handle, or from
-    /// `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf, to the runtime's, made visible to every
-    /// later command. It goes in the upload, as [`Device::zero_block_range`]'s fill does:
-    /// submitted ahead of every command buffer committed after this call, holding the block until
-    /// it completes. The call never waits for the GPU. One call is one buffer barrier,
-    /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires).
-    ///
-    /// The contract has three parts: between this call and the other API's next write, the other
-    /// API does not access the block, unless a release
-    /// ([`release_to_external`](crate::BlitCommandEncoder::release_to_external)) comes between,
-    /// from whose completion it may read the whole block, the runtime's writes and its own
-    /// earlier ones; when it writes again, it reads nothing of the block but what it has itself
-    /// written since and what a release since handed it; and after each acquire, a byte the other
-    /// API has not written since the previous acquire is undefined to the runtime, unless a
-    /// release came between the two: a release and the acquire after it transfer ownership, and
-    /// Vulkan leaves contents undefined only where "no ownership transfer is defined", so the
-    /// bytes the other API did not write keep what the release handed it. The acquire is not
-    /// followed by a release of its own: without one, Vulkan leaves the block's contents undefined
-    /// to the other API's reads ("the contents of that resource are undefined for any read
-    /// accesses performed by the second queue family").
+    /// The call records nothing and waits for nothing: each `vkQueueSubmit2` that uses the block
+    /// acquires it from the other API's queue family at its head and releases it to that family
+    /// at its end ([`Metrics::external_acquires`](crate::Metrics::external_acquires),
+    /// [`Metrics::external_releases`](crate::Metrics::external_releases)), whether the call
+    /// comes before or after the commit. It marks what the other API wrote on the host side
+    /// alone: each texture over a buffer in the block in an image of its own
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) takes the block's bytes again
+    /// before its next use.
     ///
     /// Err: [`Refusal::NotExported`] for a block that is not exported;
-    /// [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`]; and
-    /// [`Error::Vulkan`] where the upload's command buffer cannot be made.
+    /// [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`].
     pub fn external_writes_done(&self) -> Result<(), Error> {
         crate::command::not_in_scheduled_handler()?;
         let (core, block) = self.held()?;
-        let Some(Own::Export { handle, .. }) = block.memory.own else {
+        if !matches!(block.memory.own, Some(Own::Export { .. })) {
             return Err(Error::Refused(Refusal::NotExported { block: self.id }));
-        };
-        let (buffer, _) = block.memory.range(0);
-        let acquire = [vk::BufferMemoryBarrier2::default()
-            .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-            .src_queue_family_index(handle.family())
-            .dst_queue_family_index(core.family)
-            .buffer(buffer)
-            .offset(0)
-            .size(vk::WHOLE_SIZE)];
-        let held = [Held::Block(Arc::clone(&block))];
-        core.work.upload(&core, None, held, |device, command| {
-            let dependency = vk::DependencyInfo::default().buffer_memory_barriers(&acquire);
-            // SAFETY: the upload's command buffer is recording, under the work lock; the buffer
-            // spans the block's allocation, which the upload holds, and a dma-buf's foreign
-            // family is enabled (`Device::new_exported_block`).
-            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
-        })?;
+        }
         // The other API's writes change the bytes of the textures over the block
         // (`crate::over::ExportedOvers`).
         core.work
             .exported_changed(block.memory.id, (0, block.memory.len));
-        core.counters.count(Metric::UploadBarriers);
-        core.counters.count(Metric::ExternalAcquires);
+        Ok(())
+    }
+
+    /// No Metal counterpart: waits until this exported block ([`Device::new_exported_block`]) is
+    /// the other API's to access, on the calling thread, the consumer's own. Metal has no such
+    /// wait, as it has no exports. The twin of
+    /// [`Surface::wait_until_ready`](crate::Surface::wait_until_ready).
+    ///
+    /// The block is the runtime's until its making: the release of its buffer to the other API's
+    /// queue family, which [`Device::new_exported_block`] records for the runtime's first
+    /// submission after the make and does not wait for. The other API's first access of the
+    /// block comes after that submission. The call returns once it has completed, and has it go
+    /// at once where it is not yet made, so it returns with no command buffer committed. The
+    /// runtime's own commands need no such wait: the making goes ahead of every command buffer
+    /// committed after the make. Each call counts in
+    /// [`Metrics::surface_waits`](crate::Metrics::surface_waits), with its time and the
+    /// submissions it waited for.
+    ///
+    /// Err: [`Refusal::NotExported`] for a block that is not exported;
+    /// [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`];
+    /// [`Error::Vulkan`] where the device is lost first or the progress semaphore cannot be read.
+    pub fn wait_until_ready(&self) -> Result<(), Error> {
+        crate::command::not_in_scheduled_handler()?;
+        let (core, _) = self.held()?;
+        let Some(ready) = self.ready() else {
+            return Err(Error::Refused(Refusal::NotExported { block: self.id }));
+        };
+        if core.closed() {
+            return Err(Error::Quiesced);
+        }
+        let (waited, submissions) = core.work.wait_ready(&core, &ready)?;
+        core.counters.surface_wait(waited, submissions);
         Ok(())
     }
 }

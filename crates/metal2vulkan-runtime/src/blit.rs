@@ -44,10 +44,8 @@ use crate::error::{Error, Gap, Refusal};
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{reset_regions, IndirectCommandBuffer};
-use crate::memory::Own;
 use crate::over::Reached;
 use crate::record::{memory_barrier, Reach};
-use crate::surface::Surface;
 use crate::texture::{
     copy_unit, place, BytesPlace, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
     TextureObject,
@@ -117,9 +115,7 @@ enum Way {
 /// A copy runs after every earlier command of its command buffer, and every later command runs
 /// after it, with the writes on either side visible across it: a blit needs no hazard tracking of
 /// its own and leaves none for the encoders after it. Each texture's level and slice leaves its
-/// home layout for the copy and comes back in the same call; no element of set 1 is rewritten. A
-/// release to another API ([`release_to_external`](Self::release_to_external)) leaves the barrier
-/// after it owed.
+/// home layout for the copy and comes back in the same call; no element of set 1 is rewritten.
 ///
 /// Owned: one thread encodes at a time. Dropping it ends it, as
 /// [`end_encoding`](Self::end_encoding) does.
@@ -1183,167 +1179,6 @@ impl BlitCommandEncoder {
             building.count(Metric::BlitBarriers);
             building.count(Metric::BlitBarriers);
         }
-        Ok(())
-    }
-
-    /// No Metal counterpart: releases `buffer`'s exported block
-    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)) to the other API, which
-    /// reads the block once this command buffer has completed: what its commands wrote (a video
-    /// encoder that reads the frames a blit wrote, for one), or what the other API wrote before
-    /// and the commands only read (a decoder that reads a reference picture again). The consumer
-    /// calls it after the encoder's last command that uses the block, and has the other API read
-    /// the block after its own wait on the command buffer's completion.
-    ///
-    /// The call records the whole block's release from the runtime's queue family to the other
-    /// API's (`VK_QUEUE_FAMILY_EXTERNAL` for an opaque handle, `VK_QUEUE_FAMILY_FOREIGN_EXT` for
-    /// a dma-buf) into this command buffer, after every command before it, whose writes it makes
-    /// available: one buffer barrier, counted in
-    /// [`Metrics::external_releases`](crate::Metrics::external_releases). It is no submission of
-    /// its own and waits for nothing. A texture over a buffer in the block, in an image of its
-    /// own, is copied back into it first, as before any command that writes the buffer. The
-    /// barrier that orders the release before later commands is owed: the command buffer's next
-    /// command records it, or its end barrier where none follows.
-    ///
-    /// The contract: from the call until the consumer's next write into the block through the
-    /// runtime or the next [`Block::external_writes_done`](crate::Block::external_writes_done),
-    /// the consumer encodes no read of the block (of a buffer in it, or of a texture over one),
-    /// and the runtime reads none of it. That next write, once the other API's reads have
-    /// completed, needs no acquire: Vulkan lets the releasing queue use the block again without
-    /// one, its contents written anew ("It is valid to never call the acquire operation after a
-    /// release, and instead simply start using the resource on any queue (even the releasing
-    /// queue), but the contents should be reinitialized before being read"). Where the other API
-    /// writes the block in between, `external_writes_done` comes before the runtime's commands
-    /// use what it wrote; where it only reads the block and the runtime is to read it again,
-    /// `external_writes_done` comes first too, once those reads have completed: the acquire after
-    /// the release, which keeps the block's bytes.
-    ///
-    /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::NotExported`] for
-    /// a buffer whose block is not exported; [`Error::Vulkan`] where the command buffer cannot
-    /// record.
-    pub fn release_to_external(&mut self, buffer: &Buffer) -> Result<(), Error> {
-        let (core, building) = self.parts();
-        if !buffer.is_of(core) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        let (block, _) = buffer.held();
-        let Some(Own::Export { handle, .. }) = block.memory.own else {
-            return Err(Error::Refused(Refusal::NotExported {
-                block: block.memory.id,
-            }));
-        };
-        let (whole, _) = block.memory.range(0);
-        building.keep(buffer);
-        // The textures over a buffer in the block go back to it first, as before a write of it.
-        let overs = [(Reached::Buffer(buffer.span()), Access::Write)];
-        building.overs_before(overs, false)?;
-        let command = building.release_command()?;
-        building.overs_after(overs, false);
-        let release = [vk::BufferMemoryBarrier2::default()
-            .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-            .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-            .src_queue_family_index(core.family)
-            .dst_queue_family_index(handle.family())
-            .buffer(whole)
-            .offset(0)
-            .size(vk::WHOLE_SIZE)];
-        let dependency = vk::DependencyInfo::default().buffer_memory_barriers(&release);
-        // SAFETY: the command buffer records outside any render pass and keeps the buffer, so its
-        // block, until it retires; the barrier spans the block's own allocation, its buffer's,
-        // and a dma-buf's foreign family is enabled (`Device::new_exported_block`).
-        unsafe { core.device.cmd_pipeline_barrier2(command, &dependency) };
-        building.count(Metric::OtherBarriers);
-        building.count(Metric::ExternalReleases);
-        Ok(())
-    }
-
-    /// No Metal counterpart: releases `surface`
-    /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) to the other API,
-    /// which reads its planes once this command buffer has completed: what its commands wrote (a
-    /// video encoder that reads the pictures a pass rendered, for one), or what the other API
-    /// wrote before and the commands only read (a decoder that reads a reference picture again).
-    /// The consumer calls it after the encoder's last command that uses the planes, and has the
-    /// other API read the surface after its own wait on the command buffer's completion.
-    ///
-    /// In place, the call records each plane's image's release from the runtime's queue family to
-    /// the other API's (`VK_QUEUE_FAMILY_EXTERNAL` for an opaque handle,
-    /// `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf), the general layout kept, and the surface's
-    /// buffer's where [`Surface::buffer`] has made it, its textures over it in images of their own
-    /// copied back into it first, after every command before it: one barrier of the planes and
-    /// the buffer, counted in
-    /// [`Metrics::external_releases`](crate::Metrics::external_releases). In the copy form it is
-    /// the block's release ([`release_to_external`](Self::release_to_external)), the planes'
-    /// images copied back into the block first. The contract is the block's: from the call until
-    /// the consumer's next write into the surface through the runtime or the next
-    /// [`Surface::external_writes_done`](crate::Surface::external_writes_done), the consumer
-    /// encodes no read of its planes. For a Direct3D 11 import (`Device::import_d3d11_surface`,
-    /// on Windows) the call records nothing: each `vkQueueSubmit2` that uses its planes releases
-    /// them itself, after its last command and before its signals
-    /// ([`Metrics::d3d11_plane_submissions`](crate::Metrics::d3d11_plane_submissions)).
-    ///
-    /// Err: [`Refusal::OtherDevice`] for another device's surface; [`Error::Vulkan`] where the
-    /// command buffer cannot record.
-    pub fn release_surface_to_external(&mut self, surface: &Surface) -> Result<(), Error> {
-        if let Some(buffer) = surface.copied() {
-            return self.release_to_external(buffer);
-        }
-        let (core, building) = self.parts();
-        if !surface.is_of(core) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        // Each `vkQueueSubmit2` that uses a Direct3D 11 import's planes releases them itself.
-        if surface.handle().is_none() {
-            return Ok(());
-        }
-        for texture in surface.planes() {
-            building.keep_texture(texture);
-        }
-        let buffer = surface.made_buffer();
-        let overs =
-            || (buffer.iter()).map(|buffer| (Reached::Buffer(buffer.span()), Access::Write));
-        if let Some(buffer) = &buffer {
-            building.keep(buffer);
-            // The textures over the buffer go back to it first, as before a write of it.
-            building.overs_before(overs(), false)?;
-        }
-        let command = building.release_command()?;
-        if buffer.is_some() {
-            building.overs_after(overs(), false);
-        }
-        let family = surface.family();
-        let buffers: Vec<vk::BufferMemoryBarrier2<'static>> = (buffer.iter())
-            .map(|buffer| {
-                vk::BufferMemoryBarrier2::default()
-                    .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-                    .src_queue_family_index(core.family)
-                    .dst_queue_family_index(family)
-                    .buffer(buffer.device_range().0)
-                    .offset(0)
-                    .size(vk::WHOLE_SIZE)
-            })
-            .collect();
-        let releases: Vec<vk::ImageMemoryBarrier2<'static>> = (surface.planes().iter())
-            .map(|texture| {
-                vk::ImageMemoryBarrier2::default()
-                    .src_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .src_access_mask(vk::AccessFlags2::MEMORY_WRITE)
-                    .old_layout(vk::ImageLayout::GENERAL)
-                    .new_layout(vk::ImageLayout::GENERAL)
-                    .src_queue_family_index(core.family)
-                    .dst_queue_family_index(family)
-                    .image(texture.image())
-                    .subresource_range(texture.whole())
-            })
-            .collect();
-        let dependency = vk::DependencyInfo::default()
-            .image_memory_barriers(&releases)
-            .buffer_memory_barriers(&buffers);
-        // SAFETY: the command buffer records outside any render pass and keeps the planes and the
-        // buffer until it retires; each image is in its home layout, general, between commands,
-        // the buffer spans the surface's memory, and a dma-buf's foreign family is enabled.
-        unsafe { core.device.cmd_pipeline_barrier2(command, &dependency) };
-        building.count(Metric::OtherBarriers);
-        building.count(Metric::ExternalReleases);
         Ok(())
     }
 

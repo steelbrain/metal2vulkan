@@ -962,7 +962,10 @@ pub(crate) fn surface_import(
         .memory_type_index(index)
         .push_next(&mut import)
         .push_next(&mut flags);
-    let own = Own::Surface { import: true };
+    let own = Own::Surface {
+        import: true,
+        family: vk::QUEUE_FAMILY_FOREIGN_EXT,
+    };
     // SAFETY: an import of the dma-buf into a type its query offered, its buffers list and its
     // planes' imports took, of at least the buffer's size.
     match unsafe { memory::import(core, &info, handle.vk(), None, own) } {

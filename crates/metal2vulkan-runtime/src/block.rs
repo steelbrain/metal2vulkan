@@ -6,7 +6,8 @@ use crate::error::Error;
 use crate::memory::{self, BlockInfo};
 use std::fmt;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// No Metal counterpart: rt's own handle of a block of memory the consumer places buffers in, as
 /// a placement `MTLHeap`'s buffers sit in its memory
@@ -39,6 +40,9 @@ pub(crate) struct Claim {
     core: Weak<Core>,
     /// The block, until the last handle drops or the device's teardown takes it.
     block: Mutex<Option<Arc<memory::Block>>>,
+    /// An exported block's: where its making completes, the point the other API's first access
+    /// waits for ([`Block::wait_until_ready`]); unset for every other block.
+    ready: OnceLock<Arc<AtomicU64>>,
 }
 
 impl Block {
@@ -49,6 +53,7 @@ impl Block {
             info,
             core: Arc::downgrade(core),
             block: Mutex::new(Some(Arc::new(block))),
+            ready: OnceLock::new(),
         });
         lock(&core.claims).insert(info.id, Arc::downgrade(&claim));
         Block { claim }
@@ -57,6 +62,18 @@ impl Block {
     /// Whether the block is of `core`'s device.
     pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
         Weak::as_ptr(&self.claim.core) == Arc::as_ptr(core)
+    }
+
+    /// An exported block's point where its making completes ([`Block::wait_until_ready`]);
+    /// `None` for every other block.
+    pub(crate) fn ready(&self) -> Option<Arc<AtomicU64>> {
+        self.claim.ready.get().cloned()
+    }
+
+    /// Sets an exported block's `ready` point, once, at its make
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)).
+    pub(crate) fn set_ready(&self, ready: Arc<AtomicU64>) {
+        self.claim.ready.get_or_init(|| ready);
     }
 
     /// Its device and the block, while the claim holds it.

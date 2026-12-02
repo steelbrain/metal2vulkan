@@ -390,6 +390,8 @@ pub(crate) enum Own {
     Surface {
         /// Its memory is an import of its own, freed with it.
         import: bool,
+        /// The other API's queue family, which its hand-overs name (`crate::handed`).
+        family: u32,
     },
     /// An import over several dma-bufs ([`crate::Device::import_dma_bufs`]): its sparse buffer,
     /// bound to its chunks' imports by the bind that signals `bind` on the binds' timeline
@@ -446,6 +448,18 @@ impl Memory {
     /// [`export_surface`]), Private and never mapped.
     pub(crate) fn exported(&self) -> bool {
         matches!(self.own, Some(Own::Export { .. }))
+    }
+
+    /// The other API's queue family, where another API shares the memory and each submission
+    /// part that uses it hands it over (`crate::handed`): an exported block's, an exported
+    /// surface's buffer's (a dma-buf's on its own import of the surface's dma-buf). `None` for
+    /// every other block, an import of another API's memory among them.
+    pub(crate) fn handed_family(&self) -> Option<u32> {
+        match self.own {
+            Some(Own::Export { handle, .. }) => Some(handle.family()),
+            Some(Own::Surface { family, .. }) => Some(family),
+            _ => None,
+        }
     }
 
     pub(crate) fn info(&self) -> BlockInfo {
@@ -2675,7 +2689,10 @@ pub(crate) unsafe fn surface_view(
         mapping: None,
         device_local: under.memory.device_local,
         spilled: false,
-        own: Some(Own::Surface { import: false }),
+        own: Some(Own::Surface {
+            import: false,
+            family: handle.family(),
+        }),
     };
     Ok(Block::over(memory, Arc::clone(core), Arc::clone(under)))
 }
@@ -2713,7 +2730,7 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     }
     // A surface's buffer on the opaque handle's allocation frees no memory: the block under it,
     // given back after it, does.
-    if memory.own == Some(Own::Surface { import: false }) {
+    if matches!(memory.own, Some(Own::Surface { import: false, .. })) {
         core.counters.fall(Gauge::SurfaceBuffers);
         return;
     }

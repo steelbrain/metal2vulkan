@@ -48,6 +48,7 @@ use crate::device::{lock, Core, Device};
 use crate::error::{
     Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureViewKind,
 };
+use crate::handed::Handed;
 use crate::hazard::HeapId;
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
@@ -514,7 +515,8 @@ pub(crate) struct Image {
     foreign: Option<(vk::Buffer, u64, u64)>,
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
     /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
-    /// general layout ([`handed`](Self::handed)).
+    /// general layout ([`handed`](Self::handed)). An exported surface's plane in place is moved
+    /// by its making's command buffer instead, on the submit thread ([`made`](Self::made)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
@@ -612,10 +614,12 @@ enum Under {
     Buffer { _buffer: Buffer },
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
-    /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows).
+    /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows). Its
+    /// hand-overs name the other API's queue family `family` (`crate::handed`).
     Surface {
         _block: Option<Arc<Block>>,
         d3d11: bool,
+        family: u32,
     },
 }
 
@@ -740,49 +744,79 @@ impl Zeroing {
 }
 
 impl Image {
-    /// Adds the image to `planes` where it is a Direct3D 11 texture's plane
-    /// (`Device::import_d3d11_surface`, on Windows) not yet there: each `vkQueueSubmit2` that
-    /// reaches such an image hands it over at its start and its end ([`handed`](Self::handed)).
-    pub(crate) fn keep_plane(self: &Arc<Image>, planes: &mut Vec<Arc<Image>>) {
-        if self.d3d11_plane() && !planes.iter().any(|kept| Arc::ptr_eq(kept, self)) {
-            planes.push(Arc::clone(self));
+    /// Adds the image to `handed` where it is a surface's plane in memory another API shares (a
+    /// Direct3D 11 texture's, `Device::import_d3d11_surface` on Windows, or an exported
+    /// surface's in place) not yet there: each `vkQueueSubmit2` part that reaches such an image
+    /// hands it over at its start and its end ([`handed`](Self::handed)).
+    pub(crate) fn keep_handed(self: &Arc<Image>, handed: &mut Vec<Handed>) {
+        if self.surface() {
+            Handed::Image(Arc::clone(self)).keep(handed);
         }
     }
 
     /// Whether it is a Direct3D 11 texture's plane (`Device::import_d3d11_surface`, on Windows).
-    fn d3d11_plane(&self) -> bool {
+    pub(crate) fn d3d11_plane(&self) -> bool {
         matches!(self._under, Some(Under::Surface { d3d11: true, .. }))
     }
 
-    /// A Direct3D 11 plane's hand-over between `VK_QUEUE_FAMILY_EXTERNAL` and the runtime's
-    /// queue family `family`, from and to the general layout, the first acquire included
-    /// (`VUID-VkImageMemoryBarrier-srcQueueFamilyIndex-12332`, `...-dstQueueFamilyIndex-12331`):
-    /// its acquire (`acquire`), made visible to every later command, or its release, after every
-    /// earlier command's writes. Direct3D 11 made the memory, so it is the existing owner the
-    /// first acquire takes it from, in the layout Vulkan implies for it outside Vulkan, general
-    /// (section 12.5.2, Table 17); the undefined layout the image is made in is "a placeholder"
-    /// (section 12.10.1), and naming it would let the move discard what Direct3D 11 wrote
-    /// (section 12.5.1). Recorded on the submit thread.
+    /// A surface plane's hand-over between the other API's queue family
+    /// (`VK_QUEUE_FAMILY_EXTERNAL`, or `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf's plane) and
+    /// the runtime's queue family `family`, from and to the general layout, the first acquire
+    /// included (for a Direct3D 11 plane, `VUID-VkImageMemoryBarrier-srcQueueFamilyIndex-12332`,
+    /// `...-dstQueueFamilyIndex-12331`): its acquire (`acquire`), made visible to every later
+    /// command, or its release, after every earlier command's writes. Direct3D 11 made its
+    /// planes' memory, so it is the existing owner a first acquire takes it from, in the layout
+    /// Vulkan implies for it outside Vulkan, general (section 12.5.2, Table 17); the undefined
+    /// layout the image is made in is "a placeholder" (section 12.10.1), and naming it would let
+    /// the move discard what Direct3D 11 wrote (section 12.5.1). An exported surface's plane was
+    /// moved to the general layout and released at its making ([`made`](Self::made)), so its
+    /// every acquire follows a release of its own. Recorded on the submit thread.
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
         let (all, access) = (
             vk::PipelineStageFlags2::ALL_COMMANDS,
             vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
         );
+        let other = match self._under {
+            Some(Under::Surface { family, .. }) => family,
+            _ => vk::QUEUE_FAMILY_EXTERNAL,
+        };
         let barrier = vk::ImageMemoryBarrier2::default()
             .old_layout(self.home)
             .new_layout(self.home)
             .image(self.image)
             .subresource_range(whole(self.aspects));
         match acquire {
-            true => (barrier.src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL))
+            true => (barrier.src_queue_family_index(other))
                 .dst_queue_family_index(family)
                 .dst_stage_mask(all)
                 .dst_access_mask(access),
             false => (barrier.src_queue_family_index(family))
-                .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
+                .dst_queue_family_index(other)
                 .src_stage_mask(all)
                 .src_access_mask(vk::AccessFlags2::MEMORY_WRITE),
         }
+    }
+
+    /// An exported surface's plane's making (`crate::handed`): its release from the runtime's
+    /// queue family `family` to the other API's, with its move from the undefined layout it is
+    /// made in to its home layout, general, where that move is still owed. Recorded once, in the
+    /// command buffer at the head of the submission that takes its make's upload, over memory rt
+    /// made that no other API has touched yet: the other API's first access waits for that
+    /// submission ([`Surface::wait_until_ready`](crate::Surface::wait_until_ready)), so the move
+    /// discards nothing. On the submit thread.
+    pub(crate) fn making(&self, family: u32) -> vk::ImageMemoryBarrier2<'static> {
+        let release = self.handed(family, false);
+        match self.homed.swap(true, Ordering::Relaxed) {
+            true => release,
+            false => release.old_layout(self.first),
+        }
+    }
+
+    /// For the device tests: its move from the layout it is made in to its home layout is still
+    /// owed.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn owes_home(&self) -> bool {
+        !self.homed.load(Ordering::Relaxed)
     }
 
     /// The image's move from the layout it is made in to its home layout, where no upload has
@@ -790,7 +824,9 @@ impl Image {
     /// for each acquire, [`Work::home`](crate::submit::Work::home)), with its zeroing between
     /// two moves where it has one ([`Zero`]). Under the work lock.
     pub(crate) fn homing(&self) -> Option<Homing> {
-        if self.homed.swap(true, Ordering::Relaxed) {
+        // A surface's plane is moved, where it owes a move, by its making's command buffer
+        // ([`made`](Self::made)).
+        if self.surface() || self.homed.swap(true, Ordering::Relaxed) {
             return None;
         }
         // A drawable's image moves home at each acquire: from the present layout after a present.
@@ -6472,6 +6508,9 @@ pub(crate) struct SurfaceImage {
     /// image, made undefined as a placeholder; each acquire takes it from the general layout,
     /// the layout Vulkan implies for it outside Vulkan (section 12.5.2, [`Image::handed`]).
     pub(crate) d3d11: bool,
+    /// The other API's queue family, which its hand-overs name (`crate::handed`):
+    /// `VK_QUEUE_FAMILY_EXTERNAL`, or `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf's plane.
+    pub(crate) family: u32,
     /// The image is `LINEAR` and its format renders only through
     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface::Query::plane`):
     /// the image is marked ([`Image`]'s `linear_attachment`).
@@ -6515,9 +6554,9 @@ impl Device {
     }
 
     /// The texture of a surface plane's image, at `index` as for [`Device::new_texture`]: its
-    /// home layout general, from undefined in the next upload, which goes ahead of every command
-    /// buffer committed after the make, or, a Direct3D 11 texture's, general as each acquire
-    /// takes it, with no move ([`Image::handed`]). Its format is the
+    /// home layout general, from undefined at its making, which the surface's make owes the
+    /// submission that takes its upload ([`Image::made`]), or, a Direct3D 11 texture's, general
+    /// as each acquire takes it, with no move ([`Image::handed`]). Its format is the
     /// descriptor's, a view of the image's own where they differ. The texture holds the image,
     /// which its drop frees with its memory. It takes `unit`'s id in the hazard sets, the
     /// surface's ([`HeapId::unit`]).
@@ -6616,7 +6655,7 @@ impl Device {
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
-            // (`Image::handed`).
+            // (`Image::handed`). An exported one's is its making's (`Image::made`).
             homed: AtomicBool::new(general),
             foreign: None,
             zero: None,
@@ -6624,6 +6663,7 @@ impl Device {
             _under: Some(Under::Surface {
                 _block: made.block,
                 d3d11: general,
+                family: made.family,
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
@@ -6634,8 +6674,8 @@ impl Device {
                 let element = sampled.filter(|_| plan.read).map(|view| (view, home));
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
-                // work uses it: the upload that moves it goes ahead of that work, or its acquire
-                // takes it general.
+                // work uses it: its making's command buffer moves it ahead of that work, or its
+                // acquire takes it general.
                 let owner = unsafe {
                     (core.arrays).place_texture(
                         &core.device,
@@ -6674,15 +6714,9 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        // For the device tests: the plane's texture apart from its move home, which takes the work
-        // lock ([`crate::surface::steps`]).
+        // For the device tests: the plane's texture ([`crate::surface::steps`]).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         crate::surface::steps::mark("plane texture");
-        if !general {
-            core.work.home(core, texture.inner.imaged())?;
-        }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        crate::surface::steps::mark("plane home");
         Ok(texture)
     }
 }
@@ -6693,10 +6727,19 @@ impl Texture {
         Arc::clone(self.inner.imaged())
     }
 
-    /// Adds its image to `planes` where it is a Direct3D 11 plane's ([`Image::keep_plane`]).
-    pub(crate) fn keep_plane(&self, planes: &mut Vec<Arc<Image>>) {
+    /// Adds to `handed` what of it lies in memory another API shares (`crate::handed`): its
+    /// image, where it is a surface's plane ([`Image::keep_handed`]), or the exported block of
+    /// the buffer it lies over, where it is a texture over a buffer in one, whose copies in and
+    /// back read and write that block.
+    pub(crate) fn keep_handed(&self, handed: &mut Vec<Handed>) {
         if let Some(image) = self.inner.image_of() {
-            image.keep_plane(planes);
+            image.keep_handed(handed);
+        }
+        if let Some(buffer) = self.inner.over() {
+            let (block, _) = buffer.held();
+            if block.memory.handed_family().is_some() {
+                Handed::Block(Arc::clone(block)).keep(handed);
+            }
         }
     }
 }

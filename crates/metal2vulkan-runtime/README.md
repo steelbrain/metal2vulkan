@@ -822,40 +822,39 @@ address of the block's memory goes out only as `Buffer::gpu_address` of a buffer
 counts in `Metrics::exported_blocks_addressed` (Textures over a buffer, the exported block's
 rule).
 
-Once the other API's work that accessed the block has completed (work that wrote it, or that read it
-after a release; the consumer's own wait on the decoder), the consumer calls
-`Block::external_writes_done()` before it commits the command buffers that use the block. The call
-records the block's acquire from the other API's queue family (`VK_QUEUE_FAMILY_EXTERNAL` for an
-opaque handle, `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf) in the upload, ahead of every command
-buffer committed after it, without waiting for the GPU: one buffer barrier, counted in
-`Metrics::external_acquires`. A block that is not exported is `Refusal::NotExported`. The contract
-has three parts: between `external_writes_done` and the other API's next write, the other API does
-not access the block, unless a release (`release_to_external`, below) comes between, from whose
-completion it may read the whole block, the runtime's writes and its own earlier ones; when it
-writes again, it reads nothing of the block but what it has itself written since and what a release
-since handed it; and after each acquire, a byte the other API has not written since the previous
-acquire is undefined to the runtime, unless a release came between the two: a release and the
-acquire after it transfer ownership, which keeps the bytes the other API did not write (section
-7.7.6). The acquire is not followed by a release of its own: without one, Vulkan leaves the block's
-contents undefined to the other API's reads (section 7.7.6).
+**The making and the ready point.** The block is the runtime's until its making: the release of
+its buffer from the runtime's queue family to the other API's (`VK_QUEUE_FAMILY_EXTERNAL` for an
+opaque handle, `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf), one buffer barrier counted in
+`Metrics::external_releases`, in a command buffer of the runtime's own at the head of the
+runtime's submission that carries the next commit, ahead of every command buffer committed after
+the make. The make submits nothing and waits for nothing. Before the other API's first access,
+the consumer calls `Block::wait_until_ready()` on its own thread: it returns once that submission
+has completed, and has it go at once where it is not yet made, so it returns with no command
+buffer committed. It counts in `Metrics::surface_waits` as a surface's wait does (Exported
+surfaces). A block that is not exported is `Refusal::NotExported`.
 
-Where the other API is to read the block after the runtime's commands (a video encoder reading the
-frames a blit wrote, or a decoder reading again, as a reference, a picture the runtime read), the
-consumer calls `BlitCommandEncoder::release_to_external(&buffer)`, with a buffer in the block, after
-the encoder's last command that uses it. The call records the whole block's release from the
-runtime's queue family to the other API's (the acquire's family) into that command buffer, after
-every command before it: one buffer barrier, counted in `Metrics::external_releases`, with no
-submission of its own and no wait. The barrier that orders the release before later commands is
-owed, and the command buffer's end barrier pays it where nothing follows. A buffer whose block is
-not exported is `Refusal::NotExported`. The contract of this direction: the other API reads the
-block from that command buffer's completion, which the consumer waits for; from the call until the
-consumer's next write into the block through the runtime or the next `external_writes_done`, the
-runtime does not read the block and the consumer encodes no read of it. That next write, once the
-other API's reads have completed, needs no acquire: after a release, Vulkan lets the releasing queue
-use the resource again without one, its contents written anew (section 7.7.6). Where the other API
-writes the block in between, `external_writes_done` comes first, as above; where it only reads the
-block and the runtime is to read it again, `external_writes_done` comes first too, once those reads
-have completed: the acquire after the release, which keeps the block's bytes (section 7.7.6).
+**Each submission hands it over.** From its making the other API owns the block between the
+runtime's submissions. Each `vkQueueSubmit2` whose command buffers or uploads use the block
+acquires it from the other API's queue family in a command buffer of the runtime's own ahead of
+everything in the call, after a global barrier from and to every stage, and releases it to that
+family in another after everything in the call, which takes the call's last signals, its progress
+value among them: one barrier each, counted in `Metrics::external_acquires` and
+`Metrics::external_releases`, and the two command buffers in `Metrics::runtime_command_buffers`.
+Everything one call uses of memory another API shares goes in those two barriers. No submission,
+`VkSubmitInfo2` or semaphore wait is added, and a command buffer that uses the block is seen
+complete only once the release has run. A group rt sends member by member, one `vkQueueSubmit2` a
+member, hands over in each member's call what that member uses; the uploads' copies go with the
+first. So every acquire has a release before it, the making's or a submission's of the runtime's
+or the other API's own (`VUID-vkQueueSubmit2-commandBuffer-03879`), whatever order the consumer's
+calls arrive in.
+
+**The consumer's calls.** Once the other API's work that wrote the block has completed (the
+consumer's own wait on the decoder), the consumer calls `Block::external_writes_done()` before it
+commits the command buffers that read what that work wrote. The call records nothing and waits for
+nothing: it marks the other API's writes on the host side alone, so a texture over a buffer in the
+block in an image of its own takes the block's bytes again before its next use. A block that is
+not exported is `Refusal::NotExported`. There is no release call: each submission that uses the
+block releases it at its end. The contract is below (The hand-over contract).
 
 ### Exported surfaces
 
@@ -939,9 +938,8 @@ a texture: the textures a consumer makes over a plane are its views. A plane's i
 formats of the texture's own list that its tiling samples, and none where the device refuses that
 list; a view of another format it does not list is `Gap::TextureView` of
 `TextureViewKind::SurfacePixelFormat`. The make submits nothing and waits for nothing: the
-images move out of the undefined layout into the general one in the runtime's submission that
-carries the next commit, or at once where `Surface::wait_until_ready` asks first, and stay in it
-through every copy.
+images move out of the undefined layout into the general one at the surface's making (below), and
+stay in it through every copy.
 
 A plane whose texture's usage holds both `ShaderRead` and `RenderTarget` takes, on a device with
 the attachment feedback loop, the feedback usage beside the rest where the handle's image format
@@ -956,42 +954,46 @@ counted copy a device without the loop takes (Known gaps of render encoders). Th
 linear image on the surface's own memory, at the pitch and starts the export states. A Direct3D
 11 plane asks its import's query the same.
 
-**The ready point.** That move may discard what the memory holds, so the other API writes an
-in-place surface's memory only once it has completed: before the other API's first write, the
-consumer calls `Surface::wait_until_ready()` on its own thread, which returns once the move's
-submission has completed and has that submission go at once where it is not yet made. The
-runtime's own commands need no wait: the move goes ahead of every command buffer committed after
-the make. In the copy form the call returns at once. Each call in place is counted in
-`Metrics::surface_waits`, with its time in `surface_wait_nanos`, the longest in
-`surface_wait_max_nanos`, and in `surface_wait_submissions` the runtime's submissions it waited
-for: those not yet complete as it began, the one that moves the planes among them unless it
-completed first (a submission made after the make, for any command buffer, takes the moves). A
-wait far longer than those submissions' GPU times waited behind work the runtime did not submit.
+**The making and the ready point.** The surface is the runtime's until its making: in place, each
+plane's image moves out of the undefined layout into the general one and is released to the other
+API's queue family, in one barrier of the planes counted in `Metrics::external_releases`; in the
+copy form the block's buffer is released, as an exported block's is (above). The making goes in a
+command buffer of the runtime's own at the head of the runtime's submission that carries the next
+commit, ahead of every command buffer committed after the make and of any acquire. That move may
+discard what the memory holds, so the other API accesses the surface's memory only once the
+making has completed: before the other API's first access, the consumer calls
+`Surface::wait_until_ready()` on its own thread, which returns once the making's submission has
+completed and has that submission go at once where it is not yet made. The runtime's own commands
+need no wait. Each call that waits, in either form, is counted in `Metrics::surface_waits`, with
+its time in `surface_wait_nanos`, the longest in `surface_wait_max_nanos`, and in
+`surface_wait_submissions` the runtime's submissions it waited for: those not yet complete as it
+began, the one that carries the making among them unless it completed first (a submission made
+after the make, for any command buffer, takes the making). A wait far longer than those
+submissions' GPU times waited behind work the runtime did not submit. `Block::wait_until_ready()`
+counts in the same metrics.
 
 **The copy form** is taken where any of that fails, and the answer's `SurfaceForm::Copy` names
 why (`SurfaceCopy`): `NoModifier`, `Tiling`, `Dedicated`, `Pitch`, `Start` or `MemoryType`. The
 surface is then an exported block (as above) laid by the same rule at the tightest pitch the
 multiples allow, and each plane's texture is a texture over a buffer in it, an image of its own
 that the submissions copy the bytes into and back (`Metrics::over_copies`): in, once after each
-acquire or other change of the bytes (Textures over a buffer, the exported block's rule). A start or pitch the
+`external_writes_done` or other change of the bytes (Textures over a buffer, the exported block's
+rule). A start or pitch the
 driver cannot take falls to the copy form with no error: the answer's `form` is the only sign.
 `Metrics::surfaces_in_place` and `Metrics::surfaces_copied` count each form made.
 
-One contract for both forms, the exported block's above, after the ready point. Once the other API's
-work that accessed the surface has completed (work that wrote it, or that read it after a release),
-the consumer calls `Surface::external_writes_done()` before it commits the command buffers that use
-the surface: in place, each plane's image's acquire from the other API's queue family, the general
-layout kept, one barrier in the upload; in the copy form the block's acquire. Where the other API is
-to read the surface after the runtime's commands (what they wrote, or a reference picture they
-read), the consumer calls `BlitCommandEncoder::release_surface_to_external(&surface)` after the last
-command that uses the planes: in place, each plane's image's release, one barrier; in the copy form
-the block's release, the planes' images copied back first. Both count in
-`Metrics::external_acquires` and `Metrics::external_releases`. From a release until the consumer's
-next write into the surface through the runtime or the next `external_writes_done`, the consumer
-encodes no read of its planes. The surface's memory is freed once the surface, its planes'
-handles and every command buffer that used it are gone. An acquire that no command buffer's
-submission has carried yet goes as the last of them lets go of a plane or of the exported block,
-in a submission of its own, with no wait, so the memory waits for no later call.
+One contract for both forms, the exported block's, after the ready point (The hand-over
+contract). Each `vkQueueSubmit2` whose command buffers or uploads use the surface acquires it from
+the other API's queue family at its head and releases it at its end, as an exported block's
+submission does (above): in place, each plane's image, the general layout kept, and the surface's
+buffer where `Surface::buffer` has made it, in one barrier each way; in the copy form, the block,
+the planes' images copied back into it at each segment's end, before the release. Once the other
+API's work that wrote the surface has completed, the consumer calls
+`Surface::external_writes_done()` before it commits the command buffers that read what it wrote:
+in the copy form it is the block's call, and in place it records nothing and changes nothing.
+There is no release call. The surface's memory is freed once the surface, its planes' handles and
+every command buffer that used it are gone; the making's upload holds none of it, so a surface let
+go of before its making's submission is freed with no submission.
 
 **The surface's buffer.** `Surface::buffer()` answers a buffer over the surface's own memory, the
 counterpart of an IOSurface-backed buffer: from the memory's first byte, its bytes at the layout
@@ -1006,11 +1008,10 @@ on one more import of the dma-buf, into the memory type the planes' imports took
 keeps its own fd of the dma-buf for that import. The call imports only where the device's buffers
 import a dma-buf (`vkGetPhysicalDeviceExternalBufferProperties`) and the fd's query and the
 buffer's requirements list that type. Either form counts in `Gauges::surface_buffers`, and a
-dma-buf's also in `Gauges::surface_imports`. The first call records the buffer's acquire from the
-other API's queue family. From then on, `external_writes_done` acquires the buffer with the planes
-and `release_surface_to_external` releases it with them, writing back first the copies of the
-textures the consumer made over it. In the copy form the buffer is the block's, which the planes
-are textures over.
+dma-buf's also in `Gauges::surface_imports`. The call records nothing: from then on each
+submission that uses the buffer acquires and releases it with the planes, and the copies of the
+textures the consumer made over it go back into it at each segment's end, before the release. In
+the copy form the buffer is the block's, which the planes are textures over.
 
 Vulkan's memory aliasing makes the buffer and the planes in place aliases that read each other's
 writes: a buffer and linear images in the general layout are host-accessible, and two
@@ -1075,9 +1076,8 @@ command buffers rt sends member by member, one `vkQueueSubmit2` a member, each s
 progress value, hands each member's planes over in that member's call, so a member ahead of the
 last is seen complete after its own planes' release and not before it; each such call counts in
 `Metrics::d3d11_plane_parts` too. Direct3D 11 thus owns the planes' memory between rt's
-submissions. `Surface::external_writes_done()` and
-`BlitCommandEncoder::release_surface_to_external(&surface)` record nothing and change nothing for
-such a surface. So the consumer's precondition is that Direct3D 11's work that accesses a plane has
+submissions. `Surface::external_writes_done()` records nothing and changes nothing for such a
+surface. So the consumer's precondition is that Direct3D 11's work that accesses a plane has
 completed before the consumer commits the command buffers that use it, and that rt's command
 buffers that use a plane have completed before Direct3D 11 accesses it again. No keyed mutex is used, by rt or on the textures: each is made with
 `D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE`, not
@@ -1085,11 +1085,49 @@ buffers that use a plane have completed before Direct3D 11 accesses it again. No
 device that opens it must acquire before rendering to it; the consumer orders the two APIs' work
 by its waits. A plane nothing wrote has undefined contents, as a Metal texture nothing wrote does. The surface has no buffer: `Surface::buffer()` is
 `Gap::D3d11SurfaceBuffer`, as its planes lie in memories of their own, and `Surface::handle()` is
-`None`. No upload's move goes ahead of the planes' first use, so `Surface::wait_until_ready()`
-returns at once. The planes' imports are freed as an exported surface's memory is (above); rt keeps
+`None`. Direct3D 11 made the planes' memory, so the import has no making and
+`Surface::wait_until_ready()` returns at once. The planes' imports are freed as an exported surface's memory is (above); rt keeps
 no handle of its own, and each import holds the Direct3D 11 texture's payload until it is freed.
 
+### The hand-over contract
+
+Metal has no counterpart: an IOSurface needs no hand-over between APIs. What follows holds for an
+exported block, an exported surface in either form, and a Direct3D 11 import.
+
+- Nothing another API writes may be handed memory of ours before that memory's ready point: the
+  other API's first access of an exported block or surface comes after `Block::wait_until_ready()`
+  or `Surface::wait_until_ready()` has returned. A Direct3D 11 import has no ready point, as
+  Direct3D 11 made its memory.
+- The other API's next write must not begin before the submissions that used the memory have
+  completed: the consumer waits for the runtime's command buffers that used it, and the release at
+  each submission's end, which those command buffers complete only after, hands the memory back.
+- The runtime's commands read what the other API wrote once the work that wrote it has completed
+  before the consumer commits them, and the consumer has called `external_writes_done` (a host
+  mark for an exported block and a copy-form surface; nothing in place and on a Direct3D 11
+  import).
+- Who waits, by kind. An exported block: the consumer waits for the ready point before the other
+  API's first access, for the other API's work before the runtime's commit, and for the runtime's
+  command buffers before the other API's next access; where no write landed, either side reads
+  undefined bytes, as a taken block's are until written. An exported surface in place: the same
+  waits; the making's move out of the undefined layout leaves the planes' texels undefined until
+  written, as a Metal texture nothing wrote is. An exported surface in the copy form: the block's
+  waits; the planes' images take the block's bytes at their next use after
+  `external_writes_done`, undefined where no write landed. A Direct3D 11 import: no ready point;
+  the consumer waits for Direct3D 11's work before the runtime's commit and for the runtime's
+  command buffers before Direct3D 11 accesses the planes again; a plane nothing wrote has
+  undefined contents.
+- No path places an optimal image in memory another API writes in place. A surface's planes in
+  place take their tiling from one type (`InPlaceTiling`): `VK_IMAGE_TILING_LINEAR`, or the
+  `DRM_FORMAT_MOD_LINEAR` modifier for a dma-buf, linear images that section 12.11 takes as
+  host-accessible aliases, which "interpret the contents of the memory in consistent ways", and an
+  exported block holds no image. The Direct3D 11 import is the documented import case: its planes
+  are images of the texture Direct3D 11 made, in the layout Table 17 gives the handle type
+  outside Vulkan, `VK_IMAGE_LAYOUT_GENERAL` (section 12.5.2), which each acquire, the first
+  included, takes as the image's true initial layout (section 12.10.1).
+
 ### Known gaps of memory blocks
+
+- Vulkan promises host access only; a write by another device into host-pointer memory is taken as a host write once that API reports the copy complete.
 
 - On a device whose Shared type is not host-coherent (Shared memory's coherence), the flushes and
   invalidates are that device's cost: before each submission over what its command buffers reach,
