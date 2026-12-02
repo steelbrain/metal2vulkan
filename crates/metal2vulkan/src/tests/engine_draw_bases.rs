@@ -2,19 +2,19 @@
 //!
 //! The owned fixture `engine/rvc_draw_bases` reads `[[base_vertex]]` and `[[base_instance]]`
 //! as `uint` (`draw_bases_in_a_vertex_function`) and as `ushort`
-//! (`narrow_draw_bases_in_a_vertex_function`) in a vertex function, and `[[base_instance]]` in
-//! post-tessellation vertex functions (`base_instance_after_tessellation`, and
-//! `draw_bases_after_tessellation`, which stores it). On every committed profile that compiles
-//! it, each module passes L3 (`spirv-val` and requirements within the profile), and reads the
-//! bases from Vulkan's `BaseVertex` and `BaseInstance` with `shaderDrawParameters` and from
-//! `PushField::BaseVertexInstance` without it; an evaluation shader, which has no `BaseInstance`,
-//! reads the base-instance patch input the control stage writes with `shaderDrawParameters` and
-//! the push field without it. On the CPU interpreter, each vertex of a draw from a large first
-//! vertex and instance reads the draw's bases, the narrow entry their low 16 bits. No GPU is
-//! used; the runtime's device test
+//! (`narrow_draw_bases_in_a_vertex_function`) in a vertex function, and `[[base_instance]]` in a
+//! post-tessellation vertex function (`base_instance_after_tessellation`); the owned fixture
+//! `engine/tess_draw_bases`'s `draw_bases_after_tessellation` stores it after tessellation. On
+//! every committed profile that compiles them, each module passes L3 (`spirv-val` and
+//! requirements within the profile), and reads the bases from Vulkan's `BaseVertex` and
+//! `BaseInstance` with `shaderDrawParameters` and from `PushField::BaseVertexInstance` without it;
+//! an evaluation shader, which has no `BaseInstance`, reads the base-instance patch input the
+//! control stage writes with `shaderDrawParameters` and the push field without it. On the CPU
+//! interpreter, each vertex of a draw from a large first vertex and instance reads the draw's
+//! bases, the narrow entry their low 16 bits. No GPU is used; the runtime's device test
 //! `every_device_reads_a_patch_draw_s_base_instance_after_tessellation` draws the stored form.
 //!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
+//! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
 use std::sync::Arc;
 
@@ -42,13 +42,17 @@ const TESSELLATED: &str = "base_instance_after_tessellation";
 const TESSELLATED_STORES: &str = "draw_bases_after_tessellation";
 
 fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("rvc_draw_bases.ll")) {
+    assemble("rvc_draw_bases")
+}
+
+fn assemble(stem: &str) -> Option<Vec<u8>> {
+    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rvc_draw_bases.ll: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
     }
 }
 
@@ -231,6 +235,9 @@ fn each_vertex_reads_its_draw_s_bases() {
 #[test]
 fn the_base_instance_after_tessellation_is_the_patch_input_or_the_push_lane() {
     let Some(bc) = fixture() else { return };
+    let Some(stores) = assemble("tess_draw_bases") else {
+        return;
+    };
     let (mut carried, mut pushed) = (0, 0);
     let mut profiles = committed_profiles().expect("committed profiles");
     profiles.push((
@@ -247,9 +254,9 @@ fn the_base_instance_after_tessellation_is_the_patch_input_or_the_push_lane() {
             continue;
         }
         let draw = p.fields().draw_parameters;
-        for entry in [TESSELLATED, TESSELLATED_STORES] {
+        for (bc, entry) in [(&bc, TESSELLATED), (&stores, TESSELLATED_STORES)] {
             let what = format!("{stem} {entry}");
-            let a = match compile(&bc, entry, &p) {
+            let a = match compile(bc, entry, &p) {
                 Ok(a) => a,
                 Err(Error::Unsupported(u))
                     if entry == TESSELLATED_STORES

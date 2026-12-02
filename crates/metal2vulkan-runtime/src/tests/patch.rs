@@ -24,7 +24,7 @@
 //!   where the kernel offers the counter (Linux), with the build profile and the validation
 //!   layer the device tests load: a patch draw that changes nothing records what a plain draw
 //!   records.
-//! - the owned fixture `engine/rvc_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
+//! - the owned fixture `engine/tess_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
 //!   rasterization disabled: each patch of each instance of a draw from a base instance of 3,
 //!   direct and indirect, writes its patch id, its instance id and the draw's base instance.
 //! - the owned fixture `engine/tess_primitive_ids.ll`: a fragment function's `[[primitive_id]]`
@@ -578,7 +578,7 @@ BUFFER_META"#;
     }
 
     /// A post-tessellation function reads the draw's `[[base_instance]]` beside its
-    /// `[[instance_id]]` (the owned fixture `engine/rvc_draw_bases.ll`'s
+    /// `[[instance_id]]` (the owned fixture `engine/tess_draw_bases.ll`'s
     /// `draw_bases_after_tessellation`, its state's rasterization disabled): two triangle patches
     /// of two instances from base instance 3, drawn directly and from
     /// `MTLDrawPatchIndirectArguments`, every factor 1. Each patch `pid` of instance `iid` writes
@@ -587,7 +587,7 @@ BUFFER_META"#;
     /// written.
     #[test]
     fn every_device_reads_a_patch_draw_s_base_instance_after_tessellation() {
-        let Some(engine) = library(&engine_dir().join("rvc_draw_bases.ll")) else {
+        let Some(engine) = library(&engine_dir().join("tess_draw_bases.ll")) else {
             return;
         };
         let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(

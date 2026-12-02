@@ -16,7 +16,7 @@ define void @draw_bases_in_a_vertex_function(i32 noundef %0, i32 noundef %1, i32
   %13 = or i32 %11, %12
   %14 = zext i32 %13 to i64
   %15 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(1)* %4, i64 %14
-  store <4 x i32> %9, <4 x i32> addrspace(1)* %15, align 16, !tbaa !40, !alias.scope !43
+  store <4 x i32> %9, <4 x i32> addrspace(1)* %15, align 16, !tbaa !35, !alias.scope !38
   ret void
 }
 
@@ -34,7 +34,7 @@ define void @narrow_draw_bases_in_a_vertex_function(i32 noundef %0, i32 noundef 
   %15 = or i32 %13, %14
   %16 = zext i32 %15 to i64
   %17 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(1)* %4, i64 %16
-  store <4 x i32> %11, <4 x i32> addrspace(1)* %17, align 16, !tbaa !40, !alias.scope !46
+  store <4 x i32> %11, <4 x i32> addrspace(1)* %17, align 16, !tbaa !35, !alias.scope !41
   ret void
 }
 
@@ -52,34 +52,19 @@ define <4 x float> @base_instance_after_tessellation(i32 noundef %0, i32 noundef
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
 declare float @air.convert.f.f32.u.i32(i32) local_unnamed_addr #2
 
-; Function Attrs: argmemonly mustprogress nofree norecurse nosync nounwind willreturn writeonly
-define void @draw_bases_after_tessellation(i32 noundef %0, i32 noundef %1, i32 noundef %2, <4 x i32> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %3) local_unnamed_addr #0 {
-  %5 = insertelement <4 x i32> <i32 poison, i32 poison, i32 poison, i32 1>, i32 %0, i64 0
-  %6 = insertelement <4 x i32> %5, i32 %1, i64 1
-  %7 = insertelement <4 x i32> %6, i32 %2, i64 2
-  %8 = shl i32 %1, 3
-  %9 = and i32 %8, 24
-  %10 = and i32 %0, 7
-  %11 = or i32 %9, %10
-  %12 = zext i32 %11 to i64
-  %13 = getelementptr inbounds <4 x i32>, <4 x i32> addrspace(1)* %3, i64 %12
-  store <4 x i32> %7, <4 x i32> addrspace(1)* %13, align 16, !tbaa !40, !alias.scope !49
-  ret void
-}
-
 attributes #0 = { argmemonly mustprogress nofree norecurse nosync nounwind willreturn writeonly "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { mustprogress nofree nosync nounwind readnone willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #2 = { mustprogress nofree nosync nounwind readnone willreturn }
 attributes #3 = { nounwind readnone willreturn }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.vertex = !{!9, !17, !21, !29}
-!air.compile_options = !{!34, !35, !36}
-!llvm.ident = !{!37}
-!air.version = !{!38}
-!air.language_version = !{!39}
+!air.vertex = !{!9, !17, !21}
+!air.compile_options = !{!29, !30, !31}
+!llvm.ident = !{!32}
+!air.version = !{!33}
+!air.language_version = !{!34}
 
-!0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 2]}
+!0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 0]}
 !1 = !{i32 1, !"wchar_size", i32 4}
 !2 = !{i32 7, !"frame-pointer", i32 2}
 !3 = !{i32 7, !"air.max_device_buffers", i32 31}
@@ -108,26 +93,18 @@ attributes #3 = { nounwind readnone willreturn }
 !26 = !{i32 1, !"air.patch_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"pid"}
 !27 = !{i32 2, !"air.position_in_patch", !"air.arg_type_name", !"float3", !"air.arg_name", !"coord"}
 !28 = !{!"air.patch", !"triangle", !"air.patch_control_point", i32 3}
-!29 = !{void (i32, i32, i32, <4 x i32> addrspace(1)*)* @draw_bases_after_tessellation, !10, !30, !28}
-!30 = !{!31, !13, !32, !33}
-!31 = !{i32 0, !"air.patch_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"pid"}
-!32 = !{i32 2, !"air.base_instance", !"air.arg_type_name", !"uint", !"air.arg_name", !"base_instance"}
-!33 = !{i32 3, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"uint4", !"air.arg_name", !"out"}
-!34 = !{!"air.compile.denorms_disable"}
-!35 = !{!"air.compile.fast_math_enable"}
-!36 = !{!"air.compile.framebuffer_fetch_enable"}
-!37 = !{!"Apple metal version 32023.922 (metalfe-32023.922.4)"}
-!38 = !{i32 2, i32 8, i32 0}
-!39 = !{!"Metal", i32 4, i32 0, i32 0}
-!40 = !{!41, !41, i64 0}
-!41 = !{!"omnipotent char", !42, i64 0}
-!42 = !{!"Simple C++ TBAA"}
-!43 = !{!44}
-!44 = distinct !{!44, !45, !"air-alias-scope-arg(4)"}
-!45 = distinct !{!45, !"air-alias-scopes(draw_bases_in_a_vertex_function)"}
-!46 = !{!47}
-!47 = distinct !{!47, !48, !"air-alias-scope-arg(4)"}
-!48 = distinct !{!48, !"air-alias-scopes(narrow_draw_bases_in_a_vertex_function)"}
-!49 = !{!50}
-!50 = distinct !{!50, !51, !"air-alias-scope-arg(3)"}
-!51 = distinct !{!51, !"air-alias-scopes(draw_bases_after_tessellation)"}
+!29 = !{!"air.compile.denorms_disable"}
+!30 = !{!"air.compile.fast_math_enable"}
+!31 = !{!"air.compile.framebuffer_fetch_enable"}
+!32 = !{!"Apple metal version 32023.921 (metalfe-32023.921.6)"}
+!33 = !{i32 2, i32 8, i32 0}
+!34 = !{!"Metal", i32 4, i32 0, i32 0}
+!35 = !{!36, !36, i64 0}
+!36 = !{!"omnipotent char", !37, i64 0}
+!37 = !{!"Simple C++ TBAA"}
+!38 = !{!39}
+!39 = distinct !{!39, !40, !"air-alias-scope-arg(4)"}
+!40 = distinct !{!40, !"air-alias-scopes(draw_bases_in_a_vertex_function)"}
+!41 = !{!42}
+!42 = distinct !{!42, !43, !"air-alias-scope-arg(4)"}
+!43 = distinct !{!43, !"air-alias-scopes(narrow_draw_bases_in_a_vertex_function)"}
