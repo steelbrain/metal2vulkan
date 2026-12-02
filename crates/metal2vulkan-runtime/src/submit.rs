@@ -493,6 +493,20 @@ impl Upload {
             record::barrier(device, upload.command, Reach::Commands);
             core.counters.count(Metric::UploadBarriers);
         }
+        // A making's images move out of the undefined layout first, within the runtime's queue
+        // family, so that its release names the general layout.
+        let moves = match hand {
+            Hand::Make => handed::moves(handed),
+            _ => Vec::new(),
+        };
+        if !moves.is_empty() {
+            let dependency = vk::DependencyInfo::default().image_memory_barriers(&moves);
+            // SAFETY: the upload's command buffer is recording, and only the submit thread has
+            // it; each image is the device's, held by the submission until it retires, undefined
+            // and not yet used.
+            unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
+            core.counters.count(Metric::UploadBarriers);
+        }
         let (images, buffers) = handed::barriers(handed, core.family, hand);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if acquire {
@@ -510,8 +524,8 @@ impl Upload {
             .buffer_memory_barriers(&buffers);
         // SAFETY: the upload's command buffer is recording, and only the submit thread has it;
         // each image and block is the device's, held by the submission until it retires, each
-        // image general between commands or, at its making, undefined and not yet used, and a
-        // dma-buf's foreign family is enabled.
+        // image general between commands, a making's moved there above, and a dma-buf's foreign
+        // family is enabled.
         unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
         core.counters.count(Metric::UploadBarriers);
         core.counters.count(match acquire {

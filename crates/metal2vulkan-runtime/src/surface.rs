@@ -29,7 +29,7 @@ use crate::counters::{Metric, Part};
 use crate::device::{lock, Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
-use crate::handed::Handed;
+use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 use crate::memory;
 use crate::texture::{Backing, SurfaceImage, Texture, TextureDescriptor};
@@ -284,6 +284,9 @@ struct View {
     /// The memory's length, the export's size.
     len: u64,
     state: Mutex<ViewState>,
+    /// The planes' images and, once made, the buffer, which alias the memory: a part hands over
+    /// each of them that lives with any one (`crate::handed::Aliases`).
+    aliases: Arc<Aliases>,
 }
 
 /// What an in-place surface's buffer is made on, until it is made.
@@ -922,10 +925,13 @@ impl Device {
             Err(reason) => return self.copy_form(spec, &plans, multiple, reason),
         };
         let unit = HeapId::unit(core);
+        let aliases = Arc::new(Aliases::default());
         let mut planes = Vec::with_capacity(count);
         let mut images = made.images.into_iter();
         for (plane, image) in spec.planes.iter().zip(images.by_ref()) {
-            match self.surface_texture(&plane.descriptor, plane.index, image, Arc::clone(&unit)) {
+            let unit = Arc::clone(&unit);
+            let aliased = Some(Arc::clone(&aliases));
+            match self.surface_texture(&plane.descriptor, plane.index, image, unit, aliased) {
                 Ok(texture) => planes.push(texture),
                 Err(error) => {
                     for image in images {
@@ -943,6 +949,9 @@ impl Device {
         let images: Vec<Handed> = (planes.iter())
             .map(|texture| Handed::Image(texture.held_image()))
             .collect();
+        for image in &images {
+            aliases.join(image);
+        }
         let ready = Some(core.work.create(core, &images)?);
         step!("ready point");
         core.counters.count(Metric::SurfacesInPlace);
@@ -950,6 +959,7 @@ impl Device {
             unit,
             len: made.export.size,
             state: Mutex::new(ViewState::Source(made.source)),
+            aliases,
         };
         let surface = Surface {
             device: self.clone(),
@@ -1579,7 +1589,7 @@ impl Surface {
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        let block = match source {
+        let mut block = match source {
             Source::Opaque(under, handle, index) => {
                 // SAFETY: the allocation is the opaque handle's surface allocation, of type
                 // `index`, exportable as the surface's handle.
@@ -1588,7 +1598,10 @@ impl Surface {
             #[cfg(unix)]
             Source::DmaBuf(fd, index) => crate::import::surface_import(core, fd, view.len, *index)?,
         };
+        // The buffer aliases the planes' memory: a part hands them over together.
+        block.aliases = Some(Arc::clone(&view.aliases));
         let block = Arc::new(block);
+        view.aliases.join(&Handed::Block(Arc::clone(&block)));
         let unit = Some(Arc::clone(&view.unit));
         let buffer = self.device.buffer(block, 0, view.len, None, None, unit);
         *state = ViewState::Made(buffer.clone());

@@ -48,7 +48,7 @@ use crate::device::{lock, Core, Device};
 use crate::error::{
     Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureViewKind,
 };
-use crate::handed::Handed;
+use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
@@ -517,7 +517,7 @@ pub(crate) struct Image {
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
     /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
     /// general layout ([`handed`](Self::handed)). An exported surface's plane in place is moved
-    /// by its making's command buffer instead, on the submit thread ([`making`](Self::making)).
+    /// by its making's command buffer instead, on the submit thread ([`making_move`](Self::making_move)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
@@ -616,11 +616,14 @@ enum Under {
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
     /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows). Its
-    /// hand-overs name the other API's queue family `family` (`crate::handed`).
+    /// hand-overs name the other API's queue family `family` (`crate::handed`); an exported
+    /// surface's plane's hand over each resource that aliases the surface's memory with it
+    /// (`aliases`, `crate::handed::Aliases`).
     Surface {
         _block: Option<Arc<Block>>,
         d3d11: bool,
         family: u32,
+        aliases: Option<Arc<Aliases>>,
     },
 }
 
@@ -755,6 +758,15 @@ impl Image {
         }
     }
 
+    /// The resources that alias its memory, where it is an exported surface's plane in place
+    /// (`crate::handed::Aliases`).
+    pub(crate) fn aliases(&self) -> Option<&Arc<Aliases>> {
+        match &self._under {
+            Some(Under::Surface { aliases, .. }) => aliases.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Whether it is a Direct3D 11 texture's plane (`Device::import_d3d11_surface`, on Windows).
     pub(crate) fn d3d11_plane(&self) -> bool {
         matches!(self._under, Some(Under::Surface { d3d11: true, .. }))
@@ -770,7 +782,7 @@ impl Image {
     /// Vulkan implies for it outside Vulkan, general (section 12.5.2, Table 17); the undefined
     /// layout the image is made in is "a placeholder" (section 12.10.1), and naming it would let
     /// the move discard what Direct3D 11 wrote (section 12.5.1). An exported surface's plane was
-    /// moved to the general layout and released at its making ([`making`](Self::making)), so its
+    /// moved to the general layout and released at its making ([`making_move`](Self::making_move)), so its
     /// every acquire follows a release of its own. Recorded on the submit thread.
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
         let (all, access) = (
@@ -798,19 +810,31 @@ impl Image {
         }
     }
 
-    /// An exported surface's plane's making (`crate::handed`): its release from the runtime's
-    /// queue family `family` to the other API's, with its move from the undefined layout it is
-    /// made in to its home layout, general, where that move is still owed. Recorded once, in the
-    /// command buffer at the head of the submission that takes its make's upload, over memory rt
-    /// made that no other API has touched yet: the other API's first access waits for that
-    /// submission ([`Surface::wait_until_ready`](crate::Surface::wait_until_ready)), so the move
-    /// discards nothing. On the submit thread.
-    pub(crate) fn making(&self, family: u32) -> vk::ImageMemoryBarrier2<'static> {
-        let release = self.handed(family, false);
-        match self.homed.swap(true, Ordering::Relaxed) {
-            true => release,
-            false => release.old_layout(self.first),
+    /// An exported surface's plane's move at its making (`crate::handed`), where it is still
+    /// owed: from the undefined layout it is made in to its home layout, general, within the
+    /// runtime's queue family, ahead of every later command, the making's release among them,
+    /// which then names the general layout as its old and new layout, as each later hand-over
+    /// does: a release's layouts are its acquire's (section 7.7.6). Recorded once, in the command
+    /// buffer at the head of the submission that takes its make's upload, over memory rt made
+    /// that no other API has touched yet: the other API's first access waits for that submission
+    /// ([`Surface::wait_until_ready`](crate::Surface::wait_until_ready)), so the move discards
+    /// nothing. `None` where an earlier making moved it. On the submit thread.
+    pub(crate) fn making_move(&self) -> Option<vk::ImageMemoryBarrier2<'static>> {
+        if self.homed.swap(true, Ordering::Relaxed) {
+            return None;
         }
+        let all = vk::PipelineStageFlags2::ALL_COMMANDS;
+        let barrier = vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(all)
+            .dst_stage_mask(all)
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+            .old_layout(self.first)
+            .new_layout(self.home)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(whole(self.aspects));
+        Some(barrier)
     }
 
     /// For the device tests: its move from the layout it is made in to its home layout is still
@@ -826,7 +850,7 @@ impl Image {
     /// two moves where it has one ([`Zero`]). Under the work lock.
     pub(crate) fn homing(&self) -> Option<Homing> {
         // A surface's plane is moved, where it owes a move, by its making's command buffer
-        // ([`making`](Self::making)).
+        // ([`making_move`](Self::making_move)).
         if self.surface() || self.homed.swap(true, Ordering::Relaxed) {
             return None;
         }
@@ -6564,11 +6588,13 @@ impl Device {
 
     /// The texture of a surface plane's image, at `index` as for [`Device::new_texture`]: its
     /// home layout general, from undefined at its making, which the surface's make owes the
-    /// submission that takes its upload ([`Image::making`]), or, a Direct3D 11 texture's, general
+    /// submission that takes its upload ([`Image::making_move`]), or, a Direct3D 11 texture's, general
     /// as each acquire takes it, with no move ([`Image::handed`]). Its format is the
     /// descriptor's, a view of the image's own where they differ. The texture holds the image,
     /// which its drop frees with its memory. It takes `unit`'s id in the hazard sets, the
-    /// surface's ([`HeapId::unit`]).
+    /// surface's ([`HeapId::unit`]). An exported surface's plane in place takes the surface's
+    /// `aliases`, which the caller joins it to (`crate::handed::Aliases`); a Direct3D 11 plane
+    /// none.
     ///
     /// Err: [`Refusal::TextureIndex`]; [`Gap::SurfaceUsage`] for a usage the texture's uses ask
     /// that the image lacks; [`Error::Vulkan`] where a view cannot be made; what the texture's
@@ -6579,6 +6605,7 @@ impl Device {
         index: Option<u32>,
         made: SurfaceImage,
         unit: Arc<HeapId>,
+        aliases: Option<Arc<Aliases>>,
     ) -> Result<Texture, Error> {
         let core = self.core();
         let d = *descriptor;
@@ -6664,7 +6691,7 @@ impl Device {
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
-            // (`Image::handed`). An exported one's is its making's (`Image::making`).
+            // (`Image::handed`). An exported one's is its making's (`Image::making_move`).
             homed: AtomicBool::new(general),
             foreign: None,
             zero: None,
@@ -6673,6 +6700,7 @@ impl Device {
                 _block: made.block,
                 d3d11: general,
                 family: made.family,
+                aliases,
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);

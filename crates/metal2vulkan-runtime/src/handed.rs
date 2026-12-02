@@ -6,22 +6,30 @@
 //! among them. Each part acquires every one it uses from the other API's queue family at its head
 //! and releases it to that family at its end, so the other API owns the memory between rt's
 //! submissions. Memory rt exported is also released once at its making, after an image's first
-//! move, in a command buffer at the head of the submission that takes the make's upload
+//! move within the runtime's queue family ([`moves`]), so that each release and acquire of an
+//! image names the general layout, in a command buffer at the head of the submission that takes
+//! the make's upload
 //! ([`Work::create`](crate::submit::Work::create)): every acquire of it has a release before it
 //! (`VUID-vkQueueSubmit2-commandBuffer-03879`). A Direct3D 11 plane is Direct3D 11's from its
 //! making, the import's documented case (section 12.10.1, Table 17).
+//!
+//! An exported surface in place is one memory that its planes' images and its buffer alias
+//! ([`Aliases`]): a part that hands one of them over hands over each of them that lives, as
+//! Vulkan leaves "the contents of any other resource aliasing the transferred memory" undefined
+//! after a release or an acquire (section 7.7.6).
 
+use crate::device::lock;
 use crate::memory::Block;
 use crate::submit::Held;
 use crate::texture::Image;
 use ash::vk;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 /// Which of a resource's hand-overs a barrier records.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Hand {
-    /// Its making: its release to the other API's queue family, an image's first move out of the
-    /// undefined layout in it ([`Image::making`]).
+    /// Its making: its release to the other API's queue family, after an image's first move out
+    /// of the undefined layout ([`moves`]).
     Make,
     /// Its acquire from the other API's queue family at a part's head.
     Acquire,
@@ -63,6 +71,30 @@ impl Owed {
     }
 }
 
+/// The resources that alias one exported surface's memory in place: its planes' images, from
+/// the surface's make, and its buffer, from the buffer's ([`Surface::buffer`](crate::Surface::buffer)).
+/// Each member holds the set; the set holds no member, so one gone is handed over no more.
+#[derive(Default)]
+pub(crate) struct Aliases {
+    members: Mutex<Vec<Owed>>,
+}
+
+impl Aliases {
+    /// Adds `member`, which lies in the surface's memory, dropping the members gone.
+    pub(crate) fn join(&self, member: &Handed) {
+        let mut members = lock(&self.members);
+        members.retain(Owed::lives);
+        members.push(member.owed());
+    }
+
+    /// The members that live.
+    fn living(&self) -> Vec<Handed> {
+        (lock(&self.members).iter())
+            .filter_map(Owed::upgrade)
+            .collect()
+    }
+}
+
 impl Handed {
     /// Whether `self` and `other` are the same resource.
     fn is(&self, other: &Handed) -> bool {
@@ -73,10 +105,29 @@ impl Handed {
         }
     }
 
-    /// Adds it to `list` where it is not there yet.
+    /// Adds it to `list` where it is not there yet, with each living resource that aliases its
+    /// memory ([`Aliases`]) not there yet.
     pub(crate) fn keep(&self, list: &mut Vec<Handed>) {
+        self.keep_alone(list);
+        if let Some(aliases) = self.aliases() {
+            for member in aliases.living() {
+                member.keep_alone(list);
+            }
+        }
+    }
+
+    /// Adds it alone to `list` where it is not there yet.
+    fn keep_alone(&self, list: &mut Vec<Handed>) {
         if !list.iter().any(|kept| kept.is(self)) {
             list.push(self.clone());
+        }
+    }
+
+    /// The resources that alias its memory: an exported surface's in place.
+    fn aliases(&self) -> Option<&Arc<Aliases>> {
+        match self {
+            Handed::Image(image) => image.aliases(),
+            Handed::Block(block) => block.aliases.as_ref(),
         }
     }
 
@@ -129,8 +180,20 @@ fn block_barrier(
     }
 }
 
+/// The moves of `handed`'s images that their making still owes, out of the undefined layout they
+/// are made in into the general one ([`Image::making_move`]), recorded ahead of the making's
+/// releases.
+pub(crate) fn moves(handed: &[Handed]) -> Vec<vk::ImageMemoryBarrier2<'static>> {
+    (handed.iter())
+        .filter_map(|item| match item {
+            Handed::Image(image) => image.making_move(),
+            Handed::Block(_) => None,
+        })
+        .collect()
+}
+
 /// The barriers of `handed`'s hand-over `hand` to or from the runtime's queue family `family`:
-/// its images' and its blocks'. A block's making is its release.
+/// its images' and its blocks'. A making is a release, after its images' moves ([`moves`]).
 pub(crate) fn barriers(
     handed: &[Handed],
     family: u32,
@@ -143,10 +206,7 @@ pub(crate) fn barriers(
     let mut buffers = Vec::new();
     for item in handed {
         match item {
-            Handed::Image(image) => images.push(match hand {
-                Hand::Make => image.making(family),
-                _ => image.handed(family, hand == Hand::Acquire),
-            }),
+            Handed::Image(image) => images.push(image.handed(family, hand == Hand::Acquire)),
             Handed::Block(block) => {
                 if let Some(other) = block.memory.handed_family() {
                     let acquire = hand == Hand::Acquire;

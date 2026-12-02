@@ -2603,7 +2603,8 @@ pub struct Metrics {
     /// copy-ins: new textures' moves home and those after their zeroing
     /// ([`texture_clear_barriers`](Self::texture_clear_barriers)), the two around each staging copy
     /// (`replaceRegion` and `getBytes`), a heap texture's move before a host write, the acquires of
-    /// exported blocks and surfaces, Direct3D 11 planes' hand-overs, those between zero fills that
+    /// exported blocks and surfaces, an exported surface's planes' moves at its making, before its
+    /// release, Direct3D 11 planes' hand-overs, those between zero fills that
     /// meet, a new indirect command buffer's, the two around each side of the copies of textures
     /// over a buffer an upload or a copy-in carries, each upload's end, and a copy-in's where it
     /// copies no texture.

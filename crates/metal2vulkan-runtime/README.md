@@ -967,9 +967,12 @@ linear image on the surface's own memory, at the pitch and starts the export sta
 11 plane asks its import's query the same.
 
 **The making and the ready point.** The surface is the runtime's until its making: in place, each
-plane's image moves out of the undefined layout into the general one and is released to the other
-API's queue family, in one barrier of the planes counted in `Metrics::external_releases`; in the
-copy form the block's buffer is released, as an exported block's is (above). The making goes in a
+plane's image moves out of the undefined layout into the general one within the runtime's queue
+family, in one barrier of the planes counted in `Metrics::upload_barriers`, and is then released
+to the other API's queue family from and to the general layout, as every later release and
+acquire names it (a release's layouts are its acquire's, Vulkan 1.4 section 7.7.6), in one barrier
+of the planes counted in `Metrics::external_releases`; in the copy form the block's buffer is
+released, as an exported block's is (above). The making goes in a
 command buffer of the runtime's own at the head of the runtime's submission that carries the next
 commit, ahead of every command buffer committed after the make and of any acquire. That move may
 discard what the memory holds, so the other API accesses the surface's memory only once the
@@ -998,7 +1001,10 @@ One contract for both forms, the exported block's, after the ready point (The ha
 contract). Each `vkQueueSubmit2` whose command buffers or uploads use the surface acquires it from
 the other API's queue family at its head and releases it at its end, as an exported block's
 submission does (above): in place, each plane's image, the general layout kept, and the surface's
-buffer where `Surface::buffer` has made it, in one barrier each way; in the copy form, the block,
+buffer where `Surface::buffer` has made it, all of them whichever of them the submission uses, as
+they alias one memory and Vulkan leaves "the contents of any other resource aliasing the
+transferred memory" undefined after a release or an acquire (section 7.7.6), in one barrier each
+way; in the copy form, the block,
 the planes' images copied back into it at each segment's end, before the release. Once the other
 API's work that wrote the surface has completed, the consumer calls
 `Surface::external_writes_done()` before it commits the command buffers that read what it wrote:

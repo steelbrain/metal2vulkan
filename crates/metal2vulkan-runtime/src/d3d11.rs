@@ -451,7 +451,7 @@ impl Device {
             family: vk::QUEUE_FAMILY_EXTERNAL,
             linear_attachment: false,
         };
-        self.surface_texture(d, plane.index, made, unit)
+        self.surface_texture(d, plane.index, made, unit, None)
     }
 }
 

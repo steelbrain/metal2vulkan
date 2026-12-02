@@ -532,6 +532,10 @@ pub(crate) struct Block {
     /// ([`address_out`](Self::address_out)), which the textures over it read at each submission
     /// (`crate::over::ExportedOvers`).
     pub(crate) addressed: Option<Arc<AtomicBool>>,
+    /// Of an exported surface's buffer in place ([`crate::Surface::buffer`]): the surface's
+    /// memory, which its planes alias and which a part hands over whole
+    /// (`crate::handed::Aliases`). `None` for every other block.
+    pub(crate) aliases: Option<Arc<crate::handed::Aliases>>,
 }
 
 impl Block {
@@ -544,6 +548,7 @@ impl Block {
             release: Mutex::new(None),
             _under: None,
             _chunks: Vec::new(),
+            aliases: None,
         }
     }
 
@@ -568,6 +573,7 @@ impl Block {
             _under: None,
             _chunks: Vec::new(),
             addressed: None,
+            aliases: None,
         }
     }
 
@@ -581,6 +587,7 @@ impl Block {
             _under: Some(under),
             _chunks: Vec::new(),
             addressed: None,
+            aliases: None,
         }
     }
 }
@@ -2424,6 +2431,7 @@ pub(crate) fn sparse_block(
         _under: None,
         _chunks: chunks,
         addressed: None,
+        aliases: None,
     }
 }
 
