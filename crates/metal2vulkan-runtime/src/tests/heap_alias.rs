@@ -792,7 +792,7 @@ pub(crate) mod on_device {
                     }
                     HandOver::OtherQueue => {
                         // The last run's B goes before A is placed over its bytes.
-                        b = None;
+                        drop(b.take());
                         let placed = a_place();
                         done(&what, &encode(&queues[0], &[(&placed, 0)]));
                         this.extend(check(&what, &placed, 0));
