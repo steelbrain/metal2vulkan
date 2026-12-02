@@ -1055,14 +1055,16 @@ created with external memory handle types listed in the external image implied l
 accessed outside of Vulkan, they must be in the layout specified in the table, and can be assumed
 to be in that layout when they are accessed in Vulkan after external access", and the table's row
 for `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` is `VK_IMAGE_LAYOUT_GENERAL`. A plane's
-image is made in the undefined layout, and no upload moves it. Each `vkQueueSubmit2` whose command
-buffers or uploads use a plane acquires it from `VK_QUEUE_FAMILY_EXTERNAL` in a command buffer of
-rt's own ahead of everything in it, and releases it to that family in another after everything in
-it, both to the general layout: one barrier each, counted in `Metrics::external_acquires` and
-`Metrics::external_releases`. A plane's first acquire names the undefined layout as its old layout
-where the consumer reported no Direct3D 11 access of it before (`Surface::external_writes_done`),
-and the general layout where it did; every later acquire, and every release, names the general
-layout. The acquire
+image is made in the undefined layout, and no upload moves it: section 12.10.1 says the image "is
+not usable until it acquires ownership of its memory from the existing owner. Therefore, the layout
+specified as part of this transition will be the true initial layout of the image. The undefined
+layout specified when creating it is a placeholder to simplify valid usage requirements."
+Direct3D 11 made the memory, so every acquire, the first included, names the general layout as its
+old layout, and what Direct3D 11 wrote is kept whatever order the consumer's calls arrive in. Each
+`vkQueueSubmit2` whose command buffers or uploads use a plane acquires it from
+`VK_QUEUE_FAMILY_EXTERNAL` in a command buffer of rt's own ahead of everything in it, and releases
+it to that family in another after everything in it, both from and to the general layout: one
+barrier each, counted in `Metrics::external_acquires` and `Metrics::external_releases`. The acquire
 follows a global barrier from and to every stage, so an earlier submission's release on rt's one
 queue happens before it (Vulkan 1.4, section 7.7.6). The call counts in
 `Metrics::d3d11_plane_submissions` and the two command buffers in
@@ -1073,22 +1075,15 @@ command buffers rt sends member by member, one `vkQueueSubmit2` a member, each s
 progress value, hands each member's planes over in that member's call, so a member ahead of the
 last is seen complete after its own planes' release and not before it; each such call counts in
 `Metrics::d3d11_plane_parts` too. Direct3D 11 thus owns the planes' memory between rt's
-submissions. `Surface::external_writes_done()` records nothing and makes no GPU work for such a
-surface: it marks each plane accessed by Direct3D 11, on the host, so each acquire from then on
-names the general layout. `BlitCommandEncoder::release_surface_to_external(&surface)` records
-nothing. So the consumer's precondition is that Direct3D 11's work that accesses a plane has
-completed before the consumer commits the command buffers that use it, that the consumer calls
-`Surface::external_writes_done()` after each such access and before that commit, and that rt's
-command buffers that use a plane have completed before Direct3D 11 accesses it again. Without the
-call after Direct3D 11's first access, rt's first acquire of the plane names the undefined layout,
-which does not preserve the contents (Vulkan 1.4, section 12.5.1: "implying that the contents of
-the image subresource need not be preserved"), so the device may discard what Direct3D 11 wrote.
-No keyed mutex is used, by rt or on the textures: each is made with
+submissions. `Surface::external_writes_done()` and
+`BlitCommandEncoder::release_surface_to_external(&surface)` record nothing and change nothing for
+such a surface. So the consumer's precondition is that Direct3D 11's work that accesses a plane has
+completed before the consumer commits the command buffers that use it, and that rt's command
+buffers that use a plane have completed before Direct3D 11 accesses it again. No keyed mutex is used, by rt or on the textures: each is made with
 `D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE`, not
 `D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX`, whose mutex the device that makes the texture and each
 device that opens it must acquire before rendering to it; the consumer orders the two APIs' work
-by its waits. A plane rt uses before any Direct3D 11 access has undefined contents, as a Metal
-texture nothing wrote does. The surface has no buffer: `Surface::buffer()` is
+by its waits. A plane nothing wrote has undefined contents, as a Metal texture nothing wrote does. The surface has no buffer: `Surface::buffer()` is
 `Gap::D3d11SurfaceBuffer`, as its planes lie in memories of their own, and `Surface::handle()` is
 `None`. No upload's move goes ahead of the planes' first use, so `Surface::wait_until_ready()`
 returns at once. The planes' imports are freed as an exported surface's memory is (above); rt keeps

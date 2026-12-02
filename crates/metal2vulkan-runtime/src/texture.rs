@@ -501,9 +501,7 @@ pub(crate) struct Image {
     linear_attachment: bool,
     /// The layout its move home starts from: undefined; preinitialized for a texture over a buffer
     /// in place, whose move home keeps the bytes (over a dma-buf's import, the layout of the
-    /// bytes the host wrote, which the move's acquire names, `foreign`). A Direct3D 11 plane's is
-    /// undefined too, the layout it is made in, which its first acquire names
-    /// ([`handed`](Self::handed)).
+    /// bytes the host wrote, which the move's acquire names, `foreign`).
     first: vk::ImageLayout,
     /// A heap texture's image placed over bytes another resource of its heap reaches
     /// (`crate::alias`): its move home waits for every earlier command's writes. False for every
@@ -515,10 +513,8 @@ pub(crate) struct Image {
     /// keep the bytes. `None` for every other image.
     foreign: Option<(vk::Buffer, u64, u64)>,
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
-    /// Direct3D 11 plane, which no upload moves, is set by its first acquire, which moves it from
-    /// `first`, recorded on the submit thread ([`handed`](Self::handed)), or by the consumer's
-    /// report of Direct3D 11's access, after which Vulkan takes it as general
-    /// ([`external_access`](Self::external_access)).
+    /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
+    /// general layout ([`handed`](Self::handed)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
@@ -759,24 +755,21 @@ impl Image {
     }
 
     /// A Direct3D 11 plane's hand-over between `VK_QUEUE_FAMILY_EXTERNAL` and the runtime's
-    /// queue family `family`, to the general layout
+    /// queue family `family`, from and to the general layout, the first acquire included
     /// (`VUID-VkImageMemoryBarrier-srcQueueFamilyIndex-12332`, `...-dstQueueFamilyIndex-12331`):
     /// its acquire (`acquire`), made visible to every later command, or its release, after every
-    /// earlier command's writes. The plane's first acquire recorded, where the consumer reported
-    /// no Direct3D 11 access before it ([`external_access`](Self::external_access)), names the
-    /// undefined layout it is made in as its old layout (`VUID-VkImageCreateInfo-pNext-01443`),
-    /// and every later one, and every release, the general layout. Recorded on the submit thread.
+    /// earlier command's writes. Direct3D 11 made the memory, so it is the existing owner the
+    /// first acquire takes it from, in the layout Vulkan implies for it outside Vulkan, general
+    /// (section 12.5.2, Table 17); the undefined layout the image is made in is "a placeholder"
+    /// (section 12.10.1), and naming it would let the move discard what Direct3D 11 wrote
+    /// (section 12.5.1). Recorded on the submit thread.
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
         let (all, access) = (
             vk::PipelineStageFlags2::ALL_COMMANDS,
             vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
         );
-        let old = match acquire && !self.homed.swap(true, Ordering::Relaxed) {
-            true => self.first,
-            false => self.home,
-        };
         let barrier = vk::ImageMemoryBarrier2::default()
-            .old_layout(old)
+            .old_layout(self.home)
             .new_layout(self.home)
             .image(self.image)
             .subresource_range(whole(self.aspects));
@@ -797,9 +790,7 @@ impl Image {
     /// for each acquire, [`Work::home`](crate::submit::Work::home)), with its zeroing between
     /// two moves where it has one ([`Zero`]). Under the work lock.
     pub(crate) fn homing(&self) -> Option<Homing> {
-        // A Direct3D 11 plane moves home in its first acquire, or is general after Direct3D 11's
-        // access ([`handed`](Self::handed)): no upload moves it.
-        if self.d3d11_plane() || self.homed.swap(true, Ordering::Relaxed) {
+        if self.homed.swap(true, Ordering::Relaxed) {
             return None;
         }
         // A drawable's image moves home at each acquire: from the present layout after a present.
@@ -896,14 +887,6 @@ impl Image {
     /// Whether its move home copies from the zero source ([`Zero::Copy`]).
     pub(crate) fn copies_zeros(&self) -> bool {
         matches!(self.zero, Some(Zero::Copy { .. }))
-    }
-
-    /// A Direct3D 11 plane's access by Direct3D 11 has completed, as the consumer reports it
-    /// ([`Surface::external_writes_done`](crate::Surface::external_writes_done)): Vulkan takes it
-    /// as general from then on (section 12.5.2), so its next acquire names the general layout
-    /// ([`handed`](Self::handed)). On the host alone.
-    pub(crate) fn external_access(&self) {
-        self.homed.store(true, Ordering::Relaxed);
     }
 
     /// Its move home is owed, recorded by the next upload that holds it ([`homing`](Self::homing)):
@@ -6486,8 +6469,8 @@ pub(crate) struct SurfaceImage {
     pub(crate) view_formats: Vec<vk::Format>,
     pub(crate) block: Option<Arc<Block>>,
     /// A Direct3D 11 texture's (`Device::import_d3d11_surface`, on Windows): no upload moves its
-    /// image, made undefined: its first acquire moves it to the general layout, or Vulkan takes
-    /// it as general after Direct3D 11's access (section 12.5.2, [`Image::handed`]).
+    /// image, made undefined as a placeholder; each acquire takes it from the general layout,
+    /// the layout Vulkan implies for it outside Vulkan (section 12.5.2, [`Image::handed`]).
     pub(crate) d3d11: bool,
     /// The image is `LINEAR` and its format renders only through
     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface::Query::plane`):
@@ -6533,8 +6516,8 @@ impl Device {
 
     /// The texture of a surface plane's image, at `index` as for [`Device::new_texture`]: its
     /// home layout general, from undefined in the next upload, which goes ahead of every command
-    /// buffer committed after the make, or, a Direct3D 11 texture's, from undefined in its first
-    /// acquire or general after Direct3D 11's access ([`Image::handed`]). Its format is the
+    /// buffer committed after the make, or, a Direct3D 11 texture's, general as each acquire
+    /// takes it, with no move ([`Image::handed`]). Its format is the
     /// descriptor's, a view of the image's own where they differ. The texture holds the image,
     /// which its drop frees with its memory. It takes `unit`'s id in the hazard sets, the
     /// surface's ([`HeapId::unit`]).
@@ -6632,9 +6615,9 @@ impl Device {
             linear_attachment: made.linear_attachment,
             first: vk::ImageLayout::UNDEFINED,
             over: false,
-            // A Direct3D 11 plane's move from undefined is its first acquire's, or its access by
-            // Direct3D 11 makes it general: no upload moves it (`Image::handed`).
-            homed: AtomicBool::new(false),
+            // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
+            // (`Image::handed`).
+            homed: AtomicBool::new(general),
             foreign: None,
             zero: None,
             drawable: None,
@@ -6652,7 +6635,7 @@ impl Device {
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
                 // work uses it: the upload that moves it goes ahead of that work, or its acquire
-                // does, or it is general after the other API's access.
+                // takes it general.
                 let owner = unsafe {
                     (core.arrays).place_texture(
                         &core.device,

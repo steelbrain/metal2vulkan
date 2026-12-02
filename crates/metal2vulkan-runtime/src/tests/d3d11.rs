@@ -16,7 +16,9 @@
 //! Two reads committed back to back on queues of their own, the first not waited for before the
 //! second commits, read picture 1 exactly and count two plane-keeping submissions, two acquires
 //! and two releases; on an instance without the validation layer, 64 reads committed back to back
-//! on one queue are timed, per command buffer, and printed.
+//! on one queue are timed, per command buffer, and printed. A picture Direct3D 11 drew before rt's
+//! first commit is read exactly with `external_writes_done` after that commit, and every acquire
+//! of a plane, the first included, names the general layout, with or without the call before it.
 //! While the surface lives, the surface imports gauge holds its two planes; it has no buffer and
 //! no export handle. Each plane's image takes the usage its texture's bind flags give and no
 //! other: made rendered and sampled, no storage; made sampled alone, not rendered; and a texture
@@ -759,21 +761,21 @@ mod on_device {
             });
         }
 
-        /// The old layout of each plane's acquire. A plane is made undefined
-        /// (`VUID-VkImageCreateInfo-pNext-01443`) and is general only after Direct3D 11's access
-        /// (section 12.5.2), which the consumer reports by `Surface::external_writes_done`. On a
-        /// surface rt writes first, with no such call (a blit of picture 3 into both planes),
-        /// each plane's first acquire names the undefined layout, and the acquire of rt's next
-        /// read names the general layout; Direct3D 11 reads picture 3 exactly between them, and
-        /// that read is picture 3's exactly. On a surface Direct3D 11 draws first, reported by
-        /// `external_writes_done`, every acquire names the general layout, the first included,
-        /// and rt reads picture 1 exactly. The acquires are read from the record the hand-over
-        /// keeps for the device tests (`Work::acquired`). The Khronos validation layer does not
-        /// track this import's layout, so it is no check here: on the UHD 630 its 1.4.363.0
-        /// reported neither the old form's first acquire from the general layout (job
-        /// m3-max-76170) nor this form's from the undefined layout (job m3-max-76174).
+        /// The old layout of each plane's acquire: the general layout, the first included,
+        /// whether or not `Surface::external_writes_done` came before it. A plane is made
+        /// undefined, a placeholder for the layout of memory Direct3D 11 made, which Vulkan takes
+        /// as general (sections 12.5.2 and 12.10.1). On a surface rt writes first, with no such
+        /// call (a blit of picture 3 into both planes), each plane's first acquire names the
+        /// general layout; Direct3D 11 then reads picture 3 exactly, and rt's next read, whose
+        /// acquire names the general layout too, is picture 3's exactly. On a surface Direct3D 11
+        /// draws first, reported by `external_writes_done` before rt's commits, every acquire
+        /// names the general layout and rt reads picture 1 exactly twice. The acquires are read
+        /// from the record the hand-over keeps for the device tests (`Work::acquired`). The
+        /// Khronos validation layer does not track this import's layout, so it is no check here:
+        /// on the UHD 630 its 1.4.363.0 reported neither a first acquire from the general layout
+        /// (job m3-max-76170) nor one from the undefined layout (job m3-max-76174).
         #[test]
-        fn every_device_acquires_a_direct3d_11_plane_from_undefined_only_before_any_access() {
+        fn every_device_acquires_a_direct3d_11_plane_from_the_general_layout_first_included() {
             each_device("import_d3d11_surface_first_use", |name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
@@ -795,10 +797,7 @@ mod on_device {
                         .collect()
                 };
                 let mark = || lock(&core.work.acquired).len();
-                let (undefined, general) = (
-                    vk::ImageLayout::UNDEFINED.as_raw(),
-                    vk::ImageLayout::GENERAL.as_raw(),
-                );
+                let general = vk::ImageLayout::GENERAL.as_raw();
 
                 // rt's first use, with no Direct3D 11 access before it.
                 let textures = PLANES
@@ -829,9 +828,9 @@ mod on_device {
                 );
                 assert_eq!(
                     written,
-                    [vec![undefined], vec![undefined]],
+                    [vec![general], vec![general]],
                     "{name}: a plane's first acquire before any Direct3D 11 access names the \
-                     undefined layout"
+                     general layout"
                 );
                 assert_eq!(
                     later,
@@ -868,7 +867,8 @@ mod on_device {
                 assert_eq!(
                     reported,
                     [vec![general, general], vec![general, general]],
-                    "{name}: after external_writes_done, every acquire names the general layout"
+                    "{name}: with external_writes_done first, every acquire names the general \
+                     layout"
                 );
             });
         }
