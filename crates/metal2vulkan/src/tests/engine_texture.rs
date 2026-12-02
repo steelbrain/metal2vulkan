@@ -10,8 +10,9 @@
 //! - The bgra8/rgba8 storage-texture pair compiles to distinct keys and modules wherever bgra8 is
 //!   not storage-capable, the bgra8 one swizzling (the golden hashes check the other half).
 //! - Texel buffers are buffer images with their range fact; cube reads use the 2D-array view
-//!   (`ImageViewShape`); `is_null_texture` reads a presence constant, and the census counts the
-//!   code only a nil texture's arm runs apart.
+//!   (`ImageViewShape`), and under the identity domains sample the cube element;
+//!   `is_null_texture` reads a presence constant, and the census counts the code only a nil
+//!   texture's arm runs apart.
 //! - Writes are guarded exactly when `robustImageAccess` is missing; reads clamp exactly under
 //!   containment without it.
 //! - The image-operand legality matrix: the refusals of unmodelled forms.
@@ -21,6 +22,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::engine_word_phases::identity_profiles;
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
@@ -35,8 +37,12 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::SlotInterface;
+use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::StorageImageClass;
-use crate::pipeline::sym::{SlotClass, SlotRef, SpecKey, Stage};
+use crate::pipeline::sym::{
+    HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, SampledType, SlotClass,
+    SlotRef, SpecKey, Stage, StorageFormatClass,
+};
 use crate::pipeline::testing::{
     compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, meter, profile,
     AssembleError,
@@ -131,6 +137,7 @@ fn opcodes(words: &[u32]) -> Vec<u16> {
 const OP_VECTOR_SHUFFLE: u16 = 79;
 const OP_IMAGE_QUERY_SIZE: u16 = 104;
 const OP_IMAGE_QUERY_LEVELS: u16 = 106;
+const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
 const OP_IMAGE_FETCH: u16 = 95;
 const OP_IMAGE_READ: u16 = 98;
 const OP_IMAGE_WRITE: u16 = 99;
@@ -683,6 +690,71 @@ fn cube_reads_use_the_array_view() {
                 slot: texture_slot(i)
             }));
         }
+    }
+}
+
+/// Under the identity domains a sampled cube or cube array read by face is its cube element, the
+/// texture's cube view, which the read samples at the texel's centre through element 0 of the
+/// plain sampler array (`emit::cube_face_texel`): `cube_faces` compiles and passes L3 on every
+/// profile the identity domains derive, states no `ImageViewShape`, takes its two textures from
+/// the sampled float cube and cube-array classes and its sampler from the plain array, and samples
+/// at an explicit level where it fetches nothing. The texels it reads are a device's (the runtime's
+/// `tests::cube_reads`, and the validation case of `cube_faces`): the CPU interpreter models no
+/// sampler.
+#[test]
+fn an_identity_cube_read_by_face_samples_its_cube_element() {
+    let Some(bc) = fixture("texture_ops") else {
+        return;
+    };
+    let profiles = identity_profiles();
+    assert!(
+        !profiles.is_empty(),
+        "no profile the identity domains derive"
+    );
+    let cube = |arrayed| {
+        ResourceKind::Heap(HandleClass::Image(ImageHandleClass {
+            dim: ImageDim::Cube,
+            arrayed,
+            multisampled: false,
+            sampled_type: SampledType::Float,
+            depth_compare: false,
+            access: ImageAccess::Sampled,
+            format: StorageFormatClass::NotStorage,
+        }))
+    };
+    for (stem, p) in profiles {
+        let (a, plan, _) =
+            compile_kept(&bc, "cube_faces", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        assert!(
+            !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::ImageViewShape { .. })),
+            "{stem}: {:?}",
+            plan.facts
+        );
+        let linked =
+            link(&[&a], &LinkInputs::standalone(), &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let at = |binding: (u32, u32)| -> Vec<ResourceKind> {
+            let mut kinds: Vec<ResourceKind> = (linked.table.bindings.iter())
+                .filter(|(_, b)| **b == binding)
+                .map(|(s, _)| s.kind)
+                .collect();
+            kinds.sort();
+            kinds
+        };
+        let mut want = vec![cube(false), cube(true)];
+        want.sort();
+        assert_eq!(at((1, 0)), want, "{stem}: the sampled classes");
+        assert_eq!(
+            at((1, 2)),
+            vec![ResourceKind::Heap(HandleClass::Sampler {
+                compare: false,
+                integer: false
+            })],
+            "{stem}: the sampler arrays"
+        );
+        let ops = opcodes(&a.module.words);
+        assert!(ops.contains(&OP_IMAGE_SAMPLE_EXPLICIT_LOD), "{stem}");
+        assert!(!ops.contains(&OP_IMAGE_FETCH), "{stem}");
     }
 }
 

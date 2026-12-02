@@ -22,6 +22,7 @@ mod completion_orders;
 mod compute;
 mod copy_out;
 mod copy_over;
+mod cube_reads;
 mod cube_views;
 mod d3d11;
 mod deep_threadgroups;
