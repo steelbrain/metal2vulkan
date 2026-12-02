@@ -249,9 +249,8 @@ pub(crate) fn no_external_preinitialized(name: &str, device: vk::Device) -> usiz
     let mut used = 0;
     for (image, made) in images {
         let shown = format!("image {:#x}", ash::vk::Handle::as_raw(image));
-        assert_eq!(
-            made,
-            vk::ImageLayout::UNDEFINED,
+        assert!(
+            made == vk::ImageLayout::UNDEFINED,
             "{name}: {shown}, made with external memory info, made in layout {}",
             made.as_raw()
         );
