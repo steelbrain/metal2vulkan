@@ -55,6 +55,13 @@ cases=(
     4534a2f6acfe169228698c79410b9f69a2a27193be26d24df48f04bfa212f134
     18c8aab797757953abb8725f36053c4607a1829a8b4f1dcb8c5b877d697fdf1b
     b9bfa9f2737e76d6052e4f705891209af9e7306206b5999acae1a9c30d7a13aa
+    # A row of floats written four at a time from a float4 (engine/split_store_tail), the first in
+    # one block and the rest where the row holds them, at rows of 5, 6 and 7 floats, and the four
+    # in one block at rows of 7: every residue of 16 for the first word's offset.
+    1c1ad4164a77a6c10927742ee54ce9b5e6757df96f8eaa3a4e5dcf70eb7c3fe3
+    440c5d434c2c77b1147d0ccf9cd482c4f48424f80f1e72042c0e025e3dcd030c
+    5cc3b69ff9552e7dc62f5b2f3e89d0c09666f48f9886406506a55842aaf0ead7
+    861ff4ddf6f7458effd523d90fdb1d816e4d5d1ba39759ef8755bff0b2243817
 )
 
 for case_id in "${cases[@]}"; do
