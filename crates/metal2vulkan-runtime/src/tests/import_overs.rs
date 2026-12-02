@@ -19,7 +19,7 @@ mod on_device {
         descriptor, examples, pass, run, state, texels, vertices, Buffers, BLACK, GREEN, SIDE,
     };
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
-    use crate::tests::layouts::{no_external_preinitialized, Recording};
+    use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
@@ -270,7 +270,9 @@ mod on_device {
     /// handle, undefined, and its move home, the acquire from the foreign queue family, names the
     /// general layout as its old one, in which the image and the buffer are host-accessible
     /// aliases of the bytes the CPU wrote (sections 12.10.1 and 12.11). A blit reads the CPU's
-    /// texels exact through it. Copied, no image is made with the import's handle.
+    /// texels exact through it, and every image's steps are in order
+    /// (`crate::tests::layouts::moves`): the acquire moves the image home. Copied, no image is
+    /// made with the import's handle.
     #[test]
     fn every_device_names_a_texture_over_a_dma_buf_in_no_preinitialized_layout() {
         let _recording = Recording::start();
@@ -337,6 +339,14 @@ mod on_device {
                 external, expected,
                 "{name}: {taken}: images made with external memory info that commands named"
             );
+            // In place, the image's move home is its acquire from the general layout.
+            let moved = moves(handle);
+            assert!(
+                moved.broken.is_empty(),
+                "{name}: {taken}: steps out of order: {:?}",
+                moved.broken
+            );
+            assert!(moved.homes > 0, "{name}: {taken}: no move home");
             drop((
                 queue,
                 command_buffer,

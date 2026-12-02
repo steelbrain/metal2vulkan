@@ -22,7 +22,14 @@
 //! command buffer's steps, as recorded, are taken in the order `vkQueueSubmit2` hands the command
 //! buffers to the queue. An image made while recording moves home once: a barrier of its first
 //! level from the undefined or the preinitialized layout, which keeps no bytes (the undefined
-//! one) or the host's (the preinitialized one). A later move of its first level from the
+//! one) or the host's (the preinitialized one). An image made over memory another API owns (made
+//! with external memory info and bound to memory imported from a handle: a dma-buf's import, a
+//! Direct3D 11 texture's) moves home instead by its first acquire from the external or foreign
+//! queue family from the general layout, the image's true initial layout (section 12.10.1); a
+//! later acquire of it is a use, and its first move from the general layout by any other barrier
+//! is a step before its move home, as for every other image. An exported surface's dma-buf planes
+//! are bound to the runtime's own imports of its export, which the record does not tell from
+//! another API's. A later move of its first level from the
 //! undefined layout is a discard, which the image's next step must be a copy from a buffer into
 //! its whole first level to make good. Any other second move of an image that moved home is a
 //! step that drops its bytes, as is a discard that any other step follows, and any other command
@@ -88,6 +95,10 @@ impl Named {
 enum Step {
     /// A barrier's move of its first level from `layout`, undefined or preinitialized.
     Home(vk::ImageLayout),
+    /// A barrier's acquire of its first level from the external or foreign queue family, from
+    /// the general layout, of an image made over memory another API owns ([`foreign_acquire`]):
+    /// its move home where it has not moved home, else a use.
+    Acquire,
     /// A copy from a buffer into it, and whether a region of it writes its whole first level.
     CopyIn { whole: bool },
     /// Any other command that names it, `what` saying which.
@@ -143,6 +154,8 @@ struct Driver {
     cmd_begin_rendering: vk::PFN_vkCmdBeginRendering,
     cmd_write_timestamp2: vk::PFN_vkCmdWriteTimestamp2,
     map_memory: vk::PFN_vkMapMemory,
+    allocate_memory: vk::PFN_vkAllocateMemory,
+    bind_image_memory: vk::PFN_vkBindImageMemory,
     flush_mapped_memory_ranges: vk::PFN_vkFlushMappedMemoryRanges,
     invalidate_mapped_memory_ranges: vk::PFN_vkInvalidateMappedMemoryRanges,
 }
@@ -173,6 +186,12 @@ struct Record {
     extents: HashMap<(vk::Device, vk::Image), vk::Extent3D>,
     /// Each image made while recording with external memory info, and the layout it was made in.
     external: HashMap<(vk::Device, vk::Image), vk::ImageLayout>,
+    /// Each memory allocated while recording from another API's handle (`VkImportMemoryFdInfoKHR`,
+    /// `VkImportMemoryWin32HandleInfoKHR`).
+    imported: HashSet<(vk::Device, vk::DeviceMemory)>,
+    /// Each image made with external memory info and bound to imported memory: memory another API
+    /// owns.
+    foreign: HashSet<(vk::Device, vk::Image)>,
     /// The images whose last step was a discard: a move of their first level from the undefined
     /// layout after their move home.
     discarding: HashSet<(vk::Device, vk::Image)>,
@@ -277,11 +296,26 @@ pub(crate) fn no_external_preinitialized(name: &str, device: vk::Device) -> usiz
 ///
 /// `info`'s chain is of Vulkan structures, each starting with its type and next pointer.
 unsafe fn external_memory(info: &vk::ImageCreateInfo<'_>) -> bool {
-    let mut next = info.p_next.cast::<vk::BaseInStructure<'_>>();
+    // SAFETY: the caller's chain.
+    unsafe {
+        chain_holds(
+            info.p_next,
+            &[vk::StructureType::EXTERNAL_MEMORY_IMAGE_CREATE_INFO],
+        )
+    }
+}
+
+/// Whether the chain at `next` holds a structure of one of `types`.
+///
+/// # Safety
+///
+/// The chain is of Vulkan structures, each starting with its type and next pointer.
+unsafe fn chain_holds(next: *const c_void, types: &[vk::StructureType]) -> bool {
+    let mut next = next.cast::<vk::BaseInStructure<'_>>();
     while !next.is_null() {
         // SAFETY: a structure of the caller's chain.
         let structure = unsafe { &*next };
-        if structure.s_type == vk::StructureType::EXTERNAL_MEMORY_IMAGE_CREATE_INFO {
+        if types.contains(&structure.s_type) {
             return true;
         }
         next = structure.p_next;
@@ -289,12 +323,35 @@ unsafe fn external_memory(info: &vk::ImageCreateInfo<'_>) -> bool {
     false
 }
 
-/// Forgets the layouts recorded so far: a handle of a destroyed image may name another since.
+/// What `barrier` does to its image, as the queue takes it ([`Step`]), `foreign` saying whether
+/// the image is made over memory another API owns.
+fn barrier_step(barrier: &vk::ImageMemoryBarrier2<'_>, foreign: bool) -> Step {
+    let first = [vk::ImageLayout::UNDEFINED, vk::ImageLayout::PREINITIALIZED];
+    let level = barrier.subresource_range.base_mip_level == 0;
+    if level && first.contains(&barrier.old_layout) {
+        Step::Home(barrier.old_layout)
+    } else if level && foreign && foreign_acquire(barrier) {
+        Step::Acquire
+    } else {
+        Step::Use("a barrier")
+    }
+}
+
+/// Whether `barrier` acquires its image from the external or foreign queue family from the
+/// general layout.
+fn foreign_acquire(barrier: &vk::ImageMemoryBarrier2<'_>) -> bool {
+    let other = [vk::QUEUE_FAMILY_EXTERNAL, vk::QUEUE_FAMILY_FOREIGN_EXT];
+    other.contains(&barrier.src_queue_family_index)
+        && !other.contains(&barrier.dst_queue_family_index)
+        && barrier.old_layout == vk::ImageLayout::GENERAL
+}
+
 /// The `vkCmdPipelineBarrier2` calls recorded for `device` so far.
 pub(crate) fn barriers(device: vk::Device) -> u64 {
     record().barriers.get(&device).copied().unwrap_or(0)
 }
 
+/// Forgets the layouts recorded so far: a handle of a destroyed image may name another since.
 pub(crate) fn forget() {
     record().named.clear();
 }
@@ -372,6 +429,13 @@ fn take(record: &mut Record, device: vk::Device, command_buffer: vk::CommandBuff
                 *homed = true;
                 moves.homes += 1;
             }
+            Step::Acquire => match *homed {
+                false => {
+                    *homed = true;
+                    moves.homes += 1;
+                }
+                true => moves.uses += 1,
+            },
             Step::CopyIn { whole } => {
                 if !*homed {
                     moves
@@ -486,6 +550,12 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             map_memory: std::mem::transmute::<*const c_void, vk::PFN_vkMapMemory>(load(
                 c"vkMapMemory",
             )),
+            allocate_memory: std::mem::transmute::<*const c_void, vk::PFN_vkAllocateMemory>(load(
+                c"vkAllocateMemory",
+            )),
+            bind_image_memory: std::mem::transmute::<*const c_void, vk::PFN_vkBindImageMemory>(
+                load(c"vkBindImageMemory"),
+            ),
             flush_mapped_memory_ranges: std::mem::transmute::<
                 *const c_void,
                 vk::PFN_vkFlushMappedMemoryRanges,
@@ -501,6 +571,8 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
     // A handle made again starts again.
     fresh.coherence.insert(handle, [0; 4]);
     fresh.mapped.retain(|&(device, _), _| device != handle);
+    fresh.imported.retain(|&(device, _)| device != handle);
+    fresh.foreign.retain(|&(device, _)| device != handle);
     drop(fresh);
     let ours = |name: &CStr| -> Option<*const c_void> {
         let function: *const c_void = match name.to_bytes() {
@@ -521,6 +593,8 @@ pub(crate) unsafe fn recorded(instance: &ash::Instance, device: ash::Device) -> 
             b"vkCmdBeginRendering" => cmd_begin_rendering as *const c_void,
             b"vkCmdWriteTimestamp2" => cmd_write_timestamp2 as *const c_void,
             b"vkMapMemory" => map_memory as *const c_void,
+            b"vkAllocateMemory" => allocate_memory as *const c_void,
+            b"vkBindImageMemory" => bind_image_memory as *const c_void,
             b"vkFlushMappedMemoryRanges" => flush_mapped_memory_ranges as *const c_void,
             b"vkInvalidateMappedMemoryRanges" => invalidate_mapped_memory_ranges as *const c_void,
             _ => return None,
@@ -601,6 +675,53 @@ unsafe extern "system" fn map_memory(
     record().mapped.insert((device, memory), end);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.map_memory)(device, memory, offset, size, flags, data) }
+}
+
+unsafe extern "system" fn allocate_memory(
+    device: vk::Device,
+    info: *const vk::MemoryAllocateInfo<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    memory: *mut vk::DeviceMemory,
+) -> vk::Result {
+    let driver = record().drivers[&device];
+    let imports = [
+        vk::StructureType::IMPORT_MEMORY_FD_INFO_KHR,
+        vk::StructureType::IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR,
+    ];
+    // SAFETY: the caller's info, whose chain is of Vulkan structures, read before the driver
+    // takes the handle.
+    let imported = unsafe { chain_holds((*info).p_next, &imports) };
+    // SAFETY: the caller's arguments, passed on.
+    let result = unsafe { (driver.allocate_memory)(device, info, allocator, memory) };
+    if result == vk::Result::SUCCESS {
+        // SAFETY: the call wrote the memory.
+        let memory = unsafe { *memory };
+        match imported {
+            true => record().imported.insert((device, memory)),
+            false => record().imported.remove(&(device, memory)),
+        };
+    }
+    result
+}
+
+unsafe extern "system" fn bind_image_memory(
+    device: vk::Device,
+    image: vk::Image,
+    memory: vk::DeviceMemory,
+    offset: vk::DeviceSize,
+) -> vk::Result {
+    let driver = record().drivers[&device];
+    // SAFETY: the caller's arguments, passed on.
+    let result = unsafe { (driver.bind_image_memory)(device, image, memory, offset) };
+    let mut record = record();
+    let foreign = result == vk::Result::SUCCESS
+        && record.external.contains_key(&(device, image))
+        && record.imported.contains(&(device, memory));
+    match foreign {
+        true => record.foreign.insert((device, image)),
+        false => record.foreign.remove(&(device, image)),
+    };
+    result
 }
 
 /// Counts one call of `device`'s at `at` of its [`coherence_calls`] (0 a flush, 2 an
@@ -702,6 +823,7 @@ unsafe extern "system" fn create_image(
             true => record.external.insert((device, image), info.initial_layout),
             false => record.external.remove(&(device, image)),
         };
+        record.foreign.remove(&(device, image));
     }
     result
 }
@@ -827,18 +949,16 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
             ]
         }),
     );
-    let first = [vk::ImageLayout::UNDEFINED, vk::ImageLayout::PREINITIALIZED];
-    step(
-        command_buffer,
-        barriers.iter().map(|barrier| {
-            let home = first.contains(&barrier.old_layout)
-                && barrier.subresource_range.base_mip_level == 0;
-            match home {
-                true => (barrier.image, Step::Home(barrier.old_layout)),
-                false => (barrier.image, Step::Use("a barrier")),
-            }
-        }),
-    );
+    let steps: Vec<(vk::Image, Step)> = {
+        let record = record();
+        (barriers.iter())
+            .map(|barrier| {
+                let foreign = record.foreign.contains(&(device, barrier.image));
+                (barrier.image, barrier_step(barrier, foreign))
+            })
+            .collect()
+    };
+    step(command_buffer, steps);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.cmd_pipeline_barrier2)(command_buffer, info) }
 }
@@ -1085,6 +1205,75 @@ unsafe extern "system" fn cmd_begin_rendering(
     }
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.cmd_begin_rendering)(command_buffer, info) }
+}
+
+/// A first move from the general layout is an image's move home only as an acquire of its first
+/// level from the external or foreign queue family, of an image made over memory another API
+/// owns; for every other image, at another level, as a release or as a plain barrier it stays a
+/// step that is no move home. The first such acquire moves it home and a later one is a use; a
+/// plain barrier first is a step before its move home.
+#[test]
+fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_memory() {
+    use ash::vk::Handle;
+    let general = vk::ImageLayout::GENERAL;
+    let barrier = |from: u32, to: u32, level: u32| {
+        vk::ImageMemoryBarrier2::default()
+            .src_queue_family_index(from)
+            .dst_queue_family_index(to)
+            .old_layout(general)
+            .new_layout(general)
+            .subresource_range(vk::ImageSubresourceRange::default().base_mip_level(level))
+    };
+    let acquired = |step: Step| matches!(step, Step::Acquire);
+    for other in [vk::QUEUE_FAMILY_EXTERNAL, vk::QUEUE_FAMILY_FOREIGN_EXT] {
+        let acquire = barrier(other, 0, 0);
+        assert!(
+            acquired(barrier_step(&acquire, true)),
+            "an acquire over another API's memory"
+        );
+        assert!(
+            !acquired(barrier_step(&acquire, false)),
+            "an acquire over the runtime's memory"
+        );
+        assert!(
+            !acquired(barrier_step(&barrier(other, 0, 1), true)),
+            "at another level"
+        );
+        assert!(
+            !acquired(barrier_step(&barrier(0, other, 0), true)),
+            "a release"
+        );
+    }
+    let plain = barrier(vk::QUEUE_FAMILY_IGNORED, vk::QUEUE_FAMILY_IGNORED, 0);
+    assert!(!acquired(barrier_step(&plain, true)), "a plain barrier");
+    let undefined =
+        barrier(vk::QUEUE_FAMILY_FOREIGN_EXT, 0, 0).old_layout(vk::ImageLayout::UNDEFINED);
+    assert!(
+        matches!(barrier_step(&undefined, false), Step::Home(_)),
+        "from undefined"
+    );
+
+    let device = vk::Device::from_raw(1);
+    let [over, own] = [2, 3].map(vk::Image::from_raw);
+    let command_buffer = vk::CommandBuffer::from_raw(4);
+    let mut record = Record::default();
+    record.homed.insert((device, over), false);
+    record.homed.insert((device, own), false);
+    let steps = vec![
+        (over, Step::Acquire),
+        (over, Step::Acquire),
+        (own, Step::Use("a barrier")),
+    ];
+    record.steps.insert(command_buffer, steps);
+    take(&mut record, device, command_buffer);
+    let moves = &record.moves[&device];
+    assert_eq!((moves.homes, moves.uses), (1, 2), "homes, uses");
+    assert_eq!(moves.broken.len(), 1, "{:?}", moves.broken);
+    assert!(
+        moves.broken[0].ends_with("a barrier before its move home"),
+        "{:?}",
+        moves.broken
+    );
 }
 
 mod on_device {
