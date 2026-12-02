@@ -4,8 +4,10 @@
 //! copies between images and buffers, its blits, its colour clears, dynamic rendering's
 //! attachments and its descriptor writes), each noting the layouts it names, then calling the
 //! driver's. Its copies between images keep each region's aspects too ([`image_copies`]), and its
-//! renderings each colour attachment's view and image as made ([`rendered`]). Its barrier commands are counted too. The core commands that name a layout and that rt does not record get no entry, so
-//! that a call of one panics (ash's stub for a command it did not load) and the test learns of it.
+//! renderings each colour attachment's view and image as made ([`rendered`]). Its barrier
+//! commands are counted too. The core commands that name a layout and that rt does not record get
+//! no entry, so that a call of one panics (ash's stub for a command it did not load) and the test
+//! learns of it.
 //!
 //! Each image made with external memory info (`VkExternalMemoryImageCreateInfo`) is kept with the
 //! layout it was made in ([`no_external_preinitialized`]).
@@ -16,7 +18,10 @@
 //! the runtime's own counters of them claim (`crate::coherence`).
 //!
 //! Each command buffer's barriers, copies to a buffer and timestamp writes are kept in the order
-//! recorded, for every command buffer submitted ([`submitted`]).
+//! recorded, for every command buffer submitted ([`submitted`]). So are each barrier's entries
+//! that move ownership to or from another API's queue family, the external or the foreign one, its
+//! acquires apart from its releases: each image with its old and new layouts, and each buffer
+//! ([`transfers`]).
 //!
 //! The same commands keep each image's moves in the order the queue runs them ([`moves`]): each
 //! command buffer's steps, as recorded, are taken in the order `vkQueueSubmit2` hands the command
@@ -118,6 +123,19 @@ pub(crate) enum Ordered {
     Stamp(u32),
 }
 
+/// A `vkCmdPipelineBarrier2`'s entries that move ownership to or from another API's queue family
+/// (`VK_QUEUE_FAMILY_EXTERNAL` or `VK_QUEUE_FAMILY_FOREIGN_EXT`) in one direction, as
+/// [`transfers`] keeps them.
+#[derive(Clone, Default)]
+pub(crate) struct Transfer {
+    /// Its entries acquire (their source family is the other API's); else they release.
+    pub(crate) acquire: bool,
+    /// Its images' entries: the image, and its old and new layouts.
+    pub(crate) images: Vec<(vk::Image, vk::ImageLayout, vk::ImageLayout)>,
+    /// Its buffers' entries.
+    pub(crate) buffers: Vec<vk::Buffer>,
+}
+
 /// One device's images' moves, in the order its queue ran its submitted command buffers.
 #[derive(Clone, Default, Debug)]
 pub(crate) struct Moves {
@@ -208,6 +226,10 @@ struct Record {
     order: HashMap<vk::CommandBuffer, Vec<Ordered>>,
     /// Each device's submitted command buffers' commands, in the order submitted.
     submitted: HashMap<vk::Device, Vec<Vec<Ordered>>>,
+    /// Each command buffer's ownership transfers since its begin, in the order recorded.
+    transfers: HashMap<vk::CommandBuffer, Vec<Transfer>>,
+    /// Each device's submitted ownership transfers, in the order submitted.
+    handed_over: HashMap<vk::Device, Vec<Transfer>>,
     /// Every copy between images recorded, in the order recorded.
     copies: Vec<ImageCopied>,
     /// Every colour attachment of a rendering recorded whose view and image were made while
@@ -388,6 +410,16 @@ pub(crate) fn moves(device: vk::Device) -> Moves {
 /// The commands of each command buffer `device` submitted so far, in the order submitted.
 pub(crate) fn submitted(device: vk::Device) -> Vec<Vec<Ordered>> {
     record().submitted.get(&device).cloned().unwrap_or_default()
+}
+
+/// The ownership transfers to or from another API's queue family that `device`'s submitted
+/// command buffers recorded so far, in the order submitted.
+pub(crate) fn transfers(device: vk::Device) -> Vec<Transfer> {
+    record()
+        .handed_over
+        .get(&device)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// Notes `command` of `command_buffer`, in the order recorded.
@@ -796,6 +828,7 @@ unsafe extern "system" fn begin_command_buffer(
     let mut record = record();
     record.steps.remove(&command_buffer);
     record.order.remove(&command_buffer);
+    record.transfers.remove(&command_buffer);
     drop(record);
     // SAFETY: the caller's arguments, passed on.
     unsafe { (driver.begin_command_buffer)(command_buffer, info) }
@@ -864,6 +897,9 @@ unsafe extern "system" fn queue_submit2(
                 take(&mut record, device, info.command_buffer);
                 let order = (record.order.remove(&info.command_buffer)).unwrap_or_default();
                 record.submitted.entry(device).or_default().push(order);
+                let transfers = record.transfers.remove(&info.command_buffer);
+                (record.handed_over.entry(device).or_default())
+                    .extend(transfers.into_iter().flatten());
             }
         }
         record.drivers[&device]
@@ -932,14 +968,42 @@ unsafe extern "system" fn cmd_pipeline_barrier2(
     let (device, driver) = driver_of(command_buffer);
     *record().barriers.entry(device).or_default() += 1;
     ordered(command_buffer, Ordered::Barrier);
-    // SAFETY: the caller's dependency info and its image barriers.
-    let barriers = unsafe {
+    // SAFETY: the caller's dependency info and its image and buffer barriers.
+    let (barriers, buffers) = unsafe {
         let info = &*info;
-        slice(
-            info.p_image_memory_barriers,
-            info.image_memory_barrier_count,
+        (
+            slice(
+                info.p_image_memory_barriers,
+                info.image_memory_barrier_count,
+            ),
+            slice(
+                info.p_buffer_memory_barriers,
+                info.buffer_memory_barrier_count,
+            ),
         )
     };
+    let other =
+        |family: u32| [vk::QUEUE_FAMILY_EXTERNAL, vk::QUEUE_FAMILY_FOREIGN_EXT].contains(&family);
+    for acquire in [true, false] {
+        let moved = |source: u32, destination: u32| match acquire {
+            true => other(source) && !other(destination),
+            false => other(destination) && !other(source),
+        };
+        let transfer = Transfer {
+            acquire,
+            images: (barriers.iter())
+                .filter(|b| moved(b.src_queue_family_index, b.dst_queue_family_index))
+                .map(|b| (b.image, b.old_layout, b.new_layout))
+                .collect(),
+            buffers: (buffers.iter())
+                .filter(|b| moved(b.src_queue_family_index, b.dst_queue_family_index))
+                .map(|b| b.buffer)
+                .collect(),
+        };
+        if !transfer.images.is_empty() || !transfer.buffers.is_empty() {
+            (record().transfers.entry(command_buffer).or_default()).push(transfer);
+        }
+    }
     note(
         device,
         barriers.iter().flat_map(|barrier| {

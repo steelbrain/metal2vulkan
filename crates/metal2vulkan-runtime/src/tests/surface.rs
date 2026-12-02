@@ -62,7 +62,8 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{each_device, finished, within};
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::layouts::{no_external_preinitialized, Recording};
+    use crate::tests::layouts::{no_external_preinitialized, transfers, Recording, Transfer};
+    use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
         Device, DispatchType, Error, ExportHandle, FunctionDescriptor, Gap, IndexClass, Library,
@@ -1236,6 +1237,200 @@ mod on_device {
                 "surface-layouts: {name}: {named} planes in place named by commands, none \
                  preinitialized"
             );
+            drop(surfaces);
+        });
+    }
+
+    /// An exported surface in place, of a row the device exports, and its ownership transfers
+    /// (`crate::tests::layouts::transfers`): its making's, then each part's.
+    struct HandedOver {
+        label: String,
+        /// Its planes' images.
+        planes: Vec<vk::Image>,
+        /// Its buffer's `VkBuffer`.
+        buffer: vk::Buffer,
+        /// The submission's that made it.
+        making: Vec<Transfer>,
+        /// Of a part that uses only its planes (rt reads them by a blit), then of a part that
+        /// uses only its buffer (rt copies it into another buffer), each after its buffer's make.
+        parts: [(&'static str, Vec<Transfer>); 2],
+    }
+
+    /// For each row the device exports in place, on the 1080p picture: the surface's transfers
+    /// ([`HandedOver`]), and the surfaces, held to the check: a handle of a dropped surface's
+    /// image or buffer may name another's.
+    fn hand_overs(name: &str, device: &Device) -> (Vec<HandedOver>, Vec<Surface>) {
+        let vk_device = device.core().device.handle();
+        let queue = device.new_command_queue(4).expect("a queue");
+        let planes = &PICTURES[0].1;
+        let (_out_block, out) = shared(device, packed(planes).2);
+        let since = |at: usize| transfers(vk_device).split_off(at);
+        let (mut rows, mut surfaces) = (Vec::new(), Vec::new());
+        for row in &ROWS {
+            let handle = row.handle;
+            let foreign = device
+                .extensions()
+                .iter()
+                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
+            let label = format!("{name}: {} {handle:?}", row.name);
+            if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                println!("surface-hand-overs: {label}: not exported");
+                continue;
+            }
+            let specs = [0, 1].map(|i| {
+                let p = planes[i];
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: row.rows_below(planes)[i],
+                }
+            });
+            let spec = SurfaceSpec {
+                handle,
+                pitch_multiple: row.pitch_multiple,
+                start_multiple: row.start_multiple,
+                planes: &specs,
+            };
+            let at = transfers(vk_device).len();
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{label}: {error}"));
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+            if export.form != SurfaceForm::InPlace {
+                println!("surface-hand-overs: {label}: form {:?}", export.form);
+                surfaces.push(surface);
+                continue;
+            }
+            let making = since(at);
+            let buffer =
+                (surface.buffer()).unwrap_or_else(|error| panic!("{label}: the buffer: {error}"));
+            let at = transfers(vk_device).len();
+            rt_read(&label, &queue, &surface, planes, &out);
+            let read = since(at);
+            let at = transfers(vk_device).len();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            (encoder.copy_from_buffer_to_buffer(&buffer, 0, &out, 0, out.length()))
+                .unwrap_or_else(|error| panic!("{label}: the buffer's read: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(&label, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{label}");
+            let copied = since(at);
+            println!("surface-hand-overs: {label}: form InPlace");
+            rows.push(HandedOver {
+                label,
+                planes: surface.planes().iter().map(|plane| plane.image()).collect(),
+                buffer: buffer.device_range().0,
+                making,
+                parts: [("planes' part", read), ("buffer's part", copied)],
+            });
+            surfaces.push(surface);
+        }
+        (rows, surfaces)
+    }
+
+    /// A part that uses only an exported surface's planes in place, and a part that uses only
+    /// its buffer, each hand over both, the planes and the buffer, in its one acquire at its head
+    /// and in its one release at its end: they alias one memory, and "the contents of any other
+    /// resource aliasing the transferred memory are undefined after a release or acquire
+    /// operation" (Vulkan 1.4, section 7.7.6).
+    #[test]
+    fn every_device_hands_an_exported_surface_s_planes_and_buffer_over_together() {
+        let _recording = Recording::start();
+        each_device("surface_together", |name, _, device| {
+            let (rows, surfaces) = hand_overs(name, &device);
+            for row in &rows {
+                for (part, handed) in &row.parts {
+                    for acquire in [true, false] {
+                        let what = match acquire {
+                            true => "acquire",
+                            false => "release",
+                        };
+                        let of: Vec<&Transfer> =
+                            handed.iter().filter(|t| t.acquire == acquire).collect();
+                        assert_eq!(of.len(), 1, "{}: the {part}'s {what}s", row.label);
+                        let images: Vec<vk::Image> = of[0].images.iter().map(|e| e.0).collect();
+                        let missing = (row.planes.iter())
+                            .filter(|plane| !images.contains(plane))
+                            .count();
+                        assert_eq!(
+                            missing, 0,
+                            "{}: planes the {part}'s {what} does not name",
+                            row.label
+                        );
+                        assert!(
+                            of[0].buffers.contains(&row.buffer),
+                            "{}: the {part}'s {what} names the surface's buffer",
+                            row.label
+                        );
+                    }
+                }
+                println!(
+                    "surface-hand-overs: {}: each part names {} planes and the buffer",
+                    row.label,
+                    row.planes.len()
+                );
+            }
+            drop(surfaces);
+        });
+    }
+
+    /// Every hand-over of an exported surface's plane in place names the general layout as its
+    /// old and its new layout, the making's release included: a release's layouts are its
+    /// acquire's (Vulkan 1.4, section 7.7.6), and every acquire names the general layout, so the
+    /// making moves each plane out of the undefined layout in a barrier of its own, ahead of its
+    /// release.
+    #[test]
+    fn every_device_hands_an_exported_plane_over_in_the_general_layout() {
+        let _recording = Recording::start();
+        each_device("surface_general", |name, _, device| {
+            let (rows, surfaces) = hand_overs(name, &device);
+            let general = vk::ImageLayout::GENERAL;
+            for row in &rows {
+                let released: Vec<vk::Image> = (row.making.iter())
+                    .filter(|t| !t.acquire)
+                    .flat_map(|t| t.images.iter().map(|e| e.0))
+                    .collect();
+                let unreleased = (row.planes.iter())
+                    .filter(|plane| !released.contains(plane))
+                    .count();
+                assert_eq!(
+                    unreleased, 0,
+                    "{}: planes the making does not release",
+                    row.label
+                );
+                let parts = row.parts.iter().map(|(part, handed)| (*part, handed));
+                for (part, handed) in [("making", &row.making)].into_iter().chain(parts) {
+                    for transfer in handed {
+                        for &(image, old, new) in &transfer.images {
+                            if !row.planes.contains(&image) {
+                                continue;
+                            }
+                            assert!(
+                                old == general && new == general,
+                                "{}: the {part}'s {} of a plane names layouts {} and {}",
+                                row.label,
+                                match transfer.acquire {
+                                    true => "acquire",
+                                    false => "release",
+                                },
+                                old.as_raw(),
+                                new.as_raw()
+                            );
+                        }
+                    }
+                }
+                println!(
+                    "surface-hand-overs: {}: every hand-over of its {} planes is general to \
+                     general",
+                    row.label,
+                    row.planes.len()
+                );
+            }
             drop(surfaces);
         });
     }
