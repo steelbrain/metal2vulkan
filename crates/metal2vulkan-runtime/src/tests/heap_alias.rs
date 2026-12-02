@@ -940,10 +940,10 @@ pub(crate) mod on_device {
     }
 
     /// A newer texture placed over an older one's bytes, its first command buffer reading the
-    /// older one before writing it: each read of the older one is its write. No lab driver has
-    /// shown the loss the newer one's move home from undefined may make there: the Radeon 780M
-    /// (RADV) and the Iris Xe (ANV, Mesa 26.2.6) each read the older one's write for every shape.
-    /// The test is coverage of Metal's aliasing contract on that order.
+    /// older one before writing it: each read of the older one is its write, as Metal's aliasing
+    /// contract has it on that order. The newer one's move from undefined may write its memory:
+    /// AMDVLK on a Radeon 780M changed the older one's texels for three of the four shapes where
+    /// that move ran ahead of the read, as RADV and ANV did not.
     #[test]
     fn every_device_reads_an_older_texture_before_a_newer_one_over_its_bytes_is_written() {
         let Some(libraries) = libraries() else {

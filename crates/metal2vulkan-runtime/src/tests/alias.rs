@@ -38,10 +38,10 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        CullMode, Device, Error, FunctionDescriptor, HeapRange, HostBytes, IndexClass, LoadAction,
-        MemoryClass, PixelFormat, PrimitiveType, Refusal, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        CullMode, Device, DispatchType, Error, FunctionDescriptor, HeapRange, HostBytes,
+        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::fixtures_dir;
     use std::sync::Arc;
@@ -628,6 +628,116 @@ mod on_device {
                  texels kept)"
             );
             drop((t, b, source, buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    fn uploads(device: &Device) -> u64 {
+        device.counters().metrics().upload_barriers
+    }
+
+    /// A texture placed over another's bytes moves from undefined at its first use alone, after
+    /// every earlier command of its command buffer that read those bytes, and no upload moves it:
+    /// a move may write the image's memory, which those reads still need. P, 64 by 64
+    /// `RGBA16Float`, is written; then, each placed over P's bytes in turn:
+    /// - Q, whose command buffer reads P, then writes Q: the segment ends between them, and Q's
+    ///   check heads the second, its one move;
+    /// - R, whose command buffer reads P, then reads R: the same for a first use that reads;
+    /// - S, whose command buffer declares the heap (`useHeap:`), then reads P: S's check heads
+    ///   the segment, as a kernel may reach S through the heap; a later declaration of the heap
+    ///   finds nothing to move;
+    /// - U, an `RGBA8Unorm` texture the host reads (`getBytes:`): its upload moves it, once.
+    ///
+    /// Each command buffer's uploads record no barrier.
+    #[test]
+    fn every_device_moves_a_texture_placed_over_another_s_bytes_at_its_first_use_alone() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        each_device("alias_first_use", |name, _, device| {
+            let done = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let kernels = kernels(name, &device, &libraries);
+            let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 8))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (block, heap) = heap(name, &device);
+            let format = PixelFormat::RGBA16Float;
+            let p = place(name, &device, heap, (0, format, 64, 64), FIRST);
+            let mut buffers = Buffers::new(name, &device, 3);
+            let p_in = buffers.of(name, &device, &input(&p));
+            let out = buffers.of(name, &device, &vec![0.0; input(&p).len()]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            write(name, &cb, &kernels, &p, &p_in);
+            run(name, &cb);
+            let mut lines = Vec::new();
+            // Each newer texture's command buffer, its checks by segment, and the moves and upload
+            // barriers from its placement to its command buffer's completion.
+            let mut first_use = |what: &str, encode: &dyn Fn(&CommandBuffer)| {
+                let (moved, uploaded) = (moves(&device), uploads(&device));
+                let cb = queue.command_buffer().expect("a command buffer");
+                encode(&cb);
+                let checks = cb.alias_checks_for_test();
+                run(name, &cb);
+                let got = (checks, moves(&device) - moved, uploads(&device) - uploaded);
+                println!(
+                    "heap first use: {name}: {what}: (checks, moves, upload barriers) {got:?}"
+                );
+                lines.push((what.to_owned(), got));
+            };
+            let q = place(name, &device, heap, (1, format, 64, 64), FIRST + 2);
+            let q_in = buffers.of(name, &device, &input(&q));
+            first_use("Q written after P's read", &|cb| {
+                read(name, cb, &kernels, &p, &out);
+                write(name, cb, &kernels, &q, &q_in);
+            });
+            let r = place(name, &device, heap, (2, format, 64, 64), FIRST + 4);
+            first_use("R read after P's read", &|cb| {
+                read(name, cb, &kernels, &p, &out);
+                read(name, cb, &kernels, &r, &out);
+            });
+            let s = place(name, &device, heap, (3, format, 64, 64), FIRST + 6);
+            let use_heap = |cb: &CommandBuffer| {
+                let mut e = (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                done(e.use_heap(block.id));
+                e.end_encoding();
+            };
+            first_use("S's heap declared, then P read", &|cb| {
+                use_heap(cb);
+                read(name, cb, &kernels, &p, &out);
+            });
+            first_use("the heap declared again, then P read", &|cb| {
+                use_heap(cb);
+                read(name, cb, &kernels, &p, &out);
+            });
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+            d.usage = TextureUsage::SHADER_READ;
+            let u = (device.new_heap_texture_for_views(&d, heap, 0))
+                .unwrap_or_else(|error| panic!("{name}: U: {error}"));
+            let whole = Region {
+                origin: [0; 3],
+                size: [64, 64, 1],
+            };
+            let mut bytes = vec![0; 64 * 64 * 4];
+            let mut host_reads = Vec::new();
+            for _ in 0..2 {
+                let before = moves(&device);
+                done(u.get_bytes(&mut bytes, 64 * 4, 0, whole, 0, 0));
+                host_reads.push(moves(&device) - before);
+            }
+            println!("heap first use: {name}: U's host reads moved {host_reads:?}");
+            let want = [
+                ("Q written after P's read", (vec![0, 1], 1, 0)),
+                ("R read after P's read", (vec![0, 1], 1, 0)),
+                ("S's heap declared, then P read", (vec![1], 1, 0)),
+                ("the heap declared again, then P read", (vec![0], 0, 0)),
+            ]
+            .map(|(what, got)| (what.to_owned(), got));
+            assert_eq!(lines, want, "{name}: (checks, moves, upload barriers)");
+            assert_eq!(host_reads, [1, 0], "{name}: U's host reads");
+            drop((p, q, r, s, u, p_in, q_in, out, buffers, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
