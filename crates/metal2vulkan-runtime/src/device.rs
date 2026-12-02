@@ -334,6 +334,9 @@ pub(crate) struct Core {
     /// ([`DeviceOptions::maker`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) maker_test: memory::MakerTest,
+    /// For the device tests: [`DeviceOptions::placed_past`].
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) placed_past: u64,
     pub(crate) pool: Pool,
     /// The runtime's `vkQueueSubmit2` calls inside the driver, which the block-maker thread waits
     /// out after each of its memory calls.
@@ -490,6 +493,11 @@ pub struct DeviceOptions {
     /// from its first work on.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) maker: memory::MakerTest,
+    /// For the device tests: bytes added to the device address each allocation of the pool reads
+    /// (`vkGetBufferDeviceAddress`), as a device that places its memory there would answer; 0
+    /// for the device's own answer.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) placed_past: u64,
     /// For the device tests: the device's description as the translator is to read it, in place
     /// of the device's own answers (a device that answers otherwise); the Vulkan device is the
     /// same.
@@ -890,6 +898,8 @@ impl Device {
             park_region: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             maker_test: options.maker,
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            placed_past: options.placed_past,
             pool,
             submit_calls,
             imports,

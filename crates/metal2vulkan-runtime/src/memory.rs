@@ -2122,6 +2122,10 @@ fn make_allocation(
     let of = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     allocation.address = unsafe { device.get_buffer_device_address(&of) };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    {
+        allocation.address += core.placed_past;
+    }
     (core.spans).made(
         buffer,
         allocation.address,

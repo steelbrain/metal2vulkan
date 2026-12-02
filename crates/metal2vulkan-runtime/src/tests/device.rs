@@ -269,6 +269,37 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
     drop(watch);
 }
 
+/// A device that places the pool's allocations off a multiple of 16 (4 bytes past the address
+/// Vulkan gives, the test answer `DeviceOptions::placed_past`, as a device whose buffers'
+/// memory requirements and offset alignments are all 4 may) hands out no block there, of either
+/// class: no buffer a consumer places at a block's first byte lies off 16.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+#[test]
+fn every_device_hands_out_no_block_at_an_address_off_16() {
+    use crate::tests::command::on_device::each_device_with;
+    let placed_off = || DeviceOptions {
+        placed_past: 4,
+        ..DeviceOptions::default()
+    };
+    each_device_with("placed_off_16", placed_off, |name, _, device| {
+        for class in [crate::MemoryClass::Private, crate::MemoryClass::Shared] {
+            match device.take_block(class, 64 << 10) {
+                Ok(block) => {
+                    let buffer = (device.new_buffer(block.id, 0, 16, None))
+                        .unwrap_or_else(|error| panic!("{name}: {class:?}: {error}"));
+                    let address = buffer.gpu_address();
+                    assert_eq!(
+                        address % 16,
+                        0,
+                        "{name}: a {class:?} block handed out at {address:#x}"
+                    );
+                }
+                Err(error) => println!("{name}: a {class:?} block off 16 refused: {error}"),
+            }
+        }
+    });
+}
+
 /// A device torn down while its cache directory's removal thread runs waits for it: opened on a
 /// directory with two dead generations, its removal paused 200 ms (the test seam
 /// `cache::REMOVAL_PAUSE`), and dropped at once, the device's every gauge reads zero,
