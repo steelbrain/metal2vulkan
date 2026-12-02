@@ -4749,8 +4749,12 @@ cache is answered compile-required on both.
   front-facing winding is Vulkan's front face of the same name. A viewport of no width or height,
   or with a NaN origin x, draws nothing, as Metal's. Metal clips a draw to the pixels its viewport
   covers, so the scissor is Metal's rectangle cut to them; a rectangle past Metal's render area,
-  which Metal's validation stops, is cut to it, as plain Metal cuts it. A stencil reference
-  saturates at 255, as Metal stores it.
+  which Metal's validation stops, is cut to it, as plain Metal cuts it. A viewport Vulkan takes no
+  form of (a negative width, a depth range past `[0, 1]`, or an extent or corner past the
+  device's `maxViewportDimensions` and `viewportBoundsRange`) that covers no pixel of Metal's
+  render area, such as one whose origin lies far past the area, draws nothing, as Metal's: the
+  draw records a viewport of no extent at the area's origin behind an empty scissor. A stencil
+  reference saturates at 255, as Metal stores it.
 - `set_viewports` and `set_scissor_rects` are `setViewports:count:` and
   `setScissorRects:count:`, 1 to 16 each, recorded with their count (`vkCmdSetViewportWithCount`,
   `vkCmdSetScissorWithCount`, so no pipeline is made for a count). A vertex function's
@@ -4887,8 +4891,13 @@ cache is answered compile-required on both.
   (`set_line_width`, which keeps every width) is not 1 (`LineWidth`): Metal draws such a line as
   a parallelogram that width wide, and Vulkan's wider lines are a device feature (`wideLines`)
   the floor does not require; a
-  viewport Vulkan's is not (a
-  negative width, a depth range past `[0, 1]`, bounds past the device's viewport limits), a
+  viewport Vulkan's is not that covers a pixel of Metal's render area (`set_viewport`,
+  `set_viewports`), as no Vulkan viewport maps clip space as it does: a negative width, which
+  Metal mirrors; a depth range past `[0, 1]`; or an extent or corner past the device's
+  `maxViewportDimensions` and `viewportBoundsRange`, which, as Vulkan's bounds reach at least
+  twice the largest extent past either side of the origin, is a viewport wider or taller than
+  `maxViewportDimensions` over the area, or one whose edge lies inside the last pixel of an area
+  of that largest size; a
   pipeline state whose formats are not the pass's attachments' (but for colours past the pass's
   last colour attachment, above), a draw that binds a texture
   whose image the pass renders, where neither the feedback loop nor a copy reads it: on a device

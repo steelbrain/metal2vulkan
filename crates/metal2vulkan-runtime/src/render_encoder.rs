@@ -1417,10 +1417,13 @@ impl RenderCommandEncoder {
     /// `setViewport:`. Metal's default covers Metal's render area with the depth range `[0, 1]`. A
     /// viewport of no width or height draws nothing, as Metal's; so does one whose origin's x is
     /// NaN, as plain Metal draws nothing through it. A negative height flips the draw, as Metal's.
+    /// A viewport Vulkan takes no form of (a negative width, a depth range past `[0, 1]`, or
+    /// bounds past the device's `maxViewportDimensions` and `viewportBoundsRange`) that covers no
+    /// pixel of Metal's render area draws nothing, as Metal draws nothing through it.
     ///
     /// Err: [`Refusal::ViewportNotFinite`] for any other field NaN or infinite; [`Gap::Draw`] of
-    /// [`DrawKind::Viewport`] for a negative width, a depth range past `[0, 1]`, or bounds past
-    /// the device's `maxViewportDimensions` and `viewportBoundsRange`.
+    /// [`DrawKind::Viewport`] for a viewport Vulkan takes no form of that covers a pixel of the
+    /// render area.
     pub fn set_viewport(&mut self, viewport: Viewport) -> Result<(), Error> {
         let v = self.checked(viewport)?;
         self.viewports[0] = v;
@@ -1429,6 +1432,12 @@ impl RenderCommandEncoder {
     }
 
     /// `viewport` as a draw takes it, checked as [`set_viewport`](Self::set_viewport) says.
+    ///
+    /// A viewport Vulkan takes as it is stays itself. No other Vulkan viewport maps clip space as
+    /// one past Vulkan's rules does. One that covers no pixel of the render area, through which
+    /// Metal draws nothing, becomes a viewport of no width or height at the area's origin with
+    /// its depths cut to `[0, 1]`: Vulkan takes it, it covers no pixel either
+    /// (`viewport_pixels`), and a draw through it records an empty scissor.
     fn checked(&self, viewport: Viewport) -> Result<Viewport, Error> {
         let v = match viewport.origin_x.is_nan() {
             true => Viewport {
@@ -1447,6 +1456,10 @@ impl RenderCommandEncoder {
         let vk = vk_viewport(&v);
         let [x, y, width, height] = [vk.x, vk.y, vk.width, vk.height].map(f64::from);
         let unit = 0.0..=1.0;
+        // `VkViewport`'s valid usage: a positive width, depths within `[0, 1]` (the runtime
+        // enables no `VK_EXT_depth_range_unrestricted`), and the extent and corners within
+        // `maxViewportDimensions` and `viewportBoundsRange` (VUID-VkViewport-width-01771,
+        // -height-01773, -x-01774, -x-01232, -y-01775, -y-01776, -y-01777 and -y-01233).
         let fits = v.width >= 0.0
             && unit.contains(&v.znear)
             && unit.contains(&v.zfar)
@@ -1455,12 +1468,23 @@ impl RenderCommandEncoder {
             && x >= low
             && x + width <= high
             && [y, y + height].iter().all(|y| (low..=high).contains(y));
-        if !fits {
-            return Err(Error::Unsupported(Gap::Draw {
-                kind: DrawKind::Viewport,
-            }));
+        if fits {
+            return Ok(v);
         }
-        Ok(v)
+        let [columns, rows] = viewport_pixels(&v, self.pass.area);
+        match columns[0] == columns[1] || rows[0] == rows[1] {
+            true => Ok(Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: 0.0,
+                height: 0.0,
+                znear: v.znear.clamp(0.0, 1.0),
+                zfar: v.zfar.clamp(0.0, 1.0),
+            }),
+            false => Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::Viewport,
+            })),
+        }
     }
 
     /// The first `count` viewports are set: each later draw records them, and one whose vertex

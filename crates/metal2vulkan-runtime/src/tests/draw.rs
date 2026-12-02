@@ -12,9 +12,10 @@
 //!     pipeline and copies no byte of the runtime's own; a memory barrier after draws that wrote
 //!     no memory records nothing.
 //!   - viewports past the device's `viewportBoundsRange` or `maxViewportDimensions`, on one side
-//!     each and over no pixel of the target, draw nothing, set alone or among several, and a
-//!     draw after them through a viewport that fits lands where Metal puts it; a viewport wider
-//!     than the device's largest, over the target, is refused.
+//!     each, and a mirrored one and one with depths past `[0, 1]`, all over no pixel of the
+//!     target, draw nothing, set alone or among several, and a draw after them through a
+//!     viewport that fits lands where Metal puts it; a viewport wider than the device's largest,
+//!     over the target, is refused.
 //!   - 2,000 draws in one encoder move none of the device's counters while it is open; its end
 //!     adds the pass, the push and the 1,999 pushes held.
 //!   - on a GPU, the lock budget (`crate::tests::locks`): 2,000 draws more in a recording, and
@@ -71,7 +72,8 @@
 //!     is recorded, and 16-bit indices there draw.
 //!   - what Metal refuses is refused, and what a draw does not build is a gap: no pipeline state,
 //!     a pipeline state of other formats than the pass's, a depth test, a stencil test without a
-//!     stencil attachment, a misaligned index offset, a non-finite viewport and a mirrored one.
+//!     stencil attachment, a misaligned index offset, a non-finite viewport and a mirrored one over
+//!     the target.
 //!   - a pass with a visibility result buffer draws, its command buffer keeps the buffer until it
 //!     retires, and its bytes stay as they were; `Disabled` at any offset records nothing, and the
 //!     pass takes the submission, barrier and pass one without the buffer takes (`Boolean` and
@@ -427,11 +429,12 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A viewport past the device's `viewportBoundsRange` or `maxViewportDimensions` that covers
-    /// no pixel of the render area draws nothing, as Metal draws nothing through it, and a draw
-    /// after it through a viewport that fits lands where Metal puts it; one past them that covers
-    /// a pixel is refused. The layer checks each viewport recorded against the device's limits
-    /// (`VUID-VkViewport-x-01232` and the rest of `VkViewport`'s).
+    /// A viewport past the device's `viewportBoundsRange` or `maxViewportDimensions`, or with a
+    /// negative width or a depth range past `[0, 1]`, that covers no pixel of the render area
+    /// draws nothing, as Metal draws nothing through it, and a draw after it through a viewport
+    /// that fits lands where Metal puts it; one past the device's limits that covers a pixel is
+    /// refused. The layer checks each viewport recorded against `VkViewport`'s valid usage
+    /// (`VUID-VkViewport-x-01232` and the rest).
     #[test]
     fn every_device_draws_nothing_through_a_viewport_past_its_bounds() {
         let Some(library) = examples() else {
@@ -471,7 +474,9 @@ pub(crate) mod on_device {
             // Each past one of the device's limits, over no pixel of the target: an origin whose
             // x plus the width passes the range's top (a WebGL page's far viewport), an origin
             // below the range's bottom, the same two in y, a flipped one whose origin passes the
-            // top, and one wider, and one taller, than the device's largest viewport.
+            // top, and one wider, and one taller, than the device's largest viewport; then the
+            // other two Vulkan takes in no form, over no pixel either: a negative width and a
+            // depth range past `[0, 1]`.
             let past = [
                 (
                     "x plus width past the range",
@@ -494,6 +499,17 @@ pub(crate) mod on_device {
                 (
                     "taller than the largest",
                     at(0.0, -(tall + 2.0), side, tall + 1.0),
+                ),
+                (
+                    "a mirrored one left of the target",
+                    at(0.0, 0.0, -side, side),
+                ),
+                (
+                    "depths past [0, 1] left of the target",
+                    Viewport {
+                        zfar: 2.0,
+                        ..at(-2.0 * side, 0.0, side, side)
+                    },
                 ),
             ];
             for (case, viewport) in past {
@@ -3498,6 +3514,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             );
             same(
                 encoder.set_viewport(Viewport {
+                    origin_x: 4.0,
                     width: -4.0,
                     ..viewport
                 }),
