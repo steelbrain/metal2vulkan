@@ -1810,10 +1810,12 @@ impl Caches {
     /// At the reaper's end, a quiesce's or the device's teardown: writes the blob where the
     /// cache's size changed since the last write, so a process that ends after a quiesce, with no
     /// drop, keeps what it made. A creation still running holds it: it tries for
-    /// [`Caches::creations`] each [`LAST_WRITE_STEP`] until `until`, past which the write is
-    /// skipped and counted (`Metrics::pipeline_cache_writes_skipped`), and with no `until` until
-    /// the creation ends. It waits for no GPU work: a creation compiles on the CPU, and reading a
-    /// cache's data waits for nothing the GPU does.
+    /// [`Caches::creations`] each [`LAST_WRITE_STEP`] until `until`, and with no `until` until the
+    /// creation ends. It begins no write past `until`: where `until` has passed before it takes
+    /// the lock, or before it reads the cache's data, the write is skipped and counted
+    /// (`Metrics::pipeline_cache_writes_skipped`), the cache's size unread before the lock; a
+    /// write begun runs to its end. It waits for no GPU work: a creation compiles on the CPU, and
+    /// reading a cache's data waits for nothing the GPU does.
     ///
     /// # Safety
     ///
@@ -1827,13 +1829,14 @@ impl Caches {
         let Some(path) = self.blob_to_write() else {
             return;
         };
+        let past = || until.is_some_and(|until| Instant::now() >= until);
         let alone = loop {
-            if let Some(alone) = self.alone() {
-                break alone;
-            }
-            if until.is_some_and(|until| Instant::now() >= until) {
+            if past() {
                 counters.count(Metric::PipelineCacheWritesSkipped);
                 return;
+            }
+            if let Some(alone) = self.alone() {
+                break alone;
             }
             std::thread::sleep(LAST_WRITE_STEP);
         };
@@ -1847,6 +1850,10 @@ impl Caches {
         // SAFETY: the cache is the device's, and no creation runs while `alone` is held.
         let size = unsafe { data_size(device, current.0) };
         if size == written {
+            return;
+        }
+        if past() {
+            counters.count(Metric::PipelineCacheWritesSkipped);
             return;
         }
         // SAFETY: as above.

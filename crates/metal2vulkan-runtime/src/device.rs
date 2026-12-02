@@ -1226,11 +1226,12 @@ impl Device {
     /// block-maker thread ends; the GPU completes everything submitted; the completion thread
     /// retires it, runs the completed handlers, and ends; the reaper thread writes the pipeline
     /// cache's blob ([`DeviceOptions::pipeline_cache_dir`]) where the cache changed since its last
-    /// write, waiting for a pipeline creation still running until the same deadline, past which it
-    /// skips the write (`Metrics::pipeline_cache_writes_skipped`), and ends; then
-    /// [`BlockMappings::unmap`] runs on this thread for every allocation still mapped. A write
-    /// begun before the deadline runs to its end, and where it ends past it the call answers
-    /// false; cut short by the process's end, it leaves the blob as it was. After it, no runtime thread touches a block,
+    /// write, waiting for a pipeline creation still running until the same deadline, and ends; it
+    /// begins no write past the deadline, which it skips (`Metrics::pipeline_cache_writes_skipped`)
+    /// whether a creation or the waits before it took the time; then [`BlockMappings::unmap`] runs
+    /// on this thread for every allocation still mapped. A write begun before the deadline runs to
+    /// its end, and where it ends past it the call answers false; cut short by the process's end,
+    /// it leaves the blob as it was. After it, no runtime thread touches a block,
     /// unless the call answered false. A thread past the timeout ends alone: the completion
     /// thread once the GPU completed what was submitted and it retired that, running its
     /// completed handlers, so what the work held goes then. Such a thread is not joined here; the device's last handle joins

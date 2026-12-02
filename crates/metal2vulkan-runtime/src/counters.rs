@@ -3005,9 +3005,12 @@ pub struct Metrics {
     pub kernel_makes_dropped: u64,
     /// Writes of the pipeline cache's data over the device's blob skipped: because the data was
     /// past the bound of 128 MiB, as at the device's teardown where the cache grew past it after
-    /// the reaper's last look, or because a creation still ran at a quiesce's deadline, which the
-    /// reaper's last write waits until ([`Device::quiesce`](crate::Device::quiesce)). The blob
-    /// keeps what it held, and a later device seeds from that. Metal has no counterpart.
+    /// the reaper's last look, or because a quiesce's deadline passed before the reaper's last
+    /// write began: a creation still ran, which that write waits for until the deadline, or the
+    /// quiesce's earlier waits took the time ([`Device::quiesce`](crate::Device::quiesce)). Past the
+    /// deadline before it takes the pipeline cache's lock, the write is counted without the
+    /// cache's size read, so whether or not the cache changed. The blob keeps what it held, and a
+    /// later device seeds from that. Metal has no counterpart.
     pub pipeline_cache_writes_skipped: u64,
     /// Bytes written to the cache directory ([`DeviceOptions::pipeline_cache_dir`]): lowered
     /// kernels, and the device's pipeline cache blob each time it is written: once creation is

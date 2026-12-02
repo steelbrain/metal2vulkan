@@ -2599,8 +2599,9 @@ held work ends `NotRun`) and the block-maker, waits for the GPU to complete what
 completion thread retire it and end, lets the reaper write the pipeline cache's blob where the
 cache changed since its last write and end, and then runs `BlockMappings::unmap` on the calling
 thread for every allocation still mapped. The reaper's write waits for a pipeline creation still
-running until the same deadline, and past it is skipped (`Metrics::pipeline_cache_writes_skipped`);
-a write begun before the deadline runs to its end, and where it ends past it quiesce answers false. It frees nothing: every block's memory and mapping stays valid until
+running until the same deadline, and no write begins past it, whether a creation or quiesce's
+earlier waits took the time: it is skipped (`Metrics::pipeline_cache_writes_skipped`). A write
+begun before the deadline runs to its end, and where it ends past it quiesce answers false. It frees nothing: every block's memory and mapping stays valid until
 the process ends. After it, no runtime thread touches a block; later calls that need a thread
 return `Error::Quiesced`. It answers true once the GPU went idle and every thread ended in time,
 and false at once in a handler or a listener, whose thread cannot wait for itself. A second call
