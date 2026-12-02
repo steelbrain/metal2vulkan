@@ -88,7 +88,13 @@ metal2vulkan kernel.ll kernel.spv --profile device.json --emit-meta kernel.json
 - Without `--function` it compiles the library's only kernel or vertex function. A kernel with
   `--color-format` compiles as a tile pipeline. A post-tessellation vertex function adds
   `.tesc.spv` and `.tese.spv` modules; on a device without `tessellationShader` it answers
-  `FALLBACK`, naming the feature.
+  `FALLBACK`, naming the feature. `--tessellation FILE` sets its tessellation state (the JSON form
+  of `TessellationDescriptor`: its maximum factor, partition mode, factor format, step function,
+  winding, control-point index type and factor scale, for example
+  `{"max_tessellation_factor": 64, "partition_mode": "Pow2", "factor_format": "Half",
+  "factor_step_function": "Constant", "output_winding_order": "CounterClockwise",
+  "control_point_index_type": "UInt32", "factor_scale_enabled": false}`); without it the pipeline
+  has no tessellation state of its own, which is Metal's default state.
 - A vertex function that returns no value, with no `--fragment`, compiles with rasterization
   disabled, the one pipeline Metal makes of it.
 - A compile that needs a pipeline input fails naming it and the option that supplies it:
