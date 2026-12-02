@@ -11,8 +11,8 @@
 //!
 //! - `parked_heap_handles`: no load reads the handle fields, directly or through a copy, so their
 //!   stores need no cell encoding and write nothing (`lower::access::cell`); the struct lies in the
-//!   private arena, where each run-time array index is clamped to its array's last element
-//!   (`lower::access::local`). The kernel compiles and passes L3 on every committed profile with
+//!   private arena, where an access at a run-time array index past its array goes to the sink, a
+//!   zero load or no store (`lower::access::local`). The kernel compiles and passes L3 on every committed profile with
 //!   the sampled heap; on the others it is refused as every argument-buffer handle is there,
 //!   `ArgumentBufferTextures`.
 //! - `parked_heap_handles_read` reads the parked handles back from the cell, and

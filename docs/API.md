@@ -2959,10 +2959,10 @@ named states the rule in full.
   only loaded from or stored to, the translator takes the access to stay inside the array, as the
   Metal Shading Language leaves an index past an array's end undefined. So a struct that holds
   such an array beside pointers or texture and sampler handles keeps them apart from it, and is
-  translated where it was refused. In the private arena the index is clamped to the array's last
-  element (a read past the end reads the last element, a write writes it); in a variable of its
-  own a read past the end reads zero and a write is dropped. Metal's own access past the end
-  reaches whatever bytes follow the array: a neighbouring field or another variable.
+  translated where it was refused. A read past the end reads zero and a write is dropped, in the
+  private arena as in a variable of its own, as an access past a private array is: the access
+  reaches no word, the array's own or another's. Metal's own access past the end reaches whatever
+  bytes follow the array: a neighbouring field or another variable.
 
 **Queues and command buffers**
 

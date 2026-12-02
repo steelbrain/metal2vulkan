@@ -18,9 +18,10 @@
 //! index past an array undefined, so over a base whose roots are stack allocations at constant
 //! offsets its offsets are its constant displacement plus at most `(len − 1) · stride` for each
 //! run-time index ([`Cx::array_bound`]): the access stays inside the array, apart from the
-//! struct's other fields. Lowering holds every run to that: in the private arena each such index
-//! is clamped to its array's last element (`lower::access::local`), and a typed object's access
-//! never leaves its levels (`memory::alloca`). A flattened offset (a run-time pointer index), a
+//! struct's other fields. Lowering holds every run to that: in the private arena an access
+//! through such a GEP whose index is past its array goes to the sink, a zero load or no store
+//! (`lower::access::local`), and a typed object's access never leaves its levels
+//! (`memory::alloca`). A flattened offset (a run-time pointer index), a
 //! run-time vector lane, an address that more arithmetic offsets or that is merged or stored, a
 //! base that may be null, and memory outside the thread space keep unknown offsets. A run-time
 //! index at a struct level has no IR form.
