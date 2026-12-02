@@ -5141,12 +5141,14 @@ cache is answered compile-required on both.
   plane's load action is `Load`, the pass's render area of the plane into the stand-in
   (`Metrics::plane_copies_in`, `plane_copy_in_bytes`), and at its end, where its store action
   stores or the pass resolves into it, the stand-in's render area into the plane
-  (`plane_copies_out`, `plane_copy_out_bytes`), both in `bytes_copied` too. A guest's pass of a
-  1920x1080 `R8Unorm` luma plane beside an ordinary colour attachment, both loaded and stored,
-  pays both: 2,073,600 bytes in and 2,073,600 bytes out each time it runs. The stand-ins are
-  memory Metal does not hold: one for each format a plane renders in through such a pass, made at
-  the first and freed with the plane (`Gauges::plane_stand_ins`, `plane_stand_in_bytes`), for that
-  luma plane one 1920x1080 `R8Unorm` optimal image. A draw of such a pass that reads the plane
+  (`plane_copies_out`, `plane_copy_out_bytes`), both in `bytes_copied` too. Measured on the
+  RTX 3090: a guest's screen recording of 1676 frames renders one such pass a frame, a 3648x2038
+  `R8Unorm` luma plane beside an ordinary 3648x2038 `RG8Unorm` colour attachment, both loaded and
+  stored, and paid 1676 copies in and 1676 out of 7,434,624 bytes each, 12.46 GB each way. The
+  stand-ins are memory Metal does not hold: one for each format a plane renders in through such a
+  pass, made at the first and freed with the plane (`Gauges::plane_stand_ins`,
+  `plane_stand_in_bytes`); that recording's eight rotating surfaces held at most 8 stand-ins,
+  59,768,832 bytes. A draw of such a pass that reads the plane
   through a texture is `Gap::Draw` of `AttachmentRead`, and one whose fragment function fetches it
   (`[[color(n)]]`) of `FetchedAttachment`: the plane holds what the pass rendered only after its
   end. A device whose linear tiling offers the plane's format as a colour attachment renders it in
