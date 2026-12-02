@@ -17,9 +17,9 @@ mod on_device {
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DrawKind, Error, ExportHandle,
         FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
-        PlaneSpec, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, StageSource,
-        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        PlaneSpec, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
+        StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -68,9 +68,21 @@ mod on_device {
     /// target through `state`: its result, and what it counted. The new target's move home is
     /// recorded first, in a submission of its own.
     fn pass_of(
-        (name, device, queue): (&str, &Device, &CommandQueue),
+        at: (&str, &Device, &CommandQueue),
         state: &crate::RenderPipelineState,
         color: &Texture,
+        clear: ClearColor,
+        draws: u32,
+    ) -> (Result<(), Error>, Counted) {
+        pass_at(at, state, (color, [0, 0]), clear, draws)
+    }
+
+    /// [`pass_of`] over `color` from its slice `place[0]`, the pass's
+    /// `render_target_array_length` `place[1]`.
+    fn pass_at(
+        (name, device, queue): (&str, &Device, &CommandQueue),
+        state: &crate::RenderPipelineState,
+        (color, [slice, layers]): (&Texture, [u32; 2]),
         clear: ClearColor,
         draws: u32,
     ) -> (Result<(), Error>, Counted) {
@@ -87,8 +99,10 @@ mod on_device {
         let mut d = RenderPassDescriptor::default();
         let c = &mut d.color_attachments[0];
         c.texture = Some(color.clone());
+        c.slice = slice;
         c.load_action = LoadAction::Clear;
         c.clear_color = clear;
+        d.render_target_array_length = layers;
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder = (command_buffer.render_command_encoder(&d))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -278,6 +292,196 @@ mod on_device {
                 },
                 counts[1],
                 counts[0],
+            );
+        });
+    }
+
+    /// The texels `exf_fetch_count` leaves after `draws` draws over a target cleared to
+    /// `(0, 0, 0, 1)`: `c * 3^N + (k + 1)(3^N - 1) / 2` in channel `k`, every texel.
+    fn counted_texels(draws: u32) -> Vec<u8> {
+        let three = 3u32.pow(draws);
+        (0..SIDE * SIDE)
+            .flat_map(|_| {
+                [0u32, 0, 0, 1]
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(k, c)| c * three + (k as u32 + 1) * (three - 1) / 2)
+            })
+            .flat_map(u32::to_le_bytes)
+            .collect()
+    }
+
+    /// A 2D array texture whose first slice the pass renders, one layer, is fetched as a 2D
+    /// texture is: `exf_fetch_count` over N draws, exact, through the feedback loop or the image's
+    /// shadow, counted as on a 2D texture, into a one-slice array of a layered pass
+    /// (`render_target_array_length` 1), and into slice 0 of a two-slice array in a pass of one
+    /// layer, whose slice 1 keeps its bytes. Such a pass draws through a content of the state's
+    /// whose fragment function fetches an arrayed element (`LoweringInputs::arrayed_fetches`),
+    /// lowered at the first such pass's `set_render_pipeline_state` and kept in the device's
+    /// bounded map of contents: lowered once over the passes, the map at a cap of 1 holding 1. A
+    /// pass that renders slice 1 of the array, or both its slices, is
+    /// `Gap::Draw { FetchedAttachment }`, as every array is on a device without the attachment
+    /// reads.
+    #[test]
+    fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
+        let Some(d) = fetching(
+            "exf_fetch_count",
+            "exf_fetch_count",
+            PixelFormat::RGBA32Uint,
+        ) else {
+            return;
+        };
+        each_device("fetch_array", |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 8))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            device.core().kernels.set_cap(1);
+            let counters = device.counters();
+            let lowered = || counters.metrics().translations;
+            let entries = || counters.gauges().kernel_entries;
+            let reads = device.core().attachment_reads;
+            let state = state(name, &device, &d);
+            assert_eq!(entries(), 1, "{name}: the state's content");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let clear = ClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: 1.0,
+            };
+            let mut indices = 4096..;
+            let mut array = |slices: u32| {
+                let mut t = TextureDescriptor::new(
+                    TextureType::Type2DArray,
+                    PixelFormat::RGBA32Uint,
+                    SIDE,
+                    SIDE,
+                );
+                t.array_length = slices;
+                t.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+                t.storage_mode = crate::StorageMode::Shared;
+                (device.new_texture(&t, indices.next()))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let refused = |drew: &Result<(), Error>| {
+                matches!(
+                    drew,
+                    Err(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::FetchedAttachment
+                    }))
+                )
+            };
+            let start = lowered();
+            let mut counts = Vec::new();
+            let mut lowerings = Vec::new();
+            let mut looped = false;
+            for &draws in &DRAWS {
+                let color = array(1);
+                looped = color.looped();
+                let (drew, counted) = pass_at(
+                    (name, &device, &queue),
+                    &state,
+                    (&color, [0, 1]),
+                    clear,
+                    draws,
+                );
+                if !reads {
+                    assert!(
+                        refused(&drew),
+                        "{name}: a device without the attachment reads: {drew:?}"
+                    );
+                    println!("fetch-array: {name}: no attachment reads; the fetching draw refused");
+                    return;
+                }
+                drew.unwrap_or_else(|error| {
+                    panic!("{name}: one slice, layered, {draws} draws: {error}")
+                });
+                assert_eq!(
+                    read(&color, 16),
+                    counted_texels(draws),
+                    "{name}: one slice, layered, {draws} draws, every texel"
+                );
+                counts.push(counted);
+                lowerings.push(lowered() - start);
+            }
+            assert!(
+                lowerings[0] > 0,
+                "{name}: the arrayed content lowered at its first pass"
+            );
+            assert_eq!(
+                lowerings[1], lowerings[0],
+                "{name}: the arrayed content kept for the second pass"
+            );
+            assert_eq!(entries(), 1, "{name}: the map holds its cap");
+            let draws = DRAWS[1];
+            let (want, loop_reads) = more(looped, draws, 16);
+            assert_eq!(
+                less(counts[1], counts[0]),
+                want,
+                "{name}: {draws} draws against 1"
+            );
+            assert_eq!(
+                counts[1].loop_reads, loop_reads,
+                "{name}: {draws} draws through the loop"
+            );
+
+            // Slice 0 of two in a pass of one layer; slice 1 keeps the bytes written to it.
+            let two = array(2);
+            let row = u64::from(SIDE) * 16;
+            let whole = Region {
+                origin: [0; 3],
+                size: [SIDE, SIDE, 1],
+            };
+            let kept: Vec<u8> = (0..row * u64::from(SIDE)).map(|at| at as u8).collect();
+            (two.replace_region(
+                whole,
+                0,
+                1,
+                crate::HostBytes::from(&kept[..]),
+                row,
+                row * u64::from(SIDE),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: slice 1's bytes: {error}"));
+            let (drew, _) = pass_at(
+                (name, &device, &queue),
+                &state,
+                (&two, [0, 0]),
+                clear,
+                draws,
+            );
+            drew.unwrap_or_else(|error| panic!("{name}: slice 0 of two: {error}"));
+            assert_eq!(
+                read(&two, 16),
+                counted_texels(draws),
+                "{name}: slice 0 of two, {draws} draws, every texel"
+            );
+            let mut second = vec![0; kept.len()];
+            (two.get_bytes(&mut second, row, row * u64::from(SIDE), whole, 0, 1))
+                .unwrap_or_else(|error| panic!("{name}: slice 1: {error}"));
+            assert_eq!(second, kept, "{name}: slice 1 of two keeps its bytes");
+            assert_eq!(
+                lowered() - start,
+                lowerings[0],
+                "{name}: no lowering past the first"
+            );
+
+            // The slices past the first, and more than one layer, stay refused.
+            for (what, place) in [("slice 1 of two", [1, 0]), ("both slices of two", [0, 2])] {
+                let two = array(2);
+                let (drew, _) = pass_at((name, &device, &queue), &state, (&two, place), clear, 1);
+                assert!(refused(&drew), "{name}: {what}: {drew:?}");
+            }
+            println!(
+                "fetch-array: {name}: {draws} fetching draws into a one-slice array exact through \
+                 {}: {:?} against one draw's {:?}; slice 0 of two exact, slice 1 kept; slice 1 \
+                 and both slices refused; {} lowerings for the arrayed content, once",
+                if looped {
+                    "the feedback loop"
+                } else {
+                    "copies into the shadow"
+                },
+                counts[1],
+                counts[0],
+                lowerings[0],
             );
         });
     }
