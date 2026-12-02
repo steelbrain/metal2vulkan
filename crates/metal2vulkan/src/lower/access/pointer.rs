@@ -61,7 +61,7 @@ use crate::device::profile::BufferAccess;
 use crate::error::{Error, Feature, Unsupported};
 use crate::lower::arith::wide::{self, Pair};
 use crate::lower::arith::{Form, Held};
-use crate::lower::emit::EmitCx;
+use crate::lower::emit::{EmitCx, SlotMemo};
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::{k32, Leaf, Path};
 use crate::memory::provenance::{HandleClass, OffsetRange, Repr};
@@ -786,35 +786,66 @@ fn slot_word(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, slot: SlotRef) -
 
 /// Buffer slot `slot`'s Metal address, the bound buffer's `gpuAddress` plus the bind offset, as a
 /// `u64` (needs `shaderInt64`): its `SlotGuestBase` word, plus
-/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) where the word is biased ([`biased`]). What a
-/// pointer compare, a converted or stored pointer, and an access from the word below it read.
+/// [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS) where the word is biased ([`biased`]), added to
+/// the low word with the carry into the high word (`psb::add_slot_offset`). Made once where it
+/// dominates. What a pointer compare, a converted or stored pointer, and an access from the word
+/// below it read.
 pub(super) fn slot_address(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     slot: SlotRef,
 ) -> BResult<SValue> {
-    let word = slot_word(cx, fb, slot)?;
-    if !biased(cx) {
-        return Ok(word);
+    let key = SlotMemo::Address(slot);
+    if let Some(address) = cx.recall_slot(fb, key) {
+        return Ok(address);
     }
-    let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
-    psb::add_slot_offset(fb, word, bias)
+    let address = match biased(cx) {
+        false => slot_word(cx, fb, slot)?,
+        true => {
+            let base = direct_base(cx, fb, slot)?;
+            let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
+            psb::add_slot_offset(fb, base, bias)?
+        }
+    };
+    cx.remember_slot(fb, key, address);
+    Ok(address)
 }
 
-/// Buffer slot `slot`'s Metal address less [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), a
-/// `u64`: its `SlotGuestBase` word where the word is biased ([`biased`]), the base an access
-/// reached from the slot's own address adds its biased offset to (`psb::prepare_direct`).
-pub(super) fn biased_slot_address(
+/// Buffer slot `slot`'s Metal address less [`SLOT_ADDRESS_BIAS`](super::SLOT_ADDRESS_BIAS), as its
+/// low and high words: its `SlotGuestBase` word where the word is biased ([`biased`]), else that
+/// word less the bias, borrowing from the high word. The base an access reached from the slot's
+/// own address adds its biased offset to (`psb::prepare_direct`), made once where it dominates,
+/// so each access adds its offset to the low word and the carry to the high word, and no more.
+pub(super) fn direct_base(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     slot: SlotRef,
-) -> BResult<SValue> {
-    let word = slot_word(cx, fb, slot)?;
-    if biased(cx) {
-        return Ok(word);
+) -> BResult<Pair> {
+    let (lo, hi) = (
+        SlotMemo::DirectBase(slot, false),
+        SlotMemo::DirectBase(slot, true),
+    );
+    if let (Some(lo), Some(hi)) = (cx.recall_slot(fb, lo), cx.recall_slot(fb, hi)) {
+        return Ok(Pair { lo, hi });
     }
-    let bias = k64(fb, super::SLOT_ADDRESS_BIAS)?;
-    fb.binary(BinOp::ISub, word, bias)
+    let v = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
+    let word = wide::split(fb, v)?;
+    let base = match biased(cx) {
+        true => word,
+        false => {
+            let bias = k32(fb, super::SLOT_ADDRESS_BIAS as u32)?;
+            let less = fb.binary(BinOp::ISubBorrow, word.lo, bias)?;
+            let low = fb.composite_extract(less, &[0])?;
+            let borrow = fb.composite_extract(less, &[1])?;
+            Pair {
+                lo: low,
+                hi: fb.binary(BinOp::ISub, word.hi, borrow)?,
+            }
+        }
+    };
+    cx.remember_slot(fb, lo, base.lo);
+    cx.remember_slot(fb, hi, base.hi);
+    Ok(base)
 }
 
 /// The start of the 2³² bytes a pointer into plan slot `slot` whose offset range the analysis

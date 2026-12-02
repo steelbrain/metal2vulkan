@@ -259,6 +259,19 @@ enum Invariant {
     Limit(SlotRef, u32),
     /// A 16-byte line of the function's parameter block ([`EmitCx::block_line`]).
     BlockLine(u32),
+    /// A value of a buffer slot's address ([`SlotMemo`]).
+    Slot(SlotMemo),
+}
+
+/// A value of a buffer slot's address under the identity domains that a block makes once
+/// (`access::pointer`): recalled where the block that made it dominates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SlotMemo {
+    /// The slot's address less `SLOT_ADDRESS_BIAS`, the base a direct access adds its biased
+    /// offset to (`access::pointer::direct_base`): its low (`false`) or high (`true`) word.
+    DirectBase(SlotRef, bool),
+    /// The slot's Metal address, a `u64` (`access::pointer::slot_address`).
+    Address(SlotRef),
 }
 
 impl<'a> EmitCx<'a> {
@@ -617,6 +630,16 @@ impl<'a> EmitCx<'a> {
         self.remember(fb, before, b);
         self.remember(fb, length, l);
         Ok((b, l))
+    }
+
+    /// The value of `key` where the block that made it dominates the open block.
+    pub(crate) fn recall_slot(&self, fb: &FunctionBuilder<'_>, key: SlotMemo) -> Option<SValue> {
+        self.recall(fb, Invariant::Slot(key))
+    }
+
+    /// Record `v`, made in the open block, as the value of `key` there.
+    pub(crate) fn remember_slot(&mut self, fb: &FunctionBuilder<'_>, key: SlotMemo, v: SValue) {
+        self.remember(fb, Invariant::Slot(key), v);
     }
 
     /// Checked slot `slot`'s buffer bytes before the bind offset and its limit for `n`-byte

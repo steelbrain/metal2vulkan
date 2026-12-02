@@ -346,7 +346,7 @@ fn prepare_access(
         let a = if cx.plan.families.access.identity {
             match aligned {
                 Some(held) => {
-                    let base = super::pointer::biased_slot_address(cx, fb, choice.slot)?;
+                    let base = super::pointer::direct_base(cx, fb, choice.slot)?;
                     psb::prepare_direct(base, m, held)
                 }
                 None => {
