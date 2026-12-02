@@ -758,17 +758,21 @@ extent. Second, the image meets the layout, alignment and feature tests of any t
 buffer in place. Third, the device enables `VK_EXT_queue_family_foreign`. Such an image is made
 undefined, as Vulkan requires of an image for imported memory
 (`VUID-VkImageCreateInfo-pNext-01443`). Its move home, in the upload ahead of the next commit,
-is the acquire from the foreign queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`) of the image,
-preinitialized to general, and of the buffer's range under it, in one barrier. It is counted in
-`Metrics::external_acquires`. Vulkan's external resource sharing keeps the bytes through it: "To
+is the acquire from the foreign queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`) of the image, from
+the general layout to the general layout, and of the buffer's range under it, in one barrier. It
+is counted in `Metrics::external_acquires`. Vulkan's external resource sharing keeps the bytes through it: "To
 make the contents of the underlying memory accessible in the destination instance or API,
 applications must ... Acquire exclusive ownership in the destination instance or API". The
-acquire's old layout is preinitialized, Vulkan's layout of linear bytes the host wrote, because
-Vulkan's note on such an acquire says "the layout specified as part of this transition will be
-the true initial layout of the image. The undefined layout specified when creating it is a
-placeholder", and no layout is implied for a dma-buf (Table 17 lists Direct3D 11 handles
-alone). The buffer's range is in the barrier
-because an acquire of the image alone would leave undefined "the contents of any portion of
+acquire's old layout is the general layout, the one the runtime's own hand-overs name (The
+hand-over contract), in which a linear image and the buffer are host-accessible aliases that read
+the bytes alike (section 12.11), because Vulkan's note on such an acquire says "the layout
+specified as part of this transition will be the true initial layout of the image. The undefined
+layout specified when creating it is a placeholder", and no layout is implied for a dma-buf
+(Table 17 lists Direct3D 11 handles alone). No command names an image made with external memory
+info in the preinitialized layout: Vulkan names that layout as one an image is made in, which
+such an image may not be (`VUID-VkImageCreateInfo-pNext-01443`), and, under its memory aliasing,
+as the old layout of a move after host writes through an alias. The buffer's range is in the
+barrier because an acquire of the image alone would leave undefined "the contents of any portion of
 another resource which aliases memory that is bound to" it. From then on, the image stays in the
 general layout, a host-accessible alias of the buffer, as in place over a Shared block. A second
 texture over the same bytes acquires them again at its own move home. Anything else is the
@@ -1738,8 +1742,8 @@ made, with no lock, and never rewritten for layouts.
   the buffer are refused (`Refusal::BufferTextureLayout`). Its image is the device's own linear
   image, bound at the texture's place in the bytes shaders reach (a Managed buffer's device copy,
   where it has one), made preinitialized so its move home keeps the bytes (in a dma-buf's import,
-  made undefined for the dma-buf and acquired preinitialized by its move home: Imported blocks),
-  and kept in the general
+  made undefined for the dma-buf and acquired from the general layout by its move home: Imported
+  blocks), and kept in the general
   layout through every use, copies included, so that it and the buffer stay host-accessible
   aliases, which Vulkan's memory aliasing says interpret their bytes alike: a write through the
   image touches only its texels' bytes, and nothing is copied that the buffer does not copy.

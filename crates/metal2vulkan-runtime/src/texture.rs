@@ -500,9 +500,10 @@ pub(crate) struct Image {
     /// as a colour attachment only where every colour attachment of the pass is such an image,
     /// which a pass's begin holds ([`Gap::LinearPlanePass`]). False for every other image.
     linear_attachment: bool,
-    /// The layout its move home starts from: undefined; preinitialized for a texture over a buffer
-    /// in place, whose move home keeps the bytes (over a dma-buf's import, the layout of the
-    /// bytes the host wrote, which the move's acquire names, `foreign`).
+    /// The layout its move home starts from, the one it is made in: undefined; preinitialized for
+    /// a texture over a buffer in place, whose move home keeps the bytes the host wrote. Over a
+    /// dma-buf's import, undefined, as an image made with external memory info is, and its move
+    /// home is an acquire that names the general layout instead (`foreign`, [`homing`](Self::homing)).
     first: vk::ImageLayout,
     /// A heap texture's image placed over bytes another resource of its heap reaches
     /// (`crate::alias`): its move home waits for every earlier command's writes. False for every
@@ -864,9 +865,12 @@ impl Image {
             // from the other side, in one barrier. Vulkan makes "the contents of the underlying
             // memory accessible" by an acquire, of which the undefined layout the image is made in
             // is "a placeholder" ("the layout specified as part of this transition will be the
-            // true initial layout of the image"): preinitialized, the layout of linear bytes the
-            // host wrote. An acquire of one alone would leave undefined "the contents of any
-            // portion of another resource which aliases memory that is bound to" it.
+            // true initial layout of the image", section 12.10.1): the general layout, the one a
+            // hand-over of the runtime's names (`crate::handed`), in which a linear image and the
+            // buffer are host-accessible aliases that read the bytes alike (section 12.11). No
+            // image made with external memory info names the preinitialized layout. An acquire of
+            // one alone would leave undefined "the contents of any portion of another resource
+            // which aliases memory that is bound to" it.
             let Some((buffer, offset, size)) = self.foreign else {
                 return Some(Homing {
                     first,
@@ -874,6 +878,7 @@ impl Image {
                     zero: None,
                 });
             };
+            let first = first.old_layout(self.home);
             let family = self.core.family;
             let acquire = vk::BufferMemoryBarrier2::default()
                 .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
@@ -937,7 +942,8 @@ impl Image {
     /// that it and the buffer are aliases that interpret their bytes alike (Vulkan's memory
     /// aliasing); `transfer` for any other image.
     pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
-        match self.first == vk::ImageLayout::PREINITIALIZED || self.surface() {
+        let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.foreign.is_some();
+        match in_place || self.surface() {
             true => self.home,
             false => transfer,
         }
@@ -1698,9 +1704,9 @@ impl Device {
                     (block, None) => (&block.memory, block.memory.class, buffer.offset()),
                 };
                 // The host reaches the image's memory too: general, from preinitialized, the
-                // layout of bytes the host wrote; over a dma-buf's import, by its acquire
-                // (`Image::homing`).
-                first = vk::ImageLayout::PREINITIALIZED;
+                // layout of bytes the host wrote. Over a dma-buf's import the image is made with
+                // the import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and
+                // its acquire names the general layout (`Image::homing`).
                 home = vk::ImageLayout::GENERAL;
                 let (memory_type, handle) = match laid {
                     Some(Laid::DmaBuf { memory_type }) => {
@@ -1708,7 +1714,10 @@ impl Device {
                         let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
                         (memory_type, Some(handle))
                     }
-                    _ => (core.memory_type(class), None),
+                    _ => {
+                        first = vk::ImageLayout::PREINITIALIZED;
+                        (core.memory_type(class), None)
+                    }
                 };
                 let rows = u64::from(d.height) * bytes_per_row;
                 let reach = (usage.contains(TextureUsage::RENDER_TARGET))
@@ -2356,7 +2365,7 @@ enum Laid {
     Own,
     /// A dma-buf's one import (`Device::import_dma_buf`, on Unix), in its memory type: the image
     /// is made for the dma-buf, undefined, and its move home acquires the bytes from the foreign
-    /// queue family, preinitialized ([`Image::homing`]).
+    /// queue family, from the general layout ([`Image::homing`]).
     DmaBuf { memory_type: u32 },
 }
 
