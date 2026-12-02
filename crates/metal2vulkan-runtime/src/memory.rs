@@ -1252,17 +1252,14 @@ impl Pool {
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
         (self.counters).timed(Part::TakeMake, bytes, made.saturating_sub(started), true);
-        let mapped = self.map_made(core, allocation, class, true);
+        let (mut allocation, mapped) = self.map_made(core, allocation, class, true);
         if self.mappings.is_some() {
             (self.counters).timed(Part::TakeMap, bytes, crate::host_time() - made, false);
         }
-        let mut allocation = match mapped {
-            Ok(allocation) => allocation,
-            Err(refused) => {
-                free_allocation(core, refused);
-                return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
-            }
-        };
+        if !mapped {
+            free_allocation(core, allocation);
+            return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
+        }
         let base = allocation.free.take(len, align).unwrap_or(0);
         let memory = allocation.carve(base).block(id, class, len);
         allocation.live = 1;
@@ -1272,20 +1269,19 @@ impl Pool {
         Ok(memory)
     }
 
-    /// [`Pool::map`] of `allocation`, just made: Ok with it where the consumer mapped it, Err with
-    /// it where the consumer did not. Where the hook panics, the allocation is freed and the panic
-    /// goes on: the thread that ran the hook ends with it (the block-maker thread as [`Ends`]
-    /// says), and no allocation is left that no block or free range holds.
+    /// [`Pool::map`] of `allocation`, just made: the allocation, and whether the consumer mapped
+    /// it. Where the hook panics, the allocation is freed and the panic goes on: the thread that
+    /// ran the hook ends with it (the block-maker thread as [`Ends`] says), and no allocation is
+    /// left that no block or free range holds.
     fn map_made(
         &self,
         core: &Core,
         allocation: Allocation,
         class: MemoryClass,
         on_take: bool,
-    ) -> Result<Allocation, Allocation> {
+    ) -> (Allocation, bool) {
         match panic::catch_unwind(AssertUnwindSafe(|| self.map(&allocation, class, on_take))) {
-            Ok(true) => Ok(allocation),
-            Ok(false) => Err(allocation),
+            Ok(mapped) => (allocation, mapped),
             Err(panicked) => {
                 free_allocation(core, allocation);
                 panic::resume_unwind(panicked)
@@ -1744,13 +1740,12 @@ fn ahead(core: &Core, class: MemoryClass) -> Option<Allocation> {
     let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None).ok()?;
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
-    match core.pool.map_made(core, allocation, class, false) {
-        Ok(allocation) => Some(allocation),
-        Err(refused) => {
-            free_allocation(core, refused);
-            None
-        }
+    let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
+    if !mapped {
+        free_allocation(core, allocation);
+        return None;
     }
+    Some(allocation)
 }
 
 /// In the device's making, before the block-maker thread starts: makes each class's first
