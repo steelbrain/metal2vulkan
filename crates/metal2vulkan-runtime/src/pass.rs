@@ -432,6 +432,11 @@ pub struct RenderPassDescriptor {
     pub visibility_result_buffer: Option<Buffer>,
     /// `visibilityResultType`: [`VisibilityResultType::Reset`] by default.
     pub visibility_result_type: VisibilityResultType,
+    /// `setSamplePositions:count:` and `getSamplePositions:count:`: where the pass's samples lie
+    /// in each pixel, sample `i` at position `i`, or empty, Metal's default, for the device's own
+    /// positions. Held, and not applied yet: every multisample pass rasterizes at Vulkan's
+    /// standard sample locations.
+    pub sample_positions: Vec<crate::SamplePosition>,
 }
 
 impl RenderPassDescriptor {

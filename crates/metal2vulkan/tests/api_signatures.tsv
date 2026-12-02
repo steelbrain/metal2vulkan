@@ -1690,6 +1690,7 @@ field	metal2vulkan-runtime::RenderPassDescriptor.depth_attachment	pub depth_atta
 field	metal2vulkan-runtime::RenderPassDescriptor.render_target_array_length	pub render_target_array_length: u32
 field	metal2vulkan-runtime::RenderPassDescriptor.render_target_height	pub render_target_height: u32
 field	metal2vulkan-runtime::RenderPassDescriptor.render_target_width	pub render_target_width: u32
+field	metal2vulkan-runtime::RenderPassDescriptor.sample_positions	pub sample_positions: Vec<crate::SamplePosition>
 field	metal2vulkan-runtime::RenderPassDescriptor.stencil_attachment	pub stencil_attachment: RenderPassStencilAttachmentDescriptor
 field	metal2vulkan-runtime::RenderPassDescriptor.visibility_result_buffer	pub visibility_result_buffer: Option<Buffer>
 field	metal2vulkan-runtime::RenderPassDescriptor.visibility_result_type	pub visibility_result_type: VisibilityResultType
@@ -1728,6 +1729,8 @@ field	metal2vulkan-runtime::RenderPipelineDescriptor.vertex_buffers	pub vertex_b
 field	metal2vulkan-runtime::RenderPipelineDescriptor.vertex_descriptor	pub vertex_descriptor: Option<VertexDescriptor>
 field	metal2vulkan-runtime::ResourceId.index	pub index: u32
 field	metal2vulkan-runtime::ResourceId.word	pub word: u32
+field	metal2vulkan-runtime::SamplePosition.x	pub x: f32
+field	metal2vulkan-runtime::SamplePosition.y	pub y: f32
 field	metal2vulkan-runtime::SamplerDescriptor.border_color	pub border_color: metal::SamplerBorderColor
 field	metal2vulkan-runtime::SamplerDescriptor.compare_function	pub compare_function: metal::CompareFunction
 field	metal2vulkan-runtime::SamplerDescriptor.lod_average	pub lod_average: bool
@@ -6174,6 +6177,7 @@ method	metal2vulkan-runtime::RenderPipelineState::precision_notes	pub fn precisi
 method	metal2vulkan-runtime::RenderPipelineState::support_indirect_command_buffers	pub fn support_indirect_command_buffers(&self) -> bool
 method	metal2vulkan-runtime::RenderPipelineState::texture_accesses	pub fn texture_accesses(&self, stage: Stage) -> Vec<(u32, BindingAccess)>
 method	metal2vulkan-runtime::ResourceId::to_bits	pub fn to_bits(self) -> u64
+method	metal2vulkan-runtime::SamplePosition::new	pub fn new(x: f32, y: f32) -> SamplePosition
 method	metal2vulkan-runtime::SamplerDescriptor::new	pub fn new() -> SamplerDescriptor
 method	metal2vulkan-runtime::SamplerDescriptor::shape	pub fn shape(&self) -> SamplerShape
 method	metal2vulkan-runtime::SamplerState::descriptor	pub fn descriptor(&self) -> &SamplerDescriptor
@@ -6908,6 +6912,7 @@ struct	metal2vulkan-runtime::RenderPipelineDescriptor	#[derive(Clone, Debug, Par
 struct	metal2vulkan-runtime::RenderPipelineState	#[derive(Clone)] pub struct RenderPipelineState
 struct	metal2vulkan-runtime::ResourceId	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct ResourceId
 struct	metal2vulkan-runtime::ResourceUsage	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct ResourceUsage(u32)
+struct	metal2vulkan-runtime::SamplePosition	#[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct SamplePosition
 struct	metal2vulkan-runtime::SamplerDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive] pub struct SamplerDescriptor
 struct	metal2vulkan-runtime::SamplerState	#[derive(Clone)] pub struct SamplerState
 struct	metal2vulkan-runtime::ScissorRect	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct ScissorRect

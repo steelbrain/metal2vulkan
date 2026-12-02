@@ -132,6 +132,7 @@ mod refusal_basis;
 mod render;
 mod resolve;
 mod ring;
+mod sample_positions;
 mod sampler;
 mod sampling;
 mod set_pools;

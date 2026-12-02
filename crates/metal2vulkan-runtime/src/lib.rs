@@ -52,6 +52,7 @@ mod pass;
 mod pipeline;
 mod pixel_format_info;
 mod places;
+mod positions;
 mod queue;
 mod readback;
 mod reaper;
@@ -153,6 +154,7 @@ pub use pass::{
 };
 pub use pipeline::{ComputePipelineState, DispatchVariant};
 pub use pixel_format_info::{PixelFormatInfo, TextureLevelInfo, TextureLevelQuery};
+pub use positions::SamplePosition;
 pub use queue::CommandQueue;
 pub use render::RenderPipelineState;
 pub use render_encoder::{
