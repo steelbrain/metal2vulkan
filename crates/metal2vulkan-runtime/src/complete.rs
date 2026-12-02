@@ -127,6 +127,12 @@ enum Item {
     Upload(Upload),
     /// A Managed buffer's copy-in the submission took (`crate::capture`).
     CopyIn(CopyIn),
+    /// A submission with nothing else that retires: a part of a command buffer that goes at an
+    /// event's signal before its last part (`crate::submit`). Its queue counts it in flight, so
+    /// its completion can leave the room the rest of that command buffer waits for
+    /// (`crate::submit::room`), which the submit thread learns only from a completion this thread
+    /// sees ([`Work::completed`](crate::submit::Work::completed)).
+    Part,
 }
 
 impl Done {
@@ -279,6 +285,7 @@ impl Done {
                     Item::Command { .. } => "a command buffer",
                     Item::Upload(_) => "an upload",
                     Item::CopyIn(_) => "a copy-in",
+                    Item::Part => "a command buffer's part",
                 };
                 let reached = match reached_by_wait(device, self.progress, oldest.value) {
                     Ok(reached) => reached.to_string(),
@@ -345,7 +352,8 @@ impl Done {
     /// From the submit thread: a submission passed to `vkQueueSubmit2` (`sent`). Its command
     /// buffers retire in order, each once its own progress value is reached (the submission's,
     /// or where it goes member by member its part's), each ended one with its error; its uploads
-    /// and the copy-ins it took once the submission completes.
+    /// and the copy-ins it took once the submission completes. One with none of these, a command
+    /// buffer's part, is still seen complete ([`Item::Part`]).
     pub(crate) fn submitted(
         &self,
         core: &Core,
@@ -357,8 +365,18 @@ impl Done {
     ) {
         let Sent { value, held } = sent;
         let (held, last) = (held.then_some(value), value);
+        let part = uploads.is_empty() && copy_ins.is_empty() && finished.is_empty();
         let mut state = self.lock();
         let flight_only = watch.is_empty();
+        if part {
+            state.flight.push_back(Retiree {
+                value,
+                held,
+                last,
+                lost: false,
+                item: Item::Part,
+            });
+        }
         for upload in uploads {
             state.flight.push_back(Retiree {
                 value,
@@ -487,6 +505,7 @@ impl Retiree {
                 Item::Command { .. } => "a command buffer",
                 Item::Upload(_) => "an upload",
                 Item::CopyIn(_) => "a copy-in",
+                Item::Part => "a command buffer's part",
             },
             self.value,
             if self.lost { ", lost" } else { "" }
@@ -508,6 +527,7 @@ impl Retiree {
             }
             Item::Upload(upload) => upload.retire(core, end),
             Item::CopyIn(copy_in) => copy_in.retire(core, end),
+            Item::Part => None,
         }
     }
 
