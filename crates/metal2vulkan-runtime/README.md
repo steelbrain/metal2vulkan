@@ -1797,7 +1797,15 @@ made, with no lock, and never rewritten for layouts.
   blocks), and kept in the general
   layout through every use, copies included, so that it and the buffer stay host-accessible
   aliases, which Vulkan's memory aliasing says interpret their bytes alike: a write through the
-  image touches only its texels' bytes, and nothing is copied that the buffer does not copy.
+  image touches only its texels' bytes, and nothing is copied that the buffer does not copy. The
+  one exception is a pass that reads its render target through a texture or a fetch (Render
+  encoders): it moves the image out of the general layout for those reads, to the feedback layout
+  or, for a copy into its shadow, to the transfer source layout, and back before any later
+  command. A colour render target's linear image takes the sampled and feedback usages for
+  those reads where the device has the attachment feedback loop, the linear tiling's features
+  sample the format, the device's linear image query makes the image with them, and the image
+  with them lies at `bytes_per_row`; where the image with them does not lie there, it is made
+  without them, in place, and a draw reads it through its shadow.
   The bytes of a render-target texture's rows that are not texels may be rewritten with their
   earlier values while a pass renders it: an attachment's store, clear or resolve may read and
   write back any byte of the subresource bound for it. It is made so where the device's linear image of the texture's extent,
@@ -4784,8 +4792,10 @@ cache is answered compile-required on both.
   target, where the device reads attachments (Floor, Attachment reads): through the attachment
   feedback loop where the device has it, else through a copy. The texture reaches the
   attachment's level and layer, the fragment function reads it and nothing writes it, and its
-  image is a colour render target not in place over a buffer, which one attachment of the pass
-  renders: its home is general where it has a storage view (made for shader writes, or of an
+  image is a colour render target, which one attachment of the pass renders. A texture in place
+  over a buffer is read through the loop where its linear image took the feedback usage, else
+  through a copy (Memory blocks and buffers); its home is general. Any other image's home is
+  general where it has a storage view (made for shader writes, or of an
   unknown usage, where the device stores its format), shader-read-only where shaders read it,
   else the attachment layout, and its image takes the sampled and feedback usages where the
   device's image format query offers them beside the rest, the storage usage included, at the
@@ -4805,8 +4815,9 @@ cache is answered compile-required on both.
   a state for the loop. Each draw that
   reads an attachment through the loop, through a texture or by a fetch (below), counts in
   `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
-- Through a copy, on a device without the feedback loop, and for a surface plane whose image took
-  no feedback usage (Exported surfaces), the draw reads the image's shadow: an image of the same
+- Through a copy, on a device without the feedback loop, and for a surface plane or a texture in
+  place over a buffer whose image took no feedback usage (Exported surfaces; Memory blocks and
+  buffers), the draw reads the image's shadow: an image of the same
   format, extent, levels and layers, made at the first draw that reads the image and freed with it
   (`Gauges::shadows` and `shadow_bytes`). A texture that reaches the attachment's level and layer
   reads the shadow through its second element; one that reaches neither reads the image at home.
@@ -4832,7 +4843,8 @@ cache is answered compile-required on both.
   pass of N fetching draws records N - 1 such barriers, or N - 1 copies. The texture is a 2D
   texture (a 2D multisample one in a multisampled pass) whose first level and slice the pass
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
-  storage view or not: a texture of its own image, or a surface plane's (Exported surfaces). It
+  storage view or not: a texture of its own image, a surface plane's (Exported surfaces), or a
+  texture's linear image in place over a buffer (Memory blocks and buffers). It
   may be a 2D array texture (a multisample one) too, whose first level and slice the pass renders
   one layer of: a one-slice array of a layered pass of length 1, or slice 0 of any array in a pass
   of one layer. Its second element holds a 2D array view, which Vulkan reads through an arrayed
@@ -4926,9 +4938,9 @@ cache is answered compile-required on both.
   last colour attachment, above), a draw that binds a texture
   whose image the pass renders, where neither the feedback loop nor a copy reads it: on a device
   without the attachment reads, from the vertex function at the rendered level and layer, written, of a
-  depth or stencil attachment, of an image over a buffer in place or whose format the device
-  takes neither the feedback usage nor a shadow for, or of an image two attachments of the pass
-  render; on every device, of a surface plane the pass renders in its stand-in (below); and, on a
+  depth or stencil attachment, of an image the device takes neither the feedback usage nor a
+  shadow for (its format's image, or in place over a buffer its linear image), or of an image two
+  attachments of the pass render; on every device, of a surface plane the pass renders in its stand-in (below); and, on a
   device that does not report
   `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a draw at a base
   instance other than 0 through a state that steps a layout per instance at a rate above 1
@@ -4938,10 +4950,7 @@ cache is answered compile-required on both.
   index buffer is `PatchIndexBuffer`: the control stage takes each patch's index from its position,
   and no replay stream's patch draw names one. Every attachment the replay streams read through a
   texture is a colour render target of `Private` storage, read from the fragment function; and their
-  stepped draws (a WebGL stream's, at rates 2 and 3) are all at base instance 0. A draw that reads
-  its own target over a buffer in place, a linear image on the buffer's memory that never leaves the
-  general layout, is refused on every device (`AttachmentRead`): no play of the replay streams met
-  it.
+  stepped draws (a WebGL stream's, at rates 2 and 3) are all at base instance 0.
 - A fetch (`[[color(n)]]`) orders the fragments of earlier draws before it, not the fragments of its
   own draw that cover the same pixel, which Metal orders in primitive order: a fragment may read the
   texel from before an earlier fragment of its draw wrote it
@@ -5001,6 +5010,13 @@ cache is answered compile-required on both.
   feedback usage, or where the images with it do not hold the export's layout, is read as an
   attachment of its own pass through its shadow, the copy a device without the feedback loop
   takes, which Metal does not make (`Metrics::attachment_read_copies` and
+  `attachment_read_copy_bytes`, in `bytes_copied` too).
+- A colour render target in place over a buffer (Memory blocks and buffers), on a device with
+  the feedback loop whose linear image query (`vkGetPhysicalDeviceImageFormatProperties2`: the
+  texture's format and usage in linear tiling, with the sampled and feedback usages added)
+  refuses those usages, or whose linear image with them does not lie at the texture's pitch, is
+  read as an attachment of its own pass through its shadow, the copy a device without the
+  feedback loop takes, which Metal does not make (`Metrics::attachment_read_copies` and
   `attachment_read_copy_bytes`, in `bytes_copied` too).
 - A draw that reaches an attachment of its own pass through an argument buffer's texture is not
   seen: it reads through the texture's own element, in its home layout, while the pass may have

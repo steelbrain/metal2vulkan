@@ -1804,6 +1804,13 @@ impl Device {
         // SAFETY: the device is live, and `plan` was checked against its image format query; a
         // heap's or a buffer's block is the device's, and the texture holds it.
         let mut made = unsafe { make(core, &d, &shape, &plan, bind) };
+        // Where the linear image with the feedback usage does not lie as the texture's bytes do,
+        // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
+        if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_loop {
+            plan.linear_loop = false;
+            // SAFETY: as above; the plan without the usages its query was asked with first.
+            made = unsafe { make(core, &d, &shape, &plan, bind) };
+        }
         // Where the device's linear image does not take the texture's layout, an image of its own
         // that the submissions copy the bytes into and back.
         if let (Err(Unmade::Unfit(cause)), Some(named)) = (&made, &mut named) {
@@ -1820,9 +1827,10 @@ impl Device {
         core.counters.rise(Gauge::Textures);
         // A clear zeroes it in its move home.
         let zero = placed.then(|| Zero::of(&plan, d.mipmap_level_count, &shape));
-        // An image in place over a buffer is the buffer's linear image, of no feedback usage
-        // (`Plan::linear_usage`); any other keeps its home, shader-read-only or general, which a
-        // pass moves it from to the feedback layout and back.
+        // An image in place over a buffer is the buffer's linear image, which keeps its home,
+        // general, as any other keeps its own, shader-read-only or general: a pass moves it from
+        // there to the feedback layout and back where it took the feedback usage
+        // (`Plan::linear_loop`).
         let laid_over = named.as_ref().is_some_and(|n| n.form == Form::InPlace);
         // A pass resolves into a linear image in place where its subresource lies within its
         // own rows and the buffer, as a resolve may write back any byte of it (Vulkan's
@@ -1839,9 +1847,17 @@ impl Device {
                 let layout = unsafe { core.device.get_image_subresource_layout(image, color) };
                 in_reach(layout.size, Some(reach))
             });
-        let attachment_reads = plan.attachment_reads && !laid_over;
-        // On a device without the feedback loop, a draw reads such an image through its shadow.
-        let shadowing = (attachment_reads && !core.feedback_loop).then(|| {
+        // A draw reads such an image through the feedback loop where it took the feedback usage,
+        // on a device with the loop; else through its shadow, where the device makes one for the
+        // linear image in place, as it does for the image of its own of a device without the loop
+        // (`plan`).
+        let looped = match laid_over {
+            true => plan.linear_loop,
+            false => core.feedback_loop,
+        };
+        let attachment_reads =
+            plan.attachment_reads && (looped || !laid_over || plan.shadow_offered(core, &shape));
+        let shadowing = (attachment_reads && !looped).then(|| {
             Box::new(Shadowing {
                 made: (d, shape, plan.shadow()),
                 shadow: Mutex::new(None),
@@ -2050,6 +2066,14 @@ struct Plan {
     /// extent ([`check_over`]). Its layout is the one it has without it on every venue counted
     /// (`RenderPassKind::ResolveUsage`), so no texture leaves its place for it.
     linear_resolves: bool,
+    /// The linear image of a texture in place over a buffer takes the sampled and feedback usages
+    /// too, so that a draw reads it as an attachment of its own pass through the attachment
+    /// feedback loop, as it reads an image of its own (`attachment_reads`): where the plan reads
+    /// attachments, the device has the loop, its linear tiling's features sample the format and
+    /// its image format query makes the linear image with them at the texture's extent
+    /// ([`check_over`]). Where the image with them does not lie as the texture's bytes do, it is
+    /// made without them, in place, and a draw reads it through its shadow.
+    linear_loop: bool,
 }
 
 impl Plan {
@@ -2063,10 +2087,10 @@ impl Plan {
     }
 
     /// The usage of a linear image of the plan, over a buffer in place: without the feedback
-    /// usage, as no pass moves it to the feedback layout, and without the sampled usage where
-    /// shaders do not read the texture, as a colour render target takes it for attachment reads
-    /// alone; with the colour attachment usage where a pass resolves into it
-    /// (`linear_resolves`).
+    /// usage, and without the sampled usage where shaders do not read the texture, as a colour
+    /// render target takes it for attachment reads alone, but where a draw reads it through the
+    /// attachment feedback loop (`linear_loop`), which takes both; with the colour attachment
+    /// usage where a pass resolves into it (`linear_resolves`).
     fn linear_usage(&self) -> vk::ImageUsageFlags {
         let mut usage = self.usage & !vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         if !self.read {
@@ -2074,6 +2098,10 @@ impl Plan {
         }
         if self.linear_resolves {
             usage |= vk::ImageUsageFlags::COLOR_ATTACHMENT;
+        }
+        if self.linear_loop {
+            usage |=
+                vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         }
         usage
     }
@@ -2120,6 +2148,7 @@ impl Plan {
             attachment_reads: false,
             resolves: false,
             linear_resolves: false,
+            linear_loop: false,
             view_formats: self.view_formats.clone(),
             ..*self
         }
@@ -2134,6 +2163,7 @@ impl Plan {
             storage: false,
             attachment_reads: false,
             linear_resolves: false,
+            linear_loop: false,
             ..self.unextended()
         }
     }
@@ -2383,6 +2413,15 @@ fn check_over(
     if !spilled && extent && features && plan.resolves && attached && matches!(laid, Laid::Own) {
         plan.linear_resolves = true;
         plan.linear_resolves = fits(linear_extent(core, shape, plan, None));
+    }
+    // In place, its linear image takes the sampled and feedback usages where draws read it as an
+    // attachment of its own pass, the device has the attachment feedback loop, its tiling's
+    // features sample the format and the query makes the image with them; else a draw reads it
+    // through its shadow (`Plan::linear_loop`).
+    let sampled = linear.contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
+    if !spilled && extent && features && plan.attachment_reads && core.feedback_loop && sampled {
+        plan.linear_loop = true;
+        plan.linear_loop = fits(linear_extent(core, shape, plan, laid.handle()));
     }
     Ok(if spilled {
         Err(OverCause::Spilled)
@@ -3141,6 +3180,7 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
         cube: false,
         resolves: false,
         linear_resolves: false,
+        linear_loop: false,
     })
 }
 
@@ -3357,6 +3397,7 @@ enum Source<'a> {
 }
 
 /// Where [`make`] binds the image.
+#[derive(Clone, Copy)]
 enum Bind {
     /// A place in a texture block, or memory of its own.
     Pooled,

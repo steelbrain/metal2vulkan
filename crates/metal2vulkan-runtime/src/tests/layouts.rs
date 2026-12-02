@@ -1362,7 +1362,10 @@ mod on_device {
     /// every command: in every barrier, copy and attachment of one command buffer that runs every
     /// blit entry that takes a texture over it, and a pass that renders to it where the device
     /// takes it in place as a render target, and in its descriptor and a read of its image; the
-    /// one other layout named is preinitialized, the old layout of its move home.
+    /// one other layout named is preinitialized, the old layout of its move home. Where a draw
+    /// reads the render target as an attachment of its own pass through the feedback loop (its
+    /// linear image took the feedback usage), its second element of set 1 names the feedback
+    /// layout, which only a pass with such a draw moves it to: no command here does.
     #[test]
     fn a_texture_over_a_buffer_in_place_is_in_the_general_layout_in_every_command() {
         let _recording = Recording::start();
@@ -1455,8 +1458,13 @@ mod on_device {
             let moved_home = |n: &&super::Named| {
                 n.what == "a barrier's old layout" && n.layout == vk::ImageLayout::PREINITIALIZED
             };
+            let looped = texture.looped();
+            let second = |n: &&super::Named| {
+                n.what == "descriptor"
+                    && n.layout == vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT
+            };
             let others: Vec<String> = (named.iter())
-                .filter(|n| n.layout != general && !moved_home(n))
+                .filter(|n| n.layout != general && !moved_home(n) && !(looped && second(n)))
                 .map(super::Named::shown)
                 .collect();
             assert!(
@@ -1468,6 +1476,11 @@ mod on_device {
                 1,
                 "{name}: one move home from preinitialized: {:?}",
                 named.iter().map(super::Named::shown).collect::<Vec<_>>()
+            );
+            assert_eq!(
+                named.iter().filter(second).count(),
+                usize::from(looped),
+                "{name}: the second element's feedback layout, where it reads through the loop"
             );
             let mut kinds: Vec<&str> = named.iter().map(|n| n.what).collect();
             kinds.sort_unstable();
@@ -1491,8 +1504,12 @@ mod on_device {
             );
             println!(
                 "layouts: {name}: {} layouts named for the image in place, every one general but \
-                 the move home's old one; kinds {kinds:?}",
-                named.len()
+                 the move home's old one{}; kinds {kinds:?}",
+                named.len(),
+                match looped {
+                    true => " and the second element's feedback layout",
+                    false => "",
+                }
             );
             drop((texture, plain, other, buffer, command_buffer, queue));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));

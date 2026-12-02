@@ -1785,9 +1785,9 @@ pub enum DrawKind {
     /// A draw that binds a texture whose image the pass renders, where neither the attachment
     /// feedback loop nor a copy into the image's shadow reads it: on a device without the
     /// attachment reads (`floor::Capabilities::attachment_reads`), from the vertex function at the
-    /// rendered level and layer, written, of a depth or stencil attachment, of an image over a
-    /// buffer in place or whose format the device takes neither the feedback usage nor a shadow
-    /// for, or of an image two attachments of the pass render; through a shadow, which holds
+    /// rendered level and layer, written, of a depth or stencil attachment, of an image the device
+    /// takes neither the feedback usage nor a shadow for (its format's image, or in place over a
+    /// buffer its linear image), or of an image two attachments of the pass render; through a shadow, which holds
     /// one layer, an attachment of a layered pass or a 3D texture's depth plane; and on any
     /// device, a surface plane the pass renders in its stand-in, an optimal image of the
     /// runtime's that holds what the pass renders until its end copies it into the plane (a plane
