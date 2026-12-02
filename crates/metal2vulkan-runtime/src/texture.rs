@@ -5539,7 +5539,14 @@ pub(crate) trait TextureObject {
         d.storage_mode = StorageMode::Private;
         let (shape, usage) = own_checks(&d)?;
         let core = &object.core;
-        let plan = plan(core, &d, usage, &shape)?;
+        // A stand-in is rendered, resolved into and copied alone: it takes no sampled or storage
+        // view, which `make` makes where the plan has one.
+        let plan = Plan {
+            sampled: None,
+            storage: false,
+            twin: None,
+            ..plan(core, &d, usage, &shape)?
+        };
         if plan.format != a.format {
             return Err(Error::Unsupported(Gap::RenderPass {
                 kind: RenderPassKind::TextureType,
