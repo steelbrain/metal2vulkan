@@ -412,11 +412,37 @@ fn regions_of_two_textures_over_one_buffer_copy_in_slabs_where_their_bytes_meet(
     // row and the start of the next, neither its own, so slabs of a row.
     assert_eq!(slabs(&first, &over(&d, 1, 72, 64), whole), cut(1, 1, true));
     // Two texels on, whole rows: each destination row across the end of its own source row and
-    // the start of the next. No cut along one axis keeps the order, which the encoder refuses.
-    assert_eq!(slabs(&first, &within, whole), None);
-    // Rows of two pitches that meet at their starts: no cut either.
+    // the start of the next. No cut along one axis keeps the order: the rows go one at a time,
+    // each before the row whose source head it writes (the last first on, the first first back),
+    // each in slabs of two texels across, the far end of its own shift first.
+    let rows_of = |rows: &[i32], xs: &[i32], width| {
+        (rows.iter())
+            .flat_map(|&y| xs.iter().map(move |&x| ([x, y], [x, y], [width, 1])))
+            .collect::<Vec<_>>()
+    };
+    let on: Vec<i32> = (0..8).rev().map(|s| 2 * s).collect();
+    let back: Vec<i32> = (0..8).map(|s| 2 * s).collect();
+    assert_eq!(
+        slab_regions(&copied(copy(&first, &within, whole))),
+        rows_of(&[3, 2, 1, 0], &on, 2)
+    );
+    assert_eq!(
+        slab_regions(&copied(copy(&within, &first, whole))),
+        rows_of(&[0, 1, 2, 3], &back, 2)
+    );
+    // Rows of two pitches that meet at their starts: the first rows the same bytes, which copy
+    // nothing; each other destination row whole, after the row whose source it writes (destination
+    // row 1 is source row 2 at the wider pitch, so row 2 goes first, and back, row 2 is source
+    // row 1, so row 1 goes first).
     let wider = over(&d, 1, 0, 128);
-    assert_eq!(slabs(&first, &wider, [8, 4, 1]), None);
+    assert_eq!(
+        slab_regions(&copied(copy(&first, &wider, [8, 4, 1]))),
+        rows_of(&[3, 2, 1], &[0], 8)
+    );
+    assert_eq!(
+        slab_regions(&copied(copy(&wider, &first, [8, 4, 1]))),
+        rows_of(&[1, 2, 3], &[0], 8)
+    );
     // Regions whose rows interleave, touching, of one pitch or two, and textures over other bytes,
     // share no byte: one slab, the whole region.
     let (left, interleaved) = (over(&d, 1, 0, 128), over(&d, 1, 64, 128));
@@ -936,9 +962,45 @@ fn a_buffer_copy_over_its_texture_s_own_bytes_copies_in_slabs_or_in_no_order() {
         ]
     );
     // Whole rows two texels on: each region row across the end of a texture row and the start
-    // of the next. No cut along one axis keeps the order, which the encoder refuses.
-    assert_eq!(slabs(whole, within, true), None);
-    assert_eq!(slabs(whole, within, false), None);
+    // of the next. No cut along one axis keeps the order: the rows go one at a time, each before
+    // the row whose source head it writes, each in slabs of two texels across, the far end of its
+    // own shift first. Into the texture each destination row lies two texels before its source
+    // row, so the first row and the near end go first; out of it, the last and the far end.
+    let rows_of = |rows: &[u64], xs: &[u64], width| {
+        (rows.iter())
+            .flat_map(|&y| {
+                xs.iter()
+                    .map(move |&x| (8 + 64 * y + 4 * x, [x as i32, y as i32, 0], [width, 1, 1]))
+            })
+            .collect::<Vec<_>>()
+    };
+    let near: Vec<u64> = (0..8).map(|s| 2 * s).collect();
+    let far: Vec<u64> = (0..8).rev().map(|s| 2 * s).collect();
+    assert_eq!(
+        regions(&buffer_copied(copy(whole, within, true))),
+        rows_of(&[0, 1, 2, 3], &near, 2)
+    );
+    assert_eq!(
+        regions(&buffer_copied(copy(whole, within, false))),
+        rows_of(&[3, 2, 1, 0], &far, 2)
+    );
+    // Rows of two pitches that meet at their starts, the region's 128 bytes apart: the first rows
+    // the same bytes, which copy nothing; each other row whole, after the row whose source it
+    // writes.
+    let wider = lies(0, 1024, 0, 128, 0);
+    let whole_rows = |rows: &[u64]| {
+        (rows.iter())
+            .map(|&y| (128 * y, [0, y as i32, 0], [8, 1, 1]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        regions(&buffer_copied(copy([8, 4, 1], wider, true))),
+        whole_rows(&[1, 2, 3])
+    );
+    assert_eq!(
+        regions(&buffer_copied(copy([8, 4, 1], wider, false))),
+        whole_rows(&[3, 2, 1])
+    );
     // A region after the texture's rows, and one in another buffer: one slab.
     assert_eq!(
         slabs(whole, lies(0, 1024, 256, 64, 0), true),
@@ -2030,17 +2092,20 @@ pub(crate) mod on_device {
     /// crate's `buffer_texture_blits.rs`, its rows a row on), every other byte of the buffer kept:
     /// a texture a row on from the other, onto it and from it, in slabs of a row; one a memory
     /// alignment on, a region within the other's rows, onto it and from it, in slabs of that many
-    /// bytes across; regions apart in one command. Each copy is one submission and copies no byte
-    /// of the runtime's own; each slab after the first costs one barrier more than a copy's three.
-    /// Whole rows a memory alignment on, each destination row across the end of its own source
-    /// row and the start of the next, are `Gap::OverlappingCopy`, counted, and record nothing.
+    /// bytes across; regions apart in one command; whole rows a memory alignment on and back,
+    /// each destination row across the end of its own source row and the start of the next, a
+    /// row at a time, each in slabs of that many bytes across; and, where the device lays a
+    /// texture twice as wide at twice the pitch in place, rows of two pitches that meet at their
+    /// starts, a row at a time but the first, which is its own. Each copy is one submission and
+    /// copies no byte of the runtime's own, and none is refused; each slab after the first costs
+    /// one barrier more than a copy's three.
     #[test]
     fn every_device_copies_between_textures_over_one_buffer_from_the_source_before_the_copy() {
         use crate::texture::TextureObject;
         const HEIGHT: u32 = 4;
         each_device("blit_over_one_buffer", |name, _, device| {
             device
-                .grant_indices(IndexClass::Texture, 4096, 4)
+                .grant_indices(IndexClass::Texture, 4096, 5)
                 .expect("a grant");
             let format = PixelFormat::RGBA8Unorm;
             let mut d = TextureDescriptor::new(TextureType::Type2D, format, 64, HEIGHT);
@@ -2087,6 +2152,8 @@ pub(crate) mod on_device {
             let width = d.width;
             let shift = u32::try_from(step / 4).expect("a shift");
             let across = (width - shift).div_ceil(shift);
+            // Whole rows a memory alignment on: a row at a time, each in slabs of `shift` texels.
+            let rows_across = HEIGHT * width.div_ceil(shift);
             // Each case: the source and the destination with their offsets in the buffer, the
             // region's width (its height is the textures'), and the slabs the copy takes.
             let cases = [
@@ -2107,6 +2174,8 @@ pub(crate) mod on_device {
                     across,
                 ),
                 ("apart", &first, &apart, width, 1),
+                ("whole rows, on", &first, &within, width, rows_across),
+                ("whole rows, back", &within, &first, width, rows_across),
             ];
             let at = TexturePlace::default();
             for (seed, (case, (from, from_at), (to, to_at), columns, slabs)) in (1..).zip(cases) {
@@ -2140,41 +2209,58 @@ pub(crate) mod on_device {
                 );
             }
 
-            // Whole rows a memory alignment on: refused, nothing recorded, every byte kept.
-            let before = read(&buffer);
-            settled(&device);
-            let metrics = counters.metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-            let refused =
-                encoder.copy_from_texture(&first.0, at, [width, HEIGHT, 1], &within.0, at);
-            assert!(
-                matches!(
-                    refused,
-                    Err(Error::Unsupported(Gap::OverlappingCopy { .. }))
-                ),
-                "{name}: whole rows a memory alignment on: {refused:?}"
-            );
-            encoder.end_encoding();
-            run(name, &command_buffer);
-            let after = counters.metrics();
-            assert_eq!(
-                (
-                    after.submissions - metrics.submissions,
-                    after.barriers - metrics.barriers,
-                    after.overlapping_copies_refused - metrics.overlapping_copies_refused,
-                ),
-                (0, 0, 1),
-                "{name}: the refused copy records nothing and is counted"
-            );
-            assert_eq!(
-                read(&buffer),
-                before,
-                "{name}: the refused copy keeps every byte"
-            );
+            // Rows of two pitches that meet at their starts: a texture twice as wide at twice the
+            // pitch from the first byte, where the device lays it in place. The first rows are
+            // the same bytes, which copy nothing; each other row is one command.
+            let mut wide_d = d;
+            wide_d.width = 2 * width;
+            let wide = (buffer.new_texture(&wide_d, indices.next(), 0, 2 * pitch))
+                .unwrap_or_else(|error| panic!("{name}: twice the pitch: {error}"));
+            let two_pitches = wide.copied_over().is_none();
+            // Its move home goes with a command buffer of its own.
+            let home = queue.command_buffer().expect("a command buffer");
+            (home.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
+            home.commit().expect("a commit");
+            finished(name, &home);
+            if two_pitches {
+                for (seed, (case, from, to, [from_pitch, to_pitch])) in (20..).zip([
+                    ("onto twice the pitch", &first.0, &wide, [pitch, 2 * pitch]),
+                    ("from twice the pitch", &wide, &first.0, [2 * pitch, pitch]),
+                ]) {
+                    let before = pattern(len as usize, seed);
+                    write(&buffer, &before);
+                    settled(&device);
+                    let metrics = counters.metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                    (encoder.copy_from_texture(from, at, [width, HEIGHT, 1], to, at))
+                        .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    let rows = (0..u64::from(HEIGHT))
+                        .map(|row| ((row * from_pitch) as usize, (row * to_pitch) as usize));
+                    let want = moved(before.clone(), &before, rows, 4 * width as usize);
+                    assert_eq!(read(&buffer), want, "{name}: {case}: the buffer's bytes");
+                    let after = counters.metrics();
+                    assert_eq!(
+                        (
+                            after.submissions - metrics.submissions,
+                            after.barriers - metrics.barriers,
+                            after.overlapping_copies_refused - metrics.overlapping_copies_refused,
+                        ),
+                        (1, 2 + u64::from(HEIGHT - 1), 0),
+                        "{name}: {case}: submissions, barriers, refusals"
+                    );
+                }
+            }
             println!(
                 "{name}: copies between textures over one buffer from the source before the copy, \
-                 rows {pitch} bytes apart, a memory alignment of {memory}"
+                 rows {pitch} bytes apart, a memory alignment of {memory}, whole rows a row at a \
+                 time in {rows_across} slabs; two pitches {}",
+                match two_pitches {
+                    true => "a row at a time",
+                    false => "not run (the wide texture is copied)",
+                }
             );
         });
     }
@@ -2185,8 +2271,10 @@ pub(crate) mod on_device {
     /// in slabs of that many bytes across; a region apart in one command. Each leaves the whole
     /// buffer holding the source's bytes from before the copy, every other byte kept, at one
     /// submission and no byte copied of the runtime's own, each slab after the first costing one
-    /// barrier more than a copy's three. Whole rows a memory alignment on are
-    /// `Gap::OverlappingCopy`, counted, and record nothing.
+    /// barrier more than a copy's three. Whole rows a memory alignment on, into the texture and
+    /// out of it, copy a row at a time, each in slabs of that many bytes across; a region whose
+    /// rows lie twice the texture's pitch apart from its first byte, into it and out of it, a row
+    /// at a time but the first, which is its own. None is refused.
     #[test]
     fn every_device_copies_between_a_buffer_and_a_texture_over_it_from_the_source_before_the_copy()
     {
@@ -2227,43 +2315,90 @@ pub(crate) mod on_device {
             let width = d.width;
             let shift = u32::try_from(step / 4).expect("a shift");
             let across = (width - shift).div_ceil(shift);
+            let rows_across = HEIGHT * width.div_ceil(shift);
             let at = TexturePlace::default();
-            // Each case: into the texture or out of it, the region's offset in the buffer, its
-            // width (its height is the texture's), and the slabs the copy takes.
+            // Each case: into the texture or out of it, the region's offset in the buffer and its
+            // rows' pitch, its width (its height is the texture's), and the slabs the copy takes.
             let cases = [
                 (
                     "into the texture, a row on",
                     true,
-                    place + pitch,
+                    (place + pitch, pitch),
                     width,
                     HEIGHT,
                 ),
-                ("into the texture, a row back", true, 0, width, HEIGHT),
+                (
+                    "into the texture, a row back",
+                    true,
+                    (0, pitch),
+                    width,
+                    HEIGHT,
+                ),
                 (
                     "out of the texture, a row on",
                     false,
-                    place + pitch,
+                    (place + pitch, pitch),
                     width,
                     HEIGHT,
                 ),
-                ("out of the texture, a row back", false, 0, width, HEIGHT),
+                (
+                    "out of the texture, a row back",
+                    false,
+                    (0, pitch),
+                    width,
+                    HEIGHT,
+                ),
                 (
                     "into the texture, within its rows",
                     true,
-                    place + step,
+                    (place + step, pitch),
                     width - shift,
                     across,
                 ),
                 (
                     "out of the texture, within its rows",
                     false,
-                    place + step,
+                    (place + step, pitch),
                     width - shift,
                     across,
                 ),
-                ("apart", true, place + u64::from(HEIGHT) * pitch, width, 1),
+                (
+                    "apart",
+                    true,
+                    (place + u64::from(HEIGHT) * pitch, pitch),
+                    width,
+                    1,
+                ),
+                (
+                    "into the texture, whole rows on",
+                    true,
+                    (place + step, pitch),
+                    width,
+                    rows_across,
+                ),
+                (
+                    "out of the texture, whole rows on",
+                    false,
+                    (place + step, pitch),
+                    width,
+                    rows_across,
+                ),
+                (
+                    "into the texture, from twice its pitch",
+                    true,
+                    (place, 2 * pitch),
+                    width,
+                    HEIGHT - 1,
+                ),
+                (
+                    "out of the texture, to twice its pitch",
+                    false,
+                    (place, 2 * pitch),
+                    width,
+                    HEIGHT - 1,
+                ),
             ];
-            for (seed, (case, into, offset, columns, slabs)) in (1..).zip(cases) {
+            for (seed, (case, into, (offset, region_pitch), columns, slabs)) in (1..).zip(cases) {
                 let before = pattern(len as usize, seed);
                 write(&buffer, &before);
                 settled(&device);
@@ -2272,7 +2407,7 @@ pub(crate) mod on_device {
                 let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
                 let layout = BufferLayout {
                     offset,
-                    bytes_per_row: pitch,
+                    bytes_per_row: region_pitch,
                     bytes_per_image: 0,
                 };
                 let size = [columns, HEIGHT, 1];
@@ -2286,7 +2421,7 @@ pub(crate) mod on_device {
                 encoder.end_encoding();
                 run(name, &command_buffer);
                 let rows = (0..u64::from(HEIGHT)).map(|row| {
-                    let (region, image) = (offset + row * pitch, place + row * pitch);
+                    let (region, image) = (offset + row * region_pitch, place + row * pitch);
                     match into {
                         true => (region as usize, image as usize),
                         false => (image as usize, region as usize),
@@ -2307,48 +2442,130 @@ pub(crate) mod on_device {
                 );
             }
 
-            // Whole rows a memory alignment on: refused and counted, nothing recorded, every byte
-            // kept.
-            let before = read(&buffer);
-            settled(&device);
-            let metrics = counters.metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            println!(
+                "{name}: copies between a buffer and a texture over it from the source before \
+                 the copy, rows {pitch} bytes apart, a memory alignment of {memory}, whole rows a \
+                 row at a time in {rows_across} slabs, twice the pitch a row at a time"
+            );
+        });
+    }
+
+    /// An exported surface's buffer and its own plane in place are one memory's bytes
+    /// (`Surface::buffer`): a copy between the buffer's region a row on from the plane's rows and
+    /// the plane, into the plane and out of it, copies a row at a time, as one between a buffer
+    /// and a texture in place over it does. Each leaves every byte of the surface the source's
+    /// from before the copy, every other byte kept, at one submission and no byte copied of the
+    /// runtime's own, each row after the first costing one blit barrier more than a copy's two
+    /// (the surface's hand-overs in the submission are barriers of their own). A device that
+    /// exports no opaque handle, or lays the surface in a copy, prints so.
+    #[test]
+    fn every_device_copies_between_a_surface_s_buffer_and_its_own_plane_from_the_source_before_the_copy(
+    ) {
+        use crate::{ExportHandle, PlaneSpec, SurfaceForm, SurfaceSpec};
+        const OPAQUE: ExportHandle = match cfg!(windows) {
+            true => ExportHandle::OpaqueWin32,
+            false => ExportHandle::OpaqueFd,
+        };
+        const WIDTH: u32 = 64;
+        const HEIGHT: u32 = 4;
+        each_device("blit_surface_buffer", |name, _, device| {
+            if !device.core().exports.offers(OPAQUE) {
+                println!("blit_surface_buffer: {name}: no {OPAQUE:?} export");
+                return;
+            }
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            descriptor.usage = TextureUsage::SHADER_READ;
+            let planes = [PlaneSpec {
+                descriptor,
+                index: None,
+                rows_below: 0,
+            }];
+            let spec = SurfaceSpec {
+                handle: OPAQUE,
+                pitch_multiple: 4,
+                start_multiple: 1,
+                planes: &planes,
+            };
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            (surface.wait_until_ready()).unwrap_or_else(|error| panic!("{name}: ready: {error}"));
+            if export.form != SurfaceForm::InPlace {
+                println!("blit_surface_buffer: {name}: {:?}: not run", export.form);
+                return;
+            }
+            let buffer = (surface.buffer()).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plane = &surface.planes()[0];
+            let (offset, pitch) = (export.planes[0].offset, export.planes[0].row_pitch);
+            let len = buffer.length();
+            let block = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let staged = (device.new_buffer(block.id, 0, len, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let blit =
+                |what: &str, record: &dyn Fn(&mut BlitCommandEncoder) -> Result<(), Error>| {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                    record(&mut encoder).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                };
+            let rows = HEIGHT - 1;
             let layout = BufferLayout {
-                offset: place + step,
+                offset: offset + pitch,
                 bytes_per_row: pitch,
                 bytes_per_image: 0,
             };
-            let refused =
-                encoder.copy_from_buffer(&buffer, layout, [width, HEIGHT, 1], &texture, at);
-            assert!(
-                matches!(
-                    refused,
-                    Err(Error::Unsupported(Gap::OverlappingCopy { .. }))
-                ),
-                "{name}: whole rows a memory alignment on: {refused:?}"
-            );
-            encoder.end_encoding();
-            run(name, &command_buffer);
-            let after = counters.metrics();
-            assert_eq!(
-                (
-                    after.submissions - metrics.submissions,
-                    after.barriers - metrics.barriers,
-                    after.overlapping_copies_refused - metrics.overlapping_copies_refused,
-                ),
-                (0, 0, 1),
-                "{name}: the refused copy records nothing and is counted"
-            );
-            assert_eq!(
-                read(&buffer),
-                before,
-                "{name}: the refused copy keeps every byte"
-            );
+            let size = [WIDTH, rows, 1];
+            let at = TexturePlace::default();
+            let cases = [
+                ("into the plane from a row on", true),
+                ("out of the plane to a row on", false),
+            ];
+            for (seed, (case, into)) in (40..).zip(cases) {
+                let before = pattern(len as usize, seed);
+                write(&staged, &before);
+                blit("the surface's bytes in", &|e| {
+                    e.copy_from_buffer_to_buffer(&staged, 0, &buffer, 0, len)
+                });
+                settled(&device);
+                let metrics = counters.metrics();
+                blit(case, &|e| match into {
+                    true => e.copy_from_buffer(&buffer, layout, size, plane, at),
+                    false => e.copy_from_texture_to_buffer(plane, at, size, &buffer, layout),
+                });
+                let after = counters.metrics();
+                blit("the surface's bytes out", &|e| {
+                    e.copy_from_buffer_to_buffer(&buffer, 0, &staged, 0, len)
+                });
+                let lines = (0..u64::from(rows)).map(|row| {
+                    let (region, image) = (offset + (row + 1) * pitch, offset + row * pitch);
+                    match into {
+                        true => (region as usize, image as usize),
+                        false => (image as usize, region as usize),
+                    }
+                });
+                let want = moved(before.clone(), &before, lines, 4 * WIDTH as usize);
+                assert_eq!(read(&staged), want, "{name}: {case}: the surface's bytes");
+                assert_eq!(
+                    (
+                        after.submissions - metrics.submissions,
+                        after.blit_barriers - metrics.blit_barriers,
+                        after.bytes_copied - metrics.bytes_copied,
+                        after.overlapping_copies_refused - metrics.overlapping_copies_refused,
+                    ),
+                    (1, 1 + u64::from(rows), 0, 0),
+                    "{name}: {case}: submissions, blit barriers, bytes copied, refusals"
+                );
+            }
             println!(
-                "{name}: copies between a buffer and a texture over it from the source before \
-                 the copy, rows {pitch} bytes apart, a memory alignment of {memory}"
+                "blit_surface_buffer: {name}: {OPAQUE:?}, the plane at {offset}, rows {pitch} \
+                 apart: into it and out of it from a row on, a row at a time"
             );
+            drop((staged, buffer, surface));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
