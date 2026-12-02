@@ -260,8 +260,12 @@ fn a_vertex_function_returns_a_value_where_its_type_is_not_void() {
 /// A rasterizing render pipeline whose vertex function returns `void` is refused at its link,
 /// with or without a fragment function, as Metal refuses it (`RasterizedVoidVertex`): the compile
 /// reads it from the vertex entry it specializes anyway, so a creation asks no question for it.
-/// With rasterization disabled it links, and so does every vertex function returning a value. On
-/// a device whose vertex stage stores to buffers (lavapipe's), as the `void` function does.
+/// With rasterization disabled it links, and so does every vertex function returning a value.
+/// Under OpenGL mode Metal makes it, a state that runs the vertex function and rasterizes nothing
+/// (an Apple M3 Max, macOS 27.0.1, `metal2vulkan-conformance/probes/opengl_mode.m`): the compile
+/// makes the pipeline of the descriptor with rasterization disabled and no fragment function,
+/// its key included (the mode changes no other pipeline's). On a device whose vertex stage stores
+/// to buffers (lavapipe's), as the `void` function does.
 #[test]
 fn a_rasterizing_void_vertex_function_is_refused_at_its_link() {
     use crate::device::{Device, DeviceDescription, DevicePolicy};
@@ -283,10 +287,16 @@ fn a_rasterizing_void_vertex_function_is_refused_at_its_link() {
         descriptor.color_attachments[0] = color();
         let linked = device.compile_render_pipeline(&descriptor, &Budget::standard());
         assert_eq!(linked.map(|_| ()), refused, "{fragment:?} rasterizing");
+        let mut gl = descriptor.clone();
+        gl.private.open_gl_mode_enabled = true;
+        let made = device.compile_render_pipeline(&gl, &Budget::standard());
         descriptor.rasterization_enabled = false;
         descriptor.fragment = None;
         let unrasterized = device.compile_render_pipeline(&descriptor, &Budget::standard());
-        assert!(unrasterized.is_ok(), "{fragment:?}: {unrasterized:?}");
+        let unrasterized = unrasterized.unwrap_or_else(|e| panic!("{fragment:?}: {e}"));
+        let made = made.unwrap_or_else(|e| panic!("{fragment:?} OpenGL mode: {e}"));
+        assert!(made.graphics.rasterizer_discard, "{fragment:?} OpenGL mode");
+        assert_eq!(made, unrasterized, "{fragment:?} OpenGL mode");
     }
     for vertex_function in [
         "position_only_vertex",
