@@ -51,10 +51,10 @@ mod tests {
     }
 
     /// Every device open goes through one of the functions that check the hang tripwire first:
-    /// validation's Vulkan context, the Metal platform, and the runtime's device in the player
-    /// and in the replay tests, each after the tripwire check in its own file. A new raw open
-    /// anywhere else in the crate fails here, before it can run, and so does a runtime open
-    /// ahead of its check.
+    /// validation's Vulkan context, the Metal platform, the runtime's device in the player and in
+    /// the replay tests, and the replay's stand-in for an exported surface's other API, each after
+    /// the tripwire check in its own file. A new raw open anywhere else in the crate fails here,
+    /// before it can run, and so does an open ahead of its file's check.
     #[test]
     fn device_opens_exist_only_behind_the_tripwire_check() {
         let root = metal2vulkan_devtools::validation_dir();
@@ -81,14 +81,18 @@ mod tests {
             ("src/replay/rt_replay.rs", opens[5], 1),
             // The runtime's device: the engine executor's run through it.
             ("src/candidate/platform/runtime.rs", opens[5], 1),
+            // The replay's stand-in for an exported surface's other API: a device of its own on
+            // the runtime's physical device, made at a play's first export, after GPU work has
+            // run, so it checks the tripwire again before it opens.
+            ("src/replay/new_runtime/standin.rs", opens[4], 1),
         ];
         let checked = concat!("refuse_if", "_tripped(");
-        for (file, open, _) in allowed.iter().filter(|(_, open, _)| *open == opens[5]) {
+        for (file, open, _) in allowed {
             let text = std::fs::read_to_string(root.join(file)).unwrap();
             let check = text.find(checked);
             assert!(
                 check.is_some_and(|at| text.find(open).is_some_and(|open| at < open)),
-                "{file} opens the runtime's device without the hang tripwire check before it"
+                "{file} opens a device ({open}) without the hang tripwire check before it"
             );
         }
         let mut found = Vec::new();

@@ -89,13 +89,16 @@ fn handle_type(handle: VideoHandle) -> Result<vk::ExternalMemoryHandleTypeFlags,
 impl StandIn {
     /// The stand-in on `runtime`'s instance and physical device: a device of one queue of the
     /// first family that copies, with the external-memory extensions of fds that the physical
-    /// device offers. Err where it offers no fd's or the device cannot be made.
+    /// device offers. Err where the hang tripwire is set (it is made at a play's first export,
+    /// after the play's GPU work began), where the device offers no fd's, or where the device
+    /// cannot be made.
     #[expect(
         clippy::disallowed_methods,
         reason = "the stand-in's own device: its queue as vkCreateDevice returns it, its command \
                   buffer and its destruction each after its loader word is put back"
     )]
     pub(super) fn new(runtime: &rt::Device, backend: SubmissionBackend) -> Result<Self, String> {
+        crate::gpu::tripwire::refuse_if_tripped()?;
         let raw = runtime.raw();
         let (instance, physical) = (raw.instance, raw.physical_device);
         // SAFETY: the physical device is the instance's, which is live while `runtime` is.
