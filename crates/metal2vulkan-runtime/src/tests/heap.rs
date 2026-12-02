@@ -54,7 +54,7 @@ mod on_device {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             d.usage = TextureUsage::RENDER_TARGET;
-            d.storage_mode = StorageMode::Private;
+            d.storage_mode = StorageMode::Shared;
             let fit = (device.heap_texture_size_and_align(&d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let granularity = core.granularity.max(1);
@@ -183,7 +183,7 @@ mod on_device {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
             d.usage = TextureUsage::RENDER_TARGET;
-            d.storage_mode = StorageMode::Private;
+            d.storage_mode = StorageMode::Shared;
             let fit = (device.heap_texture_size_and_align(&d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let offset = fit.size.next_multiple_of(fit.align);
