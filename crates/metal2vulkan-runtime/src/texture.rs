@@ -1381,13 +1381,19 @@ impl Device {
     ///
     /// Err: as [`Device::new_texture`], but for the index and allocation errors;
     /// [`Gap::HeapTexture`] for an image the device requires an allocation of its own for, or
-    /// that does not take the Private memory type.
+    /// that does not take the memory type of the heap the descriptor's storage mode names: a
+    /// Shared heap's for [`StorageMode::Shared`], a Private heap's for any other.
     pub fn heap_texture_size_and_align(
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<SizeAndAlign, Error> {
         let (requirements, dedicated) = self.heap_image_requirements(descriptor)?;
-        heap_fit(self.core(), descriptor, &requirements, dedicated)
+        // The heap the descriptor's storage mode names: Shared's, or Private's for any other.
+        let class = match descriptor.storage_mode {
+            StorageMode::Shared => MemoryClass::Shared,
+            _ => MemoryClass::Private,
+        };
+        heap_fit(self.core(), descriptor, class, &requirements, dedicated)
     }
 
     /// The memory requirements of the device's image of `descriptor`, and whether the device
@@ -1511,12 +1517,20 @@ impl Device {
     /// encoders' hazard sets, as a heap buffer's do ([`Device::new_heap_buffer`]). The texture
     /// holds the block.
     ///
+    /// The heap's block is Private or Shared, as Metal's heap is: in either, the image is the
+    /// device's optimal one, bound in the block's memory alike. The host reaches a Shared heap's
+    /// texture as any texture's, through [`Texture::replace_region`] and [`Texture::get_bytes`],
+    /// whose copies go through the GPU; the block's mapping over the image holds the device's own
+    /// layout, which Metal's texture states nothing of. On a discrete device, whose Shared memory
+    /// is system memory, the image's reads and writes cross the device's bus (the crate's README,
+    /// the known gaps of textures).
+    ///
     /// Err: as [`Device::new_texture`]; [`Error::NoSuchBlock`] for a block the consumer does not
-    /// hold; [`Gap::HeapTexture`] for a Shared block or an exported one
-    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or as
-    /// [`Device::heap_texture_size_and_align`]; [`Refusal::HeapTexturePlace`] for a heap range
-    /// that leaves its block, or an image that does not fit in the heap at `offset` or is not
-    /// aligned there as the device requires.
+    /// hold; [`Gap::HeapTexture`] for an exported block
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or an image the device
+    /// requires an allocation of its own for or that does not take the memory type of the block's
+    /// class; [`Refusal::HeapTexturePlace`] for a heap range that leaves its block, or an image
+    /// that does not fit in the heap at `offset` or is not aligned there as the device requires.
     pub fn new_heap_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -1550,9 +1564,10 @@ impl Device {
     }
 
     /// The source of a texture placed at `offset` in `heap`: the heap's block, which the consumer
-    /// holds and which is a Private block of the pool's memory.
+    /// holds and which is a Private or Shared block of the pool's memory.
     ///
-    /// Err: [`Error::NoSuchBlock`]; [`Gap::HeapTexture`] for a Shared or exported block.
+    /// Err: [`Error::NoSuchBlock`]; [`Gap::HeapTexture`] for an exported block, whose memory is
+    /// dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`).
     fn heap_source(
         &self,
         descriptor: &TextureDescriptor,
@@ -1560,7 +1575,7 @@ impl Device {
         offset: u64,
     ) -> Result<Source<'static>, Error> {
         let block = self.block(heap.block)?;
-        if block.memory.class != MemoryClass::Private || block.memory.own.is_some() {
+        if block.memory.own.is_some() {
             return Err(Error::Unsupported(Gap::HeapTexture {
                 pixel_format: descriptor.pixel_format,
             }));
@@ -1847,6 +1862,7 @@ impl Device {
             Source::Heap(block, heap, offset) => {
                 let bind = Bind::Heap {
                     memory: block.memory.device_memory(),
+                    class: block.memory.class,
                     base: block.memory.base(),
                     block_len: block.memory.len,
                     heap,
@@ -3526,10 +3542,11 @@ enum Bind {
         bytes_per_row: u64,
         reach: Option<u64>,
     },
-    /// `offset` in `heap`, whose block of `block_len` bytes lies at `base` in the allocation
-    /// `memory`.
+    /// `offset` in `heap`, whose block of `block_len` bytes and of the memory class `class` lies
+    /// at `base` in the allocation `memory`.
     Heap {
         memory: vk::DeviceMemory,
+        class: MemoryClass,
         base: u64,
         block_len: u64,
         heap: HeapRange,
@@ -3567,21 +3584,21 @@ fn image_info<'a, 'b: 'a>(
     }
 }
 
-/// A heap texture's size and alignment from its image's `requirements`: rounded to the device's
-/// buffer-image granularity, so that no buffer shares a granularity page with the image.
-///
-/// `dedicated`: the device requires an allocation of its own for the image.
+/// A heap texture's size and alignment from its image's `requirements`, in a heap of `class`:
+/// rounded to the device's buffer-image granularity, so that no buffer shares a granularity page
+/// with the image. `dedicated`: the device requires an allocation of its own for the image.
 ///
 /// Err: [`Gap::HeapTexture`] where the image requires an allocation of its own or does not take
-/// the Private memory type.
+/// the memory type of `class`.
 fn heap_fit(
     core: &Core,
     d: &TextureDescriptor,
+    class: MemoryClass,
     requirements: &vk::MemoryRequirements,
     dedicated: bool,
 ) -> Result<SizeAndAlign, Error> {
-    let private = 1 << core.memory_type(MemoryClass::Private);
-    if dedicated || requirements.memory_type_bits & private == 0 {
+    let taken = 1 << core.memory_type(class);
+    if dedicated || requirements.memory_type_bits & taken == 0 {
         return Err(Error::Unsupported(Gap::HeapTexture {
             pixel_format: d.pixel_format,
         }));
@@ -3703,6 +3720,7 @@ impl Made {
             (Backing::InBlock, memory, base + at)
         } else if let Bind::Heap {
             memory,
+            class,
             base,
             block_len,
             heap,
@@ -3710,7 +3728,7 @@ impl Made {
         } = bind
         {
             let dedicated = dedicated.requires_dedicated_allocation != vk::FALSE;
-            let fit = heap_fit(core, d, &requirements, dedicated)?;
+            let fit = heap_fit(core, d, class, &requirements, dedicated)?;
             let refused = Error::Refused(Refusal::HeapTexturePlace {
                 offset,
                 size: fit.size,

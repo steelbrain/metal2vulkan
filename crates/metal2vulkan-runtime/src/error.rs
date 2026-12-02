@@ -1391,14 +1391,14 @@ pub enum Gap {
     /// A heap texture the runtime does not place
     /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture),
     /// [`Device::new_heap_texture_for_views`](crate::Device::new_heap_texture_for_views) and
-    /// [`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)): in a
-    /// Shared block, or an exported one, whose memory is dedicated to its buffer
+    /// [`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)): in an
+    /// exported block, whose memory is dedicated to its buffer
     /// (`VUID-vkBindImageMemory-memory-10926`), or one whose image the device requires an
-    /// allocation of its own for, or that does not take the Private memory type. No recorded
-    /// stream makes a Shared heap, and every optimal image measured on the lab's devices takes
-    /// the Private type.
+    /// allocation of its own for, or that does not take the memory type of its heap's class
+    /// (`VkMemoryRequirements::memoryTypeBits`): the block's, or at the size query the class the
+    /// descriptor's storage mode names, Shared for Shared and Private for any other.
     ///
-    /// Basis: ours (heap textures are built for Private heaps of placeable images).
+    /// Basis: ours (heap textures are built for Private and Shared heaps of placeable images).
     HeapTexture {
         /// The texture's pixel format.
         pixel_format: PixelFormat,

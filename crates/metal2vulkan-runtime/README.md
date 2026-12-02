@@ -1805,16 +1805,28 @@ made, with no lock, and never rewritten for layouts.
   call on every queue; the copy reads the bytes when the GPU reaches it. On such a texture `replace_region` writes the named bytes and uploads
   them, and `get_bytes` reads the named bytes, with no submission, as Metal reads a Managed
   texture's CPU copy.
-- A heap is a range of a Private block the consumer took at the heap's creation (`HeapRange`:
-  block, offset, length). `Device::heap_texture_size_and_align(descriptor)` answers Metal's
+- A heap is a range of a Private or Shared block the consumer took at the heap's creation
+  (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
+  heap texture (`Gap::HeapTexture`, Exported blocks).
+  `Device::heap_texture_size_and_align(descriptor)` answers Metal's
   `heapTextureSizeAndAlignWithDescriptor:` with the device's own image requirements, not Metal's:
   the size rounded up to, and the alignment raised to, the device's `bufferImageGranularity`, so
   a buffer placed by the same answers never shares a granularity page with the texture. The
-  answers differ by device, so the consumer places by this device's.
+  answers differ by device, so the consumer places by this device's. An image the device requires
+  an allocation of its own for, or whose memory types leave out the heap's
+  (`VkMemoryRequirements::memoryTypeBits`), is `Gap::HeapTexture`: at the size query, the heap the
+  descriptor's storage mode names (Shared's for `StorageMode::Shared`, Private's for any other);
+  at the placement, the block's.
   `Device::new_heap_texture(descriptor, index, heap, offset)` binds the texture's image at that
   offset in the heap, where the consumer's own placement put it: no allocation and no texture
-  block, the bytes those the memory holds, as Metal does not zero heap textures. Textures may
-  alias one another and the heap's buffers. A heap texture whose bytes another resource of its
+  block, the bytes those the memory holds, as Metal does not zero heap textures. In a Shared
+  block the image is the device's optimal image, bound in the Shared type's memory as one in a
+  Private block is in the Private type's. The host reaches its texels as any texture's, through
+  `Texture::replace_region` and `Texture::get_bytes`, whose copies go through the GPU and flush or
+  invalidate only their own staging bytes. The block's mapping over the image holds the device's
+  own layout, which Metal's texture states nothing of, so the image's range needs no flush or
+  invalidate of its own (Shared memory's coherence). Textures may alias one another and the
+  heap's buffers. A heap texture whose bytes another resource of its
   heap wrote since its last write moves from undefined before its next write, a GPU command's or
   `Texture::replace_region`'s copy (`Metrics::heap_moves`), as Vulkan's memory aliasing asks. A
   heap texture placed over another resource's bytes moves from undefined at its first use, and no
@@ -2183,7 +2195,9 @@ made, with no lock, and never rewritten for layouts.
   define what it does. The UHD Graphics 630's Windows
   driver (101.2145) answers neither bit for any format: there a texture buffer a function writes
   or reads through `access::read_write` is refused, but at a slot a texture atomic updates, and
-  one it reads through `access::read` runs.
+  one it reads through `access::read` runs. No second form is built for it; that changes on a
+  second device above the floor whose formats lack those buffer features, or on a guest's walk
+  that meets the refusal on any device.
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`
@@ -2326,7 +2340,6 @@ made, with no lock, and never rewritten for layouts.
 - A drawable's texture (see "Presenting") has no view of another pixel format
   (`Gap::TextureView`), and a draw that reads it as an attachment of its own pass is `Gap::Draw`
   of `AttachmentRead`: the swapchain's image lists no other format and has no feedback usage.
-  Heap textures are placed only in Private heaps (`Gap::HeapTexture` for a Shared block).
 - A texture of Metal's 4:2:2 chroma-pair formats, `GBGR422` and `BGRG422`, is
   `Gap::TextureFormat` at every make and at `heap_texture_size_and_align`. Vulkan's 4:2:2 formats
   (`G8B8G8R8_422_UNORM`, `B8G8R8G8_422_UNORM`) are viewed only through a sampler Y′CbCr
