@@ -139,6 +139,7 @@ mod set_pools;
 mod shadow;
 mod signed_zeros;
 mod sites;
+mod slot_usage;
 mod small_levels;
 mod spill;
 mod srgb_twin;

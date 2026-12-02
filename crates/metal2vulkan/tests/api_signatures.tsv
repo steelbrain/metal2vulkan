@@ -8691,6 +8691,7 @@ variant	metal2vulkan-runtime::Refusal::TextureLevelCount	TextureLevelCount { lev
 variant	metal2vulkan-runtime::Refusal::TextureRegion	TextureRegion { level: u32, slice: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureSampleCount	TextureSampleCount { sample_count: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureSwizzleWithWrites	TextureSwizzleWithWrites
+variant	metal2vulkan-runtime::Refusal::TextureUsageAtSlot	TextureUsageAtSlot { stage: Stage, index: u32, usage: TextureUsage }
 variant	metal2vulkan-runtime::Refusal::TextureViewFormat	TextureViewFormat { texture: PixelFormat, view: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::TextureViewRange	TextureViewRange { level: u32, level_count: u32, slice: u32, slice_count: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureViewSlices	TextureViewSlices { texture_type: TextureType, slice_count: u32 }

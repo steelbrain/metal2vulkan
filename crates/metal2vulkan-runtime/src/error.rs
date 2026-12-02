@@ -6,8 +6,8 @@ use crate::floor::BelowFloor;
 use crate::import::ImportHandle;
 use crate::memory::{BlockId, MemoryClass};
 use ash::vk;
-use metal2vulkan::metal::{PixelFormat, PrimitiveTopologyClass, TextureType};
-use metal2vulkan::pipeline::StageSource;
+use metal2vulkan::metal::{PixelFormat, PrimitiveTopologyClass, TextureType, TextureUsage};
+use metal2vulkan::pipeline::{Stage, StageSource};
 use std::{fmt, io};
 
 mod basis;
@@ -552,12 +552,42 @@ pub enum Refusal {
     /// null descriptor's zeros. Bind a view of it, which has an index of its own. A texture no
     /// shader reaches (a depth or stencil target whose usage asks neither shader reads nor
     /// writes) has no index either, and binds, as Metal's does: its usage asks no shader read of
-    /// it. Metal has no counterpart: Metal gives every texture a resource ID.
+    /// it, and a dispatch or draw whose function uses the slot is
+    /// [`Refusal::TextureUsageAtSlot`]. Metal has no counterpart: Metal gives every texture a
+    /// resource ID.
     ///
     /// Basis: ours (a slot pushes its texture's index, an element of set 1's texture arrays).
     TextureWithoutIndex {
         /// The texture argument index it was bound at.
         index: u32,
+    },
+    /// A dispatch or draw whose function uses a texture slot where the bound texture's usage lacks
+    /// what the function's access there asks: `ShaderRead` for a `sample` or `read` slot, whatever
+    /// the function does there (a size query alone included), `ShaderWrite` for a `write` or
+    /// `read_write` slot, and both for a `read_write` slot it reads. The usage is Metal's answer:
+    /// its unknown usage takes every use, a view's is its texture's, and a view made with a swizzle
+    /// answers `ShaderRead` and `PixelFormatView` alone. The bind takes the texture, as Metal's
+    /// does; the command binds and records nothing. Without the usage a slot reaches no element of
+    /// the texture's (a texture no shader reaches has no index, a colour render target made for
+    /// neither shader reads nor writes has null elements, a texture not made for shader writes has
+    /// no storage element), so its reads would answer zeros and its writes would be dropped.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422:
+    /// `setTexture:atIndex:` binds the texture and plain Metal reads and writes its texels; Metal's
+    /// validation asserts at the dispatch "Compute Function(k_read): reads texture (t[0]) whose
+    /// usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)", "writes texture (t[0]) whose
+    /// usage (0x01) doesn't specify MTLTextureUsageShaderWrite (0x02)" for an `access::write`
+    /// argument the function only asks the width of, and at the draw "Fragment Function(f_first):
+    /// Shader reads texture (t[0]) whose usage (0x04) doesn't specify MTLTextureUsageShaderRead
+    /// (0x01)").
+    TextureUsageAtSlot {
+        /// The function's stage: [`Stage::Kernel`](crate::Stage::Kernel),
+        /// [`Stage::Vertex`](crate::Stage::Vertex) or [`Stage::Fragment`](crate::Stage::Fragment).
+        stage: Stage,
+        /// The texture argument index.
+        index: u32,
+        /// The bound texture's usage, as Metal answers it.
+        usage: TextureUsage,
     },
     /// A texture with a width, height or depth of 0.
     ///
@@ -2716,6 +2746,16 @@ impl fmt::Display for Refusal {
                 f,
                 "the texture bound at texture index {index} is reached through its views alone, \
                  with no index of its own; bind a view of it"
+            ),
+            Refusal::TextureUsageAtSlot {
+                stage,
+                index,
+                usage,
+            } => write!(
+                f,
+                "the {stage:?} function uses texture slot {index}, whose texture's usage \
+                 {usage:?} lacks what its access there asks (ShaderRead to sample, read or query, \
+                 ShaderWrite to write)"
             ),
             Refusal::TextureZeroExtent => f.write_str("a texture has a width, height or depth of 0"),
             Refusal::TextureExtentForType => {

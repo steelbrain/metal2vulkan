@@ -48,6 +48,7 @@ impl Refusal {
             Refusal::IndicesNotGranted { .. } => RefusalBasis::Ours,
             Refusal::TextureIndex { .. } => RefusalBasis::Ours,
             Refusal::TextureWithoutIndex { .. } => RefusalBasis::Ours,
+            Refusal::TextureUsageAtSlot { .. } => RefusalBasis::MetalMeasured,
             Refusal::TextureZeroExtent => RefusalBasis::MetalMeasured,
             Refusal::TextureExtentForType => RefusalBasis::MetalMeasured,
             Refusal::TextureCubeNotSquare => RefusalBasis::MetalMeasured,
