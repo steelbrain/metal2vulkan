@@ -132,14 +132,14 @@
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
-//! opens runs under the Khronos validation layer, as the candidate runs do (`candidate::Layered`):
+//! opens runs under the Khronos validation layer, as the candidate runs do (`candidate::LayerOn`):
 //! the test's [`ScratchCache`] puts the layer over the process's instances while it lives, the
 //! device must list the layer as an active tool ([`rt_device`]), and any message the layer logged
 //! fails the test when the cache goes, after the test's devices. Linux's and macOS's, as the
 //! candidate's platform is: the layer's variables are the process's, one test to a process, as
 //! nextest runs them (libtest's runner with `--test-threads=1`).
 
-use crate::candidate::Layered;
+use crate::candidate::LayerOn;
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
     Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader,
@@ -159,7 +159,7 @@ use std::path::{Path, PathBuf};
 /// the test on any message the layer logged.
 pub(in crate::replay) struct ScratchCache {
     dir: metal2vulkan_devtools::scratch::Owned,
-    layered: Layered,
+    layered: LayerOn,
 }
 
 impl ScratchCache {
@@ -168,7 +168,7 @@ impl ScratchCache {
         let dir = metal2vulkan_devtools::scratch::Owned::reserved("rt-replay-cache")?;
         Ok(ScratchCache {
             dir,
-            layered: Layered::on(),
+            layered: LayerOn::on(),
         })
     }
 

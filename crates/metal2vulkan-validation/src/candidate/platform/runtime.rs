@@ -136,11 +136,11 @@ pub(super) fn under_validation(on: impl FnOnce() -> Result<RunAttempt, String>) 
 }
 
 /// What `on` returns, run under the validation layer, and the messages the layer logged while it
-/// ran, if any ([`Layered`]). The layer's variables are put back as they were once `on` returns, so
+/// ran, if any ([`LayerOn`]). The layer's variables are put back as they were once `on` returns, so
 /// an instance the process makes after it (`corpus-pipeline`'s Vulkan context for its next render
 /// row) reads none of them.
 pub(crate) fn validated<T>(on: impl FnOnce() -> T) -> (T, Option<String>) {
-    let layered = Layered::on();
+    let layered = LayerOn::on();
     let value = on();
     (value, layered.messages())
 }
@@ -150,20 +150,20 @@ pub(crate) fn validated<T>(on: impl FnOnce() -> T) -> (T, Option<String>) {
 /// ([`validation_log`]), a log of an earlier run gone first, so the layer writes there whether it
 /// reads its variables at each instance or once. Dropped, it puts the variables back as they were
 /// and removes the log. One at a time in a process: the variables and the log are the process's.
-pub(crate) struct Layered {
+pub(crate) struct LayerOn {
     before: Vec<(&'static str, Option<std::ffi::OsString>)>,
     log: PathBuf,
 }
 
-impl Layered {
-    pub(crate) fn on() -> Layered {
+impl LayerOn {
+    pub(crate) fn on() -> LayerOn {
         let log = validation_log();
         let _ = std::fs::remove_file(&log);
         let before = (VALIDATION_VARIABLES.iter())
             .map(|&name| (name, std::env::var_os(name)))
             .collect();
         validate_process(&log);
-        Layered { before, log }
+        LayerOn { before, log }
     }
 
     /// The messages the layer has logged so far, if any.
@@ -173,7 +173,7 @@ impl Layered {
     }
 }
 
-impl Drop for Layered {
+impl Drop for LayerOn {
     fn drop(&mut self) {
         for (name, value) in &self.before {
             match value {

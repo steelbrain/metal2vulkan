@@ -104,7 +104,7 @@ the variables are set before it starts a thread: run the tests one at a time per
 does; libtest's runner with `--test-threads=1`).
 
 The replay player's device tests (`metal2vulkan-validation`'s `replay::rt_replay`, Linux and macOS)
-run under the same layer, through the helper the candidate runs use (`candidate::Layered`), at its
+run under the same layer, through the helper the candidate runs use (`candidate::LayerOn`), at its
 settings (errors and warnings, synchronization validation on, no message limit): each test's pipeline cache directory (`ScratchCache`) puts the layer over
 the process's instances while it lives, each device the test opens must name an active validation
 tool, and when the cache goes, after the test's devices, any message in the log fails the test.

@@ -21,12 +21,14 @@ compile_error!(
      set exactly one"
 );
 
-/// The Vulkan device the tests compiled under `m2v_gpu` or `m2v_cpu_icd` execute on.
-#[cfg(all(test, m2v_gpu))]
+/// The Vulkan device the tests compiled under `m2v_gpu` or `m2v_cpu_icd` execute on, on the
+/// device tests' hosts (Linux and macOS).
+#[cfg(all(test, m2v_gpu, any(target_os = "linux", target_os = "macos")))]
 pub(crate) const TEST_DEVICE: DeviceType = DeviceType::Gpu;
 
-/// The Vulkan device the tests compiled under `m2v_gpu` or `m2v_cpu_icd` execute on.
-#[cfg(all(test, m2v_cpu_icd))]
+/// The Vulkan device the tests compiled under `m2v_gpu` or `m2v_cpu_icd` execute on, on the
+/// device tests' hosts (Linux and macOS).
+#[cfg(all(test, m2v_cpu_icd, any(target_os = "linux", target_os = "macos")))]
 pub(crate) const TEST_DEVICE: DeviceType = DeviceType::Cpu;
 
 #[cfg(test)]

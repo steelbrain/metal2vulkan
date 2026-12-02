@@ -104,7 +104,7 @@ mod platform;
     any(m2v_gpu, m2v_cpu_icd),
     any(target_os = "linux", target_os = "macos")
 ))]
-pub(crate) use platform::Layered;
+pub(crate) use platform::LayerOn;
 /// The replay stand-in's device keeps its loader word as the candidate's context does.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use platform::LoaderWord;
