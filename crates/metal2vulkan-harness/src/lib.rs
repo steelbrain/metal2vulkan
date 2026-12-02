@@ -160,6 +160,14 @@
 //! the signaller's GPU end the waiter starts (`wait_p50`, `wait_p90`) and the backlog's GPU idle
 //! then (`wait_a_gap_p50`, `wait_a_gap_p90`, `wait_a_per_cb`), judged as `export_submit_cost`'s are; its check is
 //! that every command buffer completes, each waiter after its signaller.
+//! `churn_all_day` and `churn_rest` make and release every object kind of their group together
+//! in each of 200 iterations, and record no time: they print the device's gauges, read once it
+//! settled after the 100th and the 200th iterations and after their device dropped, as
+//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200` and `@drop`, which the matrix
+//! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
+//! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
+//! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
+//! occlusion pools and indirect command buffers.
 
 use std::ptr::NonNull;
 

@@ -286,10 +286,36 @@ pub enum OwnRow {
     /// command buffers held for room (`Metrics::held_for_room`). Every command buffer is to complete, and
     /// each of B's to end after its signaller, or the row fails.
     TwoQueues,
+    /// The kinds a long-running VM makes and releases all day, made and released together in each
+    /// of 200 iterations: a host memory import with a buffer over it, an exported block with a
+    /// buffer over it, a video surface of each decoder route the device exports (a dma-buf at the
+    /// VA-API layout, the host's opaque handle at NVIDIA's), as the replay player's video
+    /// surfaces are made, with a view of each plane at an index, its buffer and plane 0 kept past
+    /// the surface's release, as an exported surface's plane outlives it; a two-plane `RGBA8Unorm`
+    /// surface of the opaque handle whose plane 0 a pass renders beside another colour attachment
+    /// (a plane stand-in, where the device takes the plane as a linear colour attachment only in
+    /// a pass of planes alone); two render pipeline states; and two targets a pass each draws
+    /// into, then reads through a texture after a memory barrier, a Private one (an attachment
+    /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
+    /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
+    /// usage). Its gauges ([`OwnReport::gauges`]) are read settled after the 100th and the 200th
+    /// iterations, and after its device drops.
+    ///
+    /// [`OwnReport::gauges`]: crate::run::OwnReport::gauges
+    ChurnAllDay,
+    /// The other kinds a program makes, made and released together in each of 200 iterations: a
+    /// compute pipeline state of one of 40 contents in turn, more than the device keeps stage
+    /// entries for; a pass that draws under a `Counting` visibility mode into a target of 4
+    /// samples and resolves it into a texture over a Shared buffer (a resolve image, where the
+    /// device's linear image of the texture takes no attachment usage); a texture over a buffer in
+    /// an exported block, which the device holds in an image of its own, read by a blit; and an
+    /// indirect command buffer. Its gauges are read as
+    /// [`ChurnAllDay`](Self::ChurnAllDay)'s are.
+    ChurnRest,
 }
 
 /// The rows of one runtime's own.
-pub const OWN_ROWS: [Own; 5] = [
+pub const OWN_ROWS: [Own; 7] = [
     Own {
         name: "idle_frees",
         row: OwnRow::IdleFrees,
@@ -309,6 +335,14 @@ pub const OWN_ROWS: [Own; 5] = [
     Own {
         name: "two_queues",
         row: OwnRow::TwoQueues,
+    },
+    Own {
+        name: "churn_all_day",
+        row: OwnRow::ChurnAllDay,
+    },
+    Own {
+        name: "churn_rest",
+        row: OwnRow::ChurnRest,
     },
 ];
 

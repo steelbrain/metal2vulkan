@@ -528,6 +528,10 @@ pub struct OwnReport {
     pub lines: Vec<String>,
     /// Its times, each the last part of its matrix key under the row and microseconds.
     pub times: Vec<(&'static str, f64)>,
+    /// Its gauges, each read at a point (`100` and `200`, after those iterations, and `drop`,
+    /// after its device dropped), by name: the matrix's gauge records of the row, which hold
+    /// still from `100` to `200` and read 0 at `drop`. Empty for a row that records none.
+    pub gauges: Vec<(&'static str, Vec<(&'static str, u64)>)>,
 }
 
 /// What the timed creations measured.

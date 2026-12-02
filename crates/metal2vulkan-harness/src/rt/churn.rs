@@ -1,0 +1,960 @@
+//! The runtime's churn rows ([`OwnRow::ChurnAllDay`], [`OwnRow::ChurnRest`]): every kind of a
+//! group made and released together in each of [`ITERATIONS`] iterations, and the device's gauges
+//! read once it settled after the 100th and the 200th, and after its device dropped
+//! ([`super::own::run`]), as the matrix's gauge records of the row. An object kept past an
+//! iteration grows a gauge from the 100th to the 200th; one kept past the device's drop leaves a
+//! gauge above 0 there.
+//!
+//! An iteration commits one command buffer that uses what it made, waits for it, and releases
+//! everything it made before the next begins, so a settled read sees only what the device keeps
+//! of its own: its caches, bounded, which the first iterations fill. A read waits, at most
+//! [`SETTLE`], for no release waiting, no command buffer unretired and two reads [`STILL`] apart
+//! that agree.
+//!
+//! A kind the device does not make (an import, an export or a route it does not offer, a draw it
+//! refuses) is left out from the first iteration on, and the row names it with the reason; its
+//! gauges are still recorded. The row's first line also gives each of the group's kinds live at
+//! the first iteration, before its release: what the iteration made of it.
+//!
+//! [`OwnRow::ChurnAllDay`]: crate::authored::OwnRow::ChurnAllDay
+//! [`OwnRow::ChurnRest`]: crate::authored::OwnRow::ChurnRest
+
+use super::{error, named};
+use crate::authored::{library_air, render_library_air};
+use crate::plan::{self, Constant};
+use crate::run::OwnReport;
+use crate::Result;
+use ash::vk;
+use metal2vulkan_runtime as rt;
+use std::alloc::Layout;
+use std::ops::Range;
+use std::ptr::NonNull;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// The iterations of a churn row, and those after which it reads the gauges.
+const ITERATIONS: u32 = 200;
+const READ_AFTER: [u32; 2] = [100, 200];
+
+/// The longest a read waits for the device to settle, and how far apart its two agreeing reads
+/// are.
+const SETTLE: Duration = Duration::from_secs(10);
+const STILL: Duration = Duration::from_millis(20);
+
+/// The side of the rows' targets and textures, in texels.
+const SIDE: u32 = 64;
+
+/// A video surface's luma plane, width and height: a coded height that is not a multiple of 16,
+/// so the VA-API route lays rows below each plane.
+const LUMA: [u32; 2] = [64, 56];
+
+/// The bytes of each import and export.
+const BLOCK_LEN: u64 = 64 << 10;
+
+/// The contents [`OwnRow::ChurnRest`](crate::authored::OwnRow::ChurnRest) makes compute pipeline
+/// states of in turn: past the 32 stage entries the device keeps, and a divisor of 100, so the
+/// device has seen each as often at the 100th iteration as at the 200th.
+const CONTENTS: u32 = 40;
+
+/// The commands of each indirect command buffer.
+const COMMANDS: u32 = 16;
+
+/// The host's opaque handle.
+const OPAQUE: rt::ExportHandle = match cfg!(windows) {
+    true => rt::ExportHandle::OpaqueWin32,
+    false => rt::ExportHandle::OpaqueFd,
+};
+
+/// The gauges a churn row records: the harness's ([`named`]), then the kinds they leave out
+/// that the churn rows make.
+pub(super) fn recorded(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
+    let mut recorded = named(gauges);
+    recorded.extend(kinds(gauges));
+    recorded
+}
+
+/// The kinds the churn rows make that the harness's gauges leave out.
+fn kinds(g: rt::Gauges) -> [(&'static str, u64); 11] {
+    [
+        ("imports", g.imports),
+        ("exports", g.exports),
+        ("surface_imports", g.surface_imports),
+        ("surface_buffers", g.surface_buffers),
+        ("plane_stand_ins", g.plane_stand_ins),
+        ("shadows", g.shadows),
+        ("stage_entries", g.stage_entries),
+        ("resolve_images", g.resolve_images),
+        ("textures_copied_over", g.textures_copied_over),
+        ("occlusion_pools", g.occlusion_pools),
+        ("indirect_command_buffers", g.indirect_command_buffers),
+    ]
+}
+
+/// The kinds of [`OwnRow::ChurnAllDay`](crate::authored::OwnRow::ChurnAllDay)'s group.
+const ALL_DAY: [&str; 8] = [
+    "imports",
+    "exports",
+    "surface_imports",
+    "surface_buffers",
+    "plane_stand_ins",
+    "attachment_views",
+    "render_contents",
+    "shadows",
+];
+
+/// The kinds of [`OwnRow::ChurnRest`](crate::authored::OwnRow::ChurnRest)'s group.
+const REST: [&str; 5] = [
+    "stage_entries",
+    "resolve_images",
+    "textures_copied_over",
+    "occlusion_pools",
+    "indirect_command_buffers",
+];
+
+/// [`OwnRow::ChurnAllDay`](crate::authored::OwnRow::ChurnAllDay).
+pub(super) fn all_day(device: &rt::Device) -> Result<OwnReport> {
+    let mut row = AllDay::new(device)?;
+    let made = "a host import and an export, each with a buffer, a video surface of each route \
+                with a view of each plane, its buffer and plane 0 kept past it, a pass of a \
+                plane beside another colour attachment, two render states, and two targets, one \
+                Private and one over a Shared buffer, each drawn into, then read through a \
+                texture after a memory barrier";
+    let report = churn(device, made, &ALL_DAY, |at| row.iteration(at))?;
+    Ok(left_out(report, row.out))
+}
+
+/// [`OwnRow::ChurnRest`](crate::authored::OwnRow::ChurnRest).
+pub(super) fn rest(device: &rt::Device) -> Result<OwnReport> {
+    let mut row = Rest::new(device)?;
+    let made = "a compute state of one of 40 contents, a draw under a Counting visibility mode \
+                into 4 samples resolved into a texture over a Shared buffer, a texture over an \
+                exported block read by a blit, and an indirect command buffer";
+    let report = churn(device, made, &REST, |at| row.iteration(at))?;
+    Ok(left_out(report, row.out))
+}
+
+/// `report` with a line for each kind left out, with its reason.
+fn left_out(mut report: OwnReport, out: Vec<String>) -> OwnReport {
+    (report.lines).extend(out.into_iter().map(|out| format!("left out: {out}")));
+    report
+}
+
+/// The iterations of a churn row: `iteration` of each, which makes, uses and releases every
+/// object of the row's iteration and gives the gauges it read before its release, then the
+/// reads; `made` says what an iteration makes and `group` names the row's kinds.
+fn churn(
+    device: &rt::Device,
+    made: &str,
+    group: &[&str],
+    mut iteration: impl FnMut(u32) -> Result<Vec<(&'static str, u64)>>,
+) -> Result<OwnReport> {
+    let mut reads = Vec::new();
+    let mut unsettled = Vec::new();
+    let mut first = Vec::new();
+    for at in 1..=ITERATIONS {
+        let before = iteration(at)?;
+        if at == 1 {
+            first = before;
+        }
+        if READ_AFTER.contains(&at) {
+            let (read, still) = settled(device);
+            if !still {
+                unsettled.push(at);
+            }
+            reads.push(read);
+        }
+    }
+    let live = |gauges: &[(&'static str, u64)]| {
+        (group.iter())
+            .map(|kind| {
+                let value = gauges
+                    .iter()
+                    .find(|(name, _)| name == kind)
+                    .map(|(_, v)| *v);
+                format!("{kind} {}", value.unwrap_or(0))
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let moved: Vec<String> = (reads[0].iter().zip(&reads[1]))
+        .filter(|((_, at), (_, then))| at != then)
+        .map(|((gauge, at), (_, then))| format!("{gauge} {at} -> {then}"))
+        .collect();
+    let [at, then] = READ_AFTER;
+    let held = match moved.is_empty() {
+        true => "every gauge held".to_owned(),
+        false => format!("moved: {}", moved.join(", ")),
+    };
+    let mut lines = vec![
+        format!(
+            "{ITERATIONS} iterations, each making and releasing {made}; live in the first \
+             before its release: {}",
+            live(&first)
+        ),
+        format!("settled after the {at}th and the {then}th: {held}"),
+    ];
+    if !unsettled.is_empty() {
+        lines.push(format!(
+            "not settled in {SETTLE:?} after iterations {unsettled:?}: read as it stood"
+        ));
+    }
+    Ok(OwnReport {
+        lines,
+        times: Vec::new(),
+        gauges: ["100", "200"].into_iter().zip(reads).collect(),
+    })
+}
+
+/// The device's recorded gauges once it settled (the module's docs), and whether it did within
+/// [`SETTLE`]; past it, the last read.
+fn settled(device: &rt::Device) -> (Vec<(&'static str, u64)>, bool) {
+    let counters = device.counters();
+    let since = Instant::now();
+    let mut last: Option<Vec<(&'static str, u64)>> = None;
+    loop {
+        let gauges = counters.gauges();
+        let quiet = gauges.releases_waiting == 0 && gauges.command_buffers == 0;
+        let read = recorded(gauges);
+        if quiet && last.as_ref() == Some(&read) {
+            return (read, true);
+        }
+        if since.elapsed() > SETTLE {
+            return (read, false);
+        }
+        last = quiet.then_some(read);
+        thread::sleep(STILL);
+    }
+}
+
+/// `result`'s value, or `None` where the device refuses it with an error `skips` takes, its
+/// reason pushed onto `out` as `what`'s; any other error is the row's.
+fn or_out<T>(
+    result: std::result::Result<T, rt::Error>,
+    skips: impl Fn(&rt::Error) -> bool,
+    out: &mut Vec<String>,
+    what: &str,
+) -> Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(why) if skips(&why) => {
+            out.push(format!("{what}: {why}"));
+            Ok(None)
+        }
+        Err(why) => Err(error(why)),
+    }
+}
+
+/// A handle the device does not export, or whose memory type an export's use does not take.
+fn not_exported(why: &rt::Error) -> bool {
+    matches!(
+        why,
+        rt::Error::Limit(rt::Limit::NoExport { .. } | rt::Limit::ExportType { .. })
+    )
+}
+
+/// The first handle `device` exports a block of, of the three the runtime has.
+fn export_handle(device: &rt::Device) -> Result<Option<rt::ExportHandle>> {
+    let handles = [
+        rt::ExportHandle::OpaqueFd,
+        rt::ExportHandle::DmaBuf,
+        rt::ExportHandle::OpaqueWin32,
+    ];
+    for handle in handles {
+        match device.new_exported_block(handle, BLOCK_LEN) {
+            Ok(_) => return Ok(Some(handle)),
+            Err(why) if not_exported(&why) => {}
+            Err(why) => return Err(error(why)),
+        }
+    }
+    Ok(None)
+}
+
+/// A Shared buffer of `bytes`, in a block of its own.
+fn shared(device: &rt::Device, bytes: &[u8]) -> Result<(rt::Buffer, rt::Block)> {
+    let len = bytes.len() as u64;
+    let block = (device.take_block(rt::MemoryClass::Shared, len)).map_err(error)?;
+    let buffer = (device.new_buffer(block.id, 0, len, None)).map_err(error)?;
+    let contents = buffer
+        .contents()
+        .ok_or("a Shared buffer with no contents")?;
+    // SAFETY: the buffer's `len` bytes, which no command uses yet.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len()) };
+    Ok((buffer, block))
+}
+
+fn floats(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// The vertex function's positions (one triangle over the whole target, `float2`s) and colours.
+fn triangle(device: &rt::Device) -> Result<[(rt::Buffer, rt::Block); 2]> {
+    let mut positions = vec![-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+    positions.resize(8, 0.0);
+    let colors = [[0.0, 1.0, 0.0, 1.0]; 3].concat();
+    Ok([
+        shared(device, &floats(&positions))?,
+        shared(device, &floats(&colors))?,
+    ])
+}
+
+/// A render pipeline state of `colored_vertex` and `fragment` of `library` into one `RGBA8Unorm`
+/// attachment of `samples` samples, its main pipelines finished.
+fn render_state(
+    device: &rt::Device,
+    library: &rt::Library,
+    fragment: &str,
+    samples: u32,
+) -> Result<rt::RenderPipelineState> {
+    let function = |name| -> Result<rt::StageSource> {
+        Ok(rt::StageSource::Function(rt::FunctionDescriptor::new(
+            library.function(name)?,
+        )))
+    };
+    let mut d = rt::RenderPipelineDescriptor::new(function("colored_vertex")?);
+    d.fragment = Some(function(fragment)?);
+    d.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(
+        rt::PixelFormat::RGBA8Unorm,
+    ));
+    d.raster_sample_count = samples;
+    let state = (device.new_render_pipeline_state(&d, |samplers| Ok(vec![0; samplers.len()])))
+        .map_err(error)?;
+    state.finish_pipeline().map_err(error)?;
+    Ok(state)
+}
+
+/// A `SIDE` by `SIDE` `RGBA8Unorm` texture of `usage` and `storage`.
+fn texture_descriptor(usage: rt::TextureUsage, storage: rt::StorageMode) -> rt::TextureDescriptor {
+    let mut d = rt::TextureDescriptor::new(
+        rt::TextureType::Type2D,
+        rt::PixelFormat::RGBA8Unorm,
+        SIDE,
+        SIDE,
+    );
+    d.usage = usage;
+    d.storage_mode = storage;
+    d
+}
+
+/// A pass whose colour attachment `at` clears `texture` and stores it.
+fn attach(pass: &mut rt::RenderPassDescriptor, at: usize, texture: &rt::Texture) {
+    let c = &mut pass.color_attachments[at];
+    c.texture = Some(texture.clone());
+    c.load_action = rt::LoadAction::Clear;
+    c.store_action = rt::StoreAction::Store;
+}
+
+/// The pitch of a `SIDE` texels wide `RGBA8Unorm` texture over a Shared buffer: its row rounded
+/// up to the device's minimum linear texture alignment, so the device's linear image takes it in
+/// place where its format and usage do.
+fn linear_pitch(device: &rt::Device) -> Result<u64> {
+    let alignment =
+        (device.minimum_linear_texture_alignment(rt::PixelFormat::RGBA8Unorm)).map_err(error)?;
+    Ok(u64::from(SIDE * 4).next_multiple_of(alignment))
+}
+
+/// `command_buffer` committed, waited for and completed.
+fn completed(command_buffer: &rt::CommandBuffer) -> Result<()> {
+    command_buffer.commit().map_err(error)?;
+    command_buffer.wait_until_completed().map_err(error)?;
+    match command_buffer.status() {
+        rt::CommandBufferStatus::Completed => Ok(()),
+        status => Err(format!("a command buffer ended {status:?}").into()),
+    }
+}
+
+/// The texture indices a row hands out, each once: the whole class, granted.
+struct Indices(Range<u32>);
+
+impl Indices {
+    fn granted(device: &rt::Device) -> Result<Indices> {
+        let class = rt::IndexClass::Texture;
+        let range = class.range();
+        (device.grant_indices(class, range.start, range.end - range.start)).map_err(error)?;
+        Ok(Indices(range))
+    }
+
+    fn next(&mut self) -> Result<u32> {
+        (self.0.next()).ok_or_else(|| "the texture indices ran out".into())
+    }
+}
+
+/// An import of host memory of `layout`, a nonzero size at a multiple of the device's
+/// alignment, freed by the import's release once the device freed its memory.
+fn import_host(device: &rt::Device, layout: Layout) -> std::result::Result<rt::Block, rt::Error> {
+    let len = layout.size() as u64;
+    // SAFETY: a layout of a nonzero size.
+    let Some(pointer) = NonNull::new(unsafe { std::alloc::alloc_zeroed(layout) }) else {
+        std::alloc::handle_alloc_error(layout);
+    };
+    let at = pointer.as_ptr() as usize;
+    // SAFETY: an allocation of `layout`, which nothing else uses, freed once.
+    let free = move || unsafe { std::alloc::dealloc(at as *mut u8, layout) };
+    // SAFETY: the bytes are the allocation's, mapped readable and writable until the release
+    // frees them; where the import fails they are the row's again, and freed here.
+    match unsafe { device.import_host_memory(pointer, len, Some(Box::new(free))) } {
+        Ok((block, _)) => Ok(block),
+        Err(why) => {
+            free();
+            Err(why)
+        }
+    }
+}
+
+/// The host memory of an import: [`BLOCK_LEN`] rounded up to the device's
+/// `minImportedHostPointerAlignment`, at a multiple of it, where it enables
+/// `VK_EXT_external_memory_host`.
+fn host_layout(device: &rt::Device) -> Result<Option<Layout>> {
+    let name = ash::ext::external_memory_host::NAME;
+    if !device.extensions().iter().any(|n| n.as_c_str() == name) {
+        return Ok(None);
+    }
+    let raw = device.raw();
+    let mut host = vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::default();
+    {
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut host);
+        // SAFETY: the physical device is the instance's, and its device enables the extension
+        // the chained structure is of.
+        unsafe {
+            (raw.instance).get_physical_device_properties2(raw.physical_device, &mut properties)
+        };
+    }
+    let alignment = host.min_imported_host_pointer_alignment.max(1);
+    let len = BLOCK_LEN.next_multiple_of(alignment);
+    Ok(Some(Layout::from_size_align(
+        len as usize,
+        alignment as usize,
+    )?))
+}
+
+/// A decoder's route of a video surface, as the replay player's `--video-handle` plays it: its
+/// handle and the layout the product passes for it.
+#[derive(Clone, Copy)]
+struct Route {
+    name: &'static str,
+    handle: rt::ExportHandle,
+}
+
+const ROUTES: [Route; 2] = [
+    Route {
+        name: "the dma-buf route",
+        handle: rt::ExportHandle::DmaBuf,
+    },
+    Route {
+        name: "the opaque route",
+        handle: OPAQUE,
+    },
+];
+
+impl Route {
+    /// The pitch multiple, the start multiple, and each plane's rows below it for a luma of
+    /// `height` rows and a chroma of `chroma`: a VA-API import's for the dma-buf (each plane
+    /// holding the coded picture's rows, the luma's height rounded up to 16 and the chroma half
+    /// that), NVIDIA's for the opaque handle.
+    fn layout(self, height: u32, chroma: u32) -> (u64, u64, [u32; 2]) {
+        match self.handle {
+            rt::ExportHandle::DmaBuf => {
+                let rows = height.next_multiple_of(16);
+                (256, 256, [rows - height, (rows / 2).saturating_sub(chroma)])
+            }
+            _ => (4, 1, [0, 0]),
+        }
+    }
+
+    /// A two-plane 4:2:0 8-bit surface of [`LUMA`] (`R8Unorm` and `RG8Unorm` planes, the chroma
+    /// half the luma, rounded up), its planes of `usage`, at no index of their own.
+    fn surface(
+        self,
+        device: &rt::Device,
+        usage: rt::TextureUsage,
+    ) -> std::result::Result<(rt::Surface, rt::SurfaceExport), rt::Error> {
+        let chroma = LUMA.map(|side| side.div_ceil(2));
+        let (pitch_multiple, start_multiple, rows_below) = self.layout(LUMA[1], chroma[1]);
+        let extents = [LUMA, chroma];
+        let specs: [rt::PlaneSpec; 2] = std::array::from_fn(|at| {
+            let [w, h] = extents[at];
+            let mut descriptor =
+                rt::TextureDescriptor::new(rt::TextureType::Type2D, VIDEO_FORMATS[at], w, h);
+            descriptor.usage = usage;
+            rt::PlaneSpec {
+                descriptor,
+                index: None,
+                rows_below: rows_below[at],
+            }
+        });
+        device.new_exported_surface(&rt::SurfaceSpec {
+            handle: self.handle,
+            pitch_multiple,
+            start_multiple,
+            planes: &specs,
+        })
+    }
+}
+
+/// A video surface's plane formats.
+const VIDEO_FORMATS: [rt::PixelFormat; 2] = [rt::PixelFormat::R8Unorm, rt::PixelFormat::RG8Unorm];
+
+/// A route the device exports, with what its surfaces take: the usage of its planes (shader
+/// read and write, or read alone where the image in place lacks storage, as the player falls
+/// back) and whether its buffer in place is made.
+struct Video {
+    route: Route,
+    usage: rt::TextureUsage,
+    buffer: bool,
+}
+
+impl Video {
+    /// The route's surface made once, or `None` with the reason in `out`.
+    fn probe(device: &rt::Device, route: Route, out: &mut Vec<String>) -> Result<Option<Video>> {
+        let read = rt::TextureUsage::SHADER_READ;
+        let mut usage = read | rt::TextureUsage::SHADER_WRITE;
+        let made = match route.surface(device, usage) {
+            Err(rt::Error::Unsupported(rt::Gap::SurfaceUsage { .. })) => {
+                usage = read;
+                route.surface(device, read)
+            }
+            made => made,
+        };
+        let what = format!("{}'s video surfaces", route.name);
+        let Some((surface, _export)) = or_out(made, not_exported, out, &what)? else {
+            return Ok(None);
+        };
+        let what = format!("{}'s surface buffers", route.name);
+        let not_taken = |why: &rt::Error| {
+            matches!(
+                why,
+                rt::Error::Limit(rt::Limit::NoImport { .. } | rt::Limit::ExportType { .. })
+            )
+        };
+        let buffer = or_out(surface.buffer(), not_taken, out, &what)?.is_some();
+        Ok(Some(Video {
+            route,
+            usage,
+            buffer,
+        }))
+    }
+}
+
+/// What [`all_day`] makes its iterations of.
+struct AllDay<'a> {
+    device: &'a rt::Device,
+    library: rt::Library,
+    queue: rt::CommandQueue,
+    indices: Indices,
+    vertices: [(rt::Buffer, rt::Block); 2],
+    /// A Shared buffer the video planes are copied into.
+    scratch: (rt::Buffer, rt::Block),
+    /// The pitch of a target over a Shared buffer ([`linear_pitch`]).
+    pitch: u64,
+    host: Option<Layout>,
+    export: Option<rt::ExportHandle>,
+    videos: Vec<Video>,
+    /// Whether the opaque handle's surface of two `RGBA8Unorm` planes is made.
+    planes: bool,
+    /// Whether the device draws a pass's attachment read through a texture.
+    reads: bool,
+    out: Vec<String>,
+}
+
+impl<'a> AllDay<'a> {
+    fn new(device: &'a rt::Device) -> Result<AllDay<'a>> {
+        let library = rt::Library::from_air(&render_library_air()?)?;
+        let mut out = Vec::new();
+        let host = match host_layout(device)? {
+            Some(layout) => {
+                let made = import_host(device, layout);
+                let no_import =
+                    |why: &rt::Error| matches!(why, rt::Error::Limit(rt::Limit::NoImport { .. }));
+                or_out(made, no_import, &mut out, "imports")?.map(|_| layout)
+            }
+            None => {
+                out.push("imports: the device enables no VK_EXT_external_memory_host".to_owned());
+                None
+            }
+        };
+        let export = export_handle(device)?;
+        if export.is_none() {
+            out.push("exports: the device exports no handle".to_owned());
+        }
+        let mut videos = Vec::new();
+        for route in ROUTES {
+            videos.extend(Video::probe(device, route, &mut out)?);
+        }
+        let planes = or_out(
+            stand_in_surface(device),
+            not_exported,
+            &mut out,
+            "plane stand-ins (the opaque handle's surface of RGBA8Unorm planes)",
+        )?
+        .is_some();
+        Ok(AllDay {
+            device,
+            queue: device.new_command_queue(1).map_err(error)?,
+            indices: Indices::granted(device)?,
+            vertices: triangle(device)?,
+            scratch: shared(device, &[0; 8 << 10])?,
+            pitch: linear_pitch(device)?,
+            library,
+            host,
+            export,
+            videos,
+            planes,
+            reads: true,
+            out,
+        })
+    }
+
+    fn iteration(&mut self, _at: u32) -> Result<Vec<(&'static str, u64)>> {
+        let device = self.device;
+        let import = match self.host {
+            Some(layout) => {
+                let block = import_host(device, layout).map_err(error)?;
+                let len = layout.size() as u64;
+                let buffer = (device.new_buffer(block.id, 0, len, None)).map_err(error)?;
+                Some((buffer, block, len))
+            }
+            None => None,
+        };
+        let export = match self.export {
+            Some(handle) => {
+                let (block, export) =
+                    (device.new_exported_block(handle, BLOCK_LEN)).map_err(error)?;
+                let buffer = (device.new_buffer(block.id, 0, BLOCK_LEN, None)).map_err(error)?;
+                Some((buffer, block, export))
+            }
+            None => None,
+        };
+        let plain = render_state(device, &self.library, "colored_fragment", 1)?;
+        let own = render_state(device, &self.library, "own_pixel_fragment", 1)?;
+        let usage = rt::TextureUsage::RENDER_TARGET | rt::TextureUsage::SHADER_READ;
+        let private = rt::StorageMode::Private;
+        let target = device.new_texture(
+            &texture_descriptor(usage, private),
+            Some(self.indices.next()?),
+        );
+        let target = target.map_err(error)?;
+        // A target in place over a Shared buffer, where the device's linear image takes it: an
+        // image of no feedback usage, whose reads through a texture go through its shadow.
+        let len = self.pitch * u64::from(SIDE);
+        let (under, under_block) = shared(device, &vec![0; len as usize])?;
+        let over = under.new_texture(
+            &texture_descriptor(usage, rt::StorageMode::Shared),
+            Some(self.indices.next()?),
+            0,
+            self.pitch,
+        );
+        let over = over.map_err(error)?;
+        // The videos: each surface ready, a picture landed, a view of each plane at an index.
+        let mut videos = Vec::new();
+        for video in &self.videos {
+            let (surface, export) = (video.route.surface(device, video.usage)).map_err(error)?;
+            surface.wait_until_ready().map_err(error)?;
+            surface.external_writes_done().map_err(error)?;
+            let buffer = match video.buffer {
+                true => Some(surface.buffer().map_err(error)?),
+                false => None,
+            };
+            let mut views = Vec::new();
+            for (plane, format) in surface.planes().iter().zip(VIDEO_FORMATS) {
+                let index = Some(self.indices.next()?);
+                let kind = rt::TextureType::Type2D;
+                views.push(
+                    (plane.new_texture_view(format, kind, 0..1, 0..1, index)).map_err(error)?,
+                );
+            }
+            let kept = surface.planes()[0].clone();
+            videos.push((surface, export, buffer, views, kept));
+        }
+        let planes = match self.planes {
+            true => Some(stand_in_surface(device).map_err(error)?),
+            false => None,
+        };
+        let other = device.new_texture_for_views(&texture_descriptor(
+            rt::TextureUsage::RENDER_TARGET,
+            private,
+        ));
+        let other = other.map_err(error)?;
+        let command_buffer = self.queue.command_buffer().map_err(error)?;
+        let mut blit = command_buffer.blit_command_encoder().map_err(error)?;
+        for (buffer, len) in (import.iter().map(|(buffer, _, len)| (buffer, *len)))
+            .chain(export.iter().map(|(buffer, ..)| (buffer, BLOCK_LEN)))
+        {
+            (blit.fill_buffer(buffer, 0..len, 0x5a)).map_err(error)?;
+        }
+        // Each plane's extent and texel bytes.
+        let planes_of = [(LUMA, 1), (LUMA.map(|side| side.div_ceil(2)), 2)];
+        for (_, _, _, views, _) in &videos {
+            for (view, ([width, height], texel)) in views.iter().zip(planes_of) {
+                let row = u64::from(width * texel);
+                let from = rt::TexturePlace {
+                    slice: 0,
+                    level: 0,
+                    origin: [0; 3],
+                };
+                let layout = rt::BufferLayout {
+                    offset: 0,
+                    bytes_per_row: row,
+                    bytes_per_image: row * u64::from(height),
+                };
+                let size = [width, height, 1];
+                (blit.copy_from_texture_to_buffer(view, from, size, &self.scratch.0, layout))
+                    .map_err(error)?;
+            }
+        }
+        blit.end_encoding();
+        // Each target drawn into, then read through a texture after a memory barrier.
+        for target in [&target, &over] {
+            self.draw_and_read(&command_buffer, target, [&plain, &own])?;
+        }
+        // A plane beside another colour attachment.
+        if let Some((surface, _)) = &planes {
+            let mut pass = rt::RenderPassDescriptor::default();
+            attach(&mut pass, 0, &surface.planes()[0]);
+            attach(&mut pass, 1, &other);
+            let encoder = (command_buffer.render_command_encoder(&pass)).map_err(error)?;
+            encoder.end_encoding();
+        }
+        completed(&command_buffer)?;
+        drop(command_buffer);
+        let before = recorded(device.counters().gauges());
+        // Each surface goes before the plane kept past it and the views of its planes.
+        for (surface, export, buffer, views, kept) in videos {
+            drop((buffer, surface, export));
+            drop((kept, views));
+        }
+        drop((planes, other, target, over, under, under_block));
+        drop((plain, own, import, export));
+        Ok(before)
+    }
+
+    /// A pass into `target` that draws with `plain`, then, after a memory barrier, with `own`,
+    /// reading `target` through a texture at its own pixel. A device that refuses the read leaves
+    /// it out from then on.
+    fn draw_and_read(
+        &mut self,
+        command_buffer: &rt::CommandBuffer,
+        target: &rt::Texture,
+        [plain, own]: [&rt::RenderPipelineState; 2],
+    ) -> Result<()> {
+        let mut pass = rt::RenderPassDescriptor::default();
+        attach(&mut pass, 0, target);
+        let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(error)?;
+        let [(positions, _), (colors, _)] = &self.vertices;
+        (encoder.set_render_pipeline_state(plain)).map_err(error)?;
+        (encoder.set_vertex_buffer(Some(positions), 0, 0)).map_err(error)?;
+        (encoder.set_vertex_buffer(Some(colors), 0, 1)).map_err(error)?;
+        (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, 0)).map_err(error)?;
+        if self.reads {
+            encoder.memory_barrier().map_err(error)?;
+            (encoder.set_render_pipeline_state(own)).map_err(error)?;
+            (encoder.set_fragment_texture(Some(target), 0)).map_err(error)?;
+            let read = encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, 0);
+            let refused = |why: &rt::Error| {
+                matches!(
+                    why,
+                    rt::Error::Unsupported(rt::Gap::Draw {
+                        kind: rt::DrawKind::AttachmentRead
+                    })
+                )
+            };
+            let what = "shadows (a draw reading its own attachment through a texture)";
+            self.reads = or_out(read, refused, &mut self.out, what)?.is_some();
+        }
+        encoder.end_encoding();
+        Ok(())
+    }
+}
+
+/// The plane stand-ins' surface, the runtime's device tests': two `SIDE` by `SIDE`
+/// `RGBA8Unorm` planes of render target and shader read usage, of the host's opaque handle,
+/// each directly below the one before.
+fn stand_in_surface(
+    device: &rt::Device,
+) -> std::result::Result<(rt::Surface, rt::SurfaceExport), rt::Error> {
+    let specs = [0; 2].map(|_| {
+        let mut descriptor = rt::TextureDescriptor::new(
+            rt::TextureType::Type2D,
+            rt::PixelFormat::RGBA8Unorm,
+            SIDE,
+            SIDE,
+        );
+        descriptor.usage = rt::TextureUsage::RENDER_TARGET | rt::TextureUsage::SHADER_READ;
+        rt::PlaneSpec {
+            descriptor,
+            index: None,
+            rows_below: 0,
+        }
+    });
+    device.new_exported_surface(&rt::SurfaceSpec {
+        handle: OPAQUE,
+        pitch_multiple: 4,
+        start_multiple: 1,
+        planes: &specs,
+    })
+}
+
+/// What [`rest`] makes its iterations of.
+struct Rest<'a> {
+    device: &'a rt::Device,
+    authored: rt::Library,
+    /// `colored_vertex` and `colored_fragment` into 4 samples.
+    four: rt::RenderPipelineState,
+    queue: rt::CommandQueue,
+    indices: Indices,
+    vertices: [(rt::Buffer, rt::Block); 2],
+    /// The visibility result buffer.
+    visibility: (rt::Buffer, rt::Block),
+    /// A Shared buffer the texture over an exported block is copied into.
+    scratch: (rt::Buffer, rt::Block),
+    /// The pitch of the texture over a Shared buffer ([`linear_pitch`]).
+    pitch: u64,
+    export: Option<rt::ExportHandle>,
+    indirect: bool,
+    out: Vec<String>,
+}
+
+impl<'a> Rest<'a> {
+    fn new(device: &'a rt::Device) -> Result<Rest<'a>> {
+        let render = rt::Library::from_air(&render_library_air()?)?;
+        let mut out = Vec::new();
+        let export = export_handle(device)?;
+        if export.is_none() {
+            out.push(
+                "textures copied over (over an exported block): the device exports no handle"
+                    .to_owned(),
+            );
+        }
+        let extension = |why: &rt::Error| {
+            matches!(
+                why,
+                rt::Error::Unsupported(rt::Gap::IndirectCommandBuffers {
+                    kind: rt::IndirectCommandsKind::Extension
+                })
+            )
+        };
+        let what = "indirect command buffers";
+        let indirect = or_out(indirect(device), extension, &mut out, what)?.is_some();
+        Ok(Rest {
+            device,
+            authored: rt::Library::from_air(&library_air()?)?,
+            four: render_state(device, &render, "colored_fragment", 4)?,
+            queue: device.new_command_queue(1).map_err(error)?,
+            indices: Indices::granted(device)?,
+            vertices: triangle(device)?,
+            visibility: shared(device, &[0; 8])?,
+            scratch: shared(device, &[0; (SIDE * SIDE * 4) as usize])?,
+            pitch: linear_pitch(device)?,
+            export,
+            indirect,
+            out,
+        })
+    }
+
+    fn iteration(&mut self, at: u32) -> Result<Vec<(&'static str, u64)>> {
+        let device = self.device;
+        // A compute state of content `at % CONTENTS`: `signed_zero_products` of its own
+        // constants.
+        let value = (at % CONTENTS) as f32 + 1.0;
+        let constants: Vec<Constant> = [(0, value), (1, -value)]
+            .into_iter()
+            .map(|(index, value): (u32, f32)| Constant {
+                index,
+                // `MTLDataTypeFloat`.
+                data_type: 3,
+                value: value.to_le_bytes().to_vec(),
+            })
+            .collect();
+        let mut function =
+            rt::FunctionDescriptor::new(self.authored.function("signed_zero_products")?);
+        function.constants = plan::values(&constants)?;
+        function.specialized = true;
+        let d = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(function));
+        let kernel = (device
+            .new_compute_pipeline_state(&d, |samplers| Ok(vec![0; samplers.len()])))
+        .map_err(error)?;
+        kernel.finish_pipeline().map_err(error)?;
+        // A target of 4 samples, resolved into a texture over a Shared buffer.
+        let private = rt::StorageMode::Private;
+        let mut samples = texture_descriptor(rt::TextureUsage::RENDER_TARGET, private);
+        samples.texture_type = rt::TextureType::Type2DMultisample;
+        samples.sample_count = 4;
+        let samples = device.new_texture_for_views(&samples).map_err(error)?;
+        let len = self.pitch * u64::from(SIDE);
+        let (under, under_block) = shared(device, &vec![0; len as usize])?;
+        let over = (under.new_texture(
+            &texture_descriptor(rt::TextureUsage::SHADER_READ, rt::StorageMode::Shared),
+            Some(self.indices.next()?),
+            0,
+            self.pitch,
+        ))
+        .map_err(error)?;
+        // A texture over an exported block, held in an image of its own.
+        let copied = match self.export {
+            Some(handle) => {
+                let (block, export) =
+                    (device.new_exported_block(handle, BLOCK_LEN)).map_err(error)?;
+                let buffer = (device.new_buffer(block.id, 0, BLOCK_LEN, None)).map_err(error)?;
+                let texture = (buffer.new_texture(
+                    &texture_descriptor(rt::TextureUsage::SHADER_READ, private),
+                    Some(self.indices.next()?),
+                    0,
+                    u64::from(SIDE * 4),
+                ))
+                .map_err(error)?;
+                Some((texture, buffer, block, export))
+            }
+            None => None,
+        };
+        let commands = match self.indirect {
+            true => Some(indirect(device).map_err(error)?),
+            false => None,
+        };
+        let command_buffer = self.queue.command_buffer().map_err(error)?;
+        let mut pass = rt::RenderPassDescriptor::default();
+        attach(&mut pass, 0, &samples);
+        pass.color_attachments[0].store_action = rt::StoreAction::MultisampleResolve;
+        pass.color_attachments[0].resolve_texture = Some(over.clone());
+        pass.visibility_result_buffer = Some(self.visibility.0.clone());
+        let mut encoder = (command_buffer.render_command_encoder(&pass)).map_err(error)?;
+        let [(positions, _), (colors, _)] = &self.vertices;
+        (encoder.set_render_pipeline_state(&self.four)).map_err(error)?;
+        (encoder.set_vertex_buffer(Some(positions), 0, 0)).map_err(error)?;
+        (encoder.set_vertex_buffer(Some(colors), 0, 1)).map_err(error)?;
+        let counting = rt::VisibilityResultMode::Counting;
+        (encoder.set_visibility_result_mode(counting, 0)).map_err(error)?;
+        (encoder.draw_primitives(rt::PrimitiveType::Triangle, 0, 3, 1, 0)).map_err(error)?;
+        encoder.end_encoding();
+        if let Some((texture, ..)) = &copied {
+            let mut blit = command_buffer.blit_command_encoder().map_err(error)?;
+            let row = u64::from(SIDE * 4);
+            let from = rt::TexturePlace {
+                slice: 0,
+                level: 0,
+                origin: [0; 3],
+            };
+            let layout = rt::BufferLayout {
+                offset: 0,
+                bytes_per_row: row,
+                bytes_per_image: row * u64::from(SIDE),
+            };
+            let size = [SIDE, SIDE, 1];
+            (blit.copy_from_texture_to_buffer(texture, from, size, &self.scratch.0, layout))
+                .map_err(error)?;
+            blit.end_encoding();
+        }
+        completed(&command_buffer)?;
+        drop(command_buffer);
+        let before = recorded(device.counters().gauges());
+        drop((commands, copied, over, under, under_block, samples, kernel));
+        Ok(before)
+    }
+}
+
+/// An indirect command buffer of [`COMMANDS`] indexed draws that inherit the pipeline state and
+/// bind two vertex buffers each.
+fn indirect(device: &rt::Device) -> std::result::Result<rt::IndirectCommandBuffer, rt::Error> {
+    let mut d = rt::IndirectCommandBufferDescriptor::new();
+    d.command_types = rt::IndirectCommandType::DRAW_INDEXED;
+    d.inherit_pipeline_state = true;
+    d.max_vertex_buffer_bind_count = 2;
+    device.new_indirect_command_buffer(&d, COMMANDS)
+}
