@@ -126,6 +126,24 @@ impl Wait {
     }
 }
 
+/// A release's mark: what it waits for, and the commits made when it was noted, by which the
+/// releases waiting are ordered ([`Pool::release_marked`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mark {
+    wait: Wait,
+    commits: u64,
+}
+
+impl Mark {
+    /// The later of two marks: the one noted at more commits, `self` where they are level.
+    pub(crate) fn later(self, other: Mark) -> Mark {
+        match other.commits > self.commits {
+            true => other,
+            false => self,
+        }
+    }
+}
+
 /// The idle clock, the one clock for everything the runtime gives back: what became idle at
 /// `since` and stayed idle is due at `now` ([`host_time`](crate::host_time)) once
 /// [`IDLE_AGE_NANOS`] has passed (`None`); before then, the host time it becomes due.
@@ -844,9 +862,10 @@ struct State {
     /// Memory of its own other threads' objects held, given back for the block-maker thread to
     /// free.
     loose: VecDeque<Loose>,
-    /// Objects and indices released while work was in flight, each with its [`Wait`], for the
+    /// Objects and indices released while work was in flight, each with its [`Wait`] and the
+    /// commits made when its mark was noted ([`Mark`]), in the order of those, for the
     /// block-maker thread to hand to the reaper ([`Pool::release`]).
-    held: VecDeque<(Free, Wait)>,
+    held: VecDeque<((Free, u64), Wait)>,
     /// Per class, the block-maker thread could not make the last allocation it tried. It tries
     /// again after the class's next take or give-back.
     failed: [bool; 2],
@@ -1043,13 +1062,34 @@ impl Pool {
         }
     }
 
+    /// What a release noted now waits for, with the commits made by now ([`Mark`]).
+    pub(crate) fn mark(&self) -> Mark {
+        let wait = self.noted();
+        let commits = match wait {
+            Wait::Commits(commits) => commits,
+            Wait::Progress(_) => self.commits.load(Ordering::SeqCst),
+        };
+        Mark { wait, commits }
+    }
+
     /// The program let go of `object` (a texture's or a sampler state's index, views, image or
     /// sampler), which work committed before now may reach with no handle of it, through set 1:
     /// it goes once that work retired ([`Wait`]): an index on the block-maker thread, an object
     /// on the reaper thread. Where none is in flight, it goes at once, an index on this thread,
     /// so it is vacated before the program's release returns. Releases keep their order.
     pub(crate) fn release(&self, core: &Core, object: Free) {
-        let now = matches!(self.noted(), Wait::Progress(0));
+        self.release_marked(core, object, None);
+    }
+
+    /// As [`release`](Self::release), for `object` the program let go of at `marked` where that
+    /// is Some, noted then ([`mark`](Self::mark)): an image whose last holder, which kept it for
+    /// its own work (an upload, a command buffer), let it go once that work retired. It waits for
+    /// the work committed before the program let go, not for later commits, which cannot reach
+    /// it, and goes among the releases waiting in the order of their marks' commits, after those
+    /// noted at as many.
+    pub(crate) fn release_marked(&self, core: &Core, object: Free, marked: Option<Mark>) {
+        let wait = marked.map_or_else(|| self.noted(), |mark| mark.wait);
+        let now = matches!(wait, Wait::Progress(0));
         if now
             && matches!(
                 object,
@@ -1066,11 +1106,12 @@ impl Pool {
             drop(state);
             return core.reaper.give(Job::Free(object));
         }
-        // Noted under the lock, the marks rise along the queue, and a later mark waits for no
-        // less: the entries whose waits are over are its first, which the block-maker thread
-        // hands on in one round.
-        let wait = self.noted();
-        state.held.push_back((object, wait));
+        // Noted under the lock, or placed by the commits it was noted at, the marks rise along
+        // the queue, and a later mark waits for no less: the entries whose waits are over are its
+        // first, which the block-maker thread hands on in one round.
+        let mark = marked.unwrap_or_else(|| self.mark());
+        let at = (state.held).partition_point(|&((_, commits), _)| commits <= mark.commits);
+        state.held.insert(at, ((object, mark.commits), mark.wait));
         self.counters.rise(Gauge::ReleasesWaiting);
         self.changed.notify_all();
     }
@@ -1827,7 +1868,7 @@ pub(crate) fn run(core: Arc<Core>) {
         }
         let object;
         (state, object) = ripe(&core, state, |state| &mut state.held, &mut held);
-        if let Some(object) = object {
+        if let Some((object, _)) = object {
             drop(state);
             // An index goes here, before the gauge falls, so every released index is vacated once
             // nothing waits; an object goes to the reaper.
@@ -1947,8 +1988,9 @@ impl Drop for Ends<'_> {
 
 /// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over; where
 /// it is not, it stays first, and `held` is set. The pool's lock is dropped for the check. The
-/// waits are noted in order, and a later one waits for no less, so no entry behind one that holds
-/// is over: the thread, taking one after another, hands on each that is in one round.
+/// waits are in the order they were noted in, by their marks' commits for the releases
+/// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
+/// thread, taking one after another, hands on each that is in one round.
 fn ripe<'a, T>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
@@ -2931,7 +2973,11 @@ pub(crate) fn free_all(core: &mut Core) {
     // memory and places come back here.
     let held: Vec<Free> = {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);
-        state.held.drain(..).map(|(object, _)| object).collect()
+        state
+            .held
+            .drain(..)
+            .map(|((object, _), _)| object)
+            .collect()
     };
     for object in held {
         core.counters.fall(Gauge::ReleasesWaiting);

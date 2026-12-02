@@ -1640,7 +1640,9 @@ made, with no lock, and never rewritten for layouts.
   holds its index: a texture's index, elements, views and image, a texture view's views, and a
   sampler state's index and device samplers go once every command buffer committed before the release
   has retired, at once where none is in flight, so that work reads them as they were
-  (`Gauges::releases_waiting` counts what waits). Work committed after the release holds none of
+  (`Gauges::releases_waiting` counts what waits). An image that an upload (its move home, a copy)
+  or a command buffer still holds then goes once that holder retired too, and waits for no
+  command buffer committed after the release. Work committed after the release holds none of
   them: the harness's own row `releases_under_work` holds what waits, the live textures and the
   texture blocks' bytes flat from its 100th iteration to its 200th, each releasing 16 textures and
   views while three command buffers that write 1 GiB each keep the GPU running, read with that

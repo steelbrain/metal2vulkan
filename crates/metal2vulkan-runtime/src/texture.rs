@@ -524,6 +524,12 @@ pub(crate) struct Image {
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
     zero: Option<Zero>,
+    /// The mark of the last release of a texture over it, its own or a view's ([`TextureInner`]'s
+    /// drop): what the work that could reach it through their views and set 1 had committed by
+    /// then. Its release waits for that, not for the commits made by the time its last holder,
+    /// one that kept it for its own work (an upload, a command buffer), let it go once that work
+    /// retired. `None` where no texture let go of it.
+    released: Mutex<Option<memory::Mark>>,
     /// A drawable's image ([`Device::new_drawable_texture`]): whose turn it is between the
     /// consumer's acquires and presents. `None` for every other image.
     drawable: Option<Drawable>,
@@ -1066,6 +1072,7 @@ impl Image {
             first: vk::ImageLayout::UNDEFINED,
             over: false,
             homed: AtomicBool::new(false),
+            released: Mutex::new(None),
             zero: None,
             foreign: None,
             drawable: None,
@@ -1079,6 +1086,9 @@ impl Image {
 
 impl Drop for Image {
     fn drop(&mut self) {
+        let released = (self.released.get_mut())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let free = match self.shadow {
             true => Free::Shadow {
                 image: self.image,
@@ -1091,7 +1101,7 @@ impl Drop for Image {
                 backing: self.backing,
             },
         };
-        self.core.pool.release(&self.core, free);
+        self.core.pool.release_marked(&self.core, free, released);
     }
 }
 
@@ -1217,6 +1227,13 @@ impl Drop for TextureInner {
             if !views.is_empty() {
                 core.pool.release(core, Free::LevelViews(views));
             }
+        }
+        // Last, after its elements and views: its image's release, wherever its last holder lets
+        // it go, waits for the work committed by now and goes after these.
+        if let Body::Image(image) = &self.body {
+            let mark = core.pool.mark();
+            let mut released = lock(&image.released);
+            *released = Some(released.map_or(mark, |earlier| earlier.later(mark)));
         }
     }
 }
@@ -1616,6 +1633,7 @@ impl Device {
             over: false,
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
+            released: Mutex::new(None),
             foreign: None,
             zero: None,
             drawable: Some(Drawable {
@@ -1910,6 +1928,7 @@ impl Device {
             over: place.as_ref().is_some_and(|place| place.over()),
             foreign,
             homed: AtomicBool::new(false),
+            released: Mutex::new(None),
             zero,
             drawable: None,
             _under: block,
@@ -6846,6 +6865,7 @@ impl Device {
             // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
             // (`Image::handed`). An exported one's is its making's (`Image::making_move`).
             homed: AtomicBool::new(general),
+            released: Mutex::new(None),
             foreign: None,
             zero: None,
             drawable: None,
