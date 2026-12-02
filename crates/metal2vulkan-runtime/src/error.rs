@@ -1327,11 +1327,9 @@ pub enum Gap {
     /// texture whose image is no plain copy of Metal's bytes in one aspect: a format of depth and
     /// stencil both but in a copy of a plane option
     /// ([`BlitOption`](crate::BlitOption)), or a multisample texture. Also a plane option of a
-    /// format without the aspect it names, and a blit copy between a buffer and a texture buffer,
-    /// whose texels are its own buffer's bytes.
+    /// format without the aspect it names.
     ///
-    /// Basis: ours (no copy between such an image and bytes is built, nor a texture buffer's
-    /// copy as a buffer copy; no recorded stream copies a texture buffer).
+    /// Basis: ours (no copy between such an image and bytes is built).
     TextureBytes {
         /// The texture's pixel format.
         pixel_format: PixelFormat,

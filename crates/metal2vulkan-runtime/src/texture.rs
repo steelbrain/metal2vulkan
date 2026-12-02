@@ -4714,6 +4714,18 @@ impl Texture {
         Some((bytes, &named.places))
     }
 
+    /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
+    /// handle of the buffer whose bytes its texels are, and its first texel's offset there. `None`
+    /// for any other texture.
+    pub(crate) fn texel_bytes(&self) -> Option<(Buffer, u64)> {
+        if !matches!(self.inner.body, Body::Texels(_)) {
+            return None;
+        }
+        let named = self.inner.named.as_ref()?;
+        let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
+        Some((bytes, named.places[0].offset))
+    }
+
     /// Of a texture over a Managed buffer that keeps a device copy ([`Buffer::new_texture`], in
     /// place or in an image of its own): the buffer, and the bytes of it its texels lie in, from
     /// the texture's offset through the last texel of its last row, within the buffer. `None` for
@@ -6622,9 +6634,11 @@ impl Buffer {
     /// Its offset is a multiple of [`Device::minimum_texture_buffer_alignment`], and its
     /// `bytesPerRow`, which no texel reads past its one row, is at least that row. Its storage
     /// mode is the buffer's. A view of it ([`Texture::new_texture_view`]) is
-    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a blit's copy of it, and a
-    /// pass that renders into it, is a gap too, while [`Texture::replace_region`] and
-    /// [`Texture::get_bytes`] write and read its bytes in the buffer.
+    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a blit's copy between it and
+    /// another texture, and a pass that renders into it, is a gap too, while
+    /// [`Texture::replace_region`] and [`Texture::get_bytes`] write and read its bytes in the
+    /// buffer, and a blit's copy between it and a buffer copies them as a copy between two
+    /// buffers ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)).
     ///
     /// Err: as [`Device::new_texture`]; [`Refusal::BufferTextureLayout`] for rows that are not a
     /// whole number of texels apart or are closer than a row, an offset that is not a whole

@@ -23,8 +23,8 @@
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
 //!   texels past the buffer, a descriptor of more than one row, level, slice or sample, a swizzle
 //!   with writes) and what the runtime does not build (a texture buffer made other than over a
-//!   buffer, a swizzled one, a view of one, a blit copy of one, a format held through a component
-//!   mapping) are each refused typed.
+//!   buffer, a swizzled one, a view of one, a blit copy between one and a texture, a format held
+//!   through a component mapping) are each refused typed.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every texture
 //! buffer's view freed with it. `llvm-as` assembles the functions; without it the tests skip
@@ -34,7 +34,7 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, finished};
     use crate::{
-        BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
+        Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
         DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass,
         Instance, Library, MemoryClass, PixelFormat, Refusal, Region, StageSource,
         StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor, TexturePlace,
@@ -598,7 +598,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                     pixel_format: PixelFormat::A8Unorm
                 }))
             ));
-            // A view of one, and a blit copy of one.
+            // A view of one, and a blit copy between it and a texture.
             let texels = (data.new_texture(&d, Some(1), 0, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(matches!(
@@ -626,24 +626,6 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             assert!(matches!(
                 blit.copy_from_texture(&texels, place, [4, 1, 1], &texels, place),
                 Err(Error::Unsupported(Gap::TextureCopy { .. }))
-            ));
-            let layout = BufferLayout {
-                offset: 2048,
-                bytes_per_row: 16,
-                bytes_per_image: 0,
-            };
-            assert!(matches!(
-                blit.copy_from_buffer_with_options(
-                    &data,
-                    layout,
-                    [4, 1, 1],
-                    &texels,
-                    place,
-                    BlitOption::None
-                ),
-                Err(Error::Unsupported(Gap::TextureBytes {
-                    pixel_format: PixelFormat::R32Uint
-                }))
             ));
             blit.end_encoding();
             drop((command_buffer, queue, texels));

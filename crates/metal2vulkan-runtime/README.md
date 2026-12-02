@@ -1906,9 +1906,11 @@ made, with no lock, and never rewritten for layouts.
   where shaders read it, and of the storage one where they write it (the known gaps say where a
   write or a read through it without a format is refused). Its texels are the
   buffer's bytes: the host, a blit or a shader writing the buffer writes them, `replace_region`
-  and `get_bytes` write and read them there, and its uses are uses of the buffer in the hazard
-  sets. Its storage mode is the buffer's. The view goes once the texture buffer is gone and its
-  elements are null.
+  and `get_bytes` write and read them there, a blit's copy between it and a buffer
+  (`copy_from_buffer`, `copy_from_texture_to_buffer`), checked as any texture's, is the region's
+  bytes copied between the two buffers as `copy_from_buffer_to_buffer` copies them, and its uses
+  are uses of the buffer in the hazard sets. Its storage mode is the buffer's. The view goes once
+  the texture buffer is gone and its elements are null.
 - Where the device's linear image does not take the texture (another pitch, an offset off the
   image's alignment, a format or usage the linear tiling lacks, a spilled block), the texture is
   an optimal image of its own, and the device copies the bytes shaders reach into it and back,

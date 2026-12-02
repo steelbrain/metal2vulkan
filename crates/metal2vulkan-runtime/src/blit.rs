@@ -340,7 +340,11 @@ impl BlitCommandEncoder {
     /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) lies in its
     /// surface's buffer's bytes ([`Surface::buffer`](crate::Surface::buffer)) so. Into a 32-bit
     /// float depth it carries
-    /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
+    /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`]. A texture buffer's texels are its buffer's bytes
+    /// ([`Buffer::new_texture`]): a copy into one, checked as any texture's copy is, is the
+    /// region's bytes copied into that buffer as
+    /// [`copy_from_buffer_to_buffer`](Self::copy_from_buffer_to_buffer) copies them, refused as
+    /// that call refuses bytes that meet.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer or texture;
     /// [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for a layout Metal's validation
@@ -348,8 +352,8 @@ impl BlitCommandEncoder {
     /// [`Gap::TextureBytes`]; [`Gap::OverlappingCopy`], counted, for rows of a texture in place
     /// that meet the region's where neither a cut along one axis nor rows one at a time order
     /// them, and for a texture placed in a heap whose memory meets the region's bytes;
-    /// [`Error::Vulkan`] where the
-    /// command buffer cannot record.
+    /// [`Refusal::BufferCopyOverlap`] for a texture buffer whose bytes meet the region's;
+    /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_buffer(
         &mut self,
         source: &Buffer,
@@ -391,7 +395,8 @@ impl BlitCommandEncoder {
     /// `vkCmdCopyImageToBuffer` a 3D region's image. The options form with no option is this
     /// call. Bytes between the region's rows and images are kept. Sizes of 0 copy as
     /// [`copy_from_texture`](Self::copy_from_texture)'s do. The command buffer keeps the texture
-    /// and the buffer until it retires.
+    /// and the buffer until it retires. Out of a texture buffer it is the region's bytes copied
+    /// out of its buffer, as [`copy_from_buffer`](Self::copy_from_buffer) copies into one.
     ///
     /// Err: as [`copy_from_buffer`](Self::copy_from_buffer)'s.
     pub fn copy_from_texture_to_buffer(
@@ -546,11 +551,9 @@ impl BlitCommandEncoder {
         if !texture.is_of(&self.core) || !buffer.is_of(&self.core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        // A texture buffer's texels are its buffer's bytes, which no image copy reaches.
-        if texture.texels() {
-            return Err(Error::Unsupported(Gap::TextureBytes {
-                pixel_format: texture.descriptor().pixel_format,
-            }));
+        // A texture buffer's texels are its buffer's bytes: the copy is one between two buffers.
+        if let Some(texels) = texture.texel_bytes() {
+            return self.texel_copy(texture, texels, (at, size), buffer, layout, way);
         }
         // A Managed buffer's GPU side is its device copy, where it has one.
         let (vk_buffer, base) = buffer.device_range();
@@ -573,6 +576,54 @@ impl BlitCommandEncoder {
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
         self.record_buffer_copies(texture, buffer, &[copy], into_image)
+    }
+
+    /// [`buffer_copy`](Self::buffer_copy) of a texture buffer, whose texels are the bytes of
+    /// `texels`' buffer from its offset there on: checked as a copy of any texture's texels is
+    /// (the region in its one row, level and slice, a plane option of a color format, and the
+    /// buffer's layout as Metal's validation takes it), then the region's bytes copied between the
+    /// two buffers as [`copy_from_buffer_to_buffer`](Self::copy_from_buffer_to_buffer) copies
+    /// them, which orders it as any copy between buffers is: a texture buffer's uses take its
+    /// buffer's id in the hazard sets.
+    fn texel_copy(
+        &mut self,
+        texture: &Texture,
+        (bytes, first): (Buffer, u64),
+        (at, size): (TexturePlace, [u32; 3]),
+        buffer: &Buffer,
+        layout: BufferLayout,
+        way: Way,
+    ) -> Result<(), Error> {
+        let (into_texels, option) = match way {
+            Way::IntoImage(option) => (true, option),
+            Way::IntoBuffer(option) => (false, option),
+        };
+        // The bytes are no image's and no copy command's of an image: no image's rows or memory
+        // meet the region, and its first byte takes a buffer copy's alignment, none.
+        let side = Side {
+            rows: None,
+            bound: None,
+            ..Side::of(texture).with_option(option)?
+        };
+        let lies = Lies {
+            buffer: buffer.device_range().0,
+            base: 0,
+            len: buffer.length(),
+            layout,
+        };
+        let Some(copy) = buffer_copy(&side, at, size, lies, into_texels)? else {
+            return Ok(());
+        };
+        let texel = u64::from(copy.unit.bytes);
+        let start = first + u64::from(copy.placed.origin[0]) * texel;
+        let len = u64::from(copy.placed.size[0]) * texel;
+        match into_texels {
+            true => self.copy_from_buffer_to_buffer(buffer, layout.offset, &bytes, start, len)?,
+            false => self.copy_from_buffer_to_buffer(&bytes, start, buffer, layout.offset, len)?,
+        }
+        // The command buffer keeps the texture too, as Metal's retains it.
+        self.building().keep_texture(texture);
+        Ok(())
     }
 
     /// Records `copies` between `texture` and `buffer`, checked, between two barriers: the first
