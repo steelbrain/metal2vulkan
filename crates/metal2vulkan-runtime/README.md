@@ -527,13 +527,20 @@ A consumer that maps the pool's memory itself, into a guest for instance, passes
   thread, for a take that no free range fits (`Metrics::allocations_mapped_on_takes`).
   It answers false where the consumer has no place for the allocation: the runtime frees it and
   hands out none of its blocks, and a take that made it returns `Limit::AllocationNotMapped`
-  (`Metrics::allocation_map_refusals`).
+  (`Metrics::allocation_map_refusals`). Where it panics, the runtime frees the allocation and the
+  panic goes on: out of the consumer's call on a take's thread, or to the end of the block-maker
+  thread. That end stops the pool as `Device::quiesce` does: every take of the pool's memory is
+  `Error::Quiesced` from then on, the block-maker thread makes and frees nothing more (what it
+  would have freed is freed at teardown), and no call waits for it (the ring's next block and the
+  runtime's other memory it was asked for are made on the thread that needs them).
 - `BlockMappings::unmap(allocation)` runs once for every allocation `map` accepted, before the
   allocation is freed, and returns once every mapping the consumer made of it is gone and none of
   its threads touches it. The memory stays mapped and valid until then. It runs on the block-maker
   thread before an idle allocation's free; in `Device::quiesce`, on the calling thread, for every
   allocation still mapped; or at teardown, on the thread that tears down, after the runtime's other
-  threads are joined.
+  threads are joined. Where it panics on the block-maker thread, the runtime keeps the allocation,
+  whose mappings may stand, and frees it at teardown with no second unmap; the panic ends the
+  thread as a panic of `map` there does.
 - Neither runs under the pool's lock, calls into the runtime or drops a runtime handle. Imported
   blocks are not the pool's, and neither runs for them. An allocation made after a quiesce is
   neither mapped nor unmapped.

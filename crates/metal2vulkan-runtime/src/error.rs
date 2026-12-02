@@ -83,7 +83,10 @@ pub enum Error {
     /// counterpart: Metal compiles every pipeline in its own compiler service.
     StageUnfilled(crate::StageRequest),
     /// A call that needs one of the runtime's threads, after
-    /// [`Device::quiesce`](crate::Device::quiesce) stopped them. Metal has no counterpart.
+    /// [`Device::quiesce`](crate::Device::quiesce) stopped them. A take of the pool's memory gets it
+    /// too once the block-maker thread has ended by a panic of what it ran, such as one of the
+    /// consumer's [`BlockMappings`](crate::BlockMappings) hooks: that end stops the pool as a
+    /// quiesce does. Metal has no counterpart.
     Quiesced,
 }
 

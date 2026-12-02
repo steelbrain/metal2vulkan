@@ -17,6 +17,7 @@ use crate::submit_calls::SubmitCalls;
 use ash::vk;
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
+use std::panic::{self, AssertUnwindSafe};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -335,6 +336,12 @@ pub trait BlockMappings: Send + Sync {
     /// hooks between its makes, or the device's last drop), so such a wait never ends.
     /// `allocation` states when the make began and how long it took
     /// ([`AllocationInfo::make_start`], [`AllocationInfo::make_nanos`]).
+    ///
+    /// Where it panics, the runtime frees the allocation and the panic goes on: out of the
+    /// consumer's call on a take's thread, or to the end of the block-maker thread, which then
+    /// makes and frees nothing more. That end stops the pool as
+    /// [`Device::quiesce`](crate::Device::quiesce) does: a take of the pool's memory is
+    /// [`Error::Quiesced`] from then on, and no call waits for the ended thread.
     fn map(&self, allocation: &AllocationInfo) -> bool;
 
     /// Returns only once every mapping of `allocation` the consumer made is gone and none of its
@@ -347,6 +354,10 @@ pub trait BlockMappings: Send + Sync {
     /// runtime's other threads are joined. Never under the pool's or the arena's lock. It makes no
     /// call into the runtime and drops no runtime handle, and, as [`map`](Self::map), it never
     /// waits for a lock that a thread inside a runtime call holds.
+    ///
+    /// Where it panics on the block-maker thread, the runtime keeps the allocation, whose
+    /// mappings may stand, and frees it at teardown with no second unmap; the panic ends the
+    /// thread, which stops the pool as a panic of [`map`](Self::map) there does.
     fn unmap(&self, allocation: AllocationId);
 }
 
@@ -1241,14 +1252,17 @@ impl Pool {
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
         (self.counters).timed(Part::TakeMake, bytes, made.saturating_sub(started), true);
-        let mapped = self.map(&allocation, class, true);
+        let mapped = self.map_made(core, allocation, class, true);
         if self.mappings.is_some() {
             (self.counters).timed(Part::TakeMap, bytes, crate::host_time() - made, false);
         }
-        if !mapped {
-            free_allocation(core, allocation);
-            return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
-        }
+        let mut allocation = match mapped {
+            Ok(allocation) => allocation,
+            Err(refused) => {
+                free_allocation(core, refused);
+                return Err(Error::Limit(Limit::AllocationNotMapped { class, len }));
+            }
+        };
         let base = allocation.free.take(len, align).unwrap_or(0);
         let memory = allocation.carve(base).block(id, class, len);
         allocation.live = 1;
@@ -1256,6 +1270,27 @@ impl Pool {
         allocation.texture = matches!(site, Site::TextureBlock);
         self.lock().allocations[class.index()].push(allocation);
         Ok(memory)
+    }
+
+    /// [`Pool::map`] of `allocation`, just made: Ok with it where the consumer mapped it, Err with
+    /// it where the consumer did not. Where the hook panics, the allocation is freed and the panic
+    /// goes on: the thread that ran the hook ends with it (the block-maker thread as [`Ends`]
+    /// says), and no allocation is left that no block or free range holds.
+    fn map_made(
+        &self,
+        core: &Core,
+        allocation: Allocation,
+        class: MemoryClass,
+        on_take: bool,
+    ) -> Result<Allocation, Allocation> {
+        match panic::catch_unwind(AssertUnwindSafe(|| self.map(&allocation, class, on_take))) {
+            Ok(true) => Ok(allocation),
+            Ok(false) => Err(allocation),
+            Err(panicked) => {
+                free_allocation(core, allocation);
+                panic::resume_unwind(panicked)
+            }
+        }
     }
 
     /// The consumer's [`BlockMappings::map`] of `allocation`, made on a take's thread where
@@ -1709,11 +1744,13 @@ fn ahead(core: &Core, class: MemoryClass) -> Option<Allocation> {
     let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None).ok()?;
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
-    if !core.pool.map(&allocation, class, false) {
-        free_allocation(core, allocation);
-        return None;
+    match core.pool.map_made(core, allocation, class, false) {
+        Ok(allocation) => Some(allocation),
+        Err(refused) => {
+            free_allocation(core, refused);
+            None
+        }
     }
-    Some(allocation)
 }
 
 /// In the device's making, before the block-maker thread starts: makes each class's first
@@ -1746,8 +1783,11 @@ pub(crate) fn stock(core: &Core) {
 /// the submit calls inside the driver as its previous one returned have returned
 /// ([`maker_call`]), and what it made is handed on as its call returns. It sleeps until
 /// the next change, or until the oldest idle allocation reaches the idle age. Stopped, it makes
-/// nothing more: what is asked of it and not made, the calls that need it make.
+/// nothing more: what is asked of it and not made, the calls that need it make. It ends as a stop
+/// however it ends, a panic of what it runs (one of the consumer's [`BlockMappings`] hooks) too
+/// ([`Ends`]).
 pub(crate) fn run(core: Arc<Core>) {
+    let _ends = Ends(&core);
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if let MakerTest::Park(park) = &core.maker_test {
@@ -1761,13 +1801,6 @@ pub(crate) fn run(core: Arc<Core>) {
         let round = pool.rounds.load(Ordering::SeqCst);
         let mut held = false;
         if state.stop {
-            let ring = state.asked[Internal::RingBlock.index()];
-            state.asked = [false; INTERNALS];
-            pool.changed.notify_all();
-            drop(state);
-            if ring {
-                core.ring.unasked();
-            }
             return;
         }
         if let Some(internal) = (Internal::ALL.into_iter()).find(|i| state.asked[i.index()]) {
@@ -1894,6 +1927,26 @@ pub(crate) fn run(core: Arc<Core>) {
             Some(timeout) => pool.wait_for(state, timeout),
             None => pool.wait(state),
         };
+    }
+}
+
+/// The block-maker thread's end, however it comes: a stop, or a panic of what it runs, such as one
+/// of the consumer's [`BlockMappings`] hooks. The pool is stopped, as a quiesce stops it, so a take
+/// is [`Error::Quiesced`]; and nothing asked of the thread waits for it: an internal asked or being
+/// made is the asking call's to make ([`Pool::ask`], [`Pool::await_made`]), and the ring's next
+/// block the next take's ([`crate::ring::Ring::unasked`]).
+struct Ends<'a>(&'a Core);
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        let pool = &self.0.pool;
+        let mut state = pool.lock();
+        state.stop = true;
+        state.asked = [false; INTERNALS];
+        state.making = None;
+        pool.changed.notify_all();
+        drop(state);
+        self.0.ring.unasked();
     }
 }
 
@@ -2830,9 +2883,21 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
 
 /// On the block-maker thread: frees an allocation the idle rule took out, after the consumer's
 /// unmap of it, and counts its idle time. The submissions made during its `vkFreeMemory` are
-/// counted ([`free`]).
+/// counted ([`free`]). Where the unmap panics, the consumer's mappings of the allocation may
+/// stand, so it is not freed here: it goes back to the pool, stopped at once under the same lock
+/// so that no take lands in it, and teardown frees it with no second unmap (it is no longer
+/// mapped); then the panic goes on, and the thread ends as [`Ends`] says.
 fn free_idle(core: &Core, allocation: Allocation) {
-    core.pool.unmap(allocation.id);
+    let id = allocation.id;
+    if let Err(panicked) = panic::catch_unwind(AssertUnwindSafe(|| core.pool.unmap(id))) {
+        let class = allocation.class;
+        let mut state = core.pool.lock();
+        state.stop = true;
+        state.allocations[class.index()].push(allocation);
+        core.pool.settle(&mut state, class);
+        drop(state);
+        panic::resume_unwind(panicked);
+    }
     let since = allocation.idle_since;
     let began = crate::host_time();
     core.counters.freed_idle(began.saturating_sub(since));
