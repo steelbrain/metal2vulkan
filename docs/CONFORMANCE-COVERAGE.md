@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1339 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7962 |
+| ledger rows (a case whose gap is recorded) | 7963 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -8917,13 +8917,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `two-plane-heap-blits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `two-plane-pad-fills` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
 | `two-plane-row-blits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |
-| `visibility-boolean-accumulate` | Gap::Draw (AccumulatedVisibilityResults): the rt README, Known gaps of render encoders, "a `Boolean` or `Counting` visibility result mode in a pass whose `visib… |
+| `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
+| `visibility-boolean-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
 | `visibility-boolean-revisit-after-covering` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
 | `visibility-boolean-revisit-after-nothing` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
-| `visibility-counting-accumulate` | Gap::Draw (AccumulatedVisibilityResults): the rt README, Known gaps of render encoders, "a `Boolean` or `Counting` visibility result mode in a pass whose `visib… |
-| `visibility-counting-accumulate-one-command-buffer` | Gap::Draw (AccumulatedVisibilityResults): the rt README, Known gaps of render encoders, "a `Boolean` or `Counting` visibility result mode in a pass whose `visib… |
-| `visibility-counting-accumulate-one-command-buffer` | Gap::Draw (AccumulatedVisibilityResults): the rt README, Known gaps of render encoders, "a `Boolean` or `Counting` visibility result mode in a pass whose `visib… |
-| `visibility-counting-accumulate-revisit` | Gap::Draw (AccumulatedVisibilityResults): the rt README, Known gaps of render encoders, "a `Boolean` or `Counting` visibility result mode in a pass whose `visib… |
+| `visibility-counting-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
+| `visibility-counting-accumulate` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
+| `visibility-counting-accumulate-one-command-buffer` | Not built: Accumulate's documented sum. Metal on the M3 Max adds a Counting result into the word's low 32 bits and ORs a Boolean one; the runtime writes each re… |
+| `visibility-counting-accumulate-revisit` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
 | `visibility-counting-revisit` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
 | `visibility-counting-revisit-after-disabled` | Metal's own refusal (Refusal::VisibilityResultOffsetTaken): Apple's page for setVisibilityResultMode(_:offset:) says "You can set a specific offset value only o… |
 | `visible-tables-stage-fragment` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no visible function table). rt refuses it (a ren… |
