@@ -1628,14 +1628,15 @@ field	metal2vulkan-runtime::Metrics.texture_clear_barriers	pub texture_clear_bar
 field	metal2vulkan-runtime::Metrics.texture_clear_bytes	pub texture_clear_bytes: u64
 field	metal2vulkan-runtime::Metrics.texture_clears	pub texture_clears: u64
 field	metal2vulkan-runtime::Metrics.texture_place_lock_waits	pub texture_place_lock_waits: Timed
+field	metal2vulkan-runtime::Metrics.translation_at_encode_max_nanos	pub translation_at_encode_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.translation_nanos	pub translation_nanos: u64
 field	metal2vulkan-runtime::Metrics.translations	pub translations: u64
+field	metal2vulkan-runtime::Metrics.translations_at_encode	pub translations_at_encode: u64
 field	metal2vulkan-runtime::Metrics.translations_loaded	pub translations_loaded: u64
 field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_attachment_reads: u64
 field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
 field	metal2vulkan-runtime::Metrics.upload_waits	pub upload_waits: u64
-field	metal2vulkan-runtime::Metrics.variant_translations_at_dispatch	pub variant_translations_at_dispatch: u64
 field	metal2vulkan-runtime::Metrics.visibility_interrupts_refused	pub visibility_interrupts_refused: u64
 field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counter: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
