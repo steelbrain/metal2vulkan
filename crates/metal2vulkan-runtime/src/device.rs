@@ -1059,8 +1059,8 @@ impl Device {
     /// answers, one set for every pixel, every sixteenth of a pixel from 0 to 15/16 (Metal's
     /// grid), and locations that may differ between the pipelines of one command buffer
     /// (`variableSampleLocations`). False elsewhere, where a pass whose positions differ from the
-    /// defaults is refused ([`Refusal::SamplePositions`](crate::Refusal::SamplePositions)), as
-    /// Metal refuses positions on a device that does not support them.
+    /// defaults is refused ([`Refusal::SamplePositions`]), as Metal refuses positions on a device
+    /// that does not support them.
     pub fn programmable_sample_positions_supported(&self) -> bool {
         self.shared.core.sample_locations.is_some()
     }

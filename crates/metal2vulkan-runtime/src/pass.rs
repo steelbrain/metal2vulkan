@@ -441,12 +441,11 @@ pub struct RenderPassDescriptor {
     /// A set that comes to Metal's default positions at 1, 2 or 4 samples (Vulkan's standard
     /// locations) rasterizes as an empty one, on every device.
     ///
-    /// Refused ([`Refusal::SamplePositions`](crate::Refusal::SamplePositions)), as Metal's
-    /// validation stops the descriptor: more positions than the pass's samples, a coordinate
-    /// outside `[0, 1)`, other positions in a pass of one sample, or on a device that answers no.
-    /// Not built ([`RenderPassKind::SamplePositions`](crate::RenderPassKind::SamplePositions)):
-    /// other positions at a sample count whose locations the device does not offer, or in a pass
-    /// with a depth attachment. A draw whose fragment function interpolates at a sample in such a
+    /// Refused ([`Refusal::SamplePositions`]), as Metal's validation stops the descriptor: more
+    /// positions than the pass's samples, a coordinate outside `[0, 1)`, other positions in a pass
+    /// of one sample, or on a device that answers no. Not built
+    /// ([`RenderPassKind::SamplePositions`]): other positions at a sample count whose locations the
+    /// device does not offer, or in a pass with a depth attachment. A draw whose fragment function interpolates at a sample in such a
     /// pass is not built either ([`DrawKind::SamplePositions`](crate::DrawKind::SamplePositions)).
     pub sample_positions: Vec<crate::SamplePosition>,
 }
