@@ -30,8 +30,8 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
-        ExportHandle, FunctionDescriptor, Gap, Library, LinearPlanePassKind, LoadAction,
-        MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, RenderPassDescriptor,
+        ExportHandle, FunctionDescriptor, Gap, IndexClass, Library, LinearPlanePassKind,
+        LoadAction, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, RenderPassDescriptor,
         RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, SurfaceForm,
         SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
@@ -649,19 +649,23 @@ entry:
                 export.form
             );
             let queue = device.new_command_queue(4).expect("a queue");
+            // The view and the chroma texture each take an index, as shaders may read them.
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 2))
+                .unwrap_or_else(|error| panic!("{name}: a texture grant: {error}"));
             let luma = (surface.planes()[0].new_texture_view(
                 PixelFormat::R8Unorm,
                 TextureType::Type2D,
                 0..1,
                 0..1,
-                None,
+                Some(first),
             ))
             .unwrap_or_else(|error| panic!("{name}: the luma view: {error}"));
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RG8Unorm, width, height);
             d.usage = read_target;
             d.storage_mode = StorageMode::Private;
-            let chroma = (device.new_texture(&d, None))
+            let chroma = (device.new_texture(&d, Some(first + 1)))
                 .unwrap_or_else(|error| panic!("{name}: the chroma texture: {error}"));
 
             // Each cleared alone.
