@@ -174,6 +174,7 @@ mod engine_stage_io_tail;
 mod engine_stage_root_attributes;
 mod engine_stencil;
 mod engine_stitched;
+mod engine_store_quad;
 mod engine_swizzled_storage;
 mod engine_table_copies;
 mod engine_tables;
