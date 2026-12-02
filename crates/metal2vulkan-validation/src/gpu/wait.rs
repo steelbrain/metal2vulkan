@@ -537,11 +537,13 @@ mod tests {
     #[cfg(not(windows))]
     use std::path::PathBuf;
 
+    #[cfg(not(windows))]
     struct Fake {
         outcome: WaitOutcome,
         waited: Option<Duration>,
     }
 
+    #[cfg(not(windows))]
     impl Fake {
         fn new(outcome: WaitOutcome) -> Self {
             Self {
@@ -551,6 +553,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     impl CompletionSource for Fake {
         fn wait(&mut self, timeout: Duration) -> WaitOutcome {
             self.waited = Some(timeout);
