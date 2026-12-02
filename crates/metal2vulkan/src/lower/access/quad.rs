@@ -23,10 +23,14 @@
 //! tests the first word's offset: where it is a multiple of 16 (the unit index's, or the device
 //! address's) and the 16 bytes pass the slot's containment check for 16 bytes, the four words are
 //! one 16-byte store; elsewhere they are the four stores as selected, each checked by itself, so a
-//! store the in-shader check finds partly outside its buffer keeps every byte inside. A 16-byte
-//! unit at a multiple of 16 lies wholly inside or wholly outside a bound range (each is a whole
-//! number of 16-byte units from a 16-aligned base, `memory::views`), so a robust view contains it
-//! as it contains the four words. A memory without such units takes the four stores.
+//! store the in-shader check finds partly outside its buffer keeps every byte inside. Through a
+//! robust view the 16-byte store is checked against the view's range, which ends at the bind
+//! offset plus the buffer's length rounded up only to `robustStorageBufferAccessSizeAlignment`
+//! (at most 4), not at a multiple of 16, and Vulkan lets a device drop the whole unit where it
+//! straddles that end. Such a unit holds a word past the end of the Metal buffer, and its words
+//! are the program's own four stores, so only a program that stores past its buffer's end, which
+//! Metal does not define, reaches one: a defined program's unit lies wholly inside the range. A
+//! memory without such units takes the four stores.
 //!
 //! **Addresses**. A pointer's byte offset from its base pointer, modulo 2^32, as the access family
 //! computes every offset: GEP indices (each scaled by the datalayout's size of what it steps over,

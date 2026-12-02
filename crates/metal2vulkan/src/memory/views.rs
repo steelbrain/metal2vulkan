@@ -23,11 +23,14 @@
 //! `residual + m` proven a multiple of 16 (8) (`memory::leaf`'s placement: the residual's alignment
 //! is the bind offset's, and `m`'s is its structure's), and the `uvec4` view also where four word
 //! stores of one block at consecutive words of the slot are one 16-byte store at an offset each
-//! invocation finds a multiple of 16 (`lower::access::quad`). The binder's 16-byte-aligned descriptor
-//! bases carry that alignment to the unit index `(residual + m) / 16` or `/ 8`, and such a leaf
-//! lies wholly inside or wholly outside a bound range (every range is a whole number of 16-byte
-//! units), so the word view's containment check of the leaf's bytes is the unit's. `u64[]` views
-//! are not declared.
+//! invocation finds a multiple of 16 (`lower::access::quad`). The binder's 16-byte-aligned
+//! descriptor bases carry that alignment to the unit index `(residual + m) / 16` or `/ 8`. A bound
+//! range ends at its bind offset plus the buffer's length, rounded up only to
+//! `robustStorageBufferAccessSizeAlignment` (at most 4), so such a unit can straddle the range's
+//! end; it then holds bytes past the end of the Metal buffer, which only a program that accesses
+//! past its buffer's end reaches, and Metal does not define that. Every other unit lies wholly
+//! inside the range, so the word view's containment check of the leaf's bytes is the unit's.
+//! `u64[]` views are not declared.
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotRef};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
