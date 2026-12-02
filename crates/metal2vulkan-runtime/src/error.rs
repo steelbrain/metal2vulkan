@@ -564,13 +564,14 @@ pub enum Refusal {
     /// A dispatch or draw whose function uses a texture slot where the bound texture's usage lacks
     /// what the function's access there asks: `ShaderRead` for a `sample` or `read` slot, whatever
     /// the function does there (a size query alone included), `ShaderWrite` for a `write` or
-    /// `read_write` slot, and both for a `read_write` slot it reads. The usage is Metal's answer:
-    /// its unknown usage takes every use, a view's is its texture's, and a view made with a swizzle
-    /// answers `ShaderRead` and `PixelFormatView` alone. The bind takes the texture, as Metal's
-    /// does; the command binds and records nothing. Without the usage a slot reaches no element of
-    /// the texture's (a texture no shader reaches has no index, a colour render target made for
-    /// neither shader reads nor writes has null elements, a texture not made for shader writes has
-    /// no storage element), so its reads would answer zeros and its writes would be dropped.
+    /// `read_write` slot, and both for a `read_write` slot it reads. The usage is the texture's:
+    /// Metal's unknown usage takes every use, and a view's is its texture's, a view made with a
+    /// swizzle included (the runtime's known gap: its write runs, where Metal's validation stops
+    /// it). The bind takes the texture, as Metal's does; the command binds and records nothing.
+    /// Without the usage a slot reaches no element of the texture's (a texture no shader reaches
+    /// has no index, a colour render target made for neither shader reads nor writes has null
+    /// elements, a texture not made for shader writes has no storage element), so its reads would
+    /// answer zeros and its writes would be dropped.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422:
     /// `setTexture:atIndex:` binds the texture and plain Metal reads and writes its texels; Metal's
@@ -581,12 +582,13 @@ pub enum Refusal {
     /// Function(f_first): Shader reads texture (`t[0]`) whose usage (0x04) doesn't specify
     /// MTLTextureUsageShaderRead (0x01)").
     TextureUsageAtSlot {
-        /// The function's stage: [`Stage::Kernel`](crate::Stage::Kernel),
-        /// [`Stage::Vertex`](crate::Stage::Vertex) or [`Stage::Fragment`](crate::Stage::Fragment).
+        /// The function's stage: [`Stage::Kernel`],
+        /// [`Stage::Vertex`] or [`Stage::Fragment`].
         stage: Stage,
         /// The texture argument index.
         index: u32,
-        /// The bound texture's usage, as Metal answers it.
+        /// The bound texture's usage: its descriptor's, Metal's unknown usage as the four uses
+        /// Metal answers for it.
         usage: TextureUsage,
     },
     /// A texture with a width, height or depth of 0.

@@ -2045,20 +2045,20 @@ made, with no lock, and never rewritten for layouts.
   and its index is free at once; the reaper frees its image once the last upload that moves or
   copies it has retired, and a view's image views once the view is gone. `Gauges::textures`
   counts images and views until then, `Gauges::descriptor_slots` the indices held.
-- Texture slots and usage. A function's access at a texture slot asks a usage of the texture
-  bound there, as Metal's validation asks it, by the access the function declares: `ShaderRead`
-  for a `sample` or `read` slot, whatever the function does there (a size query alone included),
+- Texture slots and usage. A function's access at a texture slot asks a usage of the texture bound
+  there, as Metal's validation asks it, by the access the function declares: `ShaderRead` for a
+  `sample` or `read` slot, whatever the function does there (a size query alone included),
   `ShaderWrite` for a `write` or `read_write` slot, and both for a `read_write` slot it reads. The
-  usage is Metal's answer: its unknown usage takes every access, a view's is its texture's, and a
-  view made with a swizzle answers `ShaderRead` and `PixelFormatView` alone. Any texture binds, as
-  Metal's does; a dispatch or a draw whose function uses a slot whose texture lacks the usage
-  is `Refusal::TextureUsageAtSlot` (the stage, the slot and the usage), found when the pipeline
-  state or a binding changes, and records nothing. Without the usage the slot reaches no element
-  of the texture's: a texture no shader reaches has no index, a colour target made for neither
-  shader reads nor writes has null elements, and one not made for shader writes has no storage
-  element. Plain Metal reads and writes such a texture all the same; its validation asserts
-  (M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422). A `read_write` slot the function
-  only writes asks `ShaderWrite` alone, as its write reaches the storage element alone.
+  usage is the texture's: Metal's unknown usage takes every access, and a view's is its texture's, a
+  view made with a swizzle included (Known gaps of textures: its write runs, where Metal's
+  validation stops it). Any texture binds, as Metal's does; a dispatch or a draw whose function uses
+  a slot whose texture lacks the usage is `Refusal::TextureUsageAtSlot` (the stage, the slot and the
+  usage), found when the pipeline state or a binding changes, and records nothing. Without the usage
+  the slot reaches no element of the texture's: a texture no shader reaches has no index, a colour
+  target made for neither shader reads nor writes has null elements, and one not made for shader
+  writes has no storage element. Plain Metal reads and writes such a texture all the same; its
+  validation asserts (M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422). A `read_write` slot
+  the function only writes asks `ShaderWrite` alone, as its write reaches the storage element alone.
 
 ### Known gaps of textures
 
@@ -2262,12 +2262,10 @@ made, with no lock, and never rewritten for layouts.
   own descriptor takes a swizzle only without shader-write and render-target usage
   (`Refusal::TextureSwizzleWithWrites`), so this reaches views alone. A view's descriptor reports
   its base texture's usage, which is what the view may be used with, so a draw into such a view
-  runs, where Metal reports only `ShaderRead` and `PixelFormatView` of a base of those,
-  `ShaderWrite` and `RenderTarget`, for a view made with a swizzle other than the identity and
-  for every view of such a view (M3 Max, macOS 27.0.1,
-  `metal2vulkan-conformance/probes/swizzled_view_stores.m`). A function's write of such a view at
-  a texture slot asks the usage Metal reports, and is `Refusal::TextureUsageAtSlot` (Texture
-  slots and usage, below), where plain Metal writes the texels through the swizzle.
+  and a kernel's write through it run, where Metal reports only `ShaderRead` and
+  `PixelFormatView` of a base of those, `ShaderWrite` and `RenderTarget`, for a view made with a
+  swizzle other than the identity and for every view of such a view (M3 Max, macOS 27.0.1,
+  `metal2vulkan-conformance/probes/swizzled_view_stores.m`).
 - A kernel, a vertex function or a fragment function samples a 2D texture slot through a bicubic
   constexpr sampler, at normalized or at pixel coordinates, by the arm its slot's pushed word
   selects, which the runtime writes from the bound texture's format and swizzle

@@ -565,8 +565,9 @@ mod on_device {
 
     /// The owner rule (`docs/RESOURCE-ID.md`), at one index: a texture of shader-write usage D,
     /// then one of shader-read usage alone A placed over it, whose placement empties D's storage
-    /// element (a write through the index is dropped, and D keeps its texels); then one of
-    /// shader-write usage B placed over A, and A goes, touching nothing. Sampling through the
+    /// element (a write through the index, D's ID, is dropped, and D keeps its texels; A at the
+    /// written slot is `Refusal::TextureUsageAtSlot`, as A is not made for shader writes); then
+    /// one of shader-write usage B placed over A, and A goes, touching nothing. Sampling through the
     /// index reads B, and writing through it writes B. Once B goes, the index's elements are
     /// empty: sampling through D's ID, the same index, reads zero. The descriptor-slot gauge
     /// counts the index once throughout, and not after B.
@@ -606,7 +607,7 @@ mod on_device {
             fill(name, &d);
             let a = texture(&device, SIDE, read, AT);
             assert_eq!(counters.gauges().descriptor_slots, slots + 4, "{name}");
-            pass([&source, &a]);
+            pass([&source, &d]);
             assert_eq!(
                 texels(&d, SIDE),
                 pattern,

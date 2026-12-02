@@ -12,13 +12,15 @@
 //! - The harness's `sample_down` samples slot 0 and writes slot 1, whose size it also asks: a
 //!   4 x 4 texture of texel `(64, 128, 192, 255)` into a 2 x 2 one. The texel is written where the
 //!   source is made for shader reads and the destination for shader writes, where both are of
-//!   Metal's unknown usage, and where the source is a view of a texture made for shader reads,
-//!   whose usage is its texture's. A source made for render-target use alone (a colour target,
-//!   which has an index and null elements), a destination made for shader reads alone (which has
-//!   no storage element) and a destination that is a view made with a swizzle (whose usage Metal
-//!   answers as `ShaderRead` and `PixelFormatView` alone) each refuse the dispatch,
-//!   `Refusal::TextureUsageAtSlot` with the kernel's stage, the slot and the usage, and the
-//!   texture the write would reach keeps its bytes.
+//!   Metal's unknown usage, where the source is a view of a texture made for shader reads, whose
+//!   usage is its texture's, and where the destination is a view made with a swizzle of a texture
+//!   made for shader writes, whose usage is its texture's too (the runtime's known gap of
+//!   swizzles: the write runs and stores the texel unswizzled, where Metal answers the view's
+//!   usage as `ShaderRead` and `PixelFormatView` alone and its validation stops the write). A
+//!   source made for render-target use alone (a colour target, which has an index and null
+//!   elements) and a destination made for shader reads alone (which has no storage element) each
+//!   refuse the dispatch, `Refusal::TextureUsageAtSlot` with the kernel's stage, the slot and the
+//!   usage, and the texture the write would reach keeps its bytes.
 //! - The engine's `depth_fill_read` reads a `Depth32Float` texture made for render-target use
 //!   alone, which has no index, its depths filled by a blit: the dispatch is refused, and its
 //!   output keeps its bytes.
@@ -232,7 +234,7 @@ mod on_device {
                     "a swizzled view's destination",
                     readable.clone(),
                     (swizzled, swizzled_base),
-                    refused(Stage::Kernel, 1, shader_read | view_usage),
+                    None,
                 ),
             ];
 
