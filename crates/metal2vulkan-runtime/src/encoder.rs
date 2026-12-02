@@ -1618,13 +1618,13 @@ pub(crate) fn size_checked(interface: &Interface, size: [u32; 3]) -> Result<(), 
 /// partial-threadgroups variant, that variant on emulated SIMD groups, lowered at the first such
 /// need ([`Compiled::emulated_partial_kernel`]). An observer's whole grids, threadgroup
 /// dispatches and indirect dispatches run its plain module.
-pub(crate) fn decide(
-    compiled: &Compiled,
+pub(crate) fn decide<'a>(
+    compiled: &'a Compiled,
     direct: Option<Direct>,
     size: [u32; 3],
     max: u32,
     need: Need<'_>,
-) -> Result<(Choice, Module, &Kernel), Error> {
+) -> Result<(Choice, Module, &'a Kernel), Error> {
     let choice = choose(&compiled.form, direct, size);
     let partial_threadgroups = |site: PartialThreadgroupsSite| {
         Error::Unsupported(Gap::PartialThreadgroups {
