@@ -4080,12 +4080,36 @@ fn a_video_surface_is_waited_for_at_its_ready_point_once() {
     eprintln!("REPLAY video-ready in place {in_place}");
 }
 
+/// The validation tools `device`'s physical device lists as active (`VK_LAYER_KHRONOS_validation`
+/// where the loader found it).
+fn validation_tools(device: &metal2vulkan_runtime::Device) -> usize {
+    use ash::vk;
+    let raw = device.raw();
+    let tools_of = raw.instance.fp_v1_3().get_physical_device_tool_properties;
+    let mut count = 0;
+    // SAFETY: the physical device is the live instance's, a Vulkan 1.3 instance; a count query.
+    unsafe { tools_of(raw.physical_device, &mut count, std::ptr::null_mut()) }
+        .result()
+        .unwrap();
+    let mut tools = vec![vk::PhysicalDeviceToolProperties::default(); count as usize];
+    // SAFETY: as above; `tools` holds `count` entries.
+    unsafe { tools_of(raw.physical_device, &mut count, tools.as_mut_ptr()) }
+        .result()
+        .unwrap();
+    (tools.iter().take(count as usize))
+        .filter(|tool| tool.purposes.contains(vk::ToolPurposeFlags::VALIDATION))
+        .count()
+}
+
 /// The exported-surface snippet (`snippets::video_surfaces`), for each handle the host has: where
 /// the runtime makes the surface, every frame reads back our picture (the stand-in for the other
 /// API wrote it, and the runtime's reads see it through the hand-over), and every frame's
 /// acquires and releases are what the runtime's documented contract gives for the frame's
 /// records (the report's `hand-over` line); where the device exports no such handle, the
-/// refusal is counted and the handle passed over. Each frame's numbers are printed.
+/// refusal is counted and the handle passed over. Each frame's numbers are printed. On Linux and
+/// macOS each play runs under the Khronos validation layer, as the candidate runs do
+/// (`candidate::validated`): the device lists it as an active tool, and any message it logs, the
+/// stand-in's device's among them (it lives on the runtime's instance), fails the test.
 #[test]
 fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() {
     #[cfg(unix)]
@@ -4097,7 +4121,23 @@ fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() 
         let name = format!("video-handover-{}", handle.name());
         let dir = ScratchDir::new(&name).unwrap();
         let path = written(&dir, |w| video_surfaces(w, handle));
-        let (report, lines) = play(&name, &path);
+        let played = || {
+            let cache = ScratchCache::new().unwrap();
+            let device = rt_device(cache.path());
+            let tools = validation_tools(&device);
+            let (report, lines, ()) = play_on(device, &name, &path, |_| ());
+            (report, lines, tools)
+        };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let (report, lines) = {
+            let ((report, lines, tools), messages) = crate::candidate::validated(played);
+            assert!(tools > 0, "{name}: the device lists no validation tool");
+            assert_eq!(messages, None, "{name}: the validation layer's messages");
+            eprintln!("REPLAY {name} validation tools {tools}, no layer message");
+            (report, lines)
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let (report, lines, _) = played();
         let total = &report.total.executed;
         if total["exported_surfaces_refused"] > 0 {
             assert_eq!(total["exported_surfaces_refused"], 1, "{lines:?}");

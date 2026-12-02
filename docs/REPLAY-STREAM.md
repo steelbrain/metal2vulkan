@@ -130,6 +130,8 @@ and the (name id, value) answer pairs.
   calls making an object have as their receiver (the lowest id of a tie). Another device's record
   (the host's own, such as the display's) says nothing of the guest's buffers, and the report names
   such devices. A stream without it says nothing of that.
+- **Exported surfaces** (`m2v.newExportedSurface` and the records on it) are the host's memory
+  shared with another API, which has no Metal call (section 7).
 - Everything else is made by its Metal selector: queues, command buffers, encoders of every kind,
   buffers, heaps, textures and views, samplers, depth and stencil states, events, shared events,
   fences, indirect command buffers, libraries, functions, pipeline states, argument encoders and
@@ -340,6 +342,26 @@ and the (name id, value) answer pairs.
     player copies the bytes into memory of its own that nothing reads.
   - Streams recorded before the host left out the copies its platform refused may hold one in the
     call's own arguments; a player stops there.
+- **Exported surfaces** are a picture's planes in memory the host shares with another API (a video
+  decoder), made through the runtime's surface call. They have no Metal counterpart: an IOSurface
+  needs no hand-over between APIs. The records:
+  - `m2v.newExportedSurface` (receiver: the device; `[handle, pitchMultiple, startMultiple,
+    planes]`) makes one (`Device::new_exported_surface`). `handle` is `"DmaBuf"`, `"OpaqueFd"` or
+    `"OpaqueWin32"`, the multiples are those the host asked of each plane's row pitch and first
+    byte, and each plane is a map `{pixelFormat, width, height, usage, rowsBelow}`: its texture's
+    format, size and usage, and the rows of room the host asked below it. Its result is the
+    surface.
+  - `m2v.surfacePlane` (receiver: the surface; `[plane]`) is the plane's texture (its result),
+    outside the program's IDs (section 5). Views, blits and passes of it are ordinary calls.
+  - `m2v.exportSurface` (receiver: the surface; `[]`) is the host's export of its handle, once the
+    surface is ready for the other API's writes (`Surface::wait_until_ready`).
+  - `m2v.surfaceWritesDone` (receiver: the surface; `[planes]`) is a picture the other API wrote,
+    landed (`Surface::external_writes_done`). `planes` holds each plane's bytes, rows packed
+    (width times bytes a texel a row, luma first), or is nil where the stream holds none.
+  - `release` of the surface ends it, its export and its planes' textures.
+
+  What a player does at each record, the runtime's hand-overs among it, and what it cannot
+  reproduce, are in section 10.
 
 ## 8. Commands, commits and frames
 
@@ -510,7 +532,8 @@ and its recording range end where a full play's do; it passes over every other c
 command and writes no memory, so its pipeline states are made as a full play makes them, cold, and
 it writes none of the matrix's judged metrics. `--video-handle`
 names the consumer's decoder route, the handle its video surfaces are made
-with (a dma-buf where it is not given; below). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds
+with (a dma-buf where it is not given; below), and the handle and multiples its exported surfaces
+are made with in place of the recorded ones (where it is not given, the recorded ones). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds
 by default; docs/VALIDATION.md, the hang tripwire), which a play on a CPU device raises. It
 writes each frame's `frame` and `end` lines as the frame ends, flushed, so a play that never ends
 leaves every frame it finished. Every line it writes to `report.txt`, the frame lines among them, it writes to
@@ -533,6 +556,15 @@ counts, and its time is the frame's `read`, so a play timed for a verdict lists 
 digests come from a play of their own. `command-replay dump --stream FILE` prints the call
 records as text, and
 `command-replay shapes --stream FILE` each selector's argument shapes, with no data.
+`command-replay snippet video-surfaces --out DIR [--handle dma-buf|opaque-fd|opaque-win32]`
+writes `DIR/video-surfaces.0000.m2vr`, a synthetic stream of ours that holds nothing of any
+program's: one exported surface of a two-plane 4:2:0 picture (R8 and RG8 planes, 64 by 36 texels,
+pitch and plane starts multiples of 256) of the handle given (an NT handle on Windows, else a
+dma-buf, where it is not given), exported once, then three pictures of its own bytes landed in it,
+one a frame; each frame reads the two planes back through two parts of one command buffer, one
+through a view of the luma plane, checks them against the picture's SHA-256s, and commits one more
+command buffer that uses none of the surface. Played, each of its frames agrees with the hand-over
+contract (below) where the surface is made, and each check matches where the stand-in wrote.
 
 - **The recording range.** A play ends at the stream's recording range by default: through the
   frame its sidecar (section 1) states, else the frame the player's table `RECORDED_RANGES`
@@ -950,6 +982,63 @@ records as text, and
   `video_pictures_before_surface` and `video_buffers_otherwise` give them by frame, beside the
   runtime's own `surfaces_in_place`, `surfaces_copied` and `surface_waits` (the ready waits of
   surfaces made in place), and the gauges add `surface_imports`.
+
+  An exported surface (section 7) plays as the host made it, through the runtime's surface call:
+  the recorded handle and multiples, or with `--video-handle` that route's handle and multiples
+  (above) with the recorded planes. A surface the runtime refuses (its limit, gap or refusal) is
+  a skipped object, counted by its reason; a handle this host has none of (an NT handle on Unix,
+  an fd on Windows) stops the play, which `--video-handle` avoids. At `m2v.exportSurface` the
+  player waits for the surface's ready point (`Surface::wait_until_ready`). The other API that
+  wrote the pictures where the stream was recorded is not there on replay, so a Vulkan device of
+  the player's own, on the runtime's instance and physical device, stands in for it: at the
+  surface's first export it imports the handle as one buffer over the whole memory (an opaque
+  handle at the size and memory type it was exported with, in an allocation dedicated to the
+  buffer only where the driver requires one; a dma-buf into a memory type its fd's query lists,
+  dedicated). At `m2v.surfaceWritesDone` the player first waits for every committed command
+  buffer that can complete, as the other API writes a picture after the work before it; then the
+  stand-in copies each plane's rows into the memory at the play's layout (`SurfaceExport::planes`:
+  each plane's first byte and row pitch), or, where the record holds no bytes, fills the whole
+  memory with the landing's number on the surface (from 1) as a byte; releases the memory to the
+  handle's queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf, `VK_QUEUE_FAMILY_EXTERNAL`
+  for an opaque handle); and waits for that work on a fence of its own, bounded as every wait is.
+  Then the player calls `Surface::external_writes_done`. An import or a write the stand-in cannot
+  make is counted with its reason, and the play goes on with that picture unwritten. A player
+  cannot reproduce the other API itself (its device, queue, timing and barriers: the stand-in
+  writes with copies, releases with one barrier and waits, so no picture's writes overlap the
+  runtime's work), a picture whose bytes the stream does not hold, or the layout the recording's
+  device gave the planes: the play's planes lie where this device's runtime puts them, and the
+  stream's bytes are laid out again there.
+
+  The hand-over has no record: the runtime makes it, and its documentation of
+  `Metrics::external_acquires` and `Metrics::external_releases` is the contract. Each
+  `vkQueueSubmit2` whose command buffers or uploads use the surface's memory acquires it at its
+  head and releases it at its end, one each; each submission that carries a surface's making
+  releases what was made once more; `Surface::external_writes_done` records nothing of its own on
+  a surface in place, and in the copy form marks the surface's block changed, so each texture over
+  it takes the block's bytes again in the next submission that uses it. The backend counts by
+  frame what those follow from, among its executed counters: `handover_parts`, the commits whose
+  command buffers name a texture in an exported surface (a plane, a view of one, a pass with one as
+  an attachment, the old video path's textures over a surface's planes; the player waits after each
+  commit, so each is a submission of its own); `handover_makings`, the surfaces whose making a
+  submission carried (at the ready wait, or else the next commit); `handover_landings`, the
+  pictures landed; and `handover_unjudged`, the CPU's uploads into and reads of such textures
+  (`replaceRegion...`, `getBytes...`), whose submissions it does not see. The report's `hand-over
+  against the runtime's contract (acquires = parts, releases = parts + makings): A frames agree, D
+  differ, U not judged` line, where any frame has any of those, compares each frame's
+  `external_acquires` and `external_releases` with the contract's numbers; a frame with an
+  unjudged call is not judged, and where a frame differs the line ends `; the first that differs:
+  frame F acquires A want W, releases R want V`. The count is exact for a surface in place. In the
+  copy form a submission uses the block only where a texture over it owes the block's bytes (after
+  its making or a landing), so a frame that uses one plane in two submissions after one landing
+  differs, and the line says so. The report's `exported surfaces (ROUTE): ...` line counts the
+  surfaces made in place and in the copy form (with the runtime's reasons), those refused (with
+  theirs), the exports, the stand-in's imports, and the landings with the stream's bytes (and
+  those bytes), with the stand-in's pattern and unwritten (with the reasons), and says what stood
+  in for the other API; the executed counters `exported_surfaces_in_place`,
+  `exported_surfaces_copied`, `exported_surfaces_refused`, `exported_exports`,
+  `exported_stand_in_imports`, `exported_landings`, `exported_landings_with_bytes`,
+  `exported_landing_bytes`, `exported_landings_patterned` and `exported_landings_unwritten` give
+  them by frame.
 
   The counts are among its executed counters; a `skipped_` one above zero makes the play no gate
   result, and `report.txt` says so on a `skipped` line. It places buffers of their own, and the GPU

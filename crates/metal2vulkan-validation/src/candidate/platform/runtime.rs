@@ -140,7 +140,7 @@ pub(super) fn under_validation(on: impl FnOnce() -> Result<RunAttempt, String>) 
 /// whether it reads its variables at each instance or once, a log of an earlier run gone first.
 /// The layer's variables are put back as they were once `on` returns, so an instance the process
 /// makes after it (`corpus-pipeline`'s Vulkan context for its next render row) reads none of them.
-pub(super) fn validated<T>(on: impl FnOnce() -> T) -> (T, Option<String>) {
+pub(crate) fn validated<T>(on: impl FnOnce() -> T) -> (T, Option<String>) {
     let log = validation_log();
     let _ = std::fs::remove_file(&log);
     let value = under_validation_variables(&log, on);

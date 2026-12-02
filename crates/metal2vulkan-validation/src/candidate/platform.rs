@@ -23,6 +23,8 @@ pub use acceptance::opened_worker_device;
 pub use device::{capture_formats, echo_validation_messages, venue_check};
 pub use profiles::{requested_restriction, restrict_devices_to};
 pub use runtime::execute_runtime;
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) use runtime::validated;
 pub use runtime_acceptance::RuntimeKernels;
 pub use runtime_probe::probe_runtime;
 pub use runtime_render::execute_runtime_render;
