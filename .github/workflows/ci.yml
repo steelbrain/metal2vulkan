@@ -204,20 +204,21 @@ jobs:
         run: cargo package --workspace --exclude metal2vulkan-validation --exclude metal2vulkan-conformance --exclude metal2vulkan-devtools --exclude metal2vulkan-harness
 
       # With the AIR front end's crate's own tests, and the dev-tools crate's:
-      # its tool runner and L3 checks.
+      # its tool runner and L3 checks. Every suite here runs to its end (--no-fail-fast), so one
+      # red test does not hide the tests after it; the step's verdict is the same.
       - name: Test metal2vulkan
-        run: cargo nextest run -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features
+        run: cargo nextest run --no-fail-fast -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features
 
       # GPU-free on every host: tests that open a device compile only under `--cfg m2v_gpu` or
       # `--cfg m2v_cpu_icd`, and no device-opening code runs without one of them.
       - name: Test validation suite
-        run: cargo nextest run -p metal2vulkan-validation --all-features
+        run: cargo nextest run --no-fail-fast -p metal2vulkan-validation --all-features
 
       # The conformance suite's own machinery, with no device: a stub side stands in for a GPU, so
       # the transcript, the comparison, the justification rule, the verdicts, the recordings'
       # staleness and the report are all checked on every host.
       - name: Test the conformance suite
-        run: cargo nextest run -p metal2vulkan-conformance --all-features
+        run: cargo nextest run --no-fail-fast -p metal2vulkan-conformance --all-features
 
       # nextest does not run doctests.
       - name: Doc tests
@@ -277,7 +278,7 @@ jobs:
           cargo nextest archive -p metal2vulkan-validation -p metal2vulkan-runtime --all-features --archive-file "$out/cpu-icd.tar.zst"
           python3 -I scripts/lavapipe-image/only_in.py "$out/cpu-icd.json" "$out/plain-1.json" "$out/plain-2.json" > "$out/device-tests"
           echo "$(wc -l < "$out/device-tests") device tests"
-          scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests"
+          scripts/lavapipe-image/lavapipe-image nextest "$out/cpu-icd.tar.zst" "$out/device-tests" --no-fail-fast
 
       # The conformance suite's replay leg on lavapipe, in the image: it reads the committed
       # recordings, runs the runtime side and compares, with no Metal present. Its exit status is 0
