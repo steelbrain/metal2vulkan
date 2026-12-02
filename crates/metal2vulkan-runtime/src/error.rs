@@ -1054,6 +1054,17 @@ pub enum Refusal {
         /// The pass's samples.
         samples: u32,
     },
+    /// The default sample positions (`getDefaultSamplePositions:count:`) of a sample count the
+    /// device does not render ([`supports_texture_sample_count`](crate::Device::supports_texture_sample_count)
+    /// answers no).
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: plain Metal asserts "count (n) is not
+    /// supported on this device." for 0, 3, 5, 6, 8, 16, 17, 32 and 33, with or without its
+    /// validation layer, the conformance crate's `probes/default_sample_positions.m`).
+    DefaultSamplePositions {
+        /// The sample count asked for.
+        count: u32,
+    },
     /// A draw whose vertex descriptor reads a vertex buffer at an offset at or past the buffer's
     /// length.
     ///
@@ -2944,6 +2955,10 @@ impl fmt::Display for Refusal {
                     "{count} sample positions for a pass of {samples} samples: {why}"
                 )
             }
+            Refusal::DefaultSamplePositions { count } => write!(
+                f,
+                "default sample positions of {count} samples, a count the device does not render"
+            ),
             Refusal::ResolveTexture => {
                 write!(f, "a store action resolves an attachment with no resolve texture")
             }

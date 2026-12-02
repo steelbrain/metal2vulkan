@@ -6010,6 +6010,7 @@ method	metal2vulkan-runtime::DepthStencilState::precision_note	pub fn precision_
 method	metal2vulkan-runtime::Device::argument_buffers_support	pub fn argument_buffers_support(&self) -> ArgumentBuffersTier
 method	metal2vulkan-runtime::Device::buffer_alignment	pub fn buffer_alignment(&self) -> u64
 method	metal2vulkan-runtime::Device::counters	pub fn counters(&self) -> Counters
+method	metal2vulkan-runtime::Device::default_sample_positions	pub fn default_sample_positions(&self, count: u32) -> Result<Vec<SamplePosition>, Error>
 method	metal2vulkan-runtime::Device::dma_buf_granule	#[cfg(unix)] pub fn dma_buf_granule(&self) -> Option<u64>
 method	metal2vulkan-runtime::Device::extensions	pub fn extensions(&self) -> &[CString]
 method	metal2vulkan-runtime::Device::features	pub fn features(&self) -> &[ConsumerFeature]
@@ -8629,6 +8630,7 @@ variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout {
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
 variant	metal2vulkan-runtime::Refusal::CommandRange	CommandRange
 variant	metal2vulkan-runtime::Refusal::Committed	Committed
+variant	metal2vulkan-runtime::Refusal::DefaultSamplePositions	DefaultSamplePositions { count: u32 }
 variant	metal2vulkan-runtime::Refusal::DrawableAcquired	DrawableAcquired
 variant	metal2vulkan-runtime::Refusal::DrawableDescriptor	DrawableDescriptor
 variant	metal2vulkan-runtime::Refusal::DrawableFormat	DrawableFormat { pixel_format: PixelFormat, held: i32, swapchain: i32 }

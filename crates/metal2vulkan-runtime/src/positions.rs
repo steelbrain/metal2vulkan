@@ -63,7 +63,7 @@ pub(crate) fn on_grid(coordinate: f32) -> f32 {
 /// "Standard Sample Locations" table), sample `i` at `i`, which the floor's
 /// `standardSampleLocations` makes the device's own: Metal's default positions at 1, 2 and 4
 /// samples. None for a count the table does not hold.
-fn standard(samples: u32) -> Option<&'static [[f32; 2]]> {
+pub(crate) fn standard(samples: u32) -> Option<&'static [[f32; 2]]> {
     Some(match samples {
         1 => &[[0.5, 0.5]],
         2 => &[[0.75, 0.75], [0.25, 0.25]],

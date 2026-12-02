@@ -101,6 +101,11 @@ them over this crate's items:
   positions its descriptor sets (`RenderPassDescriptor::sample_positions`), each coordinate taken
   to the nearest sixteenth (a tie up, at most 15/16) and each sample past the positions given at
   the pixel's corner, as an Apple M4 takes them.
+- `Device::default_sample_positions` answers `getDefaultSamplePositions:count:`: the positions a
+  pass of that many samples that sets none rasterizes at, Vulkan's standard sample locations,
+  which are Metal's at 1, 2 and 4 samples (plain Metal's answers on an Apple M3 Max). A count
+  `Device::supports_texture_sample_count` does not answer is `Refusal::DefaultSamplePositions`,
+  where plain Metal ends the process.
 - `Device::max_threadgroup_memory_length` answers `maxThreadgroupMemoryLength`: the device's
   `maxComputeSharedMemorySize` less the 4-byte vote word a kernel's partial-threadgroups variant
   may take beside its threadgroup memory, rounded down to 16, and at most Metal's 32,768. A kernel
@@ -5323,9 +5328,9 @@ cache is answered compile-required on both.
   names the locations the image was last rendered at. A draw in such a pass whose fragment
   function interpolates at a sample (`interpolate_at_sample`, or a sample-qualified input read
   per covered sample) is `Gap::Draw` of `SamplePositions`: Vulkan forbids `InterpolateAtSample` in
-  a pipeline drawn at custom sample locations. `getDefaultSamplePositions:count:` is not
-  answered; a pass that sets none rasterizes at Vulkan's standard sample locations
-  (`standardSampleLocations`, under Floor), which are Metal's defaults at 1, 2 and 4 samples.
+  a pipeline drawn at custom sample locations. A pass that sets none rasterizes at Vulkan's
+  standard sample locations (`standardSampleLocations`, under Floor), which are Metal's defaults
+  at 1, 2 and 4 samples and what `Device::default_sample_positions` answers.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
   resolve texture with fewer slices from its own `slice` than the pass's length
   (`Refusal::AttachmentPlace`, naming the last slice the pass would render), a 3D texture's

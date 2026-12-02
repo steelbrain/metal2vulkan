@@ -20,6 +20,7 @@ use crate::memory::{self, BlockId, BlockMappings, Memory, MemoryClass, Pool};
 use crate::pass::ResolveModes;
 use crate::pipeline::{PUSH_STAGES, VOTE_BYTES};
 use crate::places::Places;
+use crate::positions::SamplePosition;
 use crate::reaper::{self, Job, Reaper};
 use crate::record::Recorders;
 use crate::ring::Ring;
@@ -1067,6 +1068,29 @@ impl Device {
     /// that does not support them.
     pub fn programmable_sample_positions_supported(&self) -> bool {
         self.shared.core.sample_locations.is_some()
+    }
+
+    /// `getDefaultSamplePositions:count:`: where the samples of a pass of `count` samples lie when
+    /// it sets no positions, sample `i` at `i`: Vulkan's standard sample locations, which the
+    /// floor's `standardSampleLocations` makes every pass that sets none rasterize at. At 1, 2 and 4
+    /// samples, the counts [`supports_texture_sample_count`](Device::supports_texture_sample_count)
+    /// can answer, they are Metal's own (an Apple M3 Max, macOS 27.0.1: (0.5, 0.5); (0.75, 0.75),
+    /// (0.25, 0.25); (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875)). Metal writes
+    /// the positions into the caller's array; this returns them.
+    ///
+    /// Err: [`Refusal::DefaultSamplePositions`] for a count the device does not render, where plain
+    /// Metal ends the process.
+    pub fn default_sample_positions(&self, count: u32) -> Result<Vec<SamplePosition>, Error> {
+        let table = (self.supports_texture_sample_count(count))
+            .then(|| crate::positions::standard(count))
+            .flatten();
+        let Some(table) = table else {
+            return Err(Error::Refused(Refusal::DefaultSamplePositions { count }));
+        };
+        Ok(table
+            .iter()
+            .map(|&[x, y]| SamplePosition::new(x, y))
+            .collect())
     }
 
     /// No Metal counterpart: the device extensions enabled: the floor's first, then each of the

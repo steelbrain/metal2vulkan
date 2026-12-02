@@ -31,11 +31,11 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 642 |
+| implemented Metal items | 643 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 640 |
+| so reachable by some case | 641 |
 | of the reachable, exercised by the suite's Metal leg | 561 |
-| of the reachable, not exercised | 79 |
+| of the reachable, not exercised | 80 |
 | share of the reachable exercised | 88% |
 | of those exercised, no case reaching it loosens anything | 340 |
 | of those exercised, a case reaching it loosens some site | 221 |
@@ -364,9 +364,9 @@ Every container with an implemented item, by how much of it the suite reaches. *
 |---|---|---|---|---|---|
 | `MTLArgument` | 17 | 0 | 0 | 17 |  |
 | `MTLRasterizationRateLayerDescriptor` | 9 | 0 | 2 | 7 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
+| `MTLDevice` | 29 | 1 | 22 | 6 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
 | `MTLRenderCommandEncoder` | 64 | 0 | 58 | 6 | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`… |
 | the header's free functions | 5 | 0 | 0 | 5 |  |
-| `MTLDevice` | 28 | 1 | 22 | 5 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
 | `MTLComputeCommandEncoder` | 29 | 0 | 26 | 3 | `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`… |
 | `MTLFunctionConstantValues` | 5 | 0 | 2 | 3 | `function_constants_half3`, `function_facts`, `library_facts` |
 | `MTLLibrary` | 10 | 0 | 7 | 3 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
@@ -455,7 +455,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 |---|---|---|---|
 | `MTLArgument.h` | 77 | 59 | 18 |
 | `MTLRasterizationRate.h` | 25 | 12 | 13 |
-| `MTLDevice.h` | 38 | 31 | 7 |
+| `MTLDevice.h` | 39 | 31 | 8 |
 | `MTLRenderCommandEncoder.h` | 64 | 58 | 6 |
 | `MTLLibrary.h` | 40 | 35 | 5 |
 | `MTLRenderPipeline.h` | 102 | 97 | 5 |
@@ -1056,6 +1056,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `minimumTextureBufferAlignmentForPixelFormat:` | no | — | — |
 | `maxThreadgroupMemoryLength` | no | — | — |
 | `programmableSamplePositionsSupported` | no | — | — |
+| `getDefaultSamplePositions:count:` | no | — | — |
 | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | yes | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `mesh_commands` | 23 |
 | `newEvent` | yes | `event_orders` | 5 |
 | `newSharedEvent` | yes | `event_orders`, `fence_orders`, `shared_events` | 13 |
