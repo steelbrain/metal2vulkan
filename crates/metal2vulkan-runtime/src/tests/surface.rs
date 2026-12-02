@@ -60,17 +60,18 @@ fn no_plane_in_place_takes_the_optimal_tiling() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::buffer::BufferObject;
-    use crate::tests::command::on_device::{each_device, finished, within};
+    use crate::submit::IN_FLIGHT;
+    use crate::tests::command::on_device::{behind_busy, each_device, finished, within};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::layouts::{no_external_preinitialized, transfers, Recording, Transfer};
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, ClearColor, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, Error, ExportHandle, FunctionDescriptor, Gap, IndexClass, Library,
-        LoadAction, MemoryClass, PixelFormat, PlaneLayout, PlaneSpec, RenderPassDescriptor,
-        StageSource, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
-        TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
-        TextureUsage, TextureViewKind,
+        BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error, ExportHandle,
+        FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        PlaneLayout, PlaneSpec, RenderPassDescriptor, StageSource, Surface, SurfaceCopy,
+        SurfaceExport, SurfaceForm, SurfaceSpec, TextureDescriptor, TexturePlace, TextureSwizzle,
+        TextureSwizzleChannels, TextureType, TextureUsage, TextureViewKind,
     };
     use ash::vk;
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
@@ -451,8 +452,23 @@ mod on_device {
         planes: &[Plane; 2],
         out: &crate::Buffer,
     ) {
-        let (offsets, pitches, _) = packed(planes);
         let command_buffer = queue.command_buffer().expect("a command buffer");
+        encode_read(name, &command_buffer, surface, planes, out);
+        command_buffer.commit().expect("a commit");
+        finished(name, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}");
+    }
+
+    /// Encodes in `command_buffer` the blits that read each plane through its texture into
+    /// `out`, packed.
+    fn encode_read(
+        name: &str,
+        command_buffer: &CommandBuffer,
+        surface: &Surface,
+        planes: &[Plane; 2],
+        out: &crate::Buffer,
+    ) {
+        let (offsets, pitches, _) = packed(planes);
         let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
         for (i, (texture, plane)) in surface.planes().iter().zip(planes).enumerate() {
             let layout = BufferLayout {
@@ -470,9 +486,6 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         }
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
     }
 
     /// Checks the surface's layout against the rule.
@@ -1148,6 +1161,145 @@ mod on_device {
                 drop(other);
                 drop(surface);
             }
+        });
+    }
+
+    /// A copy-form surface's block handed over in each part of a group sent member by member
+    /// (`crate::handed`). On the copy-form row (an opaque handle at a pitch multiple of 4096, which
+    /// no device's pitch for the 1080p picture's planes meets) the other device writes picture 1
+    /// and the consumer calls `external_writes_done`. Then, on one queue behind as many busy
+    /// submissions as a queue keeps in flight, a copy between two buffers that uses no plane (A)
+    /// and a read of both planes by a blit (B) join one group, sent member by member once a run of
+    /// 1 s was seen (`QueueInner::ran`): one `vkQueueSubmit2` a member and none more. The upload
+    /// that leads the submission copies the block's bytes into the planes' images for B, a read of
+    /// the block in the first part, A's, which hands the block over for it: A's part and B's each
+    /// acquire the block at their head and release it at their end, two of each in all, as a part
+    /// hands a block over at most once. B reads picture 1 exactly, and the layer reports nothing.
+    /// A device that takes another form for the row has nothing here to check, and says so.
+    #[test]
+    fn every_device_hands_a_copy_form_block_over_in_the_first_part_of_a_group_sent_apart() {
+        each_device("surface_apart", |name, instance, device| {
+            let row = &ROWS[2];
+            let handle = row.handle;
+            let foreign = device
+                .extensions()
+                .iter()
+                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
+            if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                println!(
+                    "surface-apart: {name}: {} {handle:?} not exported",
+                    row.name
+                );
+                return;
+            }
+            let label = format!("{name}: {} {handle:?}", row.name);
+            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
+                .map(|(_, physical)| physical)
+                .find(|physical| physical.raw() == device.raw().physical_device)
+                .expect("the device's physical device");
+            let planes = &PICTURES[0].1;
+            let specs = [0, 1].map(|i| {
+                let p = planes[i];
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                descriptor.usage = TextureUsage::SHADER_READ;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: row.rows_below(planes)[i],
+                }
+            });
+            let spec = SurfaceSpec {
+                handle,
+                pitch_multiple: row.pitch_multiple,
+                start_multiple: row.start_multiple,
+                planes: &specs,
+            };
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{label}: {error}"));
+            let form = export.form;
+            if !matches!(form, SurfaceForm::Copy(_)) {
+                println!("surface-apart: {label}: form {form:?}, not the copy form");
+                return;
+            }
+            (surface.wait_until_ready())
+                .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+            let layout = export.planes.clone();
+            let total = export.export.size;
+            let other = Device::new(&physical, Default::default())
+                .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
+            let other_queue = other.new_command_queue(4).expect("a queue");
+            let imported = import(&other, handle, export);
+            let other = Other {
+                device: other,
+                queue: other_queue,
+                import: imported,
+                external: handle.family(),
+            };
+            let (_theirs_block, theirs) = shared(&other.device, total);
+            fill(&theirs, |out| lay_picture(1, planes, &layout, out));
+            other.write(&label, &theirs);
+            (surface.external_writes_done())
+                .unwrap_or_else(|error| panic!("{label}: the call: {error}"));
+            let (offsets, pitches, len) = packed(planes);
+            let (_mine_block, mine) = shared(&device, len);
+            let (_from_block, from) = shared(&device, 256);
+            let (_to_block, to) = shared(&device, 256);
+            let counters = device.counters();
+            let ahead = IN_FLIGHT as u64;
+            let queue = device.new_command_queue(64).expect("a queue");
+            behind_busy(&label, &device, &queue, |busy, submitted, _| {
+                let before = counters.metrics();
+                let a = queue.command_buffer().expect("a command buffer");
+                let mut blit = a.blit_command_encoder().expect("an encoder");
+                (blit.copy_from_buffer_to_buffer(&from, 0, &to, 0, 256)).expect("a copy");
+                blit.end_encoding();
+                a.commit().expect("a commit");
+                let b = queue.command_buffer().expect("a command buffer");
+                encode_read(&label, &b, &surface, planes, &mine);
+                b.commit().expect("a commit");
+                for command_buffer in [&a, &b] {
+                    within(&label, || {
+                        command_buffer.status() != CommandBufferStatus::Committed
+                    });
+                }
+                let sent = || counters.metrics().submissions - submitted;
+                assert_eq!(sent(), ahead, "{label}: held in one group");
+                b.queue().ran(1_000_000_000);
+                busy.open();
+                for command_buffer in [&a, &b] {
+                    finished(&label, command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{label}");
+                }
+                let metrics = counters.metrics();
+                let handed = [
+                    metrics.external_acquires - before.external_acquires,
+                    metrics.external_releases - before.external_releases,
+                ];
+                let group = sent() - ahead;
+                println!(
+                    "surface-apart: {label}: form {form:?}; the group's vkQueueSubmit2 calls \
+                     {group}; acquires, releases {handed:?}"
+                );
+                assert_eq!(
+                    wrong(1, planes, (offsets, pitches), bytes_of(&mine)),
+                    None,
+                    "{label}: B read picture 1"
+                );
+                assert_eq!(
+                    group, 2,
+                    "{label}: one vkQueueSubmit2 a member, and no more"
+                );
+                assert_eq!(
+                    handed,
+                    [2, 2],
+                    "{label}: one acquire and one release in each part, the first part's for \
+                     the upload's copy that reads the block"
+                );
+            });
+            drop(queue);
+            drop(other);
+            drop(surface);
         });
     }
 
