@@ -1936,7 +1936,7 @@ fn a_set_layout_the_device_does_not_support_is_named() {
 #[test]
 fn the_optional_features_decide_the_capabilities() {
     type Set = fn(&mut Features);
-    let cases: [(Set, &str); 8] = [
+    let cases: [(Set, &str); 9] = [
         (|f| f.vulkan12.shader_float16 = vk::TRUE, "float16"),
         (
             |f| f.core.shader_storage_image_read_without_format = vk::TRUE,
@@ -1966,6 +1966,10 @@ fn the_optional_features_decide_the_capabilities() {
             |f| f.maintenance8.maintenance8 = vk::TRUE,
             "texel_offset_operand",
         ),
+        (
+            |f| f.core.multi_draw_indirect = vk::TRUE,
+            "multi_draw_indirect",
+        ),
     ];
     assert_eq!(
         cases.len(),
@@ -1991,6 +1995,10 @@ fn the_optional_features_decide_the_capabilities() {
                 capabilities.subgroup_uniform_control_flow,
             ),
             ("texel_offset_operand", capabilities.texel_offset_operand),
+            (
+                "multi_draw_indirect",
+                capabilities.features.core.multi_draw_indirect == vk::TRUE,
+            ),
         ];
         for (name, value) in answers {
             assert_eq!(
@@ -2005,6 +2013,26 @@ fn the_optional_features_decide_the_capabilities() {
                 other == index,
                 "{} enabled when only {answer} is offered",
                 optional.member
+            );
+        }
+    }
+}
+
+#[test]
+fn multi_draw_indirect_is_optional_at_small_limits() {
+    assert!(!crate::DeviceOptions::default().multi_draw_indirect);
+    for limit in [1, 4, 32] {
+        for supported in [vk::FALSE, vk::TRUE] {
+            let mut device = at_the_floor();
+            device.limits.max_draw_indirect_count = limit;
+            device.features.core.multi_draw_indirect = supported;
+            let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
+            assert_eq!(capabilities.max_draw_indirect_count, limit);
+            assert_eq!(capabilities.features.core.multi_draw_indirect, supported);
+            assert_eq!(capabilities.draw_indirect_limit(false), 0);
+            assert_eq!(
+                capabilities.draw_indirect_limit(true),
+                if supported == vk::TRUE { limit } else { 0 }
             );
         }
     }
@@ -2151,11 +2179,18 @@ fn the_readme_states_the_floor() {
             .into_iter()
             .map(|row| (row[1].clone(), row[0].clone()))
             .collect();
-        let code: BTreeSet<(String, String)> = features
+        let mut code: BTreeSet<(String, String)> = features
             .iter()
             .map(|feature| (feature.structure.to_string(), vulkan_name(feature.member)))
             .collect();
         assert_eq!(code.len(), features.len(), "a feature listed twice");
+        if header[0] == "Optional feature" {
+            // Device creation enables this bit before any draw path uses it.
+            assert!(code.remove(&(
+                "VkPhysicalDeviceFeatures".into(),
+                "multiDrawIndirect".into(),
+            )));
+        }
         assert_eq!(stated, code, "the README's {}s", header[0].to_lowercase());
     }
 

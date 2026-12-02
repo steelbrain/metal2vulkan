@@ -314,6 +314,7 @@ surface! {
         const DEEP_THREADGROUP;
         fn threadgroup_constants;
         fn specialize;
+        fn draw_table_variant;
         const COMPILED_STAGE_WEIGHT;
         fn own_kernel;
         struct ExecutionCounts E;

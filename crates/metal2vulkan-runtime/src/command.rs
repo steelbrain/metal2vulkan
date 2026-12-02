@@ -1630,6 +1630,10 @@ impl Building {
         self.tally.count(metric);
     }
 
+    pub(crate) fn count_by(&mut self, metric: Metric, count: u64) {
+        self.tally.count_by(metric, count);
+    }
+
     /// Copies `bytes` into the parameter ring, returning their address.
     pub(crate) fn write_ring(&mut self, bytes: &[u8]) -> Result<u64, Error> {
         Ok(self.write_ring_placed(bytes)?.address)

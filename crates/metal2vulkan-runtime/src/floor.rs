@@ -742,6 +742,7 @@ pub(crate) const OPTIONAL: &[Feature] = &[
     // the device offers it, else a branch over the offset's values, each with its value as
     // `ConstOffset` (Vulkan 1.0's).
     feature!(maintenance8.maintenance8 => Maintenance8),
+    feature!(core.multi_draw_indirect),
 ];
 
 /// The feature of the attachment feedback loop ([`ATTACHMENT_READ_EXTENSIONS`]): enabled where the
@@ -1134,6 +1135,19 @@ pub struct Capabilities {
     /// What an indirect command buffer's execution may take, where device creation enables
     /// [`INDIRECT_COMMANDS`]; `None` on a device without them.
     pub indirect_commands: Option<IndirectCommandLimits>,
+    /// The physical limit for draws in one Vulkan indirect draw command.
+    pub max_draw_indirect_count: u32,
+}
+
+impl Capabilities {
+    /// The effective multi-draw limit when the runtime opts in and device creation enables it.
+    pub(crate) fn draw_indirect_limit(&self, enabled: bool) -> u32 {
+        if enabled && self.features.core.multi_draw_indirect == vk::TRUE {
+            self.max_draw_indirect_count
+        } else {
+            0
+        }
+    }
 }
 
 impl std::fmt::Debug for Capabilities {
@@ -1158,6 +1172,7 @@ impl std::fmt::Debug for Capabilities {
             .field("extensions", &self.extensions)
             .field("queue_family", &self.queue_family)
             .field("indirect_commands", &self.indirect_commands)
+            .field("max_draw_indirect_count", &self.max_draw_indirect_count)
             .finish_non_exhaustive()
     }
 }
@@ -1547,6 +1562,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         queue_family,
         memory: device.memory,
         indirect_commands,
+        max_draw_indirect_count: device.limits.max_draw_indirect_count,
     })
 }
 

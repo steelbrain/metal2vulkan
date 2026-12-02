@@ -95,7 +95,7 @@ use crate::counters::Metric;
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
-    check_alignment, check_usage, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS,
+    bounds, check_alignment, check_usage, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS,
     SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind};
@@ -144,6 +144,67 @@ pub struct Viewport {
     pub znear: f64,
     /// `zfar`.
     pub zfar: f64,
+}
+
+/// One vertex buffer offset followed by one non-indexed draw in a batch.
+#[derive(Clone, Copy, Debug)]
+pub struct VertexOffsetDraw {
+    /// Offset of the buffer binding, in bytes.
+    pub offset: u64,
+    /// The first vertex.
+    pub vertex_start: u32,
+    /// The number of vertices.
+    pub vertex_count: u32,
+    /// The number of instances.
+    pub instance_count: u32,
+    /// The first instance.
+    pub base_instance: u32,
+}
+
+/// How recording a batch stopped after consuming a prefix of its items.
+#[derive(Debug)]
+pub enum BatchStop {
+    /// The bind at `index` failed.
+    Bind {
+        /// The item whose bind was attempted.
+        index: usize,
+        /// The original binding error.
+        error: Error,
+    },
+    /// The draw at `index` failed after its bind succeeded.
+    Draw {
+        /// The item whose draw was attempted.
+        index: usize,
+        /// The original draw error.
+        error: Error,
+    },
+    /// Device loss after recording the completed prefix.
+    Device {
+        /// Items whose bind and draw completed.
+        completed: usize,
+        /// The Vulkan device-loss error.
+        error: Error,
+    },
+}
+
+#[expect(
+    clippy::result_large_err,
+    reason = "the batch preserves the original Error by value"
+)]
+fn batch_tail<T>(result: Result<T, Error>) -> Result<Option<T>, BatchStop> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(
+            error @ Error::Vulkan {
+                result: vk::Result::ERROR_DEVICE_LOST,
+                ..
+            },
+        ) => Err(BatchStop::Device {
+            completed: 1,
+            error,
+        }),
+        Err(_) => Ok(None),
+    }
 }
 
 /// `MTLScissorRect`: a rectangle of pixels.
@@ -876,6 +937,8 @@ pub struct RenderCommandEncoder {
     declared: Declarations,
     /// The push bytes of the last draw.
     push: Vec<u8>,
+    /// Scratch for an indirect batch's ring payload, then its table push.
+    batch_bytes: Vec<u8>,
     /// The parameter blocks of the last draw's functions, where their fields spill.
     blocks: [Vec<u8>; 2],
     /// The push bytes are those of the bound pipeline state and resources, and of the images the
@@ -965,6 +1028,7 @@ impl CommandBuffer {
                     facts: Facts::default(),
                     declared: Declarations::default(),
                     push: Vec::new(),
+                    batch_bytes: Vec::new(),
                     blocks: [Vec::new(), Vec::new()],
                     push_filled: false,
                     dirty_offsets: [0; 2],
@@ -2488,6 +2552,226 @@ impl RenderCommandEncoder {
         };
         let instances = Some([instance_count, base_instance]);
         self.draw(primitives(primitive_type), call, instances)
+    }
+
+    /// Records a prefix of buffer binds and non-indexed draws of the same primitive type.
+    /// The caller can process the remaining items with the ordinary bind and draw calls.
+    /// A successful return of zero leaves the encoder unchanged.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the batch preserves the original Error by value"
+    )]
+    pub fn draw_primitives_batch(
+        &mut self,
+        primitive: PrimitiveType,
+        slot: u32,
+        buffer: &Buffer,
+        draws: &[VertexOffsetDraw],
+    ) -> Result<usize, BatchStop> {
+        const MIN_TAIL: usize = 8;
+        const ROW: usize = 16;
+        let cap = (self.core.draw_indirect_limit() as usize).min(CHUNK as usize / (2 * ROW));
+        if cap < MIN_TAIL || draws.len() < MIN_TAIL || slot >= BUFFER_SLOTS {
+            return Ok(0);
+        }
+        let Some(state) = &self.pipeline else {
+            return Ok(0);
+        };
+        let Some(fields) = state.inner.compiled.table_slot(slot) else {
+            return Ok(0);
+        };
+        if !self.table_draw_environment() || buffer.held().1.is_some() {
+            return Ok(0);
+        }
+
+        let (topology, restart) = primitives(primitive);
+        let lines = matches!(
+            topology,
+            vk::PrimitiveTopology::LINE_LIST | vk::PrimitiveTopology::LINE_STRIP
+        );
+        let skip_head = self.pass_drew
+            && self.table_draw_facts_ready()
+            && matches!(
+                &self.tables[VERTEX].buffers[slot as usize],
+                Bound::Buffer { buffer: held, .. } if held.address() == buffer.address()
+            )
+            && (!self.tests.stencil || self.pass.stencil.is_some())
+            && (!lines || self.line_width == 1.0);
+        let head_done = usize::from(!skip_head);
+        if !skip_head {
+            if draws.len() == MIN_TAIL {
+                return Ok(0);
+            }
+            let head = draws[0];
+            self.set_vertex_buffer(Some(buffer), head.offset, slot)
+                .map_err(|error| BatchStop::Bind { index: 0, error })?;
+            self.draw_primitives(
+                primitive,
+                head.vertex_start,
+                head.vertex_count,
+                head.instance_count,
+                head.base_instance,
+            )
+            .map_err(|error| BatchStop::Draw { index: 0, error })?;
+            if head.vertex_count == 0
+                || head.instance_count == 0
+                || !self.table_draw_facts_ready()
+                || !self.table_draw_environment()
+            {
+                return Ok(head_done);
+            }
+        }
+
+        let state = self
+            .pipeline
+            .as_ref()
+            .expect("the batch draws with this pipeline");
+        let compiled = &state.inner.compiled;
+        let first_instance =
+            self.core.draw_indirect_first_instance && !compiled.draws.first_instance_zero;
+        let length = buffer.length();
+        let tail = &draws[head_done..];
+        let count = tail
+            .iter()
+            .take(cap)
+            .take_while(|draw| {
+                check_alignment(slot, fields.mask, BufferObject::object(buffer), draw.offset)
+                    .is_ok()
+                    && draw.vertex_count != 0
+                    && draw.instance_count != 0
+                    && (draw.base_instance == 0 || first_instance)
+                    && draw.offset < length
+            })
+            .count();
+        if count < MIN_TAIL {
+            return Ok(head_done);
+        }
+
+        let tail_error = |mut stop| {
+            if let BatchStop::Device { completed, .. } = &mut stop {
+                *completed = head_done;
+            }
+            stop
+        };
+        let Some(Some(pipeline)) =
+            batch_tail(compiled.table_pipeline(slot, fields, topology, self.raster))
+                .map_err(tail_error)?
+        else {
+            return Ok(head_done);
+        };
+        let discards = compiled.discards();
+        let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
+        let table_len = ROW * count;
+        let bytes = &mut self.batch_bytes;
+        let upload_len = 2 * table_len;
+        bytes.resize(bytes.len().max(upload_len).max(self.push.len()), 0);
+        let (table, commands) = bytes[..upload_len].split_at_mut(table_len);
+        let address = buffer.gpu_address();
+        for ((row, command), draw) in table
+            .as_chunks_mut::<ROW>()
+            .0
+            .iter_mut()
+            .zip(commands.as_chunks_mut::<ROW>().0)
+            .zip(&tail[..count])
+        {
+            let word = address_word(address.wrapping_add(draw.offset));
+            row[..8].copy_from_slice(&word.to_le_bytes());
+            row[8..].copy_from_slice(&bounds(length, draw.offset));
+            command[..4].copy_from_slice(&draw.vertex_count.to_le_bytes());
+            command[4..8].copy_from_slice(&draw.instance_count.to_le_bytes());
+            command[8..12].copy_from_slice(&draw.vertex_start.to_le_bytes());
+            command[12..].copy_from_slice(&draw.base_instance.to_le_bytes());
+        }
+        let building = self.building.as_mut().expect("the encoder is open");
+        let Some(placed) =
+            batch_tail(building.write_ring_placed(&bytes[..upload_len])).map_err(tail_error)?
+        else {
+            return Ok(head_done);
+        };
+        bytes[..self.push.len()].copy_from_slice(&self.push);
+        bytes[fields.address..fields.address + 8].copy_from_slice(&placed.address.to_le_bytes());
+
+        let (bind, _) = building.bind_graphics(pipeline);
+        let command = self.command;
+        // SAFETY: a draw established rendering, descriptors and vertex bindings. The same
+        // state owns the variant, and the command buffer holds the ring data until retirement.
+        unsafe {
+            if bind {
+                self.core.device.cmd_bind_pipeline(
+                    command,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    pipeline,
+                );
+                if discards {
+                    self.core
+                        .device
+                        .cmd_set_rasterizer_discard_enable(command, true);
+                }
+            }
+            self.record_state(topology, restart, hidden);
+            let building = self.building.as_mut().expect("the encoder is open");
+            building.push_draw(&self.core, command, &self.batch_bytes[..self.push.len()]);
+            self.core.device.cmd_draw_indirect(
+                command,
+                placed.buffer,
+                placed.offset + table_len as u64,
+                count as u32,
+                ROW as u32,
+            );
+        }
+        let building = self.building.as_mut().expect("the encoder is open");
+        building.count(Metric::MultiDrawCalls);
+        building.count_by(Metric::MultiDrawItems, count as u64);
+        if self.facts.levels {
+            building.count_by(Metric::LevelFieldCommands, count as u64);
+        }
+
+        // Keep the ordinary CPU push current. Building still holds the table push and variant.
+        let Bound::Buffer { offset, .. } = &mut self.tables[VERTEX].buffers[slot as usize] else {
+            unreachable!("the batch's buffer is bound");
+        };
+        *offset = tail[count - 1].offset;
+        let table = &self.tables[VERTEX];
+        write_buffer_address(&mut self.push, fields.address, table, slot, 0);
+        if let Some(at) = fields.bounds {
+            self.push[at..at + 4].copy_from_slice(&table.bounds(slot)[..4]);
+        }
+        (self.drew, self.pass_drew) = (true, true);
+        Ok(head_done + count)
+    }
+
+    fn table_draw_facts_ready(&self) -> bool {
+        self.facts.held
+            && self.push_filled
+            && self.dirty_offsets == [0; 2]
+            && !self.facts.attachments
+            && !self.facts.managed
+            && !self.facts.host
+    }
+
+    fn table_draw_environment(&self) -> bool {
+        let building = self.building.as_ref().expect("the encoder is open");
+        let ordinary = |texture: &Texture| {
+            !texture.has_managed_backing()
+                && !TextureObject::object(texture)
+                    .placement()
+                    .is_some_and(|placement| placement.linked())
+        };
+        self.declared.each.is_empty()
+            && self.visibility.is_none()
+            && !self.results.counting()
+            && self.moved.is_empty()
+            && self.shadowed.is_empty()
+            && self.shadow_slots.is_empty()
+            && !self.owed
+            && !building.aliased()
+            && !building.copies_over()
+            && self.pass.targets().all(|target| ordinary(&target.texture))
+            && (!self.pass.resolving
+                || self
+                    .pass
+                    .resolves()
+                    .all(|resolve| ordinary(&resolve.texture)))
     }
 
     /// `drawPrimitives:indirectBuffer:indirectBufferOffset:`: one `vkCmdDrawIndirect` on the
@@ -4273,6 +4557,10 @@ impl RenderCommandEncoder {
 #[cfg(test)]
 #[path = "tests/render_offsets.rs"]
 mod offset_tests;
+
+#[cfg(all(test, m2v_gpu))]
+#[path = "tests/multi_draw.rs"]
+mod multi_draw_tests;
 
 impl Drop for RenderCommandEncoder {
     fn drop(&mut self) {
