@@ -2665,10 +2665,11 @@ named states the rule in full.
   conformance suite does not compare the two numbers with Metal's; it holds each answer to three
   steps: (1) the alignment is a power of two; (2) a Private descriptor's texture is made at offset
   `align` in a heap of `align + size` bytes; (3) there, level 0's first slice written from a buffer
-  reads back unchanged. A Shared descriptor is held to the same steps in a heap of a Shared block.
-  A Managed or Memoryless descriptor is held to step 1 alone, as no heap of either mode is made. A
-  descriptor whose bytes the runtime does not move (depth and stencil both, multisample,
-  `Depth32Float`) is held to steps 1 and 2.
+  reads back unchanged. A Shared descriptor is held to the same steps in a heap of a Shared block
+  where the device's image takes the Shared memory type, and to step 1 where its placement there
+  is `Gap::HeapTexture`. A Managed or Memoryless descriptor is held to step 1 alone, as no heap of
+  either mode is made. A descriptor whose bytes the runtime does not move (depth and stencil both,
+  multisample, `Depth32Float`) is held to steps 1 and 2.
 - **Apple's private texture usage bits are kept** in `TextureUsage` (`NO_CONCURRENT_ACCESS`,
   `VIDEO`, `BLOCK_WRITES_ONLY`).
 - **A heap's buffer and texture over the same bytes alias them, in the device's layout**, not

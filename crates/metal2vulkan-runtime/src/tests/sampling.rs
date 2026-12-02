@@ -565,13 +565,13 @@ mod on_device {
         });
     }
 
-    /// Textures placed in a heap range of a Shared block, as in Metal's Shared heap. Where the
-    /// device's image of a Shared descriptor takes the Shared memory type with no allocation of
-    /// its own (the Vulkan query, `Device::heap_image_fits`), the size query answers it, and a
-    /// source and a target placed first-fit by its answers allocate nothing: the source, written
-    /// by `replace_region`, reads back by `get_bytes`, and `sample_down` samples it into the
-    /// target, which holds the linear filter's mean. Where the query excludes the type, the size
-    /// query and the placement are `Gap::HeapTexture`.
+    /// Textures placed in a heap range of a Shared block, as in Metal's Shared heap. The size
+    /// query answers a Shared descriptor on every device. Where the device's image of it takes
+    /// the Shared memory type with no allocation of its own (the Vulkan query,
+    /// `Device::heap_image_fits`), a source and a target placed first-fit by its answers allocate
+    /// nothing: the source, written by `replace_region`, reads back by `get_bytes`, and
+    /// `sample_down` samples it into the target, which holds the linear filter's mean. Where the
+    /// query excludes the type, the placement is `Gap::HeapTexture`.
     #[test]
     fn every_device_samples_textures_placed_in_a_shared_heap() {
         let Some(library) = library() else {
@@ -615,38 +615,36 @@ mod on_device {
                 shared(SIDE, read),
                 shared(SIDE / 2, read | TextureUsage::SHADER_WRITE),
             ];
+            let [source_fit, target_fit] = descriptors.map(|d| {
+                (device.heap_texture_size_and_align(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {d:?}: the size query: {error}"))
+            });
             let fits = descriptors.map(|d| device.heap_image_fits(&d, MemoryClass::Shared));
             if fits != [true, true] {
                 for (d, fits) in descriptors.iter().zip(fits) {
                     if fits {
                         continue;
                     }
-                    let refused = |result: Result<(), Error>| {
+                    let placed = device.new_heap_texture(d, Some(1), heap, 0).map(drop);
+                    assert!(
                         matches!(
-                            result,
+                            placed,
                             Err(Error::Unsupported(Gap::HeapTexture {
                                 pixel_format: PixelFormat::RGBA16Float
                             }))
-                        )
-                    };
-                    let sized = device.heap_texture_size_and_align(d).map(drop);
-                    assert!(refused(sized), "{name}: {d:?}: the size query");
-                    let placed = device.new_heap_texture(d, Some(1), heap, 0).map(drop);
-                    assert!(refused(placed), "{name}: {d:?}: the placement");
+                        ),
+                        "{name}: {d:?}: the placement"
+                    );
                 }
                 println!(
                     "shared heap: {name}: the image does not take the Shared type ({fits:?}): \
-                     the size query and the placement are Gap::HeapTexture"
+                     sized, and the placement is Gap::HeapTexture"
                 );
                 device
                     .release_block(block)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 return;
             }
-            let [source_fit, target_fit] = descriptors.map(|d| {
-                (device.heap_texture_size_and_align(&d))
-                    .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
-            });
             let target_at = source_fit.size.next_multiple_of(target_fit.align);
             let allocated = || {
                 let metrics = counters.metrics();

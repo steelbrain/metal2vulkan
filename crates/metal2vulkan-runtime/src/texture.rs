@@ -1379,21 +1379,20 @@ impl Device {
     /// rounded up to, and the alignment raised to, the device's buffer-image granularity, so that
     /// a buffer placed by the same answers never shares a granularity page with the texture.
     ///
+    /// The answer is the same for every storage mode: a texture whose image does not take the
+    /// Shared memory type is sized here and refused where it is placed in a Shared heap
+    /// ([`Device::new_heap_texture`]).
+    ///
     /// Err: as [`Device::new_texture`], but for the index and allocation errors;
     /// [`Gap::HeapTexture`] for an image the device requires an allocation of its own for, or
-    /// that does not take the memory type of the heap the descriptor's storage mode names: a
-    /// Shared heap's for [`StorageMode::Shared`], a Private heap's for any other.
+    /// that does not take the Private memory type.
     pub fn heap_texture_size_and_align(
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<SizeAndAlign, Error> {
         let (requirements, dedicated) = self.heap_image_requirements(descriptor)?;
-        // The heap the descriptor's storage mode names: Shared's, or Private's for any other.
-        let class = match descriptor.storage_mode {
-            StorageMode::Shared => MemoryClass::Shared,
-            _ => MemoryClass::Private,
-        };
-        heap_fit(self.core(), descriptor, class, &requirements, dedicated)
+        let private = MemoryClass::Private;
+        heap_fit(self.core(), descriptor, private, &requirements, dedicated)
     }
 
     /// The memory requirements of the device's image of `descriptor`, and whether the device
@@ -1529,7 +1528,7 @@ impl Device {
     /// hold; [`Gap::HeapTexture`] for an exported block
     /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or an image the device
     /// requires an allocation of its own for or that does not take the memory type of the block's
-    /// class; [`Refusal::HeapTexturePlace`] for a heap range that leaves its block, or an image
+    /// class (the Private or the Shared type); [`Refusal::HeapTexturePlace`] for a heap range that leaves its block, or an image
     /// that does not fit in the heap at `offset` or is not aligned there as the device requires.
     pub fn new_heap_texture(
         &self,

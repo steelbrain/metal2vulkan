@@ -1395,8 +1395,9 @@ pub enum Gap {
     /// exported block, whose memory is dedicated to its buffer
     /// (`VUID-vkBindImageMemory-memory-10926`), or one whose image the device requires an
     /// allocation of its own for, or that does not take the memory type of its heap's class
-    /// (`VkMemoryRequirements::memoryTypeBits`): the block's, or at the size query the class the
-    /// descriptor's storage mode names, Shared for Shared and Private for any other.
+    /// (`VkMemoryRequirements::memoryTypeBits`): the block's where it is placed, the Private type
+    /// at the size query. The RTX 2080's optimal images (NVIDIA 620.70.06) take no Shared type, so
+    /// a Shared heap's texture is this gap there.
     ///
     /// Basis: ours (heap textures are built for Private and Shared heaps of placeable images).
     HeapTexture {

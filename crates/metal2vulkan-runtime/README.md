@@ -1812,11 +1812,10 @@ made, with no lock, and never rewritten for layouts.
   `heapTextureSizeAndAlignWithDescriptor:` with the device's own image requirements, not Metal's:
   the size rounded up to, and the alignment raised to, the device's `bufferImageGranularity`, so
   a buffer placed by the same answers never shares a granularity page with the texture. The
-  answers differ by device, so the consumer places by this device's. An image the device requires
-  an allocation of its own for, or whose memory types leave out the heap's
-  (`VkMemoryRequirements::memoryTypeBits`), is `Gap::HeapTexture`: at the size query, the heap the
-  descriptor's storage mode names (Shared's for `StorageMode::Shared`, Private's for any other);
-  at the placement, the block's.
+  answers differ by device, so the consumer places by this device's, and are the same for every
+  storage mode. An image the device requires an allocation of its own for, or whose memory types
+  leave out the heap's (`VkMemoryRequirements::memoryTypeBits`), is `Gap::HeapTexture`: at the
+  size query, the Private type; at the placement, the block's class's type.
   `Device::new_heap_texture(descriptor, index, heap, offset)` binds the texture's image at that
   offset in the heap, where the consumer's own placement put it: no allocation and no texture
   block, the bytes those the memory holds, as Metal does not zero heap textures. In a Shared
@@ -2220,6 +2219,11 @@ made, with no lock, and never rewritten for layouts.
 - `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, which describes
   none of the values from 630 to 645 (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms,
   `R10UintX6`, `RG10UintX12` and the rest); an Apple M4 under that release describes them.
+- A texture in a Shared heap is placed only where the device's optimal image of it takes the
+  Shared memory type with no allocation of its own; elsewhere its placement is `Gap::HeapTexture`,
+  which the consumer counts. lavapipe and the Radeon 780M take it (jobs m3-max-79654 and
+  m3-max-79685); the RTX 2080 (NVIDIA 620.70.06) does not, so a Shared heap's texture is that gap
+  there (job m3-max-79682).
 - A heap texture whose bytes another resource of its heap wrote moves out of
   `VK_IMAGE_LAYOUT_UNDEFINED` before its next use that writes it (`Metrics::heap_moves`), as
   Vulkan's memory aliasing asks: "each of those image subresources must have its layout

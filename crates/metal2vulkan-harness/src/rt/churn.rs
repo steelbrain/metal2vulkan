@@ -859,9 +859,9 @@ impl<'a> Rest<'a> {
         };
         let not_placed =
             |why: &rt::Error| matches!(why, rt::Error::Unsupported(rt::Gap::HeapTexture { .. }));
-        let sized = device.heap_texture_size_and_align(&heap_texture());
+        let placed = shared_heap_fit(device);
         let what = "a texture in a Shared heap";
-        let shared_heap = or_out(sized, not_placed, &mut out, what)?;
+        let shared_heap = or_out(placed, not_placed, &mut out, what)?;
         Ok(Rest {
             device,
             authored: rt::Library::from_air(&library_air()?)?,
@@ -1030,6 +1030,23 @@ impl<'a> Rest<'a> {
 /// heap: `SIDE` by `SIDE`, `RGBA8Unorm`, of shader-read usage.
 fn heap_texture() -> rt::TextureDescriptor {
     texture_descriptor(rt::TextureUsage::SHADER_READ, rt::StorageMode::Shared)
+}
+
+/// The size and alignment of [`heap_texture`], where the device places it in a Shared heap: the
+/// size query answers every storage mode alike, so a placement of it for views, then released,
+/// tells whether its image takes the Shared memory type.
+fn shared_heap_fit(device: &rt::Device) -> std::result::Result<rt::SizeAndAlign, rt::Error> {
+    let fit = device.heap_texture_size_and_align(&heap_texture())?;
+    let len = fit.size.max(fit.align);
+    let block = device.take_block(rt::MemoryClass::Shared, len)?;
+    let heap = rt::HeapRange {
+        block: block.id,
+        offset: 0,
+        len,
+    };
+    let placed = device.new_heap_texture_for_views(&heap_texture(), heap, 0);
+    drop((placed?, block));
+    Ok(fit)
 }
 
 /// An indirect command buffer of [`COMMANDS`] indexed draws that inherit the pipeline state and
