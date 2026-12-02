@@ -5918,16 +5918,20 @@ pub(crate) trait TextureObject {
         })
     }
 
-    /// What holds its texels: a buffer's bytes for a texture buffer and a texture over a buffer,
-    /// else what holds its image; a view's are its parent's.
+    /// What holds its texels: a buffer's bytes for a texture buffer and a texture over a buffer
+    /// (in place or through the image the runtime copies them into), else what holds its image; a
+    /// Managed texture's are its image's, the bytes the consumer names being a copy beside it, as
+    /// Metal answers a Managed texture's `buffer` with nil; a view's are its parent's.
     fn backing(&self) -> TextureBacking {
         let inner = match &self.object().view {
             Some(view) => &view.parent,
             None => self.object(),
         };
-        match (&inner.named, &inner.body) {
-            (Some(_), _) | (None, Body::Texels(_)) => TextureBacking::Buffer,
-            (None, Body::Image(image)) => match (&image._under, image.backing) {
+        let over_buffer = (inner.named.as_ref()).is_some_and(|named| named.form != Form::Managed);
+        match &inner.body {
+            _ if over_buffer => TextureBacking::Buffer,
+            Body::Texels(_) => TextureBacking::Buffer,
+            Body::Image(image) => match (&image._under, image.backing) {
                 (Some(Under::Buffer { .. }), _) => TextureBacking::Buffer,
                 (Some(Under::Surface { d3d11: true, .. }), _) => TextureBacking::D3d11,
                 (Some(Under::Surface { .. }), _) => TextureBacking::SurfacePlane,

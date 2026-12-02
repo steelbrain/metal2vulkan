@@ -2039,11 +2039,13 @@ pub enum StorageElementCase {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextureBacking {
     /// Memory of its own or a heap's ([`Device::new_texture`](crate::Device::new_texture),
-    /// [`Device::new_heap_texture`](crate::Device::new_heap_texture)), or a view of such a
-    /// texture.
+    /// [`Device::new_heap_texture`](crate::Device::new_heap_texture)), a Managed texture's among
+    /// them ([`Device::new_managed_texture`](crate::Device::new_managed_texture): the bytes the
+    /// consumer names are a copy beside its image, and Metal answers its `buffer` with nil), or a
+    /// view of such a texture.
     Texture,
     /// A buffer's bytes ([`Buffer::new_texture`](crate::Buffer::new_texture)): a texture buffer,
-    /// or a texture over the buffer.
+    /// or a texture over the buffer, in place or through an image the runtime copies them into.
     Buffer,
     /// A plane of an exported surface
     /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)).
