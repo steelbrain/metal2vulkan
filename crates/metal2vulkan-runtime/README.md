@@ -629,8 +629,12 @@ consumer's.
   one after the refusal in the host-cached type.
 - `Device::import_dma_buf(fd, len, release)` (unix) imports a dma-buf
   (`VK_EXT_external_memory_dma_buf`) only on a device whose Shared memory type is host-coherent,
-  only into the first memory type the fd's query offers, and only where that type is host-visible
-  and host-coherent and the buffer's requirements list it. A device whose Shared type is not
+  and only into a host-visible, host-coherent type the buffer's requirements list, chosen once
+  from the fd's query (`vkGetMemoryFdPropertiesKHR`). The query's first type is the driver's word
+  for where such an import lives. Where it is a host-visible, host-coherent type the requirements
+  list, the import takes it. Where it is device-local, the import takes the first type the query
+  offers that the requirements list and that is device-local, host-visible and host-coherent, in
+  that first type's own heap. Anything else is refused. A device whose Shared type is not
   host-coherent (Shared memory's coherence) refuses every dma-buf with `Limit::ImportCoherence`,
   whatever its query offers; anything else is `Limit::ImportType`; nothing is imported after
   either. It takes the fd (the consumer's
@@ -687,8 +691,12 @@ imports, a GPU write reaches them, where Metal drops it.
 
 The two rules differ because a failed dma-buf import is not harmless: on NVIDIA's Linux driver
 (620.70.06, an RTX 3090) one failed dma-buf import into a later type the query offered broke every
-later allocation of that type, the Shared type among them, so the dma-buf rule attempts nothing it
-is not sure of.
+later allocation of that type, the Shared type among them, so the dma-buf rule makes one choice and
+one import, never trying a type after another, and takes a later type only of the first type's own
+device memory. On the RTX 2080 and the RTX 3090 (620.70.06) a udmabuf's query offers type 0, which
+has no property flag, and type 4, host-visible, host-coherent and host-cached, both of the host
+heap: the first is neither a coherent type nor device memory, so the import is refused there (jobs
+m3-max-78547 and m3-max-78667).
 
 They differ in coherence too. A type's `VK_MEMORY_PROPERTY_HOST_COHERENT_BIT` speaks only for the
 mappings Vulkan makes (`vkMapMemory`); Vulkan promises nothing for writes outside them, and the
@@ -1227,33 +1235,31 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   remove are 3.54 GB of the 40.49 GB a guest's run of the same compute benchmark copies over
   its imports (job m3-max-68603), under 5% of each workload's time (above), so it stays a known
   gap. The runtime asks the `LINEAR` tiling alone.
-- On the Iris Xe (ANV, Mesa 26.2.6) the dma-buf query offers a device-local-only type first, so
-  its dma-bufs are refused with `Limit::ImportType`, and a consumer imports those pages by pointer.
-  Its sparse buffers import no dma-buf either, so `Device::import_dma_bufs` refuses there, as it
-  does on the RTX 3090 (NVIDIA 620.70.06).
+- On the Iris Xe of RPL-P (ANV, Mesa 26.2.6, the i915 kernel driver) a udmabuf's query offers
+  types 0 to 6, the first device-local only, and the buffer lists 0 to 2, all of one heap: the
+  dma-buf rule takes type 1, device-local, host-visible and host-coherent (job m3-max-78652).
+  There the GPU read 65,536 bytes the guest's side wrote through its own mapping after the import,
+  none stale, and the guest's side read a GPU fill of them, none stale, with no flush or
+  invalidate call (the same job). That run and the Shared type's flag are all that stand for the
+  import's coherence on that device: no Vulkan query says whether a driver's GPU mapping of
+  another driver's dma-buf sees the CPU's caches (Imported blocks), and a stale read would show
+  only as a wrong value. On an Xe2 device under the xe kernel driver the same table as the lab's
+  Iris Xe on types 0 to 2 was read from a reporter's log, so the rule takes type 1 there too; it
+  was not run on that chip. Under xe, Mesa's Intel driver binds an imported object with its
+  cached-coherent caching entry (`anv_device_get_pat_entry`, as read in Mesa's source). The Iris
+  Xe's sparse buffers import no dma-buf, so `Device::import_dma_bufs` refuses there, as it does on
+  the RTX 3090 (NVIDIA 620.70.06).
 - Under AMD's open Linux driver (AMDVLK 2025.Q2.1, LLPC) on a Radeon 780M (1002:15bf, and the
-  same on a 1002:1900), no no-copy import takes a guest's pages, so the consumer copies them. The
-  pages are shared mappings of memfds, and their dma-buf is a udmabuf of the memfd's pages.
-  `Device::import_dma_buf` refuses with `Limit::ImportType`: the fd's query offers every memory
-  type (0xffff), and the first, the only one the dma-buf rule takes (Imported blocks), is not
-  host-visible and host-coherent. `Device::import_host_memory` of the same pages fails in the
-  driver, an `Error::Vulkan` of `vkAllocateMemory` with `VK_ERROR_INVALID_EXTERNAL_HANDLE`:
-  both AMD Linux drivers on that card import a pointer to private anonymous pages only, and refuse
-  shared or file-backed pages such as the guest's.
+  same on a 1002:1900), `Device::import_host_memory` of a guest's pages fails in the driver, an
+  `Error::Vulkan` of `vkAllocateMemory` with `VK_ERROR_INVALID_EXTERNAL_HANDLE`: both AMD Linux
+  drivers on that card import a pointer to private anonymous pages only, and refuse shared or
+  file-backed pages such as the guest's, which are shared mappings of memfds.
   `Device::dma_buf_granule` is `None` there, so pages that span more than one dma-buf holds have
-  no dma-buf route. Under RADV (Mesa 26.2.6) on the same card the same pages import as dma-bufs
-  (`import_dma_buf`, and `import_dma_bufs` where they span more than one holds). In one guest run
-  of a GPU compute benchmark from a cold boot on the 1002:15bf, the consumer copied the pages of
-  1,693 imports of no-copy buffers and heaps: 1,491 that both calls refused, 165 that span more
-  than one dma-buf holds, and 37 read-only ones, which it copies on every device (no import is
-  read-only, Imported blocks). The writable copies took part in 17,083 commits, compared 1.82 TB,
-  and wrote 0.98 GB to the copies and 60.46 GB back to the pages. The copies' syncs took 230.2 s
-  of the consumer's CPU on the committing and completion threads. In a run of the same benchmark
-  under RADV on the same card, 1,622 imports were dma-bufs (168 of them over several), 32 were
-  read-only copies, and the copies' syncs took 5.7 ms. On a Radeon 780M (1002:1900) under AMD's Windows driver
-  (26.11.2, LLPC), in a guest session (not that benchmark run), all 998 of the consumer's
-  host-pointer imports took the pages in place, none refused, and its 97 copies were the
-  read-only ones.
+  no dma-buf route, and the consumer copies them. Under RADV (Mesa 26.2.6) on the same card the
+  same pages import as dma-bufs (`import_dma_buf`, and `import_dma_bufs` where they span more
+  than one holds). On a Radeon 780M (1002:1900) under AMD's Windows driver (26.11.2, LLPC), in a
+  guest session, all 998 of the consumer's host-pointer imports took the pages in place, none
+  refused, and its 97 copies were the read-only ones.
 - An exported surface takes the copy form, its planes copied at each acquire and release, in
   four cases the build found. A copy form's planes are textures over a buffer in the exported
   block, which is Private, so the CPU's `replace_region` and `get_bytes` on them are refused
@@ -1368,7 +1374,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   `Metrics::over_copies_imported`): its bytes are copied into an image of its own before the
   submissions that use it, and back after a command writes it. This is by handle type, not by
   host: the guest pages of the Mac and Windows hosts, which import by address, and on Linux any
-  pages not imported as a dma-buf (on the Iris Xe and the RTX 3090, all of them). An image bound
+  pages not imported as a dma-buf (on the RTX 3090, all of them; on the Iris Xe, those one dma-buf
+  cannot hold, Imported blocks). An image bound
   in imported memory is made for the import's handle, so "initialLayout must be
   `VK_IMAGE_LAYOUT_UNDEFINED`" (`VUID-VkImageCreateInfo-pNext-01443`), and a move out of the
   undefined layout keeps no bytes. Over a dma-buf, an acquire from the other side keeps them
@@ -1404,16 +1411,17 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   cannot be bound in the buffer's import: "If image requires a dedicated allocation (as reported
   by vkGetImageMemoryRequirements2 in VkMemoryDedicatedRequirements::requiresDedicatedAllocation
   for image), memory must have been created with VkMemoryDedicatedAllocateInfo::image equal to
-  image" (`VUID-vkBindImageMemory-image-01445`). On the Iris Xe (ANV) and the RTX 3090 (NVIDIA)
-  the runtime imports no guest dma-buf: the dma-buf rule imports only into the first type the
-  fd's query offers, and only where that type is host-visible and host-coherent (on NVIDIA's
-  driver one failed import into a later type broke every later allocation of that type, Imported
-  blocks), and the first type those devices offer is not. Their pages take the host-memory import
-  above. On the Iris Xe the consumer's own no-copy pages stay the counted copy at each submission
-  for a second reason too: one dma-buf holds only what udmabuf's stock limit of 1,024 runs
-  allows (about 4 MiB of a guest buffer), and the runtime binds several dma-bufs behind one buffer
-  only where the device has a granule, which the Iris Xe has not (Imported blocks). Each of these
-  is a known gap, reopened only by a measured copied share above 5% of a frame on that card.
+  image" (`VUID-vkBindImageMemory-image-01445`). On the RTX 3090 (NVIDIA) the runtime imports no
+  guest dma-buf: the first type the fd's query offers there is neither a coherent type nor device
+  memory (Imported blocks), so its pages take the host-memory import above. On the Iris Xe (ANV)
+  a dma-buf is imported into type 1, and a texture over a buffer in that import is in place, its
+  move home one acquire and no copy, at a pitch of 256 bytes and as a render target at 32 (job
+  m3-max-78694). There the consumer's no-copy pages stay the counted copy where one dma-buf cannot
+  hold them: one dma-buf holds only what udmabuf's stock limit of 1,024 runs allows (about 4 MiB
+  of a guest buffer), and the runtime binds several dma-bufs behind one buffer only where the
+  device has a granule, which the Iris Xe has not (Imported blocks), so such pages take the
+  host-memory import above. Each of these is a known gap, reopened only by a measured copied share
+  above 5% of a frame on that card.
 - A texture over a buffer in an import over several dma-bufs (`Device::import_dma_bufs`) is the
   counted copy too: the block's buffer is sparse, bound to one import per dma-buf.
 - A texture over a buffer in an exported block is the counted copy of a texture over a buffer on

@@ -16,34 +16,119 @@ use crate::import::host_type;
 #[cfg(unix)]
 use crate::{ImportHandle, Limit};
 
-/// The dma-buf rule takes the first type the fd's query offers, only where it is host-visible,
-/// host-coherent and listed by the buffer's requirements; never a later one.
+/// The dma-buf rule's view of a memory table of `(flags, heap)` types.
+#[cfg(unix)]
+fn table(types: &[(ash::vk::MemoryPropertyFlags, u32)]) -> crate::import::DmaBufTypes {
+    let types: Vec<ash::vk::MemoryType> = (types.iter())
+        .map(|&(flags, heap)| {
+            ash::vk::MemoryType::default()
+                .property_flags(flags)
+                .heap_index(heap)
+        })
+        .collect();
+    crate::import::DmaBufTypes::of(&types)
+}
+
+/// The dma-buf rule over the three shapes of the lab's tables, each type as its device lists it
+/// with its heap, and a udmabuf's query and buffer list as the device answered them:
+///
+/// - RADV's (the Radeon 780M of Hawk Point, Mesa 26.2.6, job m3-max-78548): the query offers 5,
+///   11 and 16, and the first, 5, is host-visible and host-coherent and listed: the rule takes
+///   it, as the rule before it did.
+/// - ANV's on the Iris Xe of RPL-P (Mesa 26.2.6, i915, job m3-max-78652; 0 device-local, 1 that,
+///   host-visible and host-coherent, 2 that and host-cached, and 3 to 6 again, all of one heap):
+///   the query offers 0 to 6 and the buffer lists 0 to 2, and the first, 0, is device memory: the
+///   rule takes 1, the first offered and listed type of its heap that is device-local,
+///   host-visible and host-coherent, where the rule before it refused. Where that type is of
+///   another heap, it is refused.
+/// - NVIDIA's on the RTX 2080 (620.70.06, job m3-max-78547): the query offers 0, which has no
+///   property flag, and 4, host-visible, host-coherent and host-cached, both in heap 1: the first
+///   is neither a coherent view nor device memory, so the import is refused, as before.
 #[cfg(unix)]
 #[test]
-fn a_dma_buf_takes_only_the_first_type_offered() {
+fn a_dma_buf_takes_the_first_offered_type_or_a_coherent_type_of_its_device_memory() {
     use crate::import::dma_buf_type;
-    // Coherent types 1, 2, 3, 4 and 5; the buffer lists 0 to 5.
-    let coherent = 0b11_1110;
-    let listed = 0b11_1111;
-    let cases = [
-        // The first offered (0) is not coherent: refused, though 4 is offered and coherent.
-        (0x11, None),
-        (0x7f, None),
-        // The first offered (5) is coherent and listed.
-        (0x420, Some(5)),
-        (0x20, Some(5)),
-        // The first offered (1) is coherent but not listed by a buffer that lists 0 and 2.
-        (0x06, None),
-        (0, None),
-    ];
-    for (offered, expected) in cases {
-        let listed = if offered == 0x06 { 0b101 } else { listed };
+    use ash::vk::MemoryPropertyFlags as F;
+    let (dl, hv, hc, cached) = (
+        F::DEVICE_LOCAL,
+        F::HOST_VISIBLE,
+        F::HOST_COHERENT,
+        F::HOST_CACHED,
+    );
+    let handle = ImportHandle::DmaBuf;
+    let refused = |offered, listed| {
+        Err(Limit::ImportType {
+            handle,
+            offered,
+            listed,
+        })
+    };
+    let radv = table(&[
+        (dl, 1),
+        (dl, 1),
+        (hv | hc, 0),
+        (dl | hv | hc, 1),
+        (dl | hv | hc, 1),
+        (hv | hc | cached, 0),
+        (hv | hc | cached, 0),
+        (dl, 1),
+        (dl, 1),
+        (dl, 1),
+        (dl, 1),
+        (F::empty(), 0),
+        (F::empty(), 0),
+        (dl, 1),
+        (hv | hc, 0),
+        (dl | hv | hc, 1),
+        (hv | hc | cached, 0),
+    ]);
+    assert_eq!(dma_buf_type(handle, true, 0x10820, 0x1eaad, &radv), Ok(5));
+    // The first offered, coherent but not listed, and not device memory: refused.
+    assert_eq!(
+        dma_buf_type(handle, true, 0x10820, 0x1eaad & !0x20, &radv),
+        refused(0x10820, 0x1eaad & !0x20)
+    );
+    let iris = table(&[
+        (dl, 0),
+        (dl | hv | hc, 0),
+        (dl | hv | hc | cached, 0),
+        (dl, 0),
+        (dl, 0),
+        (dl | hv | hc, 0),
+        (dl | hv | hc | cached, 0),
+    ]);
+    assert_eq!(dma_buf_type(handle, true, 0x7f, 0b111, &iris), Ok(1));
+    assert_eq!(dma_buf_type(handle, true, 0b101, 0b111, &iris), Ok(2));
+    // Nothing coherent offered, or nothing coherent listed: refused.
+    for (offered, listed) in [(0b001, 0b111), (0b111, 0b001)] {
         assert_eq!(
-            dma_buf_type(ImportHandle::DmaBuf, true, offered, listed, coherent).ok(),
-            expected,
-            "offered {offered:#x}"
+            dma_buf_type(handle, true, offered, listed, &iris),
+            refused(offered, listed),
+            "offered {offered:#x}, listed {listed:#x}"
         );
     }
+    // A coherent device-local type of another heap than the first offered type's: refused.
+    let apart = table(&[(dl, 0), (dl | hv | hc, 1)]);
+    assert_eq!(
+        dma_buf_type(handle, true, 0b11, 0b11, &apart),
+        refused(0b11, 0b11)
+    );
+    let rtx_2080 = table(&[
+        (F::empty(), 1),
+        (dl, 0),
+        (dl, 0),
+        (hv | hc, 1),
+        (hv | hc | cached, 1),
+        (dl | hv | hc, 2),
+    ]);
+    assert_eq!(
+        dma_buf_type(handle, true, 0x11, 0x3b, &rtx_2080),
+        refused(0x11, 0x3b)
+    );
+    assert_eq!(
+        dma_buf_type(handle, true, 0, 0b111, &iris),
+        refused(0, 0b111)
+    );
 }
 
 /// The dma-buf rule over Meteor Lake's types under Mesa's Intel driver and the i915 kernel driver
@@ -61,7 +146,7 @@ fn a_dma_buf_takes_only_the_first_type_offered() {
 fn a_dma_buf_is_refused_where_the_shared_type_is_not_host_coherent() {
     use crate::coherence::Coherence;
     use crate::floor::choose;
-    use crate::import::dma_buf_type;
+    use crate::import::{dma_buf_type, DmaBufTypes};
     use crate::tests::floor::memory;
     use ash::vk::MemoryPropertyFlags as F;
     let local = F::DEVICE_LOCAL;
@@ -86,16 +171,17 @@ fn a_dma_buf_is_refused_where_the_shared_type_is_not_host_coherent() {
     );
     let coherent = coherent_bits(&meteor_lake);
     assert_eq!(coherent, 0b01);
+    let rule = &DmaBufTypes::of(meteor_lake.memory_types_as_slice());
     let (offered, listed) = (0b11, 0b11);
     // The rule without the state, as it stood: type 0.
     assert_eq!(
-        dma_buf_type(ImportHandle::DmaBuf, true, offered, listed, coherent),
+        dma_buf_type(ImportHandle::DmaBuf, true, offered, listed, rule),
         Ok(0)
     );
     // Keyed by the state: refused, for one dma-buf and for several.
     for handle in [ImportHandle::DmaBuf, ImportHandle::DmaBufs] {
         assert_eq!(
-            dma_buf_type(handle, !held, offered, listed, coherent),
+            dma_buf_type(handle, !held, offered, listed, rule),
             Err(Limit::ImportCoherence { handle }),
             "{handle:?}"
         );
@@ -103,7 +189,7 @@ fn a_dma_buf_is_refused_where_the_shared_type_is_not_host_coherent() {
     // Whatever the fd offers.
     for offered in [0b01, 0b10] {
         assert_eq!(
-            dma_buf_type(ImportHandle::DmaBuf, !held, offered, listed, coherent),
+            dma_buf_type(ImportHandle::DmaBuf, !held, offered, listed, rule),
             Err(Limit::ImportCoherence {
                 handle: ImportHandle::DmaBuf
             }),
@@ -132,10 +218,11 @@ fn a_dma_buf_is_refused_where_the_shared_type_is_not_host_coherent() {
     );
     let coherent = coherent_bits(&reported);
     assert_eq!(coherent, 0b01001);
+    let rule = &DmaBufTypes::of(reported.memory_types_as_slice());
     for handle in [ImportHandle::DmaBuf, ImportHandle::DmaBufs] {
         for offered in [0b00001, 0b00010, 0b01000, 0b11011] {
             assert_eq!(
-                dma_buf_type(handle, !held, offered, 0b11011, coherent),
+                dma_buf_type(handle, !held, offered, 0b11011, rule),
                 Err(Limit::ImportCoherence { handle }),
                 "{handle:?}, offered {offered:#x}"
             );
@@ -150,13 +237,13 @@ fn a_dma_buf_is_refused_where_the_shared_type_is_not_host_coherent() {
     assert_eq!(types.shared, 2);
     let held = Coherence::of(&iris, types, 64).is_some();
     assert!(!held, "no coherence state for a coherent Shared type");
-    let coherent = coherent_bits(&iris);
+    let rule = &DmaBufTypes::of(iris.memory_types_as_slice());
     assert_eq!(
-        dma_buf_type(ImportHandle::DmaBuf, !held, 0b110, 0b111, coherent),
+        dma_buf_type(ImportHandle::DmaBuf, !held, 0b110, 0b111, rule),
         Ok(1)
     );
     assert_eq!(
-        dma_buf_type(ImportHandle::DmaBuf, !held, 0b001, 0b111, coherent),
+        dma_buf_type(ImportHandle::DmaBuf, !held, 0b001, 0b111, rule),
         Err(Limit::ImportType {
             handle: ImportHandle::DmaBuf,
             offered: 0b001,
@@ -1038,7 +1125,8 @@ pub(crate) mod on_device {
             let listed = crate::memory::import_requirements(device.core(), LEN, dma_buf_ext)
                 .memory_type_bits;
             let coherent = device.core().imports.coherent;
-            let unkeyed = dma_buf_type(ImportHandle::DmaBuf, true, offered, listed, coherent);
+            let rule = &device.core().imports.dma_buf_types;
+            let unkeyed = dma_buf_type(ImportHandle::DmaBuf, true, offered, listed, rule);
             let (release, released) = releasing();
             match device.import_dma_buf(fd, LEN, release) {
                 Err(Error::Limit(Limit::ImportCoherence {
@@ -1119,15 +1207,103 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A dma-buf is imported where the first type its fd's query offers is host-visible and
-    /// host-coherent, and a GPU fill reaches its pages; elsewhere it is refused at the query with
-    /// nothing imported, and an ordinary Shared allocation and a host-memory import still
-    /// succeed after it. A device that does not import a dma-buf refuses it typed, and so does a
-    /// device whose Shared type is not host-coherent (under `m2v_shared_view`).
+    /// The dma-buf type the rule takes on each device, nothing imported, printed with what it
+    /// rests on: the query of a udmabuf's fd, the buffer's list, each type's flags and heap, the
+    /// type the rule takes, and the type the rule before it took (the first type offered, where
+    /// that is listed, host-visible and host-coherent). The type taken is the first offered where
+    /// that one is listed and coherent; else the first offered is device-local, and the type
+    /// taken is offered, listed, device-local and coherent, in the first offered type's heap, with
+    /// no such type of that heap before it.
     #[cfg(target_os = "linux")]
     #[test]
-    fn every_device_imports_a_dma_buf_only_into_its_first_offered_type() {
+    fn every_device_takes_its_dma_buf_type_by_the_rule() {
         use crate::import::dma_buf_type;
+        use std::os::fd::AsRawFd;
+        use vk::MemoryPropertyFlags as F;
+        each_device("dma_buf_rule", |name, _, device| {
+            const LEN: u64 = 64 << 10;
+            let Some((fd, _memfd)) = dma_buf(LEN) else {
+                println!("dma-buf rule: {name}: no /dev/udmabuf here");
+                return;
+            };
+            let core = device.core();
+            let Some(fds) = core.imports.dma_buf.as_ref() else {
+                println!("dma-buf rule: {name}: imports no dma-buf");
+                return;
+            };
+            let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
+            let mut properties = vk::MemoryFdPropertiesKHR::default();
+            // SAFETY: the extensions are enabled; `fd` is open, and the query takes no ownership.
+            unsafe { fds.get_memory_fd_properties(handle, fd.as_raw_fd(), &mut properties) }
+                .unwrap_or_else(|error| panic!("{name}: the fd's query: {error}"));
+            let offered = properties.memory_type_bits;
+            let listed = crate::memory::import_requirements(core, LEN, handle).memory_type_bits;
+            let raw = device.raw();
+            // SAFETY: the physical device is the instance's.
+            let types = unsafe {
+                (raw.instance).get_physical_device_memory_properties(raw.physical_device)
+            };
+            let flags = |index: u32| {
+                let flags = types.memory_types[index as usize].property_flags;
+                let named = [
+                    (F::DEVICE_LOCAL, "DL"),
+                    (F::HOST_VISIBLE, "HV"),
+                    (F::HOST_COHERENT, "HC"),
+                    (F::HOST_CACHED, "HCACHED"),
+                ];
+                let names: Vec<&str> = (named.iter())
+                    .filter(|(flag, _)| flags.contains(*flag))
+                    .map(|(_, name)| *name)
+                    .collect();
+                names.join("|")
+            };
+            let heap = |index: u32| types.memory_types[index as usize].heap_index;
+            let table: Vec<String> = (0..types.memory_type_count)
+                .map(|index| format!("{index}:{}@{}", flags(index), heap(index)))
+                .collect();
+            let rule = &core.imports.dma_buf_types;
+            let coherent = rule.coherent;
+            let shared_coherent = core.coherence.is_none();
+            let taken = dma_buf_type(ImportHandle::DmaBuf, shared_coherent, offered, listed, rule);
+            let first = offered.trailing_zeros();
+            let before = (shared_coherent && first < u32::BITS)
+                .then_some(first)
+                .filter(|&first| (listed & coherent) & (1 << first) != 0);
+            println!(
+                "dma-buf rule: {name}: offered {offered:#x}, listed {listed:#x}, types [{}]; \
+                 before (the first type offered): {before:?}; the rule: {:?}",
+                table.join(" "),
+                taken.ok()
+            );
+            if let Some(taken) = taken.ok().filter(|&taken| Some(taken) != before) {
+                assert!(
+                    before.is_none() && rule.device_local & (1 << first) != 0,
+                    "{name}: type {taken} past a first offered type that is no device memory"
+                );
+                let usable = offered & listed & coherent & rule.device_local;
+                assert!(usable & (1 << taken) != 0, "{name}: type {taken}");
+                assert_eq!(heap(taken), heap(first), "{name}: type {taken}'s heap");
+                let earlier_usable = (0..taken)
+                    .filter(|&index| heap(index) == heap(first))
+                    .any(|index| usable & (1 << index) != 0);
+                assert!(!earlier_usable, "{name}: a usable type before {taken}");
+            }
+        });
+    }
+
+    /// A dma-buf is imported where the dma-buf rule takes a type, and each side
+    /// reads the other's write with no flush or invalidate call: the guest's side writes the
+    /// pages through a shared mapping of the memfd after the import and the GPU copies them out,
+    /// then a GPU fill is read through the same mapping, each byte compared. Elsewhere it is
+    /// refused at the query with nothing imported, and an ordinary Shared allocation and a
+    /// host-memory import still succeed after it. A device that does not import a dma-buf refuses
+    /// it typed, and so does a device whose Shared type is not host-coherent (under
+    /// `m2v_shared_view`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write() {
+        use crate::import::dma_buf_type;
+        use std::os::fd::AsRawFd;
         each_device("import_dma_buf", |name, _, device| {
             const LEN: u64 = 64 << 10;
             let Some((fd, memfd)) = dma_buf(LEN) else {
@@ -1154,31 +1330,80 @@ pub(crate) mod on_device {
                         (MemoryClass::Shared, None, LEN, 0),
                         "{name}"
                     );
+                    // SAFETY: a new shared mapping of the memfd's pages, the guest's side of them,
+                    // unmapped below.
+                    let base = unsafe {
+                        libc::mmap(
+                            std::ptr::null_mut(),
+                            LEN as usize,
+                            libc::PROT_READ | libc::PROT_WRITE,
+                            libc::MAP_SHARED,
+                            memfd.as_raw_fd(),
+                            0,
+                        )
+                    };
+                    assert_ne!(base, libc::MAP_FAILED, "{name}: a shared mapping");
+                    // SAFETY: the mapping spans `LEN` bytes, which nothing else on the host
+                    // touches while it lasts.
+                    let pages =
+                        unsafe { std::slice::from_raw_parts_mut(base.cast::<u8>(), LEN as usize) };
                     let buffer = (device.new_buffer(block.id, 0, LEN, None)).expect("a buffer");
                     let queue = device.new_command_queue(4).expect("a queue");
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-                    encoder
-                        .fill_buffer(&buffer, 0..LEN, 0x3c)
-                        .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(name, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{name}");
-                    let mut pages = vec![0u8; LEN as usize];
-                    let read = std::os::unix::fs::FileExt::read_exact_at(
-                        &std::fs::File::from(memfd),
-                        &mut pages,
-                        0,
+                    let blit = |record: &dyn Fn(&mut crate::BlitCommandEncoder)| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder =
+                            command_buffer.blit_command_encoder().expect("an encoder");
+                        record(&mut encoder);
+                        encoder.end_encoding();
+                        command_buffer.commit().expect("a commit");
+                        finished(name, &command_buffer);
+                        assert_eq!(command_buffer.error(), None, "{name}");
+                    };
+                    // The guest's side writes after the import, with no flush call; the GPU
+                    // copies the pages out.
+                    let written: Vec<u8> = (0..LEN).map(|i| (i % 251) as u8 ^ 0x5a).collect();
+                    pages.copy_from_slice(&written);
+                    let cpu = (device.take_block(MemoryClass::Shared, LEN))
+                        .unwrap_or_else(|error| panic!("{name}: a Shared block: {error}"));
+                    let out = (device.new_buffer(cpu.id, 0, LEN, None)).expect("a buffer");
+                    blit(&|encoder| {
+                        encoder
+                            .copy_from_buffer_to_buffer(&buffer, 0, &out, 0, LEN)
+                            .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    });
+                    let contents = out.contents().expect("a Shared buffer's contents");
+                    // SAFETY: the buffer spans `LEN` bytes, and the copy into it finished.
+                    let seen =
+                        unsafe { std::slice::from_raw_parts(contents.as_ptr(), LEN as usize) };
+                    let stale = (seen.iter().zip(&written)).filter(|(a, b)| a != b).count();
+                    assert_eq!(
+                        stale, 0,
+                        "{name}: bytes of the guest's write the GPU read stale"
                     );
-                    read.expect("the memfd's bytes");
-                    assert!(pages.iter().all(|&byte| byte == 0x3c), "{name}: the pages");
-                    drop((command_buffer, queue, buffer, block));
+                    let gpu_read = (seen[0], seen[LEN as usize - 1]);
+                    // The GPU writes; the guest's side reads through its mapping, with no
+                    // invalidate call.
+                    blit(&|encoder| {
+                        encoder
+                            .fill_buffer(&buffer, 0..LEN, 0x3c)
+                            .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    });
+                    let stale = pages.iter().filter(|&&byte| byte != 0x3c).count();
+                    assert_eq!(
+                        stale, 0,
+                        "{name}: bytes of the GPU's fill the guest read stale"
+                    );
+                    let guest_read = (pages[0], pages[LEN as usize - 1]);
+                    // SAFETY: the test's mapping, which nothing uses past here.
+                    assert_eq!(unsafe { libc::munmap(base, LEN as usize) }, 0, "{name}");
+                    drop((out, cpu, queue, buffer, block));
                     wait_until(&device, "the release", || released.load(Ordering::SeqCst));
                     assert_eq!(counters.gauges().imports, 0, "{name}");
                     println!(
-                        "import: {name}: a dma-buf imported into its first offered type, \
-                         {memory_type}"
+                        "import: {name}: a dma-buf imported into type {memory_type}; the GPU read \
+                         the guest's write ({:#04x} .. {:#04x}, {LEN} bytes, 0 stale), the guest \
+                         read the GPU's fill ({:#04x} .. {:#04x}, 0 stale)",
+                        gpu_read.0, gpu_read.1, guest_read.0, guest_read.1
                     );
                 }
                 Err(Error::Limit(Limit::ImportCoherence {
@@ -1194,9 +1419,9 @@ pub(crate) mod on_device {
                     offered,
                     listed,
                 })) => {
-                    let coherent = device.core().imports.coherent;
                     let handle = ImportHandle::DmaBuf;
-                    let rule = dma_buf_type(handle, true, offered, listed, coherent);
+                    let types = &device.core().imports.dma_buf_types;
+                    let rule = dma_buf_type(handle, true, offered, listed, types);
                     assert!(rule.is_err(), "{name}");
                     assert!(device.core().coherence.is_none(), "{name}");
                     assert_eq!(counters.gauges(), before, "{name}: nothing imported");

@@ -6,10 +6,15 @@
 //! handle's query, and each a block the consumer places buffers in as it places them in a block
 //! it took.
 //!
-//! The two rules differ. A dma-buf is imported only into the first type its fd's query offers,
-//! and only where that type is host-visible and host-coherent: on NVIDIA's Linux driver
-//! (620.70.06) one failed dma-buf import into a later type broke every later allocation of that
-//! type, the Shared type among them, so the rule attempts nothing it is not sure of. And it is
+//! The two rules differ. A dma-buf's rule reads the first type its fd's query offers as the
+//! driver's word for where such an import lives: a mappable, coherent view of the memory, which it
+//! takes where the buffer lists it and it is host-visible and host-coherent; or the device's own
+//! memory, where it is device-local, and then the rule takes the first type offered that the
+//! buffer lists and that is device-local, host-visible and host-coherent, in that first type's own
+//! heap. Anything else is refused. It makes one choice from the query and one import, and never
+//! tries a type after another: on NVIDIA's Linux driver (620.70.06) one failed dma-buf import into
+//! a later type broke every later allocation of that type, the Shared type among them, so the rule
+//! attempts nothing it is not sure of. And it is
 //! imported only on a device whose Shared type is host-coherent (one that holds no
 //! `crate::coherence::Coherence`), and refused elsewhere ([`Limit::ImportCoherence`]). The
 //! consumer writes the pages through its own cached mapping, which no Vulkan flush reaches; a
@@ -81,6 +86,47 @@ pub(crate) struct Imports {
     pub(crate) sparse: Option<Sparse>,
     /// The host-visible and host-coherent memory types, one bit each.
     pub(crate) coherent: u32,
+    /// What the dma-buf rule reads of the device's memory types ([`dma_buf_type`]).
+    #[cfg(unix)]
+    pub(crate) dma_buf_types: DmaBufTypes,
+}
+
+/// What the dma-buf rule reads of the device's memory types ([`dma_buf_type`]).
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DmaBufTypes {
+    /// The host-visible and host-coherent types, one bit each.
+    pub(crate) coherent: u32,
+    /// The device-local types, one bit each.
+    pub(crate) device_local: u32,
+    /// For each type, the types of its heap, one bit each; 0 past the device's types.
+    pub(crate) heaps: [u32; vk::MAX_MEMORY_TYPES],
+}
+
+#[cfg(unix)]
+impl DmaBufTypes {
+    /// Of the device's memory `types`.
+    pub(crate) fn of(types: &[vk::MemoryType]) -> DmaBufTypes {
+        let with = |flags: vk::MemoryPropertyFlags| {
+            (0u32..)
+                .zip(types)
+                .filter(|(_, kind)| kind.property_flags.contains(flags))
+                .fold(0, |bits, (index, _)| bits | 1 << index)
+        };
+        let heaps = std::array::from_fn(|index| {
+            types.get(index).map_or(0, |kind| {
+                (0u32..)
+                    .zip(types)
+                    .filter(|(_, other)| other.heap_index == kind.heap_index)
+                    .fold(0, |bits, (other, _)| bits | 1 << other)
+            })
+        });
+        DmaBufTypes {
+            coherent: with(COHERENT),
+            device_local: with(vk::MemoryPropertyFlags::DEVICE_LOCAL),
+            heaps,
+        }
+    }
 }
 
 impl Imports {
@@ -136,6 +182,8 @@ impl Imports {
             .zip(memory.memory_types_as_slice())
             .filter(|(_, kind)| kind.property_flags.contains(COHERENT))
             .fold(0, |bits, (index, _)| bits | 1 << index);
+        #[cfg(unix)]
+        let dma_buf_types = DmaBufTypes::of(memory.memory_types_as_slice());
         Imports {
             host,
             #[cfg(unix)]
@@ -143,6 +191,8 @@ impl Imports {
             #[cfg(unix)]
             sparse: None,
             coherent,
+            #[cfg(unix)]
+            dma_buf_types,
         }
     }
 
@@ -422,30 +472,46 @@ const COHERENT: vk::MemoryPropertyFlags = vk::MemoryPropertyFlags::from_raw(
         | vk::MemoryPropertyFlags::HOST_COHERENT.as_raw(),
 );
 
-/// The dma-buf rule, for an import of `handle`: on a device whose Shared type is host-coherent
-/// (`shared_coherent`: the device holds no `crate::coherence::Coherence`), the first type the
-/// fd's query `offered`, where the buffer's requirements `listed` it and it is one of the
-/// `coherent` types. Err: [`Limit::ImportCoherence`] on a device whose Shared type is not, whatever
-/// is offered; [`Limit::ImportType`] where the first type offered is not taken, whatever else is.
+/// The dma-buf rule, for an import of `handle`, on a device whose Shared type is host-coherent
+/// (`shared_coherent`: the device holds no `crate::coherence::Coherence`), over the types the
+/// fd's query `offered` and the buffer's requirements `listed`. The first type offered is either
+/// a mappable, coherent view of the memory or the device's own memory: where it is listed,
+/// host-visible and host-coherent, the rule takes it; where it is device-local, the rule takes the
+/// first type offered that is listed, device-local, host-visible and host-coherent, in that first
+/// type's own heap. Anything else is refused. One choice from the query, then one import: no type
+/// is tried after another, as on NVIDIA's Linux driver (620.70.06) one failed dma-buf import into
+/// a later type broke every later allocation of that type. Err: [`Limit::ImportCoherence`] on a
+/// device whose Shared type is not host-coherent, whatever is offered; [`Limit::ImportType`] where
+/// the rule takes no type.
 #[cfg(unix)]
 pub(crate) fn dma_buf_type(
     handle: ImportHandle,
     shared_coherent: bool,
     offered: u32,
     listed: u32,
-    coherent: u32,
+    types: &DmaBufTypes,
 ) -> Result<u32, Limit> {
     if !shared_coherent {
         return Err(Limit::ImportCoherence { handle });
     }
+    let refused = Limit::ImportType {
+        handle,
+        offered,
+        listed,
+    };
     let first = offered.trailing_zeros();
-    (first < u32::BITS && (listed & coherent) & (1 << first) != 0)
-        .then_some(first)
-        .ok_or(Limit::ImportType {
-            handle,
-            offered,
-            listed,
-        })
+    let Some(&heap) = types.heaps.get(first as usize) else {
+        return Err(refused);
+    };
+    let lead = 1 << first;
+    if listed & types.coherent & lead != 0 {
+        return Ok(first);
+    }
+    if types.device_local & lead == 0 {
+        return Err(refused);
+    }
+    let taken = offered & listed & types.coherent & types.device_local & heap;
+    (taken != 0).then(|| taken.trailing_zeros()).ok_or(refused)
 }
 
 /// The host-memory rule: the first type the pointer's query `offered` that the buffer's
@@ -462,11 +528,13 @@ impl Device {
     /// the host reaches the bytes through the consumer's own mappings of the pages, so the
     /// block's `contents` is `None`, and its zero mark is 0.
     ///
-    /// It imports only on a device whose Shared memory type is host-coherent, only into the first
-    /// memory type the fd's query (`vkGetMemoryFdPropertiesKHR`) offers, and only where that type
-    /// is host-visible and host-coherent and the buffer's memory requirements list it, and returns
-    /// the block with the index of that type. Every refusal comes before any allocation is
-    /// attempted, with nothing imported.
+    /// It imports only on a device whose Shared memory type is host-coherent, into the type the
+    /// dma-buf rule takes from the fd's query (`vkGetMemoryFdPropertiesKHR`) and the buffer's
+    /// memory requirements: the first type offered, where the requirements list it and it is
+    /// host-visible and host-coherent; else, where that first type is device-local, the first
+    /// type offered that the requirements list and that is device-local, host-visible and
+    /// host-coherent, in the first type's heap. It returns the block with the index of that type.
+    /// Every refusal comes before any allocation is attempted, with nothing imported.
     ///
     /// The call takes `fd`, the consumer's own fd of the dma-buf (a dup of it, where the consumer
     /// keeps one). After `Ok` the driver owns it. After a refusal (`Limit`, [`Error::Quiesced`])
@@ -532,7 +600,7 @@ impl Device {
             shared_coherent,
             offered,
             listed,
-            core.imports.coherent,
+            &core.imports.dma_buf_types,
         )
         .map_err(Error::Limit)?;
         check_size(handle, len, &needs)?;
@@ -698,7 +766,7 @@ impl Device {
                 shared_coherent,
                 offered,
                 listed,
-                core.imports.coherent,
+                &core.imports.dma_buf_types,
             ) {
                 Ok(taken) => index = Some(taken),
                 Err(refusal) => {

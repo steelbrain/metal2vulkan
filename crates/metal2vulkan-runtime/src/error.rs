@@ -2254,9 +2254,11 @@ pub enum Limit {
         handle: ImportHandle,
     },
     /// An import whose handle's memory type query offers no type the import takes, so nothing is
-    /// imported: for a dma-buf, the first type the fd's query offers is not host-visible and
-    /// host-coherent, or the buffer's memory requirements do not list it; for several, that holds
-    /// of one fd, or one fd's type is not the first fd's, which `listed` then names alone; for
+    /// imported: for a dma-buf, the first type the fd's query offers is neither host-visible and
+    /// host-coherent with the buffer's memory requirements listing it, nor device-local with a
+    /// device-local, host-visible and host-coherent type of its heap offered and listed (the
+    /// dma-buf rule, `Device::import_dma_buf`); for several, that holds of one fd, or one fd's
+    /// type is not the first fd's, which `listed` then names alone; for
     /// host memory, the pointer's query offers no type that is both and that the requirements
     /// list; for a Direct3D 11 texture, the handle's properties
     /// (`vkGetMemoryWin32HandlePropertiesKHR`) and the plane image's requirements share no type.
