@@ -27,6 +27,9 @@
 //! - the owned fixture `engine/rvc_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
 //!   rasterization disabled: each patch of each instance of a draw from a base instance of 3,
 //!   direct and indirect, writes its patch id, its instance id and the draw's base instance.
+//! - the owned fixture `engine/tess_primitive_ids.ll`: a fragment function's `[[primitive_id]]`
+//!   behind a post-tessellation function reads its patch's position in the draw, patch start
+//!   included, in every instance.
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
@@ -650,6 +653,99 @@ BUFFER_META"#;
                 assert_eq!(words, want, "{name}: indirect {indirect}: the slots");
             }
             println!("{name}: each patch of each instance read the draw's base instance");
+        });
+    }
+
+    /// A fragment function reads `[[primitive_id]]` behind a post-tessellation function (the owned
+    /// fixture `engine/tess_primitive_ids.ll`, into an `RGBA32Uint` target): Metal's value there
+    /// is the patch's position in its draw, patch start included, the same in every instance, for
+    /// every fragment of every triangle the tessellator makes of the patch (an Apple M3 Max, every
+    /// factor 4). One pass draws two patches of two instances from patch 0, then two patches of
+    /// one instance from patch 2. Patch `pid` of instance `iid` covers part of the tile at column
+    /// `pid % 4`, two pixels wide, and row `iid % 2`, four high, writing (`[[primitive_id]]`,
+    /// `pid`, `iid`, 1): every covered texel of each drawn tile holds its patch's position, and
+    /// the tiles no patch draws stay clear. Vulkan's `PrimitiveId` counts a draw's patches from 0
+    /// in each instance, which the second draw's tiles tell apart.
+    #[test]
+    fn every_device_reads_a_patch_s_position_as_its_fragments_primitive_id() {
+        let Some(engine) = library(&engine_dir().join("tess_primitive_ids.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                engine.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("tess_primitive_ids"));
+        d.fragment = Some(function("tess_primitive_ids_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        each_device("draw_patches_primitive_ids", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
+            let factors = buffers.of(&device, &factor_bytes);
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            // Cleared to 0 in every channel: each fragment writes 1 to the last.
+            let mut cleared = pass(&color, None);
+            cleared.color_attachments[0].clear_color = crate::ClearColor::new(0.0, 0.0, 0.0, 0.0);
+            let mut encoder = (command_buffer.render_command_encoder(&cleared))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+            draw(encoder.draw_patches(3, 0, 2, None, 2, 0));
+            draw(encoder.draw_patches(3, 2, 2, None, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let bytes = read(&color, 16);
+            let words: Vec<u32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|w| u32::from_le_bytes(*w))
+                .collect();
+            for column in 0..4u32 {
+                for row in 0..2u32 {
+                    let drawn = column < 2 || row == 0;
+                    let mut covered = 0;
+                    for y in row * 4..row * 4 + 4 {
+                        for x in column * 2..column * 2 + 2 {
+                            let at = 4 * (y * SIDE + x) as usize;
+                            let texel = &words[at..at + 4];
+                            if texel == [0; 4] {
+                                continue;
+                            }
+                            assert!(
+                                drawn,
+                                "{name}: tile ({column}, {row}) at ({x}, {y}): {texel:?}"
+                            );
+                            assert_eq!(
+                                texel,
+                                [column, column, row, 1],
+                                "{name}: tile ({column}, {row}) at ({x}, {y})"
+                            );
+                            covered += 1;
+                        }
+                    }
+                    assert_eq!(
+                        covered > 0,
+                        drawn,
+                        "{name}: tile ({column}, {row}) covered {covered}"
+                    );
+                }
+            }
+            println!("{name}: every fragment of each patch read the patch's position as its primitive id");
         });
     }
 
