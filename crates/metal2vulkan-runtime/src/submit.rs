@@ -272,6 +272,10 @@ pub(crate) struct WorkState {
     /// ([`Work::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     lost_at: u64,
+    /// For the device tests: each command buffer of a group as the group went, its place in the
+    /// commit order and the progress value it retires at, in the order given ([`Work::assigned`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    assigned: Vec<(u64, u64)>,
 }
 
 struct Fifo {
@@ -670,6 +674,8 @@ impl Work {
                 exported: ExportedOvers::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 lost_at: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                assigned: Vec::new(),
             }),
             changed: Condvar::new(),
             spans: Condvar::new(),
@@ -713,6 +719,15 @@ impl Work {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         waits::add(crate::times::host_time().saturating_sub(began));
         state
+    }
+
+    /// For the device tests: each command buffer of a group as the group went, its place in the
+    /// commit order and the progress value it retires at, in the order given: one value for a
+    /// group that goes as one submission, a value of each member's own where it goes member by
+    /// member.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn assigned(&self) -> Vec<(u64, u64)> {
+        self.lock().assigned.clone()
     }
 
     /// For the device tests: what the submit side holds, read at once, for a wait that timed
@@ -2146,6 +2161,9 @@ impl WorkState {
                 pending.gpu.fences.submitted(pending.value);
             }
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.assigned)
+            .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
         (self.carried)
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
         let uploads = self.take_uploads(core, released, value, through);
