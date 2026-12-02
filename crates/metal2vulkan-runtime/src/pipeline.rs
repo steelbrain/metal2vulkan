@@ -2435,7 +2435,7 @@ impl PipelineInner {
         let (descriptor, key) = self.source.as_ref()?;
         let key = KernelKey {
             srgb,
-            words,
+            words: u64::from(words),
             ..key.clone()
         };
         if let Some(compiled) = core.kernels.find(&key) {

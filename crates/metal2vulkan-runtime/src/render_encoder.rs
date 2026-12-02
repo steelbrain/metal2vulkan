@@ -740,8 +740,18 @@ pub struct RenderCommandEncoder {
     command: vk::CommandBuffer,
     /// The vertex function's argument tables, then the fragment function's.
     tables: [Tables; 2],
-    /// The state set, borrowed from what the command buffer keeps (`crate::kept`).
+    /// The state a draw draws through, borrowed from what the command buffer keeps
+    /// (`crate::kept`): `base`, or its content for the buffers bound
+    /// ([`RenderPipelineState::for_words`]).
     pipeline: Option<Lent<RenderPipelineState>>,
+    /// The state set, or its content for the pass ([`set_render_pipeline_state`]), borrowed
+    /// likewise.
+    ///
+    /// [`set_render_pipeline_state`]: Self::set_render_pipeline_state
+    base: Option<Lent<RenderPipelineState>>,
+    /// The buffer slots `pipeline`'s content holds to 4, as
+    /// [`RenderPipelineState::for_words`] takes them; 0 where it is `base`.
+    words: u64,
     /// The tessellation factor buffer and its offset, borrowed likewise.
     factors: Option<(Lent<Buffer>, u64)>,
     /// Whether the pipeline state renders into the pass's attachments' formats.
@@ -854,6 +864,8 @@ impl CommandBuffer {
                     command,
                     tables: [Tables::new(), Tables::new()],
                     pipeline: None,
+                    base: None,
+                    words: 0,
                     factors: None,
                     renders_into: false,
                     tests: Tests::of(&DepthStencilDescriptor::default()),
@@ -1099,7 +1111,7 @@ impl RenderCommandEncoder {
         if !state.is_of(self.building().device.core()) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        if self.pipeline.as_ref().is_some_and(|set| set.is(state)) {
+        if self.base.as_ref().is_some_and(|set| set.is(state)) {
             return Ok(());
         }
         let compiled = &state.inner.compiled;
@@ -1111,8 +1123,8 @@ impl RenderCommandEncoder {
         let arrays = compiled.arrayed_fetches(&self.pass);
         let Some(lacked) = lacked.filter(|&lacked| lacked != 0 || arrays != 0) else {
             // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
-            self.pipeline = Some(unsafe { self.building().lend_render_pipeline(state) });
-            self.changed();
+            let lent = unsafe { self.building().lend_render_pipeline(state) };
+            self.set_base(lent);
             return Ok(());
         };
         let building = (self.building.as_ref())
@@ -1125,9 +1137,71 @@ impl RenderCommandEncoder {
         // no colour.
         self.renders_into = failed.is_none() || lacked == 0;
         // SAFETY: as above.
-        self.pipeline = Some(unsafe { self.building().lend_render_pipeline(&drawn) });
-        self.changed();
+        let lent = unsafe { self.building().lend_render_pipeline(&drawn) };
+        self.set_base(lent);
         failed.map_or(Ok(()), Err)
+    }
+
+    /// `state` drawn through, its draws' buffers to be looked at again.
+    fn set_base(&mut self, state: Lent<RenderPipelineState>) {
+        self.pipeline = Some(state.clone());
+        self.base = Some(state);
+        self.words = 0;
+        self.changed();
+    }
+
+    /// Where the buffers bound change what a draw draws through: `base`, or where a buffer
+    /// argument of a function the state lowers whose alignment is 8 or 16 is bound at a multiple
+    /// of 4 below it, the state's content that holds those slots to what their accesses need
+    /// ([`RenderPipelineState::for_words`]), found in the device's map of contents or made now,
+    /// which plain Metal draws, each element at its own address. A bind off a multiple of 4 is
+    /// left to the draw's checks, which refuse it. An execution's commands bind their own slots:
+    /// it draws through `base`.
+    ///
+    /// Err: as [`RenderPipelineState::for_words`].
+    fn bind_words(&mut self, executes: bool) -> Result<(), Error> {
+        let Some(base) = self.base.clone() else {
+            return Ok(());
+        };
+        let lowers = base.word_slots();
+        let mut words = 0;
+        for &(_, table, value) in (!executes)
+            .then_some(&base.inner.compiled.draws.fields)
+            .into_iter()
+            .flatten()
+        {
+            let FieldValue::BufferAddress { slot, mask } = value else {
+                continue;
+            };
+            if let Some(Bound::Buffer { buffer, offset }) =
+                self.tables[table].buffers.get(slot as usize)
+            {
+                let at = buffer.gpu_address().wrapping_add(*offset);
+                if mask > 3 && at & mask != 0 && at & 3 == 0 {
+                    words |= 1 << (32 * table as u32 + slot);
+                }
+            }
+        }
+        let words = words & lowers;
+        if words == self.words {
+            return Ok(());
+        }
+        let drawn = match words {
+            0 => base,
+            _ => {
+                let device = &(self.building.as_ref())
+                    .expect("an encoder holds its command buffer's recording until it ends")
+                    .device;
+                let made = base.for_words(device, words)?;
+                // SAFETY: the encoder holds the borrow, and it ends before its command buffer
+                // commits.
+                unsafe { self.building().lend_render_pipeline(&made) }
+            }
+        };
+        self.pipeline = Some(drawn);
+        self.words = words;
+        self.push_filled = false;
+        Ok(())
     }
 
     /// `setVertexBuffer:offset:atIndex:` (`setVertexBuffers:offsets:withRange:` is a loop of it).
@@ -2669,6 +2743,16 @@ impl RenderCommandEncoder {
                 self.push_filled = false;
             }
         }
+        // The buffers bound, looked at again, may ask the state's content that holds some of
+        // them to 4: the draw draws through it from here.
+        if !self.facts.held {
+            self.bind_words(matches!(call, Call::Commands { .. }))?;
+        }
+        let Some(state) = &self.pipeline else {
+            return Err(Error::Refused(Refusal::NoPipeline));
+        };
+        let compiled = &state.inner.compiled;
+        let draws = &compiled.draws;
         if !self.facts.held {
             self.facts
                 .find(draws, &self.tables, &self.pass, &self.declared)?;
@@ -3219,7 +3303,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: as [`execute_commands_in_buffer`](Self::execute_commands_in_buffer) for the state.
     pub(crate) fn execution_part(&self, buffer: &IndirectCommandBuffer) -> Result<u32, Error> {
-        let Some(state) = &self.pipeline else {
+        let Some(state) = &self.base else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;

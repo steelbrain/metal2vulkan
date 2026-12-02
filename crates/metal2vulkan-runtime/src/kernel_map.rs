@@ -28,15 +28,18 @@ pub(crate) const KERNEL_ENTRIES: usize = 1024;
 /// and the translator's key leaves out (`None` for a render pipeline); for a compute state's
 /// variant, its texture slots that hold an 8-bit sRGB texture's UNORM twin and its buffer slots
 /// bound at a multiple of 4 below their argument's alignment, bit `i` slot `i` in each
-/// (`PipelineInner::variant`); and for a render state's content for a pass, the colours its
+/// (`PipelineInner::variant`); for a render state's content for a pass, the colours its
 /// fragment function fetches through an element holding a 2D array view, bit `i` colour `i`
-/// (`RenderPipelineState::for_pass`). Each is 0 for every other content.
+/// (`RenderPipelineState::for_pass`); and for a render state's content for its draws' buffers,
+/// the buffer slots bound at a multiple of 4 below their argument's alignment, bit `i` the vertex
+/// function's slot `i` and bit `32 + i` the fragment function's
+/// (`RenderPipelineState::for_words`). Each is 0 for every other content.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
     pub(crate) required: Option<[u32; 3]>,
     pub(crate) srgb: u128,
-    pub(crate) words: u32,
+    pub(crate) words: u64,
     pub(crate) arrays: u8,
 }
 

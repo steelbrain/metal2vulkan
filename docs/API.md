@@ -145,7 +145,7 @@ and so do the command line, the compile worker and every validation tool. It hol
   such a slot in `LoweringInputs::word_bound_buffers` states the argument's alignment up to what
   the slot's accesses need, 4, or 8 where a 64-bit atomic may reach it (any slot, where one goes
   through a pointer loaded from memory), and its accesses through the address claim no more
-  `Aligned` than that; the runtime's dispatch of such a bind runs that variant. A slot whose argument states an alignment below 4, or none, is reached the same way where each of
+  `Aligned` than that; the runtime's dispatch or draw of such a bind runs that variant. A slot whose argument states an alignment below 4, or none, is reached the same way where each of
   its accesses is one 1- or 2-byte unit no wider than that alignment (an `i8` access of a `uchar`
   buffer, an `i16` one of a `ushort` buffer) on a device with that width's storage access. Any
   other slot is reached from the word below each access, its offset sign-extended, so an access
@@ -2832,8 +2832,9 @@ named states the rule in full.
   A function kernel's argument of 8- or 16-byte alignment bound at a multiple of 4 below it is not
   refused: that rule reaches each of its elements at its own address, and the dispatch runs a
   variant of the kernel that reaches them there (section 1, `LoweringInputs::word_bound_buffers`),
-  though Metal's API validation refuses that bind offset too. Such a buffer that a 64-bit atomic
-  may reach off a multiple of 8, a draw's, and a consumer-compiled kernel's are still refused.
+  though Metal's API validation refuses that bind offset too; a draw's vertex or fragment
+  function bound so runs the state's content lowered the same way. Such a buffer that a 64-bit
+  atomic may reach off a multiple of 8, and a consumer-compiled function's, are still refused.
 - **A bound kernel buffer's out-of-bounds reach is its descriptor's, a few bytes wider than the
   buffer** on a device that binds a kernel's buffers (section 1,
   `DeviceProfile::binds_kernel_buffers`). Out-of-bounds accesses of a buffer are undefined in

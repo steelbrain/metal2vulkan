@@ -2979,7 +2979,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (`LoweringInputs::word_bound_buffers`), lowered at its first such dispatch and kept in the
   device's map of contents under the state's key with the mask of those slots. The variant
   holds a buffer a 64-bit atomic may reach to 8, and refuses it off a multiple of 8. A kernel the
-  consumer compiled has no variant and refuses such a bind; a draw refuses it too.
+  consumer compiled has no variant and refuses such a bind. A draw takes such a bind of its
+  vertex or fragment function the same way (render encoders).
 - Parameters: fields in the push window, `[0, W)`, are pushed, `W` the device's
   `maxPushConstantsSize` up to 256 bytes (`DeviceProfile::push_window`: 256 on every lab device,
   128 on a device that reports Vulkan's least): the dispatch region and up to 24 buffer addresses
@@ -4775,6 +4776,19 @@ cache is answered compile-required on both.
   A draw takes no barrier, as Metal orders none between the draws of one encoder, so a pass of
   any number of draws records the barriers a pass of one does. A draw of no vertices, indices or instances
   records nothing.
+- A draw whose vertex or fragment function reaches a buffer bound where its address, its
+  `gpuAddress` plus the offset, is not a multiple of the argument's alignment
+  (`air.arg_type_align_size`, at most 16) is refused (`Refusal::BufferOffsetAlignment`) before
+  anything is recorded, as a dispatch's is (compute encoders), but for a function the state lowers
+  from its AIR whose argument of 8- or 16-byte alignment is bound at a multiple of 4 below it:
+  plain Metal reaches each element at its own address there, and the draw draws through the
+  state's content that holds those buffers to 4 (`LoweringInputs::word_bound_buffers`), kept
+  in the device's map of contents under the state's key with the mask of those slots of both
+  functions. The first such draw lowers both functions again and makes
+  the content's `VkPipeline` (a first-use wait); a draw after it finds the content. The encoder
+  looks at its buffers again only after a change. A buffer a 64-bit atomic may reach is held to
+  8 and refused off a multiple of 8. An execution of an indirect command buffer's commands
+  draws through the state itself.
 - `set_tessellation_factor_buffer` is `setTessellationFactorBuffer:offset:instanceStride:`, and
   `draw_patches` is `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:`
   with a post-tessellation vertex function's state: one `vkCmdDraw` of `patchCount` vertices from
