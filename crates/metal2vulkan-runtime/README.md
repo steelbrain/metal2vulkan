@@ -3488,7 +3488,9 @@ the lowerings from one device to the next:
   differs in any byte, its `pipelineCacheUUID` included, has a blob of its own. Devices with one
   header, in one process or several, start from it, and each replaces it. The directory keeps at
   most four blobs: a device's seed removes the oldest past that, by last write, its own counted
-  among the four. Taking a blob writes nothing to it. A device whose driver's data of an empty
+  among the four. A write is a temporary file renamed over the blob, so a process killed in it
+  leaves the blob as it was and the temporary file beside it, which a device's seed removes once
+  it is a minute old. Taking a blob writes nothing to it. A device whose driver's data of an empty
   cache does not begin with a version-one header (a driver may cache nothing; lavapipe in
   Mesa 26.2.4 gives 20 bytes) keeps no blob: it reads none and writes none, and its cache lives
   with the device.

@@ -9,7 +9,8 @@
 //! writes, opaque bytes: a device or driver version whose header differs in any byte, its
 //! `pipelineCacheUUID` included, has a blob of its own. A directory keeps at most
 //! [`BLOBS_KEPT`] blobs: a device's seed removes the oldest past that, by last write, its own
-//! counted among the kept. The reaper
+//! counted among the kept, and a blob's temporary file a write cut short left once it is older
+//! than [`STALE_TEMP`]. The reaper
 //! makes an empty cache first when it starts, which a creation that comes before it waits for
 //! (microseconds); then it reads the blob, makes a cache from it and makes that the cache
 //! creations take. So no creation waits for the blob's read or parse. What creations compiled in
@@ -155,6 +156,12 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 128 << 20;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
 /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
 const QUIET_NANOS: u64 = 20_000_000;
+/// The age past which a blob's temporary file ([`write_whole`]) is a write's that ended before its
+/// rename, its process killed or crashed, and the seed's prune removes it ([`prune_blobs`]): a
+/// write's file lives only for that write. A younger one, of a write another process may still
+/// rename, stays; where the prune removes one a write still holds, that write fails, a miss.
+const STALE_TEMP: Duration = Duration::from_secs(60);
+
 /// How often the reaper's last write of the blob ([`Caches::last_write`]) tries again for
 /// [`Caches::creations`] while a creation holds it.
 const LAST_WRITE_STEP: Duration = Duration::from_millis(10);
@@ -792,23 +799,45 @@ pub(crate) fn blob_name(header: &[u8; 32]) -> String {
 }
 
 /// Removes the blobs in `dir` past the [`BLOBS_KEPT`] most recently written, the blob named `own`
-/// counted among the kept
-/// whether or not it is there yet. A temporary file, and anything not named as a blob, stays.
+/// counted among the kept whether or not it is there yet, and each blob's temporary file
+/// ([`write_whole`]) older than [`STALE_TEMP`], which a write cut short before its rename left. A
+/// younger temporary file, and anything not named as a blob or its temporary file, stays.
 pub(crate) fn prune_blobs(dir: &Path, own: &str) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut others: Vec<(SystemTime, PathBuf)> = (entries.flatten())
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            let digits = name.strip_prefix(BLOB)?.strip_prefix('-')?;
-            let blob = digits.len() == 64 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
-            (blob && name != own).then_some(())?;
-            let time = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-            Some((time, entry.path()))
-        })
-        .collect();
+    let now = SystemTime::now();
+    let mut others: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(rest) = name
+            .strip_prefix(BLOB)
+            .and_then(|rest| rest.strip_prefix('-'))
+        else {
+            continue;
+        };
+        let (digits, temp) = match rest.split_once('.') {
+            Some((digits, temp)) => (digits, Some(temp)),
+            None => (rest, None),
+        };
+        let blob = digits.len() == 64 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let Some(time) = (entry.metadata().and_then(|meta| meta.modified()).ok()).filter(|_| blob)
+        else {
+            continue;
+        };
+        match temp {
+            Some(temp) if temp.ends_with(".tmp") => {
+                if now.duration_since(time).is_ok_and(|age| age > STALE_TEMP) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+            None if name != own => others.push((time, entry.path())),
+            _ => {}
+        }
+    }
     others.sort_unstable_by_key(|(time, _)| std::cmp::Reverse(*time));
     for (_, path) in others.into_iter().skip(BLOBS_KEPT - 1) {
         let _ = fs::remove_file(path);
