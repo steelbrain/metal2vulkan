@@ -84,6 +84,13 @@ assoc-const	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	pub c
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	pub const OUT_OF_BOUNDS_ALPHA_ONE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	pub const PIXEL_FORMAT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT_SHIFT	pub const PIXEL_FORMAT_SHIFT: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_CODE_SHIFT	pub const TEXEL_BUFFER_CODE_SHIFT: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_FIELDS	pub const TEXEL_BUFFER_FIELDS: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING	pub const TEXEL_BUFFER_PACKING: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING_SHIFT	pub const TEXEL_BUFFER_PACKING_SHIFT: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDING	pub const TEXEL_BUFFER_PADDING: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	pub const TEXEL_BUFFER_WIDE: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	pub const TEXEL_BUFFER_WORDS: u32
 assoc-const	metal2vulkan::metal::sampler::AddressModeMap::IDENTITY	pub const IDENTITY: AddressModeMap
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ADDRESS	pub const ADDRESS: [u32; 3]
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::ADDRESS_SHIFT	pub const ADDRESS_SHIFT: [u32; 3]
@@ -235,6 +242,13 @@ assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	1 <<12
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	0xffff <<Self::PIXEL_FORMAT_SHIFT
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT_SHIFT	16
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_CODE_SHIFT	2
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_FIELDS	Self::TEXEL_BUFFER_PADDING | Self::TEXEL_BUFFER_WORDS | Self::TEXEL_BUFFER_PACKING | Self::TEXEL_BUFFER_WIDE
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING	0b11 <<Self::TEXEL_BUFFER_PACKING_SHIFT
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING_SHIFT	8
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDING	0b11
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	1 <<10
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	0b11_1111 <<Self::TEXEL_BUFFER_CODE_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::AddressModeMap::IDENTITY	AddressModeMap
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ADDRESS	[0b111 <<Self::ADDRESS_SHIFT[0], 0b111 <<Self::ADDRESS_SHIFT[1], 0b111 <<Self::ADDRESS_SHIFT[2]]
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::ADDRESS_SHIFT	[5, 8, 11]
@@ -365,6 +379,7 @@ const	metal2vulkan::cache::SEMANTICS_VERSION	pub const SEMANTICS_VERSION: u32
 const	metal2vulkan::device::IDENTITY_BUFFER_BYTES	pub const IDENTITY_BUFFER_BYTES: u64
 const	metal2vulkan::device::KERNEL_BUFFER_BINDINGS	pub const KERNEL_BUFFER_BINDINGS: u32
 const	metal2vulkan::metal::format::BICUBIC_TEXELS_UNBOUND	pub const BICUBIC_TEXELS_UNBOUND: u32
+const	metal2vulkan::metal::format::WORD_FORMATS	pub const WORD_FORMATS: [PixelFormat; 39]
 const	metal2vulkan::metal::sampler::NOT_MIPMAPPED_MAX_LOD	pub const NOT_MIPMAPPED_MAX_LOD: f32
 const	metal2vulkan::metal::vertex::MAX_VERTEX_ALIGNMENT	pub const MAX_VERTEX_ALIGNMENT: u32
 const	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	pub const COMPILED_STAGE_WEIGHT: u64
@@ -426,6 +441,7 @@ const-value	metal2vulkan::bind::indirect_commands::THREADGROUP_BUFFER_ARGUMENT_C
 const-value	metal2vulkan::device::IDENTITY_BUFFER_BYTES	1 <<31
 const-value	metal2vulkan::device::KERNEL_BUFFER_BINDINGS	31
 const-value	metal2vulkan::metal::format::BICUBIC_TEXELS_UNBOUND	crate::metal::bicubic::BicubicTexels::NEUTRAL.0
+const-value	metal2vulkan::metal::format::WORD_FORMATS	
 const-value	metal2vulkan::metal::sampler::NOT_MIPMAPPED_MAX_LOD	0.25
 const-value	metal2vulkan::metal::vertex::MAX_VERTEX_ALIGNMENT	4
 const-value	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	39_014
@@ -696,9 +712,12 @@ enum	metal2vulkan::metal::DataType	#[derive(Clone, Copy, Debug, PartialEq, Eq, P
 enum	metal2vulkan::metal::TextureWriteRoundingMode	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum TextureWriteRoundingMode
 enum	metal2vulkan::metal::format::ChromaSubsampling	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ChromaSubsampling
 enum	metal2vulkan::metal::format::ExtendedRange	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ExtendedRange
+enum	metal2vulkan::metal::format::FieldKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum FieldKind
 enum	metal2vulkan::metal::format::Footprint	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Footprint
 enum	metal2vulkan::metal::format::FormatEmulation	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FormatEmulation
+enum	metal2vulkan::metal::format::TexelBufferForm	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum TexelBufferForm
 enum	metal2vulkan::metal::format::WordAttachment	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum WordAttachment
+enum	metal2vulkan::metal::format::WordLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum WordLayout
 enum	metal2vulkan::metal::format::YCbCrReads	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum YCbCrReads
 enum	metal2vulkan::metal::sampler::DeviceLodBias	#[derive(Clone, Copy, Debug, PartialEq)] #[non_exhaustive] pub enum DeviceLodBias
 enum	metal2vulkan::metal::sampler::OpaqueBlackBorder	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum OpaqueBlackBorder
@@ -2292,6 +2311,12 @@ field	metal2vulkan::metal::format::FormatMapping.aspects	pub aspects: vk::ImageA
 field	metal2vulkan::metal::format::FormatMapping.components	pub components: vk::ComponentMapping
 field	metal2vulkan::metal::format::FormatMapping.emulation	pub emulation: FormatEmulation
 field	metal2vulkan::metal::format::FormatMapping.format	pub format: vk::Format
+field	metal2vulkan::metal::format::TexelField.bits	pub bits: u8
+field	metal2vulkan::metal::format::TexelField.shift	pub shift: u8
+field	metal2vulkan::metal::format::TexelField.srgb	pub srgb: bool
+field	metal2vulkan::metal::format::TexelWords.bytes	pub bytes: u32
+field	metal2vulkan::metal::format::TexelWords.code	pub code: u32
+field	metal2vulkan::metal::format::TexelWords.layout	pub layout: WordLayout
 field	metal2vulkan::metal::format::WordField.bits	pub bits: u8
 field	metal2vulkan::metal::format::WordField.shift	pub shift: u8
 field	metal2vulkan::metal::format::YCbCrFormat.bits	pub bits: u32
@@ -2872,17 +2897,22 @@ fn	metal2vulkan::metal::format::image_view_type	pub fn image_view_type(ty: Textu
 fn	metal2vulkan::metal::format::imageblock_sample_length	pub fn imageblock_sample_length(formats: &[Option<PixelFormat>]) -> Option<u32>
 fn	metal2vulkan::metal::format::integer_channels_word	pub fn integer_channels_word(pf: PixelFormat) -> u32
 fn	metal2vulkan::metal::format::is_depth_stencil	pub fn is_depth_stencil(pf: PixelFormat) -> bool
+fn	metal2vulkan::metal::format::required_storage_texel_buffer	pub fn required_storage_texel_buffer(f: vk::Format) -> bool
 fn	metal2vulkan::metal::format::rotated_channels	pub fn rotated_channels(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::sampled_type	pub fn sampled_type(pf: PixelFormat) -> Option<SampledType>
 fn	metal2vulkan::metal::format::srgb_raw_twin	pub fn srgb_raw_twin(pf: PixelFormat) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::srgb_sibling	pub fn srgb_sibling(pf: PixelFormat) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::storage_image_choice	pub fn storage_image_choice(pf: PixelFormat, profile: &DeviceProfile) -> Result<StorageImageChoice, Error>
 fn	metal2vulkan::metal::format::storage_view_formats	pub fn storage_view_formats(pf: PixelFormat, profile: &DeviceProfile) -> Vec<vk::Format>
+fn	metal2vulkan::metal::format::texel_buffer_form	pub fn texel_buffer_form(pf: PixelFormat, profile: &DeviceProfile) -> Option<TexelBufferForm>
+fn	metal2vulkan::metal::format::texel_buffer_words	pub fn texel_buffer_words(pf: PixelFormat) -> Option<TexelWords>
+fn	metal2vulkan::metal::format::texel_words	pub fn texel_words(pf: PixelFormat) -> Option<TexelWords>
 fn	metal2vulkan::metal::format::texture_usages	pub fn texture_usages(pf: PixelFormat, usage: TextureUsage) -> BTreeSet<FormatUsage>
 fn	metal2vulkan::metal::format::to_rotated_image	pub fn to_rotated_image<T: Copy>(metal: [T; 4]) -> [T; 4]
 fn	metal2vulkan::metal::format::views_with_usage	pub fn views_with_usage(pf: PixelFormat, view: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::views_without_usage	pub fn views_without_usage(pf: PixelFormat, view: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::vk_format	pub fn vk_format(pf: PixelFormat, usages: &BTreeSet<FormatUsage>, profile: &DeviceProfile) -> Result<FormatMapping, Error>
+fn	metal2vulkan::metal::format::word_format	pub fn word_format(code: u32) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::writes_dropped	pub fn writes_dropped(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::x_channel	pub fn x_channel(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::ycbcr	pub fn ycbcr(pf: PixelFormat) -> bool
@@ -6498,6 +6528,12 @@ method	metal2vulkan::metal::format::ExtendedRange::read_value	pub fn read_value(
 method	metal2vulkan::metal::format::ExtendedRange::srgb	pub fn srgb(self) -> bool
 method	metal2vulkan::metal::format::ExtendedRange::write_code	pub fn write_code(self, v: f32, alpha: bool) -> Option<u32>
 method	metal2vulkan::metal::format::FormatMapping::direct	pub fn direct(format: vk::Format, aspects: vk::ImageAspectFlags) -> FormatMapping
+method	metal2vulkan::metal::format::TexelWords::code	pub fn code(self) -> u32
+method	metal2vulkan::metal::format::TexelWords::element_bytes	pub fn element_bytes(self) -> u32
+method	metal2vulkan::metal::format::TexelWords::element_format	pub fn element_format(self) -> vk::Format
+method	metal2vulkan::metal::format::TexelWords::elements	pub fn elements(self, width: u32) -> Option<(u32, u32)>
+method	metal2vulkan::metal::format::TexelWords::texels_per_word	pub fn texels_per_word(self) -> u32
+method	metal2vulkan::metal::format::TexelWords::wide	pub fn wide(self) -> bool
 method	metal2vulkan::metal::format::WordAttachment::fields	pub fn fields(self) -> [Option<WordField>; 4]
 method	metal2vulkan::metal::format::WordAttachment::layout	pub fn layout(pf: PixelFormat) -> Option<WordAttachment>
 method	metal2vulkan::metal::format::WordAttachment::of	pub fn of(pf: PixelFormat, p: &DeviceProfile) -> Option<WordAttachment>
@@ -6505,6 +6541,7 @@ method	metal2vulkan::metal::format::WordAttachment::output_word	pub fn output_wo
 method	metal2vulkan::metal::format::WordAttachment::pack	pub fn pack(self, codes: [u32; 4]) -> u32
 method	metal2vulkan::metal::format::WordAttachment::word_format	pub fn word_format(self) -> vk::Format
 method	metal2vulkan::metal::resource_word::TextureWord::of	pub fn of(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<TextureWord>
+method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32) -> Option<TextureWord>
 method	metal2vulkan::metal::sampler::AddressModeMap::constexpr_mode	pub fn constexpr_mode(&self, from: SamplerAddressMode) -> Option<SamplerAddressMode>
 method	metal2vulkan::metal::sampler::AddressModeMap::is_identity	pub fn is_identity(&self) -> bool
 method	metal2vulkan::metal::sampler::AddressModeMap::mode	pub fn mode(&self, from: SamplerAddressMode) -> SamplerAddressMode
@@ -7039,6 +7076,8 @@ struct	metal2vulkan::library::FunctionInfo	#[derive(Clone, Copy, Debug, PartialE
 struct	metal2vulkan::library::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct Library(Arc<LibraryInner>)
 struct	metal2vulkan::metal::TextureSwizzleChannels	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureSwizzleChannels
 struct	metal2vulkan::metal::format::FormatMapping	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct FormatMapping
+struct	metal2vulkan::metal::format::TexelField	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct TexelField
+struct	metal2vulkan::metal::format::TexelWords	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct TexelWords
 struct	metal2vulkan::metal::format::WordField	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct WordField
 struct	metal2vulkan::metal::format::YCbCrFormat	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct YCbCrFormat
 struct	metal2vulkan::metal::resource_word::TextureWord	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct TextureWord(pub u32)
@@ -9830,6 +9869,11 @@ variant	metal2vulkan::metal::format::ExtendedRange::Rg10X12Srgb	Rg10X12Srgb
 variant	metal2vulkan::metal::format::ExtendedRange::Rg16Bfloat	Rg16Bfloat
 variant	metal2vulkan::metal::format::ExtendedRange::Rgb10A2Srgb	Rgb10A2Srgb
 variant	metal2vulkan::metal::format::ExtendedRange::Rgba16Bfloat	Rgba16Bfloat
+variant	metal2vulkan::metal::format::FieldKind::Half	Half
+variant	metal2vulkan::metal::format::FieldKind::Sint	Sint
+variant	metal2vulkan::metal::format::FieldKind::Snorm	Snorm
+variant	metal2vulkan::metal::format::FieldKind::Uint	Uint
+variant	metal2vulkan::metal::format::FieldKind::Unorm	Unorm
 variant	metal2vulkan::metal::format::Footprint::NoTexture	NoTexture
 variant	metal2vulkan::metal::format::Footprint::OnePlane	OnePlane { bytes: u32, pairs: bool }
 variant	metal2vulkan::metal::format::Footprint::Tiled	Tiled { bytes: u32, block: [u32; 2] }
@@ -9849,9 +9893,15 @@ variant	metal2vulkan::metal::format::FormatEmulation::XChannel	XChannel
 variant	metal2vulkan::metal::format::FormatEmulation::YCbCr	YCbCr
 variant	metal2vulkan::metal::format::FormatEmulation::YCbCrPassRefused	YCbCrPassRefused
 variant	metal2vulkan::metal::format::FormatEmulation::YCbCrRendered	YCbCrRendered
+variant	metal2vulkan::metal::format::TexelBufferForm::View	View(vk::Format)
+variant	metal2vulkan::metal::format::TexelBufferForm::Words	Words(TexelWords)
 variant	metal2vulkan::metal::format::WordAttachment::Packed16	Packed16 { fields: [Option<WordField>; 4] }
 variant	metal2vulkan::metal::format::WordAttachment::Rgb9e5	Rgb9e5
 variant	metal2vulkan::metal::format::WordAttachment::Srgb8	Srgb8 { fields: [Option<WordField>; 4] }
+variant	metal2vulkan::metal::format::WordLayout::Extended	Extended(ExtendedRange)
+variant	metal2vulkan::metal::format::WordLayout::Fields	Fields { fields: [Option<TexelField>; 4], kind: FieldKind }
+variant	metal2vulkan::metal::format::WordLayout::SharedExponent	SharedExponent
+variant	metal2vulkan::metal::format::WordLayout::SmallFloats	SmallFloats
 variant	metal2vulkan::metal::format::YCbCrReads::Codes	Codes
 variant	metal2vulkan::metal::format::YCbCrReads::Converted	Converted
 variant	metal2vulkan::metal::format::YCbCrReads::ExtendedRange	ExtendedRange

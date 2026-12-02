@@ -592,6 +592,17 @@ surface! {
         fn to_rotated_image;
         fn alpha_in_red;
         fn alpha_in_red_format;
+        struct TexelWords E;
+        enum WordLayout E;
+        struct TexelField E;
+        enum FieldKind E;
+        enum TexelBufferForm E;
+        fn required_storage_texel_buffer;
+        fn texel_buffer_words;
+        fn texel_buffer_form;
+        const WORD_FORMATS;
+        fn texel_words;
+        fn word_format;
     }
     "metal::resource_word" => metal2vulkan::metal::resource_word {
         struct TextureWord E;
