@@ -3050,6 +3050,10 @@ engine/spc_bool_index.air.ll	spc_bool_index	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/spc_bool_index.ll	spc_bool_index	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/spc_num_samples.air.ll	spc_num_samples	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/spc_num_samples.ll	spc_num_samples	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/split_store_tail.air.ll	sst_split	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/split_store_tail.air.ll	sst_block	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/split_store_tail.ll	sst_split	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/split_store_tail.ll	sst_block	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sps2_residency_probes.air.ll	sps2_residency_probes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/sps2_residency_probes.ll	sps2_residency_probes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/spse_address_probes.air.ll	spse_address_probes	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
