@@ -3,17 +3,25 @@
 //! The owned fixture `engine/parked_heap_handles` loads a sampler and a texture from argument
 //! buffers (heap handles), passes them by value to a thread struct's constructor, which stores
 //! each as a pointer into its field, and hands the struct by reference to a function the compiler
-//! keeps out of line. Once that call is inlined, the struct is a forwarding cell whose every access
-//! is visible (`memory::provenance::cells`).
+//! keeps out of line. The struct also holds two arrays a loop writes at an index only the run
+//! knows, and the callee reads one of them at such an index. Each access of an array is a GEP into
+//! an array field, whose offsets provenance bounds to the array (`memory::provenance`), so once the
+//! call is inlined the struct is a forwarding cell whose every access is visible
+//! (`memory::provenance::cells`).
 //!
 //! - `parked_heap_handles`: no load reads the handle fields, directly or through a copy, so their
-//!   stores need no cell encoding and write nothing (`lower::access::cell`). The kernel compiles
-//!   and passes L3 on every committed profile with the sampled heap; on the others it is refused
-//!   as every argument-buffer handle is there, `ArgumentBufferTextures`.
+//!   stores need no cell encoding and write nothing (`lower::access::cell`); the struct lies in the
+//!   private arena, where each run-time array index is clamped to its array's last element
+//!   (`lower::access::local`). The kernel compiles and passes L3 on every committed profile with
+//!   the sampled heap; on the others it is refused as every argument-buffer handle is there,
+//!   `ArgumentBufferTextures`.
 //! - `parked_heap_handles_read` reads the parked handles back from the cell, and
 //!   `parked_heap_handles_copied` reads them through a whole-struct copy into a second cell: a heap
 //!   handle that a cell load reads is not carried, so both stay `Lowering(Access)` on every
 //!   profile with the sampled heap.
+//! - `parked_heap_handles_stepped` reads a weight through the address of another at a run-time
+//!   index, offset by a second GEP: that address is no GEP into an array field, its offsets stay
+//!   unknown, the struct stays open, and the handle stores into it stay `Lowering(Access)`.
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
@@ -37,7 +45,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 /// Heap handles stored into fields no load reads compile, write nothing there, and pass L3 where
-/// the profile has the sampled heap.
+/// the profile has the sampled heap; the run-time indices into the struct's arrays are clamped.
 #[test]
 fn heap_handles_parked_where_nothing_reads_them_compile() {
     let Some(bc) = fixture() else { return };
@@ -50,6 +58,8 @@ fn heap_handles_parked_where_nothing_reads_them_compile() {
                 // The sampler's store and the texture's.
                 assert_eq!(uses(&a, "access.cell.unread"), 2, "{stem}");
                 assert_eq!(uses(&a, "access.cell.store"), 0, "{stem}");
+                // The row and weight the loop writes, and the weight the callee reads.
+                assert_eq!(uses(&a, "access.private.gep.array"), 3, "{stem}");
                 compiled += 1;
             }
             Err(Error::Unsupported(u)) if !has_sampled_heap(&p) => {
@@ -62,11 +72,16 @@ fn heap_handles_parked_where_nothing_reads_them_compile() {
 }
 
 /// The same handles read back from the cell, or through a copy of the whole struct into a second
-/// cell, stay refused where the profile has the sampled heap: a load reads their slot group.
+/// cell, stay refused where the profile has the sampled heap: a load reads their slot group. So do
+/// handles parked in a struct one of whose accesses is offset past its GEP into an array field.
 #[test]
-fn heap_handles_parked_and_read_back_stay_refused() {
+fn heap_handles_parked_and_read_back_or_offset_stay_refused() {
     let Some(bc) = fixture() else { return };
-    for entry in ["parked_heap_handles_read", "parked_heap_handles_copied"] {
+    for entry in [
+        "parked_heap_handles_read",
+        "parked_heap_handles_copied",
+        "parked_heap_handles_stepped",
+    ] {
         for (stem, p) in committed_profiles().expect("profiles") {
             if !has_sampled_heap(&p) {
                 continue;

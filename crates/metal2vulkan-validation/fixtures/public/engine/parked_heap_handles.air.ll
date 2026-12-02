@@ -10,31 +10,54 @@ target triple = "air64_v28-apple-macosx26.0.0"
 %struct.ParkedTextures = type { %"struct.metal::texture2d" }
 %"struct.metal::texture2d" = type { %struct._texture_2d_t addrspace(1)* }
 %struct._texture_2d_t = type opaque
-%struct.Parked = type { <4 x float>, %"struct.metal::sampler", %"struct.metal::texture2d" }
+%struct.Parked = type { <4 x float>, [4 x <4 x i32>], [4 x float], %"struct.metal::sampler", %"struct.metal::texture2d" }
 
-; Function Attrs: argmemonly convergent mustprogress nofree nosync nounwind willreturn
-define void @parked_heap_handles(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #0 {
-  %5 = alloca %struct.Parked, align 16
-  %6 = bitcast %struct.Parked* %5 to i8*
-  call void @llvm.lifetime.start.p0i8(i64 32, i8* nonnull %6) #8
-  %7 = tail call fast float @air.convert.f.f32.u.i32(i32 %3) #9
-  %8 = insertelement <4 x float> poison, float %7, i64 0
-  %9 = shufflevector <4 x float> %8, <4 x float> poison, <4 x i32> zeroinitializer
-  %10 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
-  %11 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %10, align 8, !tbaa.struct !28, !alias.scope !33, !noalias !36
-  %12 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
-  %13 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %12, align 8, !alias.scope !39, !noalias !40
-  %14 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 0
-  store <4 x float> %9, <4 x float>* %14, align 16, !tbaa !41
-  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 1, i32 0
-  store %struct._sampler_t addrspace(2)* %11, %struct._sampler_t addrspace(2)** %15, align 16, !tbaa.struct !28
-  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 2, i32 0
-  store %struct._texture_2d_t addrspace(1)* %13, %struct._texture_2d_t addrspace(1)** %16, align 8
-  %17 = call fast fastcc <4 x float> @_ZL5scaleR6Parked(%struct.Parked* noundef nonnull align 16 dereferenceable(32) %5) #10
-  %18 = zext i32 %3 to i64
-  %19 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %18
-  store <4 x float> %17, <4 x float> addrspace(1)* %19, align 16, !tbaa !41, !alias.scope !42, !noalias !43
-  call void @llvm.lifetime.end.p0i8(i64 32, i8* nonnull %6) #8
+; Function Attrs: convergent nofree nounwind
+define void @parked_heap_handles(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #0 {
+  %6 = alloca %struct.Parked, align 16
+  %7 = bitcast %struct.Parked* %6 to i8*
+  call void @llvm.lifetime.start.p0i8(i64 112, i8* nonnull %7) #8
+  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #9
+  %9 = insertelement <4 x float> poison, float %8, i64 0
+  %10 = shufflevector <4 x float> %9, <4 x float> poison, <4 x i32> zeroinitializer
+  %11 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
+  %12 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %11, align 8, !tbaa.struct !30, !alias.scope !35, !noalias !38
+  %13 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
+  %14 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %13, align 8, !alias.scope !42, !noalias !43
+  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 0
+  store <4 x float> %10, <4 x float>* %15, align 16, !tbaa !44
+  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 3, i32 0
+  store %struct._sampler_t addrspace(2)* %12, %struct._sampler_t addrspace(2)** %16, align 16, !tbaa.struct !30
+  %17 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 4, i32 0
+  store %struct._texture_2d_t addrspace(1)* %14, %struct._texture_2d_t addrspace(1)** %17, align 8
+  %18 = load i32, i32 addrspace(2)* %3, align 4, !tbaa !45, !alias.scope !47, !noalias !48
+  %19 = icmp eq i32 %18, 0
+  br i1 %19, label %31, label %20
+
+20:                                               ; preds = %5, %20
+  %21 = phi i32 [ %29, %20 ], [ 0, %5 ]
+  %22 = insertelement <4 x i32> poison, i32 %21, i64 0
+  %23 = shufflevector <4 x i32> %22, <4 x i32> poison, <4 x i32> zeroinitializer
+  %24 = and i32 %21, 3
+  %25 = zext i32 %24 to i64
+  %26 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 1, i64 %25
+  store <4 x i32> %23, <4 x i32>* %26, align 16, !tbaa !44
+  %27 = tail call fast float @air.convert.f.f32.u.i32(i32 %21) #9
+  %28 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 2, i64 %25
+  store float %27, float* %28, align 4, !tbaa !49
+  %29 = add nuw i32 %21, 1
+  %30 = icmp eq i32 %29, %18
+  br i1 %30, label %31, label %20, !llvm.loop !51
+
+31:                                               ; preds = %20, %5
+  %32 = call fast fastcc <4 x float> @_ZL5scaleR6Parkedj(%struct.Parked* noundef nonnull align 16 dereferenceable(112) %6, i32 noundef %18) #10
+  %33 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %14, %struct._sampler_t addrspace(2)* nocapture readonly %12, <2 x float> <float 5.000000e-01, float 5.000000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #11
+  %34 = extractvalue { <4 x float>, i8 } %33, 0
+  %35 = fadd fast <4 x float> %34, %32
+  %36 = zext i32 %4 to i64
+  %37 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %36
+  store <4 x float> %35, <4 x float> addrspace(1)* %37, align 16, !tbaa !44, !alias.scope !53, !noalias !54
+  call void @llvm.lifetime.end.p0i8(i64 112, i8* nonnull %7) #8
   ret void
 }
 
@@ -44,119 +67,246 @@ declare void @llvm.lifetime.start.p0i8(i64 immarg, i8* nocapture) #1
 ; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
 declare float @air.convert.f.f32.u.i32(i32) local_unnamed_addr #2
 
-; Function Attrs: argmemonly mustprogress nofree noinline norecurse nosync nounwind willreturn
-define internal fastcc <4 x float> @_ZL5scaleR6Parked(%struct.Parked* nocapture noundef nonnull align 16 dereferenceable(32) %0) unnamed_addr #3 {
-  %2 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 0
-  %3 = load <4 x float>, <4 x float>* %2, align 16, !tbaa !41
-  %4 = fmul fast <4 x float> %3, <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>
-  store <4 x float> %4, <4 x float>* %2, align 16, !tbaa !41
-  ret <4 x float> %4
+; Function Attrs: argmemonly mustprogress nofree noinline nosync nounwind willreturn
+define internal fastcc <4 x float> @_ZL5scaleR6Parkedj(%struct.Parked* nocapture noundef nonnull align 16 dereferenceable(112) %0, i32 noundef %1) unnamed_addr #3 {
+  %3 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 0
+  %4 = load <4 x float>, <4 x float>* %3, align 16, !tbaa !44
+  %5 = fmul fast <4 x float> %4, <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>
+  store <4 x float> %5, <4 x float>* %3, align 16, !tbaa !44
+  %6 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 1, i64 1
+  %7 = load <4 x i32>, <4 x i32>* %6, align 16, !tbaa !44
+  %8 = tail call fast <4 x float> @air.convert.f.v4f32.s.v4i32(<4 x i32> %7) #9
+  %9 = fadd fast <4 x float> %8, %5
+  %10 = and i32 %1, 3
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 2, i64 %11
+  %13 = load float, float* %12, align 4, !tbaa !49
+  %14 = insertelement <4 x float> poison, float %13, i64 0
+  %15 = shufflevector <4 x float> %14, <4 x float> poison, <4 x i32> zeroinitializer
+  %16 = fadd fast <4 x float> %9, %15
+  ret <4 x float> %16
 }
 
 ; Function Attrs: argmemonly mustprogress nocallback nofree nosync nounwind willreturn
 declare void @llvm.lifetime.end.p0i8(i64 immarg, i8* nocapture) #1
 
-; Function Attrs: convergent mustprogress nofree nounwind willreturn
-define void @parked_heap_handles_read(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #4 {
-  %5 = alloca %struct.Parked, align 16
-  %6 = bitcast %struct.Parked* %5 to i8*
-  call void @llvm.lifetime.start.p0i8(i64 32, i8* nonnull %6) #8
-  %7 = tail call fast float @air.convert.f.f32.u.i32(i32 %3) #9
-  %8 = insertelement <4 x float> poison, float %7, i64 0
-  %9 = shufflevector <4 x float> %8, <4 x float> poison, <4 x i32> zeroinitializer
-  %10 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
-  %11 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %10, align 8, !tbaa.struct !28, !alias.scope !44, !noalias !47
-  %12 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
-  %13 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %12, align 8, !alias.scope !50, !noalias !51
-  %14 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 0
-  store <4 x float> %9, <4 x float>* %14, align 16, !tbaa !41
-  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 1, i32 0
-  store %struct._sampler_t addrspace(2)* %11, %struct._sampler_t addrspace(2)** %15, align 16, !tbaa.struct !28
-  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 2, i32 0
-  store %struct._texture_2d_t addrspace(1)* %13, %struct._texture_2d_t addrspace(1)** %16, align 8
-  %17 = call fast fastcc <4 x float> @_ZL4lookR6Parked(%struct.Parked* noundef nonnull align 16 dereferenceable(32) %5) #11
-  %18 = zext i32 %3 to i64
-  %19 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %18
-  store <4 x float> %17, <4 x float> addrspace(1)* %19, align 16, !tbaa !41, !alias.scope !52, !noalias !53
-  call void @llvm.lifetime.end.p0i8(i64 32, i8* nonnull %6) #8
+; Function Attrs: convergent nofree nounwind
+define void @parked_heap_handles_read(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #0 {
+  %6 = alloca %struct.Parked, align 16
+  %7 = bitcast %struct.Parked* %6 to i8*
+  call void @llvm.lifetime.start.p0i8(i64 112, i8* nonnull %7) #8
+  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #9
+  %9 = insertelement <4 x float> poison, float %8, i64 0
+  %10 = shufflevector <4 x float> %9, <4 x float> poison, <4 x i32> zeroinitializer
+  %11 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
+  %12 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %11, align 8, !tbaa.struct !30, !alias.scope !55, !noalias !58
+  %13 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
+  %14 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %13, align 8, !alias.scope !62, !noalias !63
+  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 0
+  store <4 x float> %10, <4 x float>* %15, align 16, !tbaa !44
+  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 3, i32 0
+  store %struct._sampler_t addrspace(2)* %12, %struct._sampler_t addrspace(2)** %16, align 16, !tbaa.struct !30
+  %17 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 4, i32 0
+  store %struct._texture_2d_t addrspace(1)* %14, %struct._texture_2d_t addrspace(1)** %17, align 8
+  %18 = load i32, i32 addrspace(2)* %3, align 4, !tbaa !45, !alias.scope !64, !noalias !65
+  %19 = icmp eq i32 %18, 0
+  br i1 %19, label %31, label %20
+
+20:                                               ; preds = %5, %20
+  %21 = phi i32 [ %29, %20 ], [ 0, %5 ]
+  %22 = insertelement <4 x i32> poison, i32 %21, i64 0
+  %23 = shufflevector <4 x i32> %22, <4 x i32> poison, <4 x i32> zeroinitializer
+  %24 = and i32 %21, 3
+  %25 = zext i32 %24 to i64
+  %26 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 1, i64 %25
+  store <4 x i32> %23, <4 x i32>* %26, align 16, !tbaa !44
+  %27 = tail call fast float @air.convert.f.f32.u.i32(i32 %21) #9
+  %28 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 2, i64 %25
+  store float %27, float* %28, align 4, !tbaa !49
+  %29 = add nuw i32 %21, 1
+  %30 = icmp eq i32 %29, %18
+  br i1 %30, label %31, label %20, !llvm.loop !51
+
+31:                                               ; preds = %20, %5
+  %32 = call fast fastcc <4 x float> @_ZL4lookR6Parkedj(%struct.Parked* noundef nonnull align 16 dereferenceable(112) %6, i32 noundef %18) #12
+  %33 = zext i32 %4 to i64
+  %34 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %33
+  store <4 x float> %32, <4 x float> addrspace(1)* %34, align 16, !tbaa !44, !alias.scope !66, !noalias !67
+  call void @llvm.lifetime.end.p0i8(i64 112, i8* nonnull %7) #8
   ret void
 }
 
 ; Function Attrs: convergent mustprogress nofree noinline nounwind willreturn
-define internal fastcc <4 x float> @_ZL4lookR6Parked(%struct.Parked* nocapture noundef nonnull align 16 dereferenceable(32) %0) unnamed_addr #5 {
-  %2 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 0
-  %3 = load <4 x float>, <4 x float>* %2, align 16, !tbaa !41
-  %4 = fmul fast <4 x float> %3, <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>
-  store <4 x float> %4, <4 x float>* %2, align 16, !tbaa !41
-  %5 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 1, i32 0
-  %6 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)** %5, align 16, !tbaa.struct !28
-  %7 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 2, i32 0
-  %8 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)** %7, align 8, !tbaa !54
-  %9 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %8, %struct._sampler_t addrspace(2)* nocapture readonly %6, <2 x float> <float 5.000000e-01, float 5.000000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #12
-  %10 = extractvalue { <4 x float>, i8 } %9, 0
-  %11 = fadd fast <4 x float> %10, %4
-  ret <4 x float> %11
+define internal fastcc <4 x float> @_ZL4lookR6Parkedj(%struct.Parked* nocapture noundef nonnull align 16 dereferenceable(112) %0, i32 noundef %1) unnamed_addr #4 {
+  %3 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 0
+  %4 = load <4 x float>, <4 x float>* %3, align 16, !tbaa !44
+  %5 = fmul fast <4 x float> %4, <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>
+  store <4 x float> %5, <4 x float>* %3, align 16, !tbaa !44
+  %6 = and i32 %1, 3
+  %7 = zext i32 %6 to i64
+  %8 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 2, i64 %7
+  %9 = load float, float* %8, align 4, !tbaa !49
+  %10 = insertelement <4 x float> poison, float %9, i64 0
+  %11 = shufflevector <4 x float> %10, <4 x float> poison, <4 x i32> zeroinitializer
+  %12 = fadd fast <4 x float> %11, %5
+  %13 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 3, i32 0
+  %14 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)** %13, align 16, !tbaa.struct !30
+  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 4, i32 0
+  %16 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)** %15, align 8, !tbaa !68
+  %17 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %16, %struct._sampler_t addrspace(2)* nocapture readonly %14, <2 x float> <float 5.000000e-01, float 5.000000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #11
+  %18 = extractvalue { <4 x float>, i8 } %17, 0
+  %19 = fadd fast <4 x float> %12, %18
+  ret <4 x float> %19
 }
 
-; Function Attrs: convergent mustprogress nofree nounwind willreturn
-define void @parked_heap_handles_copied(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #4 {
-  %5 = alloca %struct.Parked, align 16
+; Function Attrs: convergent nofree nounwind
+define void @parked_heap_handles_copied(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #0 {
   %6 = alloca %struct.Parked, align 16
-  %7 = bitcast %struct.Parked* %5 to i8*
-  call void @llvm.lifetime.start.p0i8(i64 32, i8* nonnull %7) #8
-  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %3) #9
-  %9 = insertelement <4 x float> poison, float %8, i64 0
-  %10 = shufflevector <4 x float> %9, <4 x float> poison, <4 x i32> zeroinitializer
-  %11 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
-  %12 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %11, align 8, !tbaa.struct !28, !alias.scope !57, !noalias !60
-  %13 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
-  %14 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %13, align 8, !alias.scope !63, !noalias !64
-  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 0
-  store <4 x float> %10, <4 x float>* %15, align 16, !tbaa !41
-  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 1, i32 0
-  store %struct._sampler_t addrspace(2)* %12, %struct._sampler_t addrspace(2)** %16, align 16, !tbaa.struct !28
-  %17 = getelementptr inbounds %struct.Parked, %struct.Parked* %5, i64 0, i32 2, i32 0
-  store %struct._texture_2d_t addrspace(1)* %14, %struct._texture_2d_t addrspace(1)** %17, align 8
-  %18 = bitcast %struct.Parked* %6 to i8*
-  call void @llvm.lifetime.start.p0i8(i64 32, i8* nonnull %18) #8
-  call void @llvm.memcpy.p0i8.p0i8.i64(i8* noundef nonnull align 16 dereferenceable(32) %18, i8* noundef nonnull align 16 dereferenceable(32) %7, i64 32, i1 false)
-  %19 = call fast fastcc <4 x float> @_ZL5scaleR6Parked(%struct.Parked* noundef nonnull align 16 dereferenceable(32) %5) #10
-  %20 = call fast fastcc <4 x float> @_ZL4lookR6Parked(%struct.Parked* noundef nonnull align 16 dereferenceable(32) %6) #11
-  %21 = fadd fast <4 x float> %20, %19
-  %22 = zext i32 %3 to i64
-  %23 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %22
-  store <4 x float> %21, <4 x float> addrspace(1)* %23, align 16, !tbaa !41, !alias.scope !65, !noalias !66
-  call void @llvm.lifetime.end.p0i8(i64 32, i8* nonnull %18) #8
-  call void @llvm.lifetime.end.p0i8(i64 32, i8* nonnull %7) #8
+  %7 = alloca %struct.Parked, align 16
+  %8 = bitcast %struct.Parked* %6 to i8*
+  call void @llvm.lifetime.start.p0i8(i64 112, i8* nonnull %8) #8
+  %9 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #9
+  %10 = insertelement <4 x float> poison, float %9, i64 0
+  %11 = shufflevector <4 x float> %10, <4 x float> poison, <4 x i32> zeroinitializer
+  %12 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
+  %13 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %12, align 8, !tbaa.struct !30, !alias.scope !71, !noalias !74
+  %14 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
+  %15 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %14, align 8, !alias.scope !78, !noalias !79
+  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 0
+  store <4 x float> %11, <4 x float>* %16, align 16, !tbaa !44
+  %17 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 3, i32 0
+  store %struct._sampler_t addrspace(2)* %13, %struct._sampler_t addrspace(2)** %17, align 16, !tbaa.struct !30
+  %18 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 4, i32 0
+  store %struct._texture_2d_t addrspace(1)* %15, %struct._texture_2d_t addrspace(1)** %18, align 8
+  %19 = load i32, i32 addrspace(2)* %3, align 4, !tbaa !45, !alias.scope !80, !noalias !81
+  %20 = icmp eq i32 %19, 0
+  br i1 %20, label %32, label %21
+
+21:                                               ; preds = %5, %21
+  %22 = phi i32 [ %30, %21 ], [ 0, %5 ]
+  %23 = insertelement <4 x i32> poison, i32 %22, i64 0
+  %24 = shufflevector <4 x i32> %23, <4 x i32> poison, <4 x i32> zeroinitializer
+  %25 = and i32 %22, 3
+  %26 = zext i32 %25 to i64
+  %27 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 1, i64 %26
+  store <4 x i32> %24, <4 x i32>* %27, align 16, !tbaa !44
+  %28 = tail call fast float @air.convert.f.f32.u.i32(i32 %22) #9
+  %29 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 2, i64 %26
+  store float %28, float* %29, align 4, !tbaa !49
+  %30 = add nuw i32 %22, 1
+  %31 = icmp eq i32 %30, %19
+  br i1 %31, label %32, label %21, !llvm.loop !51
+
+32:                                               ; preds = %21, %5
+  %33 = bitcast %struct.Parked* %7 to i8*
+  call void @llvm.lifetime.start.p0i8(i64 112, i8* nonnull %33) #8
+  call void @llvm.memcpy.p0i8.p0i8.i64(i8* noundef nonnull align 16 dereferenceable(112) %33, i8* noundef nonnull align 16 dereferenceable(112) %8, i64 112, i1 false)
+  %34 = call fast fastcc <4 x float> @_ZL5scaleR6Parkedj(%struct.Parked* noundef nonnull align 16 dereferenceable(112) %6, i32 noundef %19) #10
+  %35 = call fast fastcc <4 x float> @_ZL4lookR6Parkedj(%struct.Parked* noundef nonnull align 16 dereferenceable(112) %7, i32 noundef %19) #12
+  %36 = fadd fast <4 x float> %35, %34
+  %37 = zext i32 %4 to i64
+  %38 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %37
+  store <4 x float> %36, <4 x float> addrspace(1)* %38, align 16, !tbaa !44, !alias.scope !82, !noalias !83
+  call void @llvm.lifetime.end.p0i8(i64 112, i8* nonnull %33) #8
+  call void @llvm.lifetime.end.p0i8(i64 112, i8* nonnull %8) #8
   ret void
 }
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind willreturn
-declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #6
+declare void @llvm.memcpy.p0i8.p0i8.i64(i8* noalias nocapture writeonly, i8* noalias nocapture readonly, i64, i1 immarg) #5
+
+; Function Attrs: convergent nofree nounwind
+define void @parked_heap_handles_stepped(%struct.ParkedSamplers addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %0, %struct.ParkedTextures addrspace(1)* nocapture noundef readonly align 8 dereferenceable(8) "air-buffer-no-alias" %1, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, i32 addrspace(2)* nocapture noundef readonly align 4 dereferenceable(4) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #0 {
+  %6 = alloca %struct.Parked, align 16
+  %7 = bitcast %struct.Parked* %6 to i8*
+  call void @llvm.lifetime.start.p0i8(i64 112, i8* nonnull %7) #8
+  %8 = tail call fast float @air.convert.f.f32.u.i32(i32 %4) #9
+  %9 = insertelement <4 x float> poison, float %8, i64 0
+  %10 = shufflevector <4 x float> %9, <4 x float> poison, <4 x i32> zeroinitializer
+  %11 = getelementptr inbounds %struct.ParkedSamplers, %struct.ParkedSamplers addrspace(1)* %0, i64 0, i32 0, i32 0
+  %12 = load %struct._sampler_t addrspace(2)*, %struct._sampler_t addrspace(2)* addrspace(1)* %11, align 8, !tbaa.struct !30, !alias.scope !84, !noalias !87
+  %13 = getelementptr inbounds %struct.ParkedTextures, %struct.ParkedTextures addrspace(1)* %1, i64 0, i32 0, i32 0
+  %14 = load %struct._texture_2d_t addrspace(1)*, %struct._texture_2d_t addrspace(1)* addrspace(1)* %13, align 8, !alias.scope !91, !noalias !92
+  %15 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 0
+  store <4 x float> %10, <4 x float>* %15, align 16, !tbaa !44
+  %16 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 3, i32 0
+  store %struct._sampler_t addrspace(2)* %12, %struct._sampler_t addrspace(2)** %16, align 16, !tbaa.struct !30
+  %17 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 4, i32 0
+  store %struct._texture_2d_t addrspace(1)* %14, %struct._texture_2d_t addrspace(1)** %17, align 8
+  %18 = load i32, i32 addrspace(2)* %3, align 4, !tbaa !45, !alias.scope !93, !noalias !94
+  %19 = icmp eq i32 %18, 0
+  br i1 %19, label %31, label %20
+
+20:                                               ; preds = %5, %20
+  %21 = phi i32 [ %29, %20 ], [ 0, %5 ]
+  %22 = insertelement <4 x i32> poison, i32 %21, i64 0
+  %23 = shufflevector <4 x i32> %22, <4 x i32> poison, <4 x i32> zeroinitializer
+  %24 = and i32 %21, 3
+  %25 = zext i32 %24 to i64
+  %26 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 1, i64 %25
+  store <4 x i32> %23, <4 x i32>* %26, align 16, !tbaa !44
+  %27 = tail call fast float @air.convert.f.f32.u.i32(i32 %21) #9
+  %28 = getelementptr inbounds %struct.Parked, %struct.Parked* %6, i64 0, i32 2, i64 %25
+  store float %27, float* %28, align 4, !tbaa !49
+  %29 = add nuw i32 %21, 1
+  %30 = icmp eq i32 %29, %18
+  br i1 %30, label %31, label %20, !llvm.loop !51
+
+31:                                               ; preds = %20, %5
+  %32 = call fast fastcc <4 x float> @_ZL7steppedR6Parkedj(%struct.Parked* noundef nonnull align 16 dereferenceable(112) %6, i32 noundef %18) #10
+  %33 = tail call { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly %14, %struct._sampler_t addrspace(2)* nocapture readonly %12, <2 x float> <float 5.000000e-01, float 5.000000e-01>, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #11
+  %34 = extractvalue { <4 x float>, i8 } %33, 0
+  %35 = fadd fast <4 x float> %34, %32
+  %36 = zext i32 %4 to i64
+  %37 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %2, i64 %36
+  store <4 x float> %35, <4 x float> addrspace(1)* %37, align 16, !tbaa !44, !alias.scope !95, !noalias !96
+  call void @llvm.lifetime.end.p0i8(i64 112, i8* nonnull %7) #8
+  ret void
+}
+
+; Function Attrs: argmemonly mustprogress nofree noinline norecurse nosync nounwind willreturn
+define internal fastcc <4 x float> @_ZL7steppedR6Parkedj(%struct.Parked* nocapture noundef nonnull align 16 dereferenceable(112) %0, i32 noundef %1) unnamed_addr #6 {
+  %3 = and i32 %1, 1
+  %4 = zext i32 %3 to i64
+  %5 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 2, i64 %4
+  %6 = getelementptr inbounds %struct.Parked, %struct.Parked* %0, i64 0, i32 0
+  %7 = load <4 x float>, <4 x float>* %6, align 16, !tbaa !44
+  %8 = fmul fast <4 x float> %7, <float 2.000000e+00, float 2.000000e+00, float 2.000000e+00, float 2.000000e+00>
+  store <4 x float> %8, <4 x float>* %6, align 16, !tbaa !44
+  %9 = getelementptr inbounds float, float* %5, i64 2
+  %10 = load float, float* %9, align 4, !tbaa !49
+  %11 = insertelement <4 x float> poison, float %10, i64 0
+  %12 = shufflevector <4 x float> %11, <4 x float> poison, <4 x i32> zeroinitializer
+  %13 = fadd fast <4 x float> %12, %8
+  ret <4 x float> %13
+}
+
+; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
+declare <4 x float> @air.convert.f.v4f32.s.v4i32(<4 x i32>) local_unnamed_addr #2
 
 ; Function Attrs: argmemonly convergent mustprogress nofree nounwind readonly willreturn
 declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(%struct._texture_2d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)* nocapture readonly, <2 x float>, i1, <2 x i32>, i1, float, float, i32) local_unnamed_addr #7
 
-attributes #0 = { argmemonly convergent mustprogress nofree nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #0 = { convergent nofree nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { argmemonly mustprogress nocallback nofree nosync nounwind willreturn }
 attributes #2 = { mustprogress nofree nosync nounwind readnone willreturn }
-attributes #3 = { argmemonly mustprogress nofree noinline norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #4 = { convergent mustprogress nofree nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #5 = { convergent mustprogress nofree noinline nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #6 = { argmemonly mustprogress nofree nounwind willreturn }
+attributes #3 = { argmemonly mustprogress nofree noinline nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #4 = { convergent mustprogress nofree noinline nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #5 = { argmemonly mustprogress nofree nounwind willreturn }
+attributes #6 = { argmemonly mustprogress nofree noinline norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #7 = { argmemonly convergent mustprogress nofree nounwind readonly willreturn }
 attributes #8 = { nounwind }
 attributes #9 = { nounwind readnone willreturn }
 attributes #10 = { nobuiltin "no-builtins" }
-attributes #11 = { convergent nobuiltin "no-builtins" }
-attributes #12 = { argmemonly convergent nounwind readonly willreturn }
+attributes #11 = { argmemonly convergent nounwind readonly willreturn }
+attributes #12 = { convergent nobuiltin "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !20, !21}
-!air.compile_options = !{!22, !23, !24}
-!llvm.ident = !{!25}
-!air.version = !{!26}
-!air.language_version = !{!27}
+!air.kernel = !{!9, !21, !22, !23}
+!air.compile_options = !{!24, !25, !26}
+!llvm.ident = !{!27}
+!air.version = !{!28}
+!air.language_version = !{!29}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 2]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -167,9 +317,9 @@ attributes #12 = { argmemonly convergent nounwind readonly willreturn }
 !6 = !{i32 7, !"air.max_textures", i32 128}
 !7 = !{i32 7, !"air.max_read_write_textures", i32 8}
 !8 = !{i32 7, !"air.max_samplers", i32 16}
-!9 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32)* @parked_heap_handles, !10, !11}
+!9 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32 addrspace(2)*, i32)* @parked_heap_handles, !10, !11}
 !10 = !{}
-!11 = !{!12, !15, !18, !19}
+!11 = !{!12, !15, !18, !19, !20}
 !12 = !{i32 0, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 28, i32 1, !"air.read", !"air.address_space", i32 1, !"air.struct_type_info", !13, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ParkedSamplers", !"air.arg_name", !"samplers"}
 !13 = !{i32 0, i32 8, i32 0, !"sampler", !"s", !"air.indirect_argument", !14}
 !14 = !{i32 0, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"sampler", !"air.arg_name", !"s"}
@@ -177,51 +327,81 @@ attributes #12 = { argmemonly convergent nounwind readonly willreturn }
 !16 = !{i32 0, i32 8, i32 0, !"texture2d<float, sample>", !"t", !"air.indirect_argument", !17}
 !17 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}
 !18 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
-!19 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
-!20 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32)* @parked_heap_handles_read, !10, !11}
-!21 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32)* @parked_heap_handles_copied, !10, !11}
-!22 = !{!"air.compile.denorms_disable"}
-!23 = !{!"air.compile.fast_math_enable"}
-!24 = !{!"air.compile.framebuffer_fetch_enable"}
-!25 = !{!"Apple metal version 32023.922 (metalfe-32023.922.4)"}
-!26 = !{i32 2, i32 8, i32 0}
-!27 = !{!"Metal", i32 4, i32 0, i32 0}
-!28 = !{i64 0, i64 8, !29}
-!29 = !{!30, !30, i64 0}
-!30 = !{!"__metal_sampler_t", !31, i64 0}
-!31 = !{!"omnipotent char", !32, i64 0}
-!32 = !{!"Simple C++ TBAA"}
-!33 = !{!34}
-!34 = distinct !{!34, !35, !"air-alias-scope-arg(0)"}
-!35 = distinct !{!35, !"air-alias-scopes(parked_heap_handles)"}
-!36 = !{!37, !38}
-!37 = distinct !{!37, !35, !"air-alias-scope-arg(1)"}
-!38 = distinct !{!38, !35, !"air-alias-scope-arg(2)"}
-!39 = !{!37}
-!40 = !{!34, !38}
-!41 = !{!31, !31, i64 0}
-!42 = !{!38}
-!43 = !{!34, !37}
-!44 = !{!45}
-!45 = distinct !{!45, !46, !"air-alias-scope-arg(0)"}
-!46 = distinct !{!46, !"air-alias-scopes(parked_heap_handles_read)"}
-!47 = !{!48, !49}
-!48 = distinct !{!48, !46, !"air-alias-scope-arg(1)"}
-!49 = distinct !{!49, !46, !"air-alias-scope-arg(2)"}
-!50 = !{!48}
-!51 = !{!45, !49}
-!52 = !{!49}
-!53 = !{!45, !48}
-!54 = !{!55, !56, i64 0}
-!55 = !{!"_ZTSN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE", !56, i64 0}
-!56 = !{!"__metal_texture_2d_t", !31, i64 0}
-!57 = !{!58}
-!58 = distinct !{!58, !59, !"air-alias-scope-arg(0)"}
-!59 = distinct !{!59, !"air-alias-scopes(parked_heap_handles_copied)"}
-!60 = !{!61, !62}
-!61 = distinct !{!61, !59, !"air-alias-scope-arg(1)"}
-!62 = distinct !{!62, !59, !"air-alias-scope-arg(2)"}
-!63 = !{!61}
-!64 = !{!58, !62}
-!65 = !{!62}
-!66 = !{!58, !61}
+!19 = !{i32 3, !"air.buffer", !"air.buffer_size", i32 4, !"air.location_index", i32 1, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"n"}
+!20 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
+!21 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32 addrspace(2)*, i32)* @parked_heap_handles_read, !10, !11}
+!22 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32 addrspace(2)*, i32)* @parked_heap_handles_copied, !10, !11}
+!23 = !{void (%struct.ParkedSamplers addrspace(1)*, %struct.ParkedTextures addrspace(1)*, <4 x float> addrspace(1)*, i32 addrspace(2)*, i32)* @parked_heap_handles_stepped, !10, !11}
+!24 = !{!"air.compile.denorms_disable"}
+!25 = !{!"air.compile.fast_math_enable"}
+!26 = !{!"air.compile.framebuffer_fetch_enable"}
+!27 = !{!"Apple metal version 32023.922 (metalfe-32023.922.4)"}
+!28 = !{i32 2, i32 8, i32 0}
+!29 = !{!"Metal", i32 4, i32 0, i32 0}
+!30 = !{i64 0, i64 8, !31}
+!31 = !{!32, !32, i64 0}
+!32 = !{!"__metal_sampler_t", !33, i64 0}
+!33 = !{!"omnipotent char", !34, i64 0}
+!34 = !{!"Simple C++ TBAA"}
+!35 = !{!36}
+!36 = distinct !{!36, !37, !"air-alias-scope-arg(0)"}
+!37 = distinct !{!37, !"air-alias-scopes(parked_heap_handles)"}
+!38 = !{!39, !40, !41}
+!39 = distinct !{!39, !37, !"air-alias-scope-arg(1)"}
+!40 = distinct !{!40, !37, !"air-alias-scope-arg(2)"}
+!41 = distinct !{!41, !37, !"air-alias-scope-arg(3)"}
+!42 = !{!39}
+!43 = !{!36, !40, !41}
+!44 = !{!33, !33, i64 0}
+!45 = !{!46, !46, i64 0}
+!46 = !{!"int", !33, i64 0}
+!47 = !{!41}
+!48 = !{!36, !39, !40}
+!49 = !{!50, !50, i64 0}
+!50 = !{!"float", !33, i64 0}
+!51 = distinct !{!51, !52}
+!52 = !{!"llvm.loop.mustprogress"}
+!53 = !{!40}
+!54 = !{!36, !39, !41}
+!55 = !{!56}
+!56 = distinct !{!56, !57, !"air-alias-scope-arg(0)"}
+!57 = distinct !{!57, !"air-alias-scopes(parked_heap_handles_read)"}
+!58 = !{!59, !60, !61}
+!59 = distinct !{!59, !57, !"air-alias-scope-arg(1)"}
+!60 = distinct !{!60, !57, !"air-alias-scope-arg(2)"}
+!61 = distinct !{!61, !57, !"air-alias-scope-arg(3)"}
+!62 = !{!59}
+!63 = !{!56, !60, !61}
+!64 = !{!61}
+!65 = !{!56, !59, !60}
+!66 = !{!60}
+!67 = !{!56, !59, !61}
+!68 = !{!69, !70, i64 0}
+!69 = !{!"_ZTSN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE", !70, i64 0}
+!70 = !{!"__metal_texture_2d_t", !33, i64 0}
+!71 = !{!72}
+!72 = distinct !{!72, !73, !"air-alias-scope-arg(0)"}
+!73 = distinct !{!73, !"air-alias-scopes(parked_heap_handles_copied)"}
+!74 = !{!75, !76, !77}
+!75 = distinct !{!75, !73, !"air-alias-scope-arg(1)"}
+!76 = distinct !{!76, !73, !"air-alias-scope-arg(2)"}
+!77 = distinct !{!77, !73, !"air-alias-scope-arg(3)"}
+!78 = !{!75}
+!79 = !{!72, !76, !77}
+!80 = !{!77}
+!81 = !{!72, !75, !76}
+!82 = !{!76}
+!83 = !{!72, !75, !77}
+!84 = !{!85}
+!85 = distinct !{!85, !86, !"air-alias-scope-arg(0)"}
+!86 = distinct !{!86, !"air-alias-scopes(parked_heap_handles_stepped)"}
+!87 = !{!88, !89, !90}
+!88 = distinct !{!88, !86, !"air-alias-scope-arg(1)"}
+!89 = distinct !{!89, !86, !"air-alias-scope-arg(2)"}
+!90 = distinct !{!90, !86, !"air-alias-scope-arg(3)"}
+!91 = !{!88}
+!92 = !{!85, !89, !90}
+!93 = !{!90}
+!94 = !{!85, !88, !89}
+!95 = !{!89}
+!96 = !{!85, !88, !90}
