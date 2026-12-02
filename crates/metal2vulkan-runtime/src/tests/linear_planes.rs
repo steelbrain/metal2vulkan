@@ -505,7 +505,7 @@ mod on_device {
                 });
             let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             draw(encoder.set_render_pipeline_state(&state));
-            draw(encoder.set_depth_stencil_state(&tests));
+            draw(encoder.set_depth_stencil_state(Some(&tests)));
             draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
             draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
             // The fixture's second triangle covers the whole of clip space, in blue, at depth 0.
