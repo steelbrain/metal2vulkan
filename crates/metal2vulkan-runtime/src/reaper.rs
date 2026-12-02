@@ -138,6 +138,12 @@ impl Reaper {
         self.changed.notify_one();
     }
 
+    /// For the device tests: whether the reaper was told to end.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn stopping(&self) -> bool {
+        lock(&self.state).stop
+    }
+
     /// Tells the reaper to end once its queue is empty.
     pub(crate) fn stop(&self) {
         lock(&self.state).stop = true;
