@@ -43,7 +43,12 @@ pub use stream::{
 };
 pub use value::{hex, Hash, Name, Value};
 
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+// Under the validation layer, which the candidate's platform gives on Linux and macOS alone.
+#[cfg(all(
+    test,
+    any(m2v_gpu, m2v_cpu_icd),
+    any(target_os = "linux", target_os = "macos")
+))]
 mod rt_replay;
 #[cfg(test)]
 mod tests;

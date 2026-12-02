@@ -103,6 +103,13 @@ checks that its log holds exactly that message. A test process opens one instanc
 the variables are set before it starts a thread: run the tests one at a time per process (nextest
 does; libtest's runner with `--test-threads=1`).
 
+The replay player's device tests (`metal2vulkan-validation`'s `replay::rt_replay`, Linux and macOS)
+run under the same layer, through the helper the candidate runs use (`candidate::Layered`), at its
+settings (errors and warnings, synchronization validation on, no message limit): each test's pipeline cache directory (`ScratchCache`) puts the layer over
+the process's instances while it lives, each device the test opens must name an active validation
+tool, and when the cache goes, after the test's devices, any message in the log fails the test.
+`METAL2VULKAN_TEST_UNVALIDATED` does not reach them: they need the layer.
+
 On a machine that has no layer, `METAL2VULKAN_TEST_UNVALIDATED=1` (off unless the value is `1`)
 runs the device tests without it: the helper enables nothing, every device must then list no
 validation tool, no layer message is checked, the test of the layer's log skips, and each test

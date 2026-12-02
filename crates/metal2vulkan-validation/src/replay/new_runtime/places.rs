@@ -280,7 +280,11 @@ fn give_to(free: &mut Vec<Range<u64>>, range: Range<u64>) {
     }
 }
 
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+#[cfg(all(
+    test,
+    any(m2v_gpu, m2v_cpu_icd),
+    any(target_os = "linux", target_os = "macos")
+))]
 mod tests {
     use super::{Place, Places, ALIGN};
     use crate::replay::rt_replay::{rt_device, ScratchCache};
@@ -292,7 +296,7 @@ mod tests {
     #[test]
     fn an_emptied_pooled_block_goes_back_to_the_runtime() {
         let cache = ScratchCache::new().unwrap();
-        let device = rt_device(cache.path());
+        let device = rt_device(&cache);
         let counters = device.counters();
         let class = rt::MemoryClass::Private;
         let unit = class.block_len();

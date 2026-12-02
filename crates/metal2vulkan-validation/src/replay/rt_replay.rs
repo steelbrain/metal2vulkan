@@ -124,15 +124,22 @@
 //!   Private target, read back through a blit, green at every texel, and covering nothing.
 //! - A layered pass plays as the runtime builds it, not skipped: a draw renders the layer its
 //!   vertex function selects, the clear covers the other, and a blit and a dump read both slices.
-//! - The exported-surface snippet (`snippets::video_surfaces`) plays for each fd handle, on Linux
-//!   and macOS (the stand-in's hosts), under the validation layer: where the runtime makes the surface, each of its three frames reads back the picture the
+//! - The exported-surface snippet (`snippets::video_surfaces`) plays for each fd handle: where the
+//!   runtime makes the surface, each of its three frames reads back the picture the
 //!   stand-in for the other API wrote (its checks match our bytes), and each frame's hand-overs
 //!   (`external_acquires`, `external_releases`) are what the runtime's documented contract gives
 //!   for the frame's records; where the device exports no such handle, the refusal is counted.
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
-//! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]).
+//! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
+//! opens runs under the Khronos validation layer, as the candidate runs do (`candidate::Layered`):
+//! the test's [`ScratchCache`] puts the layer over the process's instances while it lives, the
+//! device must list the layer as an active tool ([`rt_device`]), and any message the layer logged
+//! fails the test when the cache goes, after the test's devices. Linux's and macOS's, as the
+//! candidate's platform is: the layer's variables are the process's, one test to a process, as
+//! nextest runs them (libtest's runner with `--test-threads=1`).
 
+use crate::candidate::Layered;
 use crate::gpu::{self, DeviceType};
 use crate::replay::{
     Backend, CommandBufferList, NewRuntime, PlayError, Player, ReadCopy, Report, StreamReader,
@@ -147,24 +154,64 @@ use std::path::{Path, PathBuf};
 
 /// A pipeline cache directory one test owns: a new, empty directory in the project's scratch
 /// root, removed when dropped, and by the next run of any suite where a killed test left it
-/// ([`metal2vulkan_devtools::scratch`]).
-pub(in crate::replay) struct ScratchCache(metal2vulkan_devtools::scratch::Owned);
+/// ([`metal2vulkan_devtools::scratch`]); and the validation layer over the devices the test opens
+/// while it lives (the module's docs). A test holds it longer than its devices: dropped, it fails
+/// the test on any message the layer logged.
+pub(in crate::replay) struct ScratchCache {
+    dir: metal2vulkan_devtools::scratch::Owned,
+    layered: Layered,
+}
 
 impl ScratchCache {
-    /// A new directory, not yet made (the device makes it).
+    /// A new directory, not yet made (the device makes it), and the layer on.
     pub(in crate::replay) fn new() -> std::io::Result<ScratchCache> {
-        metal2vulkan_devtools::scratch::Owned::reserved("rt-replay-cache").map(ScratchCache)
+        let dir = metal2vulkan_devtools::scratch::Owned::reserved("rt-replay-cache")?;
+        Ok(ScratchCache {
+            dir,
+            layered: Layered::on(),
+        })
     }
 
     /// The directory.
     pub(in crate::replay) fn path(&self) -> &Path {
-        self.0.path()
+        self.dir.path()
     }
 }
 
+impl Drop for ScratchCache {
+    fn drop(&mut self) {
+        let messages = self.layered.messages();
+        if let Some(messages) = messages.filter(|_| !std::thread::panicking()) {
+            panic!("the validation layer's messages: {messages}");
+        }
+    }
+}
+
+/// The validation tools `device`'s physical device lists as active (`VK_LAYER_KHRONOS_validation`
+/// where the loader found it).
+fn validation_tools(device: &metal2vulkan_runtime::Device) -> usize {
+    use ash::vk;
+    let raw = device.raw();
+    let tools_of = raw.instance.fp_v1_3().get_physical_device_tool_properties;
+    let mut count = 0;
+    // SAFETY: the physical device is the live instance's, a Vulkan 1.3 instance; a count query.
+    unsafe { tools_of(raw.physical_device, &mut count, std::ptr::null_mut()) }
+        .result()
+        .unwrap();
+    let mut tools = vec![vk::PhysicalDeviceToolProperties::default(); count as usize];
+    // SAFETY: as above; `tools` holds `count` entries.
+    unsafe { tools_of(raw.physical_device, &mut count, tools.as_mut_ptr()) }
+        .result()
+        .unwrap();
+    (tools.iter().take(count as usize))
+        .filter(|tool| tool.purposes.contains(vk::ToolPurposeFlags::VALIDATION))
+        .count()
+}
+
 /// The runtime's first device of the cfg's kind (a GPU: discrete, then integrated, then
-/// virtual; else the CPU), its kernels kept in `cache`.
-pub(in crate::replay) fn rt_device(cache: &Path) -> metal2vulkan_runtime::Device {
+/// virtual; else the CPU), its kernels kept in `cache`, under the layer `cache` puts on: it must
+/// list the layer as an active tool, so a run whose loader found no layer fails.
+pub(in crate::replay) fn rt_device(cache: &ScratchCache) -> metal2vulkan_runtime::Device {
     use ash::vk::PhysicalDeviceType as Kind;
     let kinds: &[Kind] = match gpu::TEST_DEVICE {
         DeviceType::Gpu => {
@@ -186,8 +233,14 @@ pub(in crate::replay) fn rt_device(cache: &Path) -> metal2vulkan_runtime::Device
     physical.sort_by_key(|p| kinds.iter().position(|&kind| kind == kind_of(p)));
     let physical = physical.first().expect("a device of the cfg's kind");
     let mut options = metal2vulkan_runtime::DeviceOptions::default();
-    options.pipeline_cache_dir = Some(cache.to_path_buf());
-    metal2vulkan_runtime::Device::new(physical, options).unwrap()
+    options.pipeline_cache_dir = Some(cache.path().to_path_buf());
+    let device = metal2vulkan_runtime::Device::new(physical, options).unwrap();
+    let tools = validation_tools(&device);
+    assert!(
+        tools > 0,
+        "the device lists no validation tool: the loader found no layer"
+    );
+    device
 }
 
 fn written(
@@ -234,7 +287,7 @@ fn play_then<T>(
     then: impl FnOnce(&mut NewRuntime) -> T,
 ) -> (Report, Vec<String>, T) {
     let cache = ScratchCache::new().unwrap();
-    play_on(rt_device(cache.path()), test, path, then)
+    play_on(rt_device(&cache), test, path, then)
 }
 
 /// `path` played on `device` as [`play_then`] plays it.
@@ -566,7 +619,7 @@ fn a_dump_holds_the_colour_attachment_a_pass_stored() {
     let path = draw_into_a_pass(&dir, &green, Then::Nothing);
     let dumps = ScratchDir::new("rt-replay-dump-colour-out").unwrap();
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[path], None).unwrap();
     let listed = CommandBufferList::parse("12").unwrap();
     let player = Player::new(&mut backend).dumping(listed, dumps.path().to_path_buf());
@@ -708,7 +761,7 @@ fn a_layered_pass_plays_and_its_draw_renders_the_layer_it_selects() {
     let path = layered_pass(&dir);
     let dumps = ScratchDir::new("rt-replay-layered-out").unwrap();
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[path], None).unwrap();
     let listed = CommandBufferList::parse("12").unwrap();
     let player = Player::new(&mut backend).dumping(listed, dumps.path().to_path_buf());
@@ -1199,7 +1252,7 @@ fn a_pass_s_visibility_results_play_on_the_new_runtime() {
     let dir = ScratchDir::new("rt-replay-visibility").unwrap();
     let path = visibility_results(&dir, 0, false, [16, 16, UNWRITTEN]);
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[path], None).unwrap();
     let (report, ended) = Player::new(&mut backend).play(&mut reader);
     for line in report.lines() {
@@ -1278,7 +1331,7 @@ fn the_host_s_library_from_source_is_made_of_its_display_library() {
     });
     let played = |display: Option<Vec<u8>>| {
         let cache = ScratchCache::new().unwrap();
-        let backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+        let backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
         let mut backend = match display {
             Some(metallib) => backend.with_display_library(metallib),
             None => backend,
@@ -1488,7 +1541,7 @@ fn fragment_buffers_bound_through_a_range_fill_the_slots_from_its_location() {
     assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
     let dir = ScratchDir::new("rt-replay-fragment-buffers-range-0").unwrap();
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[stream(&dir, 0)], None).unwrap();
     let (_, ended) = Player::new(&mut backend).play(&mut reader);
     match ended {
@@ -2062,7 +2115,7 @@ fn a_compute_state_of_opencl_mode_plays_its_kernel_as_opencl_mode_binds_it() {
         w.call(WAIT_COMPLETED, 7, 0, &[], &[])
     });
     let cache = ScratchCache::new().unwrap();
-    let device = rt_device(cache.path());
+    let device = rt_device(&cache);
     let binds = device.translator().profile().binds_kernel_buffers();
     let (report, lines, words) = play_on(device, "opencl-mode", &path, |backend| {
         let bytes = backend.read(6).unwrap();
@@ -2315,7 +2368,7 @@ fn a_check_of_a_managed_buffer_names_the_copy_it_read() {
     });
     for device_reads in [false, true] {
         let cache = ScratchCache::new().unwrap();
-        let device = rt_device(cache.path());
+        let device = rt_device(&cache);
         let unified = device.has_unified_memory();
         let backend = NewRuntime::new(device, gpu::TEST_DEVICE).unwrap();
         let mut backend = match device_reads {
@@ -2423,7 +2476,7 @@ fn a_private_shown_texture_is_checked_through_a_copy() {
         w.call("m2v.present", 1, 0, &[Value::Object(3)], &[])
     });
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
     let player = Player::new(&mut backend).checking_presents([0]);
     let (rt, ended) = player.play(&mut reader);
@@ -2508,7 +2561,7 @@ fn a_tiled_texture_takes_its_buffer_s_bytes_and_levels_at_first_use() {
         w.call("m2v.present", 1, 0, &[Value::Object(6)], &[])
     });
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
     let player = Player::new(&mut backend).checking_presents([0, 1]);
     let (rt, ended) = player.play(&mut reader);
@@ -3158,7 +3211,7 @@ fn a_plain_surface_shape_views_as_its_format_and_its_srgb_sibling_alone() {
     };
     for view in [false, true] {
         let cache = ScratchCache::new().unwrap();
-        let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+        let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
         let mut reader = StreamReader::open(&[stream(view)], None).unwrap();
         let (report, ended) = Player::new(&mut backend).play(&mut reader);
         match ended {
@@ -3317,7 +3370,7 @@ fn a_play_that_ends_with_a_command_buffer_held_ends_its_device() {
         w.call("release", 4, 0, &[], &[])
     });
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[path], None).unwrap();
     let (_, ended) = Player::new(&mut backend).play(&mut reader);
     let ended = format!("{ended:?}");
@@ -3387,7 +3440,7 @@ fn a_linear_texture_over_a_buffer_plays_where_2d_and_is_refused_as_an_array() {
     assert_eq!(executed["skipped_objects"], 0, "{executed:?}");
     let array = linear(&[("textureType", 3), ("arrayLength", 2)]);
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[array], None).unwrap();
     let (_, ended) = Player::new(&mut backend).play(&mut reader);
     match ended {
@@ -3558,7 +3611,7 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
         w.call("release", 3, 0, &[], &[])
     });
     let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let mut reader = StreamReader::open(&[path], None).unwrap();
     let (report, ended) = Player::new(&mut backend).play(&mut reader);
     let lines = backend.lines();
@@ -4080,39 +4133,14 @@ fn a_video_surface_is_waited_for_at_its_ready_point_once() {
     eprintln!("REPLAY video-ready in place {in_place}");
 }
 
-/// The validation tools `device`'s physical device lists as active (`VK_LAYER_KHRONOS_validation`
-/// where the loader found it).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn validation_tools(device: &metal2vulkan_runtime::Device) -> usize {
-    use ash::vk;
-    let raw = device.raw();
-    let tools_of = raw.instance.fp_v1_3().get_physical_device_tool_properties;
-    let mut count = 0;
-    // SAFETY: the physical device is the live instance's, a Vulkan 1.3 instance; a count query.
-    unsafe { tools_of(raw.physical_device, &mut count, std::ptr::null_mut()) }
-        .result()
-        .unwrap();
-    let mut tools = vec![vk::PhysicalDeviceToolProperties::default(); count as usize];
-    // SAFETY: as above; `tools` holds `count` entries.
-    unsafe { tools_of(raw.physical_device, &mut count, tools.as_mut_ptr()) }
-        .result()
-        .unwrap();
-    (tools.iter().take(count as usize))
-        .filter(|tool| tool.purposes.contains(vk::ToolPurposeFlags::VALIDATION))
-        .count()
-}
-
 /// The exported-surface snippet (`snippets::video_surfaces`), for each handle the host has: where
 /// the runtime makes the surface, every frame reads back our picture (the stand-in for the other
 /// API wrote it, and the runtime's reads see it through the hand-over), and every frame's
 /// acquires and releases are what the runtime's documented contract gives for the frame's
 /// records (the report's `hand-over` line); where the device exports no such handle, the
-/// refusal is counted and the handle passed over. Each frame's numbers are printed. Each play runs
-/// under the Khronos validation layer, as the candidate runs do (`candidate::validated`): the
-/// device lists it as an active tool, and any message it logs, the stand-in's device's among them
-/// (it lives on the runtime's instance), fails the test. Linux's and macOS's: the stand-in is
-/// theirs alone (`new_runtime::standin`).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// refusal is counted and the handle passed over. Each frame's numbers are printed. A message of
+/// the validation layer (the module's docs) fails it, the stand-in's device's among them: that
+/// device lives on the runtime's instance.
 #[test]
 fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() {
     use crate::replay::{video_surfaces, VideoHandle, VIDEO_PICTURES};
@@ -4121,17 +4149,7 @@ fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() 
         let name = format!("video-handover-{}", handle.name());
         let dir = ScratchDir::new(&name).unwrap();
         let path = written(&dir, |w| video_surfaces(w, handle));
-        let played = || {
-            let cache = ScratchCache::new().unwrap();
-            let device = rt_device(cache.path());
-            let tools = validation_tools(&device);
-            let (report, lines, ()) = play_on(device, &name, &path, |_| ());
-            (report, lines, tools)
-        };
-        let ((report, lines, tools), messages) = crate::candidate::validated(played);
-        assert!(tools > 0, "{name}: the device lists no validation tool");
-        assert_eq!(messages, None, "{name}: the validation layer's messages");
-        eprintln!("REPLAY {name} validation tools {tools}, no layer message");
+        let (report, lines) = play(&name, &path);
         let total = &report.total.executed;
         if total["exported_surfaces_refused"] > 0 {
             assert_eq!(total["exported_surfaces_refused"], 1, "{lines:?}");
@@ -4216,7 +4234,7 @@ fn states_play(
     let dir = ScratchDir::new(&format!("rt-replay-{test}-log")).unwrap();
     let log = dir.path().join("states.log");
     let cache = ScratchCache::new().unwrap();
-    let backend = NewRuntime::new(rt_device(cache.path()), gpu::TEST_DEVICE).unwrap();
+    let backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
     let log_file = Some(File::create(&log).unwrap());
     let mut backend = backend.with_states(log_file, threads, keys, digests);
     let mut reader = StreamReader::open(&[path.to_path_buf()], None).unwrap();

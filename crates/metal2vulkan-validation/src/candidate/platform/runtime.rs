@@ -136,18 +136,53 @@ pub(super) fn under_validation(on: impl FnOnce() -> Result<RunAttempt, String>) 
 }
 
 /// What `on` returns, run under the validation layer, and the messages the layer logged while it
-/// ran, if any: one log per process, at one path, so the layer writes the run's messages there
-/// whether it reads its variables at each instance or once, a log of an earlier run gone first.
-/// The layer's variables are put back as they were once `on` returns, so an instance the process
-/// makes after it (`corpus-pipeline`'s Vulkan context for its next render row) reads none of them.
+/// ran, if any ([`Layered`]). The layer's variables are put back as they were once `on` returns, so
+/// an instance the process makes after it (`corpus-pipeline`'s Vulkan context for its next render
+/// row) reads none of them.
 pub(crate) fn validated<T>(on: impl FnOnce() -> T) -> (T, Option<String>) {
-    let log = validation_log();
-    let _ = std::fs::remove_file(&log);
-    let value = under_validation_variables(&log, on);
-    let messages = std::fs::read_to_string(&log);
-    let _ = std::fs::remove_file(&log);
-    let messages = messages.ok().filter(|messages| !messages.trim().is_empty());
-    (value, messages)
+    let layered = Layered::on();
+    let value = on();
+    (value, layered.messages())
+}
+
+/// The validation layer over every instance this process makes while it lives: the layer's
+/// variables set ([`validate_process`]), its messages logged to the process's one log
+/// ([`validation_log`]), a log of an earlier run gone first, so the layer writes there whether it
+/// reads its variables at each instance or once. Dropped, it puts the variables back as they were
+/// and removes the log. One at a time in a process: the variables and the log are the process's.
+pub(crate) struct Layered {
+    before: Vec<(&'static str, Option<std::ffi::OsString>)>,
+    log: PathBuf,
+}
+
+impl Layered {
+    pub(crate) fn on() -> Layered {
+        let log = validation_log();
+        let _ = std::fs::remove_file(&log);
+        let before = (VALIDATION_VARIABLES.iter())
+            .map(|&name| (name, std::env::var_os(name)))
+            .collect();
+        validate_process(&log);
+        Layered { before, log }
+    }
+
+    /// The messages the layer has logged so far, if any.
+    pub(crate) fn messages(&self) -> Option<String> {
+        let messages = std::fs::read_to_string(&self.log).ok();
+        messages.filter(|messages| !messages.trim().is_empty())
+    }
+}
+
+impl Drop for Layered {
+    fn drop(&mut self) {
+        for (name, value) in &self.before {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        let _ = std::fs::remove_file(&self.log);
+    }
 }
 
 /// The one path this process's validation layer logs to.
