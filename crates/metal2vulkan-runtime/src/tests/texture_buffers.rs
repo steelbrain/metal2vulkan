@@ -484,7 +484,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                 (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
             (encoder.set_compute_pipeline_state(&kernel)).expect("the state");
             (encoder.set_texture(Some(&texels), 0)).expect("the texture");
-            (encoder.set_buffer(Some(&out_kernel), 0, 1)).expect("the buffer");
+            (encoder.set_buffer(Some(&out_kernel), 0, 0)).expect("the buffer");
             (encoder.dispatch_threadgroups([1, 1, 1], [64, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             encoder.end_encoding();
