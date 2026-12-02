@@ -21,6 +21,9 @@
 //!   them, refuses them beside a depth attachment as a pass it does not build, and refuses a draw
 //!   among them whose fragment function interpolates at a sample (`pm_sample_id`), which it draws
 //!   in a pass at the default positions.
+//! - On every device: `getDefaultSamplePositions:count:` answers Metal's positions at each count
+//!   the device renders and refuses every other count, where plain Metal ends the process; a pass
+//!   that sets the answered positions resolves to the same bytes as one that sets none.
 //!
 //! With no device, on every build:
 //! - The answer's gates (`Locations::offered`): a device answers yes only where its
@@ -36,6 +39,8 @@
 //!   locations is none, on a device that answers no too, where any other set is refused; a count
 //!   the device's `sampleLocationSampleCounts` lacks, and a pass with a depth attachment, are the
 //!   runtime's gap.
+//! - The standard locations the runtime answers `getDefaultSamplePositions:count:` with are plain
+//!   Metal's answers on an Apple M3 Max at 1, 2 and 4 samples, bit for bit.
 
 /// The placement and the answer's gates, with no device.
 mod placed {
@@ -334,6 +339,39 @@ mod placed {
             assert_eq!(placed(counts, &positions, samples, depth), want, "{case}");
         }
     }
+
+    /// Plain Metal's answers to `getDefaultSamplePositions:count:` at each count an Apple M3 Max
+    /// renders, macOS 27.0.1 (the conformance crate's `probes/default_sample_positions.m`, job
+    /// m3-max-78953), sample `i` at `i`.
+    pub(crate) const METAL_DEFAULTS: [(u32, &[[f32; 2]]); 3] = [
+        (1, &[[0.5, 0.5]]),
+        (2, &[[0.75, 0.75], [0.25, 0.25]]),
+        (
+            4,
+            &[
+                [0.375, 0.125],
+                [0.875, 0.375],
+                [0.125, 0.625],
+                [0.625, 0.875],
+            ],
+        ),
+    ];
+
+    /// The standard locations the runtime answers Metal's default positions with are Metal's own,
+    /// bit for bit, at each count Metal renders.
+    #[test]
+    fn the_default_positions_are_metal_s_at_each_count_it_renders() {
+        for (count, metal) in METAL_DEFAULTS {
+            let ours = crate::positions::standard(count).expect("a standard table");
+            let bits = |table: &[[f32; 2]]| -> Vec<[u32; 2]> {
+                table
+                    .iter()
+                    .map(|&[x, y]| [x.to_bits(), y.to_bits()])
+                    .collect()
+            };
+            assert_eq!(bits(ours), bits(metal), "{count} samples");
+        }
+    }
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -486,6 +524,15 @@ mod on_device {
     /// The red channel of row 0 of `texture`, `SIDE` texels.
     fn reds(texture: &Texture) -> Vec<u8> {
         let row = SIDE as usize * 4;
+        texels(texture)[..row]
+            .chunks(4)
+            .map(|texel| texel[0])
+            .collect()
+    }
+
+    /// Every RGBA8 byte of `texture`, `SIDE` texels a side.
+    fn texels(texture: &Texture) -> Vec<u8> {
+        let row = SIDE as usize * 4;
         let mut bytes = vec![0xee; row * SIDE as usize];
         let region = Region {
             origin: [0; 3],
@@ -493,7 +540,89 @@ mod on_device {
         };
         let len = bytes.len() as u64;
         (texture.get_bytes(&mut bytes, row as u64, len, region, 0, 0)).expect("get_bytes");
-        bytes[..row].chunks(4).map(|texel| texel[0]).collect()
+        bytes
+    }
+
+    /// The counts asked for: those Metal renders, and others it ends the process for.
+    const COUNTS: [u32; 11] = [0, 1, 2, 3, 4, 5, 8, 16, 17, 32, 33];
+
+    /// On every device, `getDefaultSamplePositions:count:` at each count: Metal's positions where
+    /// the device renders the count, and `Refusal::DefaultSamplePositions` where it does not, where
+    /// plain Metal ends the process; and a pass of that count that sets them, under a white
+    /// triangle whose slanted edge crosses the target's pixels, resolves to the same bytes as one
+    /// that sets none.
+    #[test]
+    fn every_device_answers_metal_s_default_positions_and_a_pass_set_to_them_is_one_set_to_none() {
+        let Some(library) = examples() else {
+            return;
+        };
+        each_device("default_sample_positions", |name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let colors = buffers.of(&device, &floats(&[1.0; 12]));
+            // A slanted edge from x 2.3 at the top to x 5.6 at the bottom, in pixels.
+            let at = |pixels: f32| pixels / SIDE as f32 * 2.0 - 1.0;
+            let corners = buffers.of(&device, &floats(&[at(2.3), -1.0, at(5.6), 1.0, -3.0, 0.0]));
+            let queue = device.new_command_queue(1).expect("a queue");
+            for count in COUNTS {
+                let what = format!("{name}: {count} samples");
+                let answered = device.default_sample_positions(count);
+                if !device.supports_texture_sample_count(count) {
+                    match answered {
+                        Err(Error::Refused(Refusal::DefaultSamplePositions { count: c }))
+                            if c == count => {}
+                        other => panic!("{what}: refused, as Metal ends the process: {other:?}"),
+                    }
+                    continue;
+                }
+                let positions = answered.unwrap_or_else(|error| panic!("{what}: {error}"));
+                println!("{what}: default positions {positions:?}");
+                let metal = super::placed::METAL_DEFAULTS
+                    .iter()
+                    .find(|(n, _)| *n == count)
+                    .map(|(_, table)| table.iter().map(|&[x, y]| SamplePosition::new(x, y)))
+                    .unwrap_or_else(|| panic!("{what}: a count Metal renders"));
+                assert_eq!(
+                    positions,
+                    metal.collect::<Vec<_>>(),
+                    "{what}: Metal's positions"
+                );
+                let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+                d.raster_sample_count = count;
+                let pipeline = state(&what, &device, &d);
+                let render = |set: Vec<SamplePosition>| {
+                    let samples = color(&device, count);
+                    let resolved = color(&device, 1);
+                    let mut p = pass(&samples, None);
+                    if count > 1 {
+                        let c = &mut p.color_attachments[0];
+                        c.store_action = StoreAction::MultisampleResolve;
+                        c.resolve_texture = Some(resolved.clone());
+                    }
+                    p.sample_positions = set;
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&p))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    let draw = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    draw(encoder.set_render_pipeline_state(&pipeline));
+                    encoder.set_cull_mode(CullMode::None);
+                    draw(encoder.set_vertex_buffer(Some(&corners), 0, 0));
+                    draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    encoder.end_encoding();
+                    run(&what, &command_buffer);
+                    texels(if count > 1 { &resolved } else { &samples })
+                };
+                let none = render(Vec::new());
+                let set = render(positions);
+                let edge: Vec<u8> = none.chunks(4).map(|texel| texel[0]).collect();
+                println!("{what}: reds with none set {edge:?}");
+                assert!(
+                    edge.iter().any(|&r| r != 0 && r != 255) || count == 1,
+                    "{what}: the edge crosses a pixel's samples"
+                );
+                assert_eq!(set, none, "{what}: set to the defaults, as set to none");
+            }
+        });
     }
 
     /// The module's coverage at each case's positions, on each device that answers yes.
