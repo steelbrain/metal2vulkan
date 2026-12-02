@@ -3456,7 +3456,10 @@ pub struct Metrics {
     /// placement and vacating of an index takes; no bytes.
     pub texture_place_lock_waits: Timed,
     /// Each wait for the submit side's work lock of a new texture's or shadow's entry, or an
-    /// acquired drawable's, in the next commit's upload, which moves it to its home layout; no
+    /// acquired drawable's, in the next commit's upload, which moves it to its home layout, and
+    /// of an exported block's or surface's, which owes its making there
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block),
+    /// [`Device::new_exported_surface`](crate::Device::new_exported_surface): one a make); no
     /// bytes.
     pub home_lock_waits: Timed,
     /// Each `vkCreateImage` of a texture's or a shadow's make and of an exported surface's

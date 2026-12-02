@@ -1689,11 +1689,15 @@ mod on_device {
                 }
                 (surface.wait_until_ready())
                     .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
+                // The progress semaphore's own value: the completion thread may not have seen it.
+                // SAFETY: the progress semaphore is the device's, live while the device is.
+                let reached =
+                    unsafe { (core.device).get_semaphore_counter_value(core.done.progress) };
+                let completed = reached.expect("the progress semaphore's value");
                 let ready = surface.ready_for_test().expect("a ready point");
-                let completed = core.done.completed();
                 println!(
                     "surface-order: {label}: form {:?}; the making at progress {ready}, the \
-                     device's completed progress {completed} as the wait returned",
+                     progress semaphore at {completed} as the wait returned",
                     export.form
                 );
                 assert!(

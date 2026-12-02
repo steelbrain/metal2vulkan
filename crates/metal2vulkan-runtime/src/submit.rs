@@ -1394,7 +1394,7 @@ impl Work {
     ///
     /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] where a command pool or buffer cannot be made.
     pub(crate) fn create(&self, core: &Core, made: &[Handed]) -> Result<Arc<AtomicU64>, Error> {
-        let mut state = self.lock();
+        let mut state = (core.counters).time(Part::HomeLock, 0, || self.lock());
         if state.closed {
             return Err(Error::Quiesced);
         }
