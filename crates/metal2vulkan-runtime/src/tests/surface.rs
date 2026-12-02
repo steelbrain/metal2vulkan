@@ -1170,12 +1170,15 @@ mod on_device {
     /// and the consumer calls `external_writes_done`. Then, on one queue behind as many busy
     /// submissions as a queue keeps in flight, a copy between two buffers that uses no plane (A)
     /// and a read of both planes by a blit (B) join one group, sent member by member once a run of
-    /// 1 s was seen (`QueueInner::ran`): one `vkQueueSubmit2` a member and none more. The upload
-    /// that leads the submission copies the block's bytes into the planes' images for B, a read of
-    /// the block in the first part, A's, which hands the block over for it: A's part and B's each
-    /// acquire the block at their head and release it at their end, two of each in all, as a part
-    /// hands a block over at most once. B reads picture 1 exactly, and the layer reports nothing.
-    /// A device that takes another form for the row has nothing here to check, and says so.
+    /// 1 s was seen (`QueueInner::ran`). The upload that leads the submission copies the block's
+    /// bytes into the planes' images for B, so the submission's parts (`submit::parts`) are the
+    /// uploads' own, ahead of the first member's, then one for each member: three
+    /// `vkQueueSubmit2` calls and none more. The uploads' part reads the block and hands it over
+    /// for that read, A's part uses none of it and takes no hand-over, and B's part hands it over
+    /// for its read: an acquire at the head and a release at the end of the uploads' part and of
+    /// B's, two of each in all, as a part hands a block over at most once. B reads picture 1
+    /// exactly, and the layer reports nothing. A device that takes another form for the row has
+    /// nothing here to check, and says so.
     #[test]
     fn every_device_hands_a_copy_form_block_over_in_the_first_part_of_a_group_sent_apart() {
         each_device("surface_apart", |name, instance, device| {
@@ -1287,14 +1290,15 @@ mod on_device {
                     "{label}: B read picture 1"
                 );
                 assert_eq!(
-                    group, 2,
-                    "{label}: one vkQueueSubmit2 a member, and no more"
+                    group, 3,
+                    "{label}: one vkQueueSubmit2 for the uploads' part and one a member, and no \
+                     more"
                 );
                 assert_eq!(
                     handed,
                     [2, 2],
-                    "{label}: one acquire and one release in each part, the first part's for \
-                     the upload's copy that reads the block"
+                    "{label}: one acquire and one release in the uploads' part, for its copy that \
+                     reads the block, and in B's, and none in A's"
                 );
             });
             drop(queue);
