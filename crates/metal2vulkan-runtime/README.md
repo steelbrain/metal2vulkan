@@ -5057,17 +5057,15 @@ cache is answered compile-required on both.
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device
   without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped, m3-max-48737)
-  (`FillMode`, `set_triangle_fill_mode`), no viewport or scissor rectangle, or more than 16 (`Viewports`,
-  `set_viewports`, `set_scissor_rects`), and a `Boolean` or `Counting` visibility result mode in a
-  pass whose `visibility_result_type` is `Accumulate` (`AccumulatedVisibilityResults`,
-  `set_visibility_result_mode`; counted in `Metrics::accumulated_visibility_refused`), each
-  refused where it is set, the encoder's state unchanged; the replay streams set Metal's defaults
-  alone, which those setters take as nothing; beside `Accumulate`, while a `Boolean` or `Counting`
-  mode's query counts the draws, an execution of an indirect command buffer over a range a buffer
-  holds (`VisibilityResultInterrupt`, `execute_commands_in_buffer_with_range`; counted in
-  `Metrics::visibility_interrupts_refused`), refused where it is called: its count kernel ends the
-  rendering, and both need a count carried across two queries with the parts added, which is not
-  built; a draw of lines or a line strip while the encoder's line width
+  (`FillMode`, `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16
+  (`Viewports`, `set_viewports`, `set_scissor_rects`), each refused where it is set, the
+  encoder's state unchanged; the replay streams set Metal's defaults alone, which those setters
+  take as nothing; while a `Boolean` or `Counting` mode's query counts the draws, an execution of
+  an indirect command buffer over a range a buffer holds (`VisibilityResultInterrupt`,
+  `execute_commands_in_buffer_with_range`; counted in `Metrics::visibility_interrupts_refused`),
+  refused where it is called: its count kernel ends the rendering, and its answer needs a count
+  carried across two queries with the parts added into the word, the add `Accumulate`'s sum would
+  take too, which is not built; a draw of lines or a line strip while the encoder's line width
   (`set_line_width`, which keeps every width) is not 1 (`LineWidth`): Metal draws such a line as
   a parallelogram that width wide, and Vulkan's wider lines are a device feature (`wideLines`)
   the floor does not require; a
@@ -5217,7 +5215,12 @@ cache is answered compile-required on both.
   other byte of the buffer keeps its value, as Metal's pass keeps it; a pass whose encoder
   enables no mode leaves the buffer as it was under either `visibility_result_type` (an Apple M3
   Max, macOS 27.0.1; the conformance cases `visibility-disabled-reset` and
-  `visibility-disabled-accumulate`). `Disabled` takes any offset, with or without a buffer. A
+  `visibility-disabled-accumulate`). A pass whose `visibility_result_type` is `Accumulate` writes
+  each mode's count as a `Reset` pass does, in place of its word, on every device, as Metal on a
+  Radeon Pro 5300M and a UHD Graphics 630 does; Metal on an Apple M3 Max adds a `Counting` count
+  into the word's low 32 bits and ORs a `Boolean` one, which needs an add of a query's count into
+  a word that is not built (docs/API.md, accepted differences). `Disabled` takes any offset, with
+  or without a buffer. A
   `Boolean` mode writes the count too, which is nonzero exactly where a sample passed (Metal
   documents a nonzero word; an Apple M3 Max writes 1), and the count is the device's own
   (`RenderCommandEncoder::VISIBILITY_NOTE`, `PrecisionNote::DeviceOcclusionCount`). Metal's own
@@ -5245,7 +5248,8 @@ cache is answered compile-required on both.
   execution of an indirect command buffer, or a draw while such a texture's image is ahead of its
   buffer) or that reaches a Managed buffer with textures over its device copy. Vulkan's query
   begins and ends inside one rendering, and carrying a count across the rendering's end into a
-  second query, with the parts added, is not built. A mode's first draw may still end the
+  second query, with the parts added into the word, is not built: it is the add a sum of
+  `Accumulate`'s results takes, and stays refused until that add is built. A mode's first draw may still end the
   rendering, before the query begins, and so may every command after a mode set before its first
   draw.
 - `use_resource` is `useResource:usage:stages:`, its plural and their deprecated forms without

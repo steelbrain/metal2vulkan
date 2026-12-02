@@ -134,8 +134,8 @@ struct Skips {
     /// Draws whose pipeline state, or a buffer or texture bound to either stage, is a skipped
     /// object.
     draws: u64,
-    /// Render commands the runtime answers with a typed gap (a draw it does not build, a
-    /// visibility result mode in an `Accumulate` pass), by the gap, and visibility result modes
+    /// Render commands the runtime answers with a typed gap (a draw it does not build), by the
+    /// gap, and visibility result modes
     /// it refuses as Metal's validation does, by `Refused(KIND)`: how many, and the frame and
     /// call of the first.
     render_commands: BTreeMap<String, (u64, u64, u64)>,

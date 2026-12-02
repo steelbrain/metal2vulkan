@@ -88,10 +88,12 @@ pub enum VisibilityResultType {
     /// 27.0.1).
     #[default]
     Reset,
-    /// `MTLVisibilityResultTypeAccumulate`: each result is added to its word. Not built: a
-    /// `Boolean` or `Counting` mode in such a pass is
-    /// [`DrawKind::AccumulatedVisibilityResults`](crate::DrawKind::AccumulatedVisibilityResults);
-    /// a pass whose encoder sets none leaves the buffer as it was, as Metal's does.
+    /// `MTLVisibilityResultTypeAccumulate`, which Metal documents as accumulating the results
+    /// across render passes: written as `Reset` is, on every device, each offset a mode takes its
+    /// result in place of its word (docs/API.md, accepted differences). Metal on a Radeon Pro 5300M
+    /// and a UHD Graphics 630 (macOS 26.7.1) writes it so; on an Apple M3 Max (macOS 27.0.1) it adds
+    /// a `Counting` result to the word's low 32 bits and ORs a `Boolean` one into it, which no form
+    /// here builds.
     Accumulate,
 }
 

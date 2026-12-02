@@ -23,8 +23,7 @@
 //!   a word no mode took keeps its bytes, nothing skipped; the backend's gauges read the one
 //!   occlusion pool at the frame's end and none at the device's drop. A mode at an offset the
 //!   encoder took before is the runtime's refusal, Metal's own, skipped and counted by its kind;
-//!   in an `Accumulate` pass both modes are the runtime's gap, skipped and counted, and the buffer
-//!   keeps its bytes.
+//!   an `Accumulate` pass's modes write their words as a `Reset` pass's do.
 //! - A compute encoder's residency declarations play through the runtime: after
 //!   `useResource:usage:`, `useResources:count:usage:`, `useHeap:` and `useHeaps:count:`, a
 //!   dispatch plays, nothing refused or skipped.
@@ -1306,22 +1305,18 @@ fn a_visibility_result_mode_the_runtime_refuses_is_counted_by_its_kind() {
     assert!(lines.iter().any(|l| l == line), "{lines:?}");
 }
 
-/// In an `Accumulate` pass, `Counting` (call 18) and `Boolean` (call 20) are the runtime's gap,
-/// skipped and counted, the draws drawn and the buffer's bytes as they were.
+/// In an `Accumulate` pass, `Counting` (call 18) and `Boolean` (call 20) play as in a `Reset`
+/// pass: each writes its draw's 16 samples into its word, nothing skipped.
 #[test]
-fn an_accumulated_visibility_result_mode_is_counted_by_its_gap() {
+fn an_accumulate_pass_s_visibility_results_play_as_a_reset_pass_s() {
     let dir = ScratchDir::new("rt-replay-visibility-accumulate").unwrap();
-    let path = visibility_results(&dir, 1, false, [UNWRITTEN; 3]);
-    let (report, lines) = play("visibility-accumulate", &path);
+    let path = visibility_results(&dir, 1, false, [16, 16, UNWRITTEN]);
+    let (report, _) = play("visibility-accumulate", &path);
     assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
     let executed = &report.total.executed;
-    assert_eq!(executed["skipped_render_commands"], 2, "{executed:?}");
+    assert_eq!(executed["skipped_render_commands"], 0, "{executed:?}");
     assert_eq!(executed["skipped_draws"], 0, "{executed:?}");
-    assert_eq!(report.first_skip, Some((0, 18)));
-    let line =
-        "skipped render commands Draw { kind: AccumulatedVisibilityResults } 2, the first at \
-                frame 0, call 18";
-    assert!(lines.iter().any(|l| l == line), "{lines:?}");
+    assert_eq!(report.first_skip, None);
 }
 
 #[test]

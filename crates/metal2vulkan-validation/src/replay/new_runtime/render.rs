@@ -7,10 +7,9 @@
 //! resolve texture or visibility result buffer) or that it answers with a typed gap (`encoders`;
 //! a layered pass, `renderTargetArrayLength` 2 or more, plays as the runtime's descriptor holds
 //! it); a draw whose pipeline state, or a buffer or texture bound to either stage, is a skipped
-//! object (`draws`); and a render command the runtime answers with a
-//! typed gap, a draw it does not build and a visibility result mode in an `Accumulate` pass among
-//! them, or a visibility result mode it refuses as Metal's validation does (`render_commands`, by
-//! the gap, or `Refused(KIND)` by the refusal's kind, with the first frame and call of each),
+//! object (`draws`); and a render command the runtime answers with a typed gap, a draw it does
+//! not build among them, or a visibility result mode it refuses as Metal's validation does
+//! (`render_commands`, by the gap, or `Refused(KIND)` by the refusal's kind, with the first frame and call of each),
 //! `setTessellationFactorScale:` at a scale other than Metal's 1 among them
 //! (`TessellationFactorScale`, `factor_scale`).
 //!

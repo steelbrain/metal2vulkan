@@ -1897,14 +1897,12 @@ pub enum DrawKind {
     /// such a texture the segment used has its image ahead of its buffer, or that reaches a Managed
     /// buffer with textures over its device copy, whether or not it owes a copy. Vulkan's query
     /// begins and ends inside one render pass instance, and a query's count carried across one
-    /// into the next is not built. Counted in
+    /// into the next is not built: its answer adds the counts of the queries on either side of
+    /// the end into the word, the same add a sum of `Accumulate`'s results takes, which is not
+    /// built either ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)).
+    /// Counted in
     /// [`Metrics::visibility_interrupts_refused`](crate::Metrics::visibility_interrupts_refused).
     VisibilityResultInterrupt,
-    /// A `Boolean` or `Counting` visibility result mode in a pass whose `visibilityResultType` is
-    /// `Accumulate`, which takes each result into the word at its offset: adding a result to a
-    /// word is not built. Counted in
-    /// [`Metrics::accumulated_visibility_refused`](crate::Metrics::accumulated_visibility_refused).
-    AccumulatedVisibilityResults,
     /// On a device without `VK_EXT_shader_stencil_export`, a draw through a pipeline state whose
     /// fragment function writes `[[stencil]]`, which the runtime draws once and then once per
     /// stencil bit the depth-stencil state can replace (`Metrics::stencil_bit_draws`), where

@@ -103,7 +103,6 @@ use crate::memory::BlockId;
 use crate::over::{self, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StoreAction, Target,
-    VisibilityResultType,
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
@@ -172,10 +171,6 @@ pub enum VisibilityResultMode {
     /// ([`RenderCommandEncoder::VISIBILITY_NOTE`]).
     Counting,
 }
-
-/// A pass's visibility result buffer, borrowed from what the command buffer keeps
-/// (`crate::kept`), and its `visibilityResultType`.
-type Visibility = (Lent<Buffer>, VisibilityResultType);
 
 /// The index buffer of an indexed draw
 /// ([`RenderCommandEncoder::draw_indexed_primitives`]): `indexBuffer`, `indexBufferOffset` and
@@ -728,9 +723,9 @@ impl Declarations {
 /// them unknown, memory barriers, fences, draws of points, lines and triangles, indexed or not,
 /// draws of patches with a tessellation factor buffer, each direct or indirect, executions of an
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
-/// visibility result mode in a pass of the `Reset` type (in an `Accumulate` pass, `Boolean` and
-/// `Counting` are [`DrawKind::AccumulatedVisibilityResults`]). Not built, and so not methods: the
-/// store action options setters, tile functions, the `setVertexBuffer:offset:attributeStride:atIndex:` family,
+/// visibility result mode, an `Accumulate` pass's written as a `Reset` pass's are
+/// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). Not built,
+/// and so not methods: the store action options setters, tile functions, the `setVertexBuffer:offset:attributeStride:atIndex:` family,
 /// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is refused),
 /// and indexed patch draws (`drawIndexedPatches:`, read by a pipeline of a control-point index
 /// type, which is refused). A draw of what the runtime does not build is [`Gap::Draw`], naming
@@ -804,8 +799,10 @@ pub struct RenderCommandEncoder {
     dirty: u32,
     /// The topology and primitive restart the last draw set.
     topology: Option<(vk::PrimitiveTopology, bool)>,
-    /// The pass's visibility result buffer and its `visibilityResultType`.
-    visibility: Option<Visibility>,
+    /// The pass's visibility result buffer, borrowed from what the command buffer keeps
+    /// (`crate::kept`). Its `visibilityResultType` changes nothing the encoder writes
+    /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)).
+    visibility: Option<Lent<Buffer>>,
     /// The visibility results' segments and their queries.
     results: Results,
     /// A draw since the rendering began wrote memory: a memory barrier ends the rendering.
@@ -931,13 +928,12 @@ impl CommandBuffer {
 }
 
 /// Checks `descriptor` and records its pass's first barrier, where it has one, and its
-/// `vkCmdBeginRendering`; the visibility result buffer borrowed, with the pass's
-/// `visibilityResultType`.
+/// `vkCmdBeginRendering`; the visibility result buffer borrowed.
 fn begin(
     building: &mut Building,
     core: &Arc<Core>,
     descriptor: &RenderPassDescriptor,
-) -> Result<(Pass, vk::CommandBuffer, Option<Visibility>), Error> {
+) -> Result<(Pass, vk::CommandBuffer, Option<Lent<Buffer>>), Error> {
     let pass = Pass::check(core, descriptor)?;
     // The attachments, and where the pass resolves the resolve textures, which the pass writes:
     // a pass that resolves nothing walks no resolve.
@@ -972,8 +968,7 @@ fn begin(
     // Kept as Metal's pass holds it; its writes are the encoder's, at its first mode and its end.
     let visibility = (descriptor.visibility_result_buffer.as_ref()).map(|buffer| {
         // SAFETY: the encoder holds the borrow, and it ends before its command buffer commits.
-        let lent = unsafe { building.lend_buffer(buffer) };
-        (lent, descriptor.visibility_result_type)
+        unsafe { building.lend_buffer(buffer) }
     });
     // Heap textures it renders into that an alias's write left stale move from undefined first
     // (`crate::alias`).
@@ -1774,7 +1769,9 @@ impl RenderCommandEncoder {
     /// ([`VisibilityResultMode::Boolean`]). Which samples a device counts is its own
     /// ([`VISIBILITY_NOTE`](Self::VISIBILITY_NOTE)). The first such mode of the encoder records
     /// the copies a texture over the buffer in an image of its own owes before the buffer is
-    /// written (`crate::over`), ending the rendering to record them.
+    /// written (`crate::over`), ending the rendering to record them. In a pass whose
+    /// `visibilityResultType` is `Accumulate` each mode writes its count as in a `Reset` pass
+    /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)).
     ///
     /// Once a mode's query has begun, nothing may end the rendering until the next mode set: a
     /// command that would is refused ([`DrawKind::VisibilityResultInterrupt`]).
@@ -1783,10 +1780,8 @@ impl RenderCommandEncoder {
     /// [`Refusal::NoVisibilityResultBuffer`]; [`Refusal::VisibilityResultOffset`] for an offset
     /// that is not a multiple of 8 or whose 8 bytes run past the buffer;
     /// [`Refusal::ArgumentPlace`] for an offset at a byte of the buffer's allocation that is not a
-    /// multiple of 8; [`Refusal::VisibilityResultOffsetTaken`]; [`Gap::Draw`] of
-    /// [`DrawKind::AccumulatedVisibilityResults`] in a pass whose `visibilityResultType` is
-    /// `Accumulate`; [`Error::Vulkan`] where the device makes no query pool or the command buffer
-    /// cannot record.
+    /// multiple of 8; [`Refusal::VisibilityResultOffsetTaken`]; [`Error::Vulkan`] where the device
+    /// makes no query pool or the command buffer cannot record.
     pub fn set_visibility_result_mode(
         &mut self,
         mode: VisibilityResultMode,
@@ -1798,8 +1793,8 @@ impl RenderCommandEncoder {
             unsafe { self.results.end(&self.core.device, self.command) };
             return Ok(());
         }
-        let accumulate = {
-            let Some((buffer, kind)) = &self.visibility else {
+        {
+            let Some(buffer) = &self.visibility else {
                 return Err(Error::Refused(Refusal::NoVisibilityResultBuffer));
             };
             let length = buffer.length();
@@ -1816,17 +1811,10 @@ impl RenderCommandEncoder {
                     alignment: 8,
                 }));
             }
-            *kind == VisibilityResultType::Accumulate
-        };
+        }
         if self.results.taken(offset) {
             return Err(Error::Refused(Refusal::VisibilityResultOffsetTaken {
                 offset,
-            }));
-        }
-        if accumulate {
-            self.building().count(Metric::AccumulatedVisibilityRefused);
-            return Err(Error::Unsupported(Gap::Draw {
-                kind: DrawKind::AccumulatedVisibilityResults,
             }));
         }
         if self.results.is_empty() {
@@ -1847,7 +1835,7 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     fn results_owed(&mut self) -> Result<(), Error> {
-        let (Some((buffer, _)), Some(building)) = (&self.visibility, self.building.as_mut()) else {
+        let (Some(buffer), Some(building)) = (&self.visibility, self.building.as_mut()) else {
             return Ok(());
         };
         let written = [(Reached::Buffer(buffer.span()), Access::Write)];
@@ -1868,7 +1856,7 @@ impl RenderCommandEncoder {
     /// device copy, and for the host where it is Shared; before the pass's second barrier, which
     /// orders the copies before every later command.
     fn copy_results(&self, building: &mut Building) {
-        let Some((buffer, _)) = &self.visibility else {
+        let Some(buffer) = &self.visibility else {
             return;
         };
         if self.results.is_empty() {

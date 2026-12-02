@@ -349,8 +349,6 @@ pub(crate) enum Metric {
     PipelinesFromStageFills,
     /// [`Metrics::visibility_interrupts_refused`].
     VisibilityInterruptsRefused,
-    /// [`Metrics::accumulated_visibility_refused`].
-    AccumulatedVisibilityRefused,
     /// [`Metrics::overlapping_copies_refused`].
     OverlappingCopiesRefused,
     /// [`Metrics::heap_moves`].
@@ -435,7 +433,6 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::StageFills,
     Metric::PipelinesFromStageFills,
     Metric::VisibilityInterruptsRefused,
-    Metric::AccumulatedVisibilityRefused,
     Metric::OverlappingCopiesRefused,
     Metric::HeapMoves,
     Metric::StencilBitDraws,
@@ -922,7 +919,6 @@ struct Atomics {
     render_makes_past_kernel_bound: AtomicU64,
     render_weight_past_kernel_bound_max: AtomicU64,
     visibility_interrupts_refused: AtomicU64,
-    accumulated_visibility_refused: AtomicU64,
     overlapping_copies_refused: AtomicU64,
     heap_moves: AtomicU64,
     stencil_bit_draws: AtomicU64,
@@ -1137,7 +1133,6 @@ impl Counters {
             Metric::StageFills => &a.stage_fills,
             Metric::PipelinesFromStageFills => &a.pipelines_from_stage_fills,
             Metric::VisibilityInterruptsRefused => &a.visibility_interrupts_refused,
-            Metric::AccumulatedVisibilityRefused => &a.accumulated_visibility_refused,
             Metric::OverlappingCopiesRefused => &a.overlapping_copies_refused,
             Metric::HeapMoves => &a.heap_moves,
             Metric::StencilBitDraws => &a.stencil_bit_draws,
@@ -2254,7 +2249,6 @@ impl Counters {
                 .render_weight_past_kernel_bound_max
                 .load(Relaxed),
             visibility_interrupts_refused: a.visibility_interrupts_refused.load(Relaxed),
-            accumulated_visibility_refused: a.accumulated_visibility_refused.load(Relaxed),
             overlapping_copies_refused: a.overlapping_copies_refused.load(Relaxed),
             heap_moves: a.heap_moves.load(Relaxed),
             stencil_bit_draws: a.stencil_bit_draws.load(Relaxed),
@@ -3441,11 +3435,6 @@ pub struct Metrics {
     /// ([`DrawKind::VisibilityResultInterrupt`](crate::DrawKind::VisibilityResultInterrupt)):
     /// memory barriers and draws the guest asked for that did not run.
     pub visibility_interrupts_refused: u64,
-    /// `setVisibilityResultMode:offset:` calls of a `Boolean` or `Counting` mode refused in a pass
-    /// whose `visibilityResultType` is `Accumulate`
-    /// ([`DrawKind::AccumulatedVisibilityResults`](crate::DrawKind::AccumulatedVisibilityResults)):
-    /// results the guest asked for that were not written.
-    pub accumulated_visibility_refused: u64,
     /// Blit copies refused because their source and destination share memory that no copy
     /// command orders as from the source before the copy
     /// ([`Gap::OverlappingCopy`](crate::Gap::OverlappingCopy)): rows of a texture in place over

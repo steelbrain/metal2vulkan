@@ -818,9 +818,8 @@ contract (below) where the surface is made, and each check matches where the sta
   - dispatches whose pipeline state or bound buffer or texture is a skipped object
     (`skipped_dispatches`), and draws whose pipeline state, or a buffer or texture bound to
     either stage, or whose index buffer is one (`skipped_draws`);
-  - render commands the runtime answers with a typed gap, a draw it does not build and a
-    `Boolean` or `Counting` visibility result mode in an `Accumulate` pass among them, and
-    visibility result modes the runtime refuses as Metal's validation does (no visibility result
+  - render commands the runtime answers with a typed gap, a draw it does not build among them,
+    and visibility result modes the runtime refuses as Metal's validation does (no visibility result
     buffer, an offset off a multiple of 8 or past the buffer, at a byte of the buffer's allocation
     off a multiple of 8, or one the encoder took before), whose mode stays as it was
     (`skipped_render_commands`, and a line for each gap, or `Refused(KIND)` for each kind of

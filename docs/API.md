@@ -2590,6 +2590,18 @@ named states the rule in full.
   same precise count as `Counting`, nonzero exactly where a sample passed
   (`RenderCommandEncoder::VISIBILITY_NOTE`, section 9). The conformance cases `visibility-boolean-*`
   compare its word as nonzero alone.
+- **A pass whose `visibilityResultType` is `Accumulate` writes its results as a `Reset` pass
+  does, on every device.** `MTLRenderPass.h` documents `MTLVisibilityResultTypeAccumulate` in
+  one sentence: "Accumulate visibility results data across multiple render passes." Measured (the
+  conformance cases `visibility-*-accumulate*`), Metal on an Apple M3 Max (macOS 27.0.1) adds a
+  `Counting` result into the word's low 32 bits, wrapping there and keeping its high 32 bits, and
+  ORs a `Boolean` one into it, while Metal on an AMD Radeon Pro 5300M and an Intel UHD Graphics
+  630 (macOS 26.7.1) writes the result in place of the word, as `Reset` does. The runtime writes
+  each result in place of its word (`RenderCommandEncoder::set_visibility_result_mode`). The
+  documented sum needs an add of a query's count into a buffer word, a pass of the runtime's own
+  after the rendering, which is not built; once built it replaces this answer on every device. A
+  count that a command ending the rendering would split is refused until then
+  (`DrawKind::VisibilityResultInterrupt`), as its answer needs the same add.
 - **A render pipeline state whose fragment function writes depth, with no depth attachment format,
   is made, and its depth output goes nowhere**, where the driver of an Apple M3 Max (macOS
   27.0.1) refuses it outside the private OpenGL mode with "depthAttachmentPixelFormat is not valid
