@@ -723,18 +723,30 @@ mod on_device {
         let Some(descriptor) = tiled() else {
             return;
         };
-        crate::stage::TEST_BOUND.store(1, Relaxed);
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         let make = |device: &Device| {
             device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
         };
+        // Whether each driver keeps a creation in its pipeline cache, asked while the kernel is
+        // within the bound and compiles in this process: where it keeps none, a fill's entry makes
+        // no pipeline, so no device life here is made from one.
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    let state = make(device).unwrap_or_else(|error| panic!("{name}: {error}"));
+                    (state.finish_pipeline())
+                        .unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, Relaxed);
         let helpers: &crate::Instance = &instance;
-        for (name, physical) in &devices {
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let scratch = Scratch::new("stage-time-lives");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !crate::tests::keeps_a_blob(name, &device) {
+            if !keeps || !crate::tests::keeps_a_blob(name, &device) {
                 continue;
             }
             let request = match make(&device) {
