@@ -2731,6 +2731,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Waiting instead for a `SharedEvent` that the host set just after both commits, the waiter
   started when the other command buffer ended: 100.9 to 101.0 ms after the set on the RTX 2080,
   100.5 to 101.4 ms on the 780M, 28.5 to 29.0 ms on the Iris Xe and 110.3 to 111.0 ms on lavapipe.
+
+  An Apple M3 Max (macOS 27.0.1) runs the waiter beside the signalling command buffer instead. In
+  the same two shapes, with about 100 ms of spins after the signal, the waiter ended 0.01 to 0.08
+  ms after the signalling command buffer started, and 0.13 to 0.15 ms after the host's set
+  (`crates/metal2vulkan-conformance/probes/cross_queue_event_stall.m`, job m3-max-79181).
 - On NVIDIA each submission pays the driver's latency per submission. The runtime submits each
   command buffer as soon as it can, so short command buffers committed back to back reach the GPU
   in several submissions: on an RTX 2080 (harness row `frame_5cb`: five short command buffers a
