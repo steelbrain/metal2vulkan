@@ -143,10 +143,10 @@ impl TypedModule {
 
     /// Replace each instruction of `copies` by `OpCopyObject` of its value, then remove the
     /// instructions at `insts`, the phis at `phis` (block, index), the declarations of the
-    /// constants `consts` and of the types `types`, and the functions `funcs`, each named once. A replaced instruction must be one
-    /// [`removable`](crate::spirv::dead::removable) names, with a result of the value's type, and
-    /// is not removed. Every removed instruction must have a result and be one
-    /// [`removable`](crate::spirv::dead::removable) names or a call of a function
+    /// constants `consts` and of the types `types`, and the functions `funcs`, each named once. A
+    /// replaced instruction must be one [`removable`](crate::spirv::dead::removable) names, with
+    /// a result of the value's type, and is not removed. Every removed instruction must have a
+    /// result and be one [`removable`](crate::spirv::dead::removable) names or a call of a function
     /// [`pure_functions`](crate::spirv::dead::pure_functions) names pure; every constant must be a
     /// declared one [`removable_const`](crate::spirv::dead::removable_const) names. A removed
     /// constant is no longer interned ([`Consts::forget`](crate::spirv::ir::Consts::forget)), so
