@@ -17,6 +17,13 @@
 #   lavapipe-image nextest ARCHIVE FILTERS [ARG]...
 #       Run the tests of the nextest archive ARCHIVE that FILTERS holds (a filterset a line, as
 #       only_in.py prints them) in the image, with LP_NUM_THREADS=1 and nextest's ARGs.
+#   lavapipe-image udmabuf
+#       Say whether the containers get /dev/udmabuf, and exit 0 where they do.
+#
+# lavapipe exports a dma-buf through /dev/udmabuf, so the containers get the host's where it has
+# one (LAVAPIPE_IMAGE_UDMABUF names another node; empty, none, as on a host without one). Where
+# they get none, `nextest` skips the tests ./needs-udmabuf names, and `replay` the cases, each
+# named in the log, since lavapipe there exports no dma-buf.
 #
 # Every download is `curl -A curl` of an exact URL on archive.archlinux.org: the tarball, and the
 # date's package databases and packages, which pacman fetches through the same command
@@ -56,6 +63,7 @@ elif command -v podman >/dev/null; then
 else
     die "neither docker nor podman is on PATH"
 fi
+udmabuf=${LAVAPIPE_IMAGE_UDMABUF-/dev/udmabuf}
 memory=${LAVAPIPE_IMAGE_MEMORY:-$(sed -n 's/^MemTotal: *\([0-9]*\) kB$/\1k/p' /proc/meminfo)}
 limits=(--memory "$memory" --memory-swap "$memory" --cpus "${CARGO_BUILD_JOBS:-$(nproc)}")
 
@@ -89,7 +97,8 @@ build() {
         -o -name 'sync-*' ! -name "sync-$date" \) -exec rm -rf {} +
     if [ ! -s "$tarball" ] || [ "$(sha256sum <"$tarball" | cut -c1-64)" != "$bootstrap_sha256" ]; then
         rm -f "$tarball"
-        curl -A curl -fL -C - -o "$tarball.part" "$bootstrap"
+        curl -A curl -fL --retry 3 -C - -o "$tarball.part" "$bootstrap" ||
+            die "fetching $bootstrap failed (curl exit $?): the archive was unreachable or too slow; nothing was tested"
         mv "$tarball.part" "$tarball"
     fi
     [ "$(sha256sum <"$tarball" | cut -c1-64)" = "$bootstrap_sha256" ] ||
@@ -133,9 +142,12 @@ EOF
             pacman -Su --print --print-format %l --noconfirm --needed "$@" | sed -n "/^https:/p" |
                 xargs -r -P 8 -n 1 bash -c '\''
                     f=/var/cache/pacman/pkg/${1##*/}
-                    curl -A curl -fsSL -C - -o "$f.part" "$1" && mv "$f.part" "$f" || true
+                    curl -A curl -fsSL --retry 3 -C - -o "$f.part" "$1" && mv "$f.part" "$f" || true
                 '\'' fetch
-            pacman -Su --noconfirm --needed "$@"
+            pacman -Su --noconfirm --needed "$@" || {
+                echo "lavapipe-image: pacman could not fetch or install the pin'\''s packages from the archive; nothing was tested" >&2
+                exit 1
+            }
             yes | pacman -Sc >/dev/null
             chown -R "$owner" /var/cache/pacman/pkg /var/lib/pacman/sync
         ' bash "$(id -u):$(id -g)" "${names[@]}"
@@ -185,6 +197,28 @@ check() {
 names=()
 for entry in $packages; do names+=("${entry%%=*}"); done
 
+# Whether the containers get the host's udmabuf node: docker's daemon opens it for them; rootless
+# podman only where this user may.
+has_udmabuf() {
+    [ -n "$udmabuf" ] && [ -c "$udmabuf" ] &&
+        { [ $runtime = docker ] || { [ -r "$udmabuf" ] && [ -w "$udmabuf" ]; }; }
+}
+
+# Say whether the containers get the node, and answer it.
+say_udmabuf() {
+    if has_udmabuf; then
+        echo "lavapipe-image: the containers get $udmabuf"
+    else
+        echo "lavapipe-image: the containers get no /dev/udmabuf (${udmabuf:-none named}), so lavapipe exports no dma-buf there"
+        return 1
+    fi
+}
+
+# The lines of ./needs-udmabuf whose first word is $1, that word removed.
+needs_udmabuf() {
+    sed -n "s/^$1 //p" "$here/needs-udmabuf"
+}
+
 run() {
     local mounts=(-v "$root:$root:ro") envs=() nextest
     while [ $# -gt 0 ]; do
@@ -213,12 +247,10 @@ run() {
     if nextest=$(command -v cargo-nextest); then
         mounts+=(-v "$(realpath "$nextest"):/usr/local/bin/cargo-nextest:ro")
     fi
-    # lavapipe exports a dma-buf through /dev/udmabuf: the container gets the host's where the
-    # host's user may open it, so that it offers the exports the host's lavapipe does.
-    if [ -c /dev/udmabuf ] && [ -r /dev/udmabuf ] && [ -w /dev/udmabuf ]; then
-        mounts+=(--device /dev/udmabuf)
+    if has_udmabuf; then
+        mounts+=(--device "$udmabuf:/dev/udmabuf")
         if [ $runtime = docker ]; then
-            mounts+=(--group-add "$(stat -c %g /dev/udmabuf)")
+            mounts+=(--group-add "$(stat -c %g "$udmabuf")")
         else
             mounts+=(--group-add keep-groups)
         fi
@@ -234,15 +266,31 @@ ensure)
         build
     fi
     check
+    say_udmabuf || true
     ;;
 run)
     shift
     run "$@"
     ;;
+udmabuf)
+    say_udmabuf
+    ;;
 nextest)
     [ $# -ge 3 ] || die "usage: $0 nextest ARCHIVE FILTERS [ARG]..."
     archive=$(realpath "$2") filters=$(realpath "$3")
     shift 3
+    if ! has_udmabuf; then
+        kept=$(mktemp)
+        trap 'rm -f "$kept"' EXIT
+        cp "$filters" "$kept"
+        while read -r binary test; do
+            set_line="binary_id(=$binary) & test(=$test)"
+            echo "lavapipe-image: skipped $binary $test: it needs a dma-buf export, and the containers get no /dev/udmabuf"
+            grep -vxF "$set_line" "$kept" >"$kept.next" || true
+            mv "$kept.next" "$kept"
+        done < <(needs_udmabuf test)
+        filters=$kept
+    fi
     run --read "$archive" --read "$filters" --env LP_NUM_THREADS=1 -- bash -c '
         archive=$1 filters=$2 root=$3
         shift 3
@@ -250,6 +298,21 @@ nextest)
         while IFS= read -r set; do sets+=(-E "$set"); done <"$filters"
         exec cargo-nextest nextest run --archive-file "$archive" --workspace-remap "$root" "$@" "${sets[@]}"
     ' bash "$archive" "$filters" "$root" "$@"
+    ;;
+replay)
+    [ $# -eq 2 ] || die "usage: $0 replay CONFORMANCE"
+    conformance=$2
+    cases=()
+    if ! has_udmabuf; then
+        skipped=$(needs_udmabuf case)
+        for name in $skipped; do
+            echo "lavapipe-image: skipped case $name: it needs a dma-buf export, and the containers get no /dev/udmabuf"
+        done
+        while read -r name _; do
+            [[ " $(echo $skipped) " == *" $name "* ]] || cases+=("$name")
+        done < <("$conformance" cases)
+    fi
+    run --env LP_NUM_THREADS=1 -- "$conformance" replay --cpu "${cases[@]}"
     ;;
 *)
     sed -n '2,/^set -euo/p' "$0" | sed '$d' >&2
