@@ -1757,6 +1757,8 @@ impl Caches {
         let path = self
             .blob_to_write()
             .filter(|_| size > written && size >= written.saturating_mul(2))?;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        counters.read_cache_data();
         // SAFETY: the cache is the device's.
         let data = unsafe { device.get_pipeline_cache_data(current.0) }.ok()?;
         Some((path, data, size))
@@ -1859,6 +1861,8 @@ impl Caches {
             counters.count(Metric::PipelineCacheWritesSkipped);
             return;
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        counters.read_cache_data();
         // SAFETY: as above.
         let data = unsafe { device.get_pipeline_cache_data(current.0) };
         drop(alone);
@@ -1882,6 +1886,8 @@ impl Caches {
             // SAFETY: the cache is the device's.
             let size = unsafe { data_size(device, current.0) };
             if let Some(path) = self.blob_to_write().filter(|_| size != written) {
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                counters.read_cache_data();
                 // SAFETY: the cache is the device's.
                 if let Ok(data) = unsafe { device.get_pipeline_cache_data(current.0) } {
                     self.write(path, &data, size, counters);

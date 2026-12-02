@@ -1034,6 +1034,9 @@ struct Atomics {
     /// tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     closings: [AtomicU64; 2],
+    /// Reads of the pipeline cache's data for a blob write, for the tests.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    cache_data_reads: AtomicU64,
 }
 
 impl Counters {
@@ -1829,6 +1832,18 @@ impl Counters {
     pub(crate) fn closings(&self) -> (u64, u64) {
         let closings = &self.atomics.closings;
         (closings[0].load(Relaxed), closings[1].load(Relaxed))
+    }
+
+    /// One more read of the pipeline cache's data for a blob write.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn read_cache_data(&self) {
+        self.atomics.cache_data_reads.fetch_add(1, Relaxed);
+    }
+
+    /// The reads of the pipeline cache's data for a blob write.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn cache_data_reads(&self) -> u64 {
+        self.atomics.cache_data_reads.load(Relaxed)
     }
 
     /// One more live resource of `gauge`'s kind.
