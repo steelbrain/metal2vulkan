@@ -2207,6 +2207,73 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
+    /// Four threads dispatch `wps_uint_k40_s32`'s grid of 184 threads in threadgroups of 48 at
+    /// once, each through a queue and buffers of its own: where the kernel's partial-threadgroups
+    /// variant runs only whole SIMD groups, one dispatch lowers the variant on emulated SIMD
+    /// groups and the others wait for that make (`Metrics::translations_at_encode` moves by 1,
+    /// elsewhere by 0); every thread's whole SIMD groups have the CPU's words.
+    #[test]
+    fn every_device_lowers_a_variant_racing_dispatches_need_once() {
+        use crate::pipeline::Which;
+        use std::sync::Barrier;
+
+        const K: usize = 40;
+        const THREADS: u32 = 3 * PARTIAL_SIZE + 40;
+        const RACERS: usize = 4;
+        let Some(descriptor) = descriptor_of("wps_shuffles", "wps_uint_k40_s32") else {
+            return;
+        };
+        let input = wps_input(THREADS * K as u32);
+        each_device(
+            "compute_wps_partial_simdgroups_racing",
+            |name, _, device| {
+                let state = state(name, &device, &descriptor);
+                let partial = (state.inner.compiled.variant_kernel(Which::Partial, |_| {
+                    panic!("{name}: the partial-threadgroups variant is refused")
+                }))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let whole_only = !partial.interface.multiples.is_empty();
+                let count = 4 * PARTIAL_SIZE as usize * K;
+                let before = device.counters().metrics().translations_at_encode;
+                let start = Barrier::new(RACERS);
+                let outs: Vec<Vec<u32>> = std::thread::scope(|scope| {
+                    let racers: Vec<_> = (0..RACERS)
+                        .map(|_| {
+                            scope.spawn(|| {
+                                let mut buffers =
+                                    Buffers::new(&device, 8 * count as u64 + (1 << 16));
+                                let source = buffers.buffer(4 * count as u64);
+                                let out = buffers.buffer(4 * count as u64);
+                                write(&source, 0, &le_bytes(&input));
+                                start.wait();
+                                dispatch_ragged(name, &device, &state, (&source, &out), THREADS);
+                                words(&out, 0, count)
+                            })
+                        })
+                        .collect();
+                    (racers.into_iter())
+                        .map(|racer| racer.join().expect("a racing thread"))
+                        .collect()
+                });
+                let lowered = device.counters().metrics().translations_at_encode - before;
+                assert_eq!(lowered, u64::from(whole_only), "{name}: made once");
+                for (racer, got) in outs.iter().enumerate() {
+                    for group in 0..THREADS.div_ceil(PARTIAL_SIZE) as usize {
+                        let first = group * PARTIAL_SIZE as usize * K;
+                        let simdgroup = first..first + 32 * K;
+                        let want = wps_uint(K, 32, &input[simdgroup.clone()]);
+                        assert_eq!(
+                            got[simdgroup],
+                            want[..],
+                            "{name}: racer {racer}, threadgroup {group}'s whole SIMD group"
+                        );
+                    }
+                }
+                println!("{name}: {RACERS} racing dispatches made {lowered} at encode");
+            },
+        );
+    }
+
     /// The device's map of compiled contents, capped at 1 and filled past it, frees what a
     /// content's ragged grid at threadgroups of 48 made with the content's last state, the
     /// partial-threadgroups variant on emulated SIMD groups among it where the dispatch lowered
