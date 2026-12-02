@@ -2588,8 +2588,11 @@ made, with no lock, and never rewritten for layouts.
 `Device::quiesce(timeout)` is for a process that must end while a handle of the device is still
 out. With every wait bounded by the timeout, it stops the submit thread (ready work is submitted,
 held work ends `NotRun`) and the block-maker, waits for the GPU to complete what was submitted, lets the
-completion thread retire it and end, and then runs `BlockMappings::unmap` on the calling thread for
-every allocation still mapped. It frees nothing: every block's memory and mapping stays valid until
+completion thread retire it and end, lets the reaper write the pipeline cache's blob where the
+cache changed since its last write and end, and then runs `BlockMappings::unmap` on the calling
+thread for every allocation still mapped. The reaper's write waits for a pipeline creation still
+running until the same deadline, and past it is skipped (`Metrics::pipeline_cache_writes_skipped`);
+a write begun before the deadline runs to its end, and where it ends past it quiesce answers false. It frees nothing: every block's memory and mapping stays valid until
 the process ends. After it, no runtime thread touches a block; later calls that need a thread
 return `Error::Quiesced`. It answers true once the GPU went idle and every thread ended in time,
 and false at once in a handler or a listener, whose thread cannot wait for itself. A second call
@@ -3536,8 +3539,10 @@ finds a creation begun since creation was quiet is skipped until creation is qui
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
-The device's drop writes the blob once more where the size changed at all. A crash between writes
-loses only the pipelines made since the last; no creation waits for a write.
+The device's drop writes the blob once more where the size changed at all, and so does a quiesce
+before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
+exit). A crash between writes loses only the pipelines made since the last; no creation waits for
+a write.
 
 The cache holds at most 128 MiB when the reaper looks: one long recorded session's 448 pipelines
 write 62.6 MB of data on KosmicKrisp (the Mac host's driver) and 1.5-11.1 MB on NVIDIA's, RADV's

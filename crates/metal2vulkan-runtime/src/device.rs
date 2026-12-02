@@ -1181,8 +1181,13 @@ impl Device {
     /// every command buffer it holds or has not yet submitted with
     /// [`CommandBufferError::NotRun`](crate::CommandBufferError::NotRun), and ends; the
     /// block-maker thread ends; the GPU completes everything submitted; the completion thread
-    /// retires it, runs the completed handlers, and ends; then [`BlockMappings::unmap`] runs on
-    /// this thread for every allocation still mapped. After it, no runtime thread touches a block,
+    /// retires it, runs the completed handlers, and ends; the reaper thread writes the pipeline
+    /// cache's blob ([`DeviceOptions::pipeline_cache_dir`]) where the cache changed since its last
+    /// write, waiting for a pipeline creation still running until the same deadline, past which it
+    /// skips the write (`Metrics::pipeline_cache_writes_skipped`), and ends; then
+    /// [`BlockMappings::unmap`] runs on this thread for every allocation still mapped. A write
+    /// begun before the deadline runs to its end, and where it ends past it the call answers
+    /// false; cut short by the process's end, it leaves the blob as it was. After it, no runtime thread touches a block,
     /// unless the call answered false. A thread past the timeout ends alone: the completion
     /// thread once the GPU completed what was submitted and it retired that, running its
     /// completed handlers, so what the work held goes then. Such a thread is not joined here; the device's last handle joins
@@ -1422,7 +1427,7 @@ fn halt(
         false => idle &= finish(complete, core, deadline, &mut left.complete),
         true => left.complete = complete,
     }
-    core.reaper.stop();
+    core.reaper.stop(deadline);
     idle &= finish(reaper, core, deadline, &mut left.reaper);
     // The consumer's mappings go here, on the thread that stops the device, whichever thread
     // later drops the core's last reference and frees the memory.

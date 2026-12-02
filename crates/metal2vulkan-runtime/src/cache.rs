@@ -22,9 +22,13 @@
 //! appended to, once creation is quiet (no creation running and none for [`QUIET_NANOS`]) after a
 //! creation: at most once a quiet period, and only where the size the driver gives grew by more
 //! than an eighth since the last write, so a run that makes nothing new writes nothing and a
-//! device's writes over its life come to a few times the blob's size. The device's drop writes it
-//! once more where the size changed at all. A crash between writes loses only the pipelines made
-//! since the last. No guest call waits for a write.
+//! device's writes over its life come to a few times the blob's size. The reaper's end, at a
+//! quiesce or at the device's teardown, writes it once more where the size changed at all, so a
+//! process that ends after a quiesce, with no drop, keeps what it made: where a creation still
+//! runs, it waits for it until the quiesce's deadline, past which it is skipped and counted
+//! (`Metrics::pipeline_cache_writes_skipped`). The device's drop writes it where it changed since.
+//! A crash between writes loses only the pipelines made since the last. No guest call waits for a
+//! write.
 //!
 //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
 //! before it takes a cache until it ends, and the reaper's look holds it exclusive around its
@@ -137,7 +141,7 @@ use std::sync::{
     Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
     TryLockError,
 };
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The cap of the lowerings in a cache directory where the consumer names none: half of it, what
 /// the store is sure to keep, is about seven times the 9.16 MB a long recorded session's 282
@@ -151,6 +155,10 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 128 << 20;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
 /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
 const QUIET_NANOS: u64 = 20_000_000;
+/// How often the reaper's last write of the blob ([`Caches::last_write`]) tries again for
+/// [`Caches::creations`] while a creation holds it.
+const LAST_WRITE_STEP: Duration = Duration::from_millis(10);
+
 /// The first bytes of a blob, before its data's length and checksum.
 const MAGIC: &[u8; 8] = b"m2vblob1";
 /// The start of a device's blob's name, under the cache directory.
@@ -1765,6 +1773,56 @@ impl Caches {
     pub(crate) fn join_removal(&self) {
         if let Some(store) = &self.store {
             store.join_removal();
+        }
+    }
+
+    /// At the reaper's end, a quiesce's or the device's teardown: writes the blob where the
+    /// cache's size changed since the last write, so a process that ends after a quiesce, with no
+    /// drop, keeps what it made. A creation still running holds it: it tries for
+    /// [`Caches::creations`] each [`LAST_WRITE_STEP`] until `until`, past which the write is
+    /// skipped and counted (`Metrics::pipeline_cache_writes_skipped`), and with no `until` until
+    /// the creation ends. It waits for no GPU work: a creation compiles on the CPU, and reading a
+    /// cache's data waits for nothing the GPU does.
+    ///
+    /// # Safety
+    ///
+    /// `device` is the device of the caches.
+    pub(crate) unsafe fn last_write(
+        &self,
+        device: &ash::Device,
+        counters: &Counters,
+        until: Option<Instant>,
+    ) {
+        let Some(path) = self.blob_to_write() else {
+            return;
+        };
+        let alone = loop {
+            if let Some(alone) = self.alone() {
+                break alone;
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                counters.count(Metric::PipelineCacheWritesSkipped);
+                return;
+            }
+            std::thread::sleep(LAST_WRITE_STEP);
+        };
+        let (current, written) = {
+            let pipelines = lock(&self.pipelines);
+            (pipelines.current.clone(), pipelines.written)
+        };
+        let Some(current) = current else {
+            return;
+        };
+        // SAFETY: the cache is the device's, and no creation runs while `alone` is held.
+        let size = unsafe { data_size(device, current.0) };
+        if size == written {
+            return;
+        }
+        // SAFETY: as above.
+        let data = unsafe { device.get_pipeline_cache_data(current.0) };
+        drop(alone);
+        if let Ok(data) = data {
+            self.write(path, &data, size, counters);
         }
     }
 

@@ -3003,10 +3003,11 @@ pub struct Metrics {
     /// Compiled contents, compute or render, a state's make dropped because an equal one landed
     /// in the device's map of contents first; the state takes the map's. No Metal counterpart.
     pub kernel_makes_dropped: u64,
-    /// Writes of the pipeline cache's data over the device's blob skipped because the data was
+    /// Writes of the pipeline cache's data over the device's blob skipped: because the data was
     /// past the bound of 128 MiB, as at the device's teardown where the cache grew past it after
-    /// the reaper's last look: the blob keeps what it held, and a later device seeds from that.
-    /// Metal has no counterpart.
+    /// the reaper's last look, or because a creation still ran at a quiesce's deadline, which the
+    /// reaper's last write waits until ([`Device::quiesce`](crate::Device::quiesce)). The blob
+    /// keeps what it held, and a later device seeds from that. Metal has no counterpart.
     pub pipeline_cache_writes_skipped: u64,
     /// Bytes written to the cache directory ([`DeviceOptions::pipeline_cache_dir`]): lowered
     /// kernels, and the device's pipeline cache blob each time it is written: once creation is
