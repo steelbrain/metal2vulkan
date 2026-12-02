@@ -43,7 +43,9 @@
 //!   [`a_metallib_whose_stated_hash_is_not_its_bitcodes_is_refused`]).
 //! - **Bounded.** Filled past its bounds, it keeps the most recently used entries and no more,
 //!   and what it holds stays within its byte bounds
-//!   ([`an_object_filled_past_its_bounds_keeps_only_the_most_recent`]).
+//!   ([`an_object_filled_past_its_bounds_keeps_only_the_most_recent`]); asked past its decode
+//!   and answer bounds, it keeps the most recent decodes and answers and no more
+//!   ([`an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent`]).
 //! - **What holding it costs.** The headline part reports what one decode charges the ledger and
 //!   holds four of the largest committed module's to the object's byte bound, so a bound that
 //!   could not hold a library's one decode would fail here.
@@ -535,4 +537,102 @@ fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
         "the first depth, gone past the bound, is made again"
     );
     assert!(entries.held().0 <= kept, "asking again keeps the bound");
+}
+
+/// Asked past its decode and answer bounds, the object keeps the most recently used and no more:
+/// the plain answers of every stage of seven libraries of different bytes (the multi-entry
+/// fixture's module under seven source file names, six stages each), asked through one object,
+/// read seven decodes and make forty-two answers, and leave [`KEPT_DECODES`] decodes and
+/// [`KEPT_ENTRIES`] answers held. The last answer is found again, reading nothing; the first
+/// library's first, gone past both bounds, is read again, and its module's decode with it.
+///
+/// [`KEPT_DECODES`]: crate::pipeline::compile::KEPT_DECODES
+/// [`KEPT_ENTRIES`]: crate::pipeline::compile::KEPT_ENTRIES
+#[test]
+fn an_object_asked_past_its_decode_and_answer_bounds_keeps_only_the_most_recent() {
+    use crate::pipeline::compile::{stage_returns_value, KEPT_DECODES, KEPT_ENTRIES};
+    use crate::pipeline::testing::llvm_assemble_text;
+    const LIBRARIES: usize = 7;
+    let text = std::fs::read_to_string(fixtures_dir().join(format!("{MANY}.ll")))
+        .expect("the fixture's text");
+    let named = "source_filename = \"-\"";
+    assert!(text.contains(named), "the fixture names its source file");
+    let mut libraries = Vec::new();
+    for n in 0..LIBRARIES {
+        let renamed = text.replace(named, &format!("source_filename = \"library-{n}\""));
+        let bitcode = match llvm_assemble_text(&renamed) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected library {n}: {why}"),
+        };
+        libraries.push(Library::from_air(&bitcode).expect("library"));
+    }
+    let stages: Vec<Vec<FunctionDescriptor>> = libraries.iter().map(stages).collect();
+    let hashes: std::collections::BTreeSet<_> = (stages.iter())
+        .map(|library| library[0].function.info().air_hash)
+        .collect();
+    assert_eq!(
+        hashes.len(),
+        LIBRARIES,
+        "seven libraries of different bytes"
+    );
+    let per = stages[0].len();
+    let asked = (per * LIBRARIES) as u64;
+    let libraries = LIBRARIES as u64;
+    assert!(
+        per * LIBRARIES > KEPT_ENTRIES && LIBRARIES > KEPT_DECODES,
+        "{per} stages of {LIBRARIES} libraries must ask past both bounds"
+    );
+
+    let entries = StageEntries::new();
+    let ask = |fd: &FunctionDescriptor| {
+        let mut meter = Meter::new(&Budget::standard());
+        stage_returns_value(fd, &entries, &mut meter).expect("the plain answer");
+    };
+    for fd in stages.iter().flatten() {
+        ask(fd);
+    }
+    assert_eq!(entries.counts(), (asked, 0), "each answer made once");
+    assert_eq!(
+        entries.decodes(),
+        (libraries, asked - libraries),
+        "a decode read for each library, copied by its other stages"
+    );
+    let held = || (entries.held().1, entries.answers_held());
+    assert_eq!(
+        held(),
+        (KEPT_DECODES as u64, KEPT_ENTRIES as u64),
+        "the decodes and the answers held, each at its bound"
+    );
+
+    ask(stages[LIBRARIES - 1].last().expect("a stage"));
+    assert_eq!(
+        entries.counts(),
+        (asked, 1),
+        "the last answer is found again"
+    );
+    assert_eq!(
+        entries.decodes(),
+        (libraries, asked - libraries),
+        "finding it reads no decode"
+    );
+    ask(&stages[0][0]);
+    assert_eq!(
+        entries.counts(),
+        (asked + 1, 1),
+        "the first answer, gone past the bound, is made again"
+    );
+    assert_eq!(
+        entries.decodes().0,
+        libraries + 1,
+        "and its module's decode, gone past the bound, is read again"
+    );
+    assert_eq!(
+        held(),
+        (KEPT_DECODES as u64, KEPT_ENTRIES as u64),
+        "asking again keeps both bounds"
+    );
 }
