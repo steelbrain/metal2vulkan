@@ -24,12 +24,15 @@ use super::engine_access::{assemble_file, check_l3, eight_threads, kslot, profil
 use super::engine_word_phases::{
     bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
 };
+use crate::air::ir::InstKind;
+use crate::air::Entry;
 use crate::device::profile::DeviceProfile;
+use crate::library::FunctionConstantValues;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::typed_module;
+use crate::pipeline::testing::{meter, specialized_entry, typed_module, AssembleError};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 
@@ -278,4 +281,125 @@ fn a_store_a_barrier_orders_joins_no_other() {
         }
     }
     assert!(ordered > 0, "a profile orders the kernels' lanes");
+}
+
+/// `sst_lanes`, written by hand: thread `g` stores `g + 1` at word `4g` of `out`, then branches on
+/// its index in its simdgroup `t`. The lanes below 16 store zero at the next three words, which
+/// makes the store before the branch the first of four at consecutive words in that way, and read
+/// word `4g + 64`, which lane `t + 16` of the same simdgroup stored before the branch, into `got`;
+/// the others store 7 there. On Apple's lockstep simdgroups a lane below 16 reads `g + 17`.
+const LANES: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @sst_lanes(ptr addrspace(1) noundef "air-buffer-no-alias" %out, ptr addrspace(1) noundef "air-buffer-no-alias" %got, i32 noundef %t, i32 noundef %g) {
+entry:
+  %b = shl i32 %g, 2
+  %v = add i32 %g, 1
+  %x0 = zext i32 %b to i64
+  %p0 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %x0
+  store i32 %v, ptr addrspace(1) %p0, align 4
+  %low = icmp ult i32 %t, 16
+  br i1 %low, label %then, label %else
+
+then:
+  %b1 = add i32 %b, 1
+  %x1 = zext i32 %b1 to i64
+  %p1 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %x1
+  store i32 0, ptr addrspace(1) %p1, align 4
+  %b2 = add i32 %b, 2
+  %x2 = zext i32 %b2 to i64
+  %p2 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %x2
+  store i32 0, ptr addrspace(1) %p2, align 4
+  %b3 = add i32 %b, 3
+  %x3 = zext i32 %b3 to i64
+  %p3 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %x3
+  store i32 0, ptr addrspace(1) %p3, align 4
+  %b64 = add i32 %b, 64
+  %x64 = zext i32 %b64 to i64
+  %p64 = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %x64
+  %r = load i32, ptr addrspace(1) %p64, align 4
+  %gt = zext i32 %g to i64
+  %q = getelementptr inbounds i32, ptr addrspace(1) %got, i64 %gt
+  store i32 %r, ptr addrspace(1) %q, align 4
+  br label %end
+
+else:
+  %ge = zext i32 %g to i64
+  %qe = getelementptr inbounds i32, ptr addrspace(1) %got, i64 %ge
+  store i32 7, ptr addrspace(1) %qe, align 4
+  br label %end
+
+end:
+  ret void
+}
+
+!air.kernel = !{!0}
+!air.version = !{!20}
+!air.language_version = !{!21}
+!0 = !{ptr @sst_lanes, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5, !6}
+!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"out"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"got"}
+!5 = !{i32 2, !"air.thread_index_in_simdgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
+!6 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"g"}
+!20 = !{i32 2, i32 8, i32 0}
+!21 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
+
+/// The stores of `e`'s ordered entry.
+fn entry_stores(e: &Entry) -> usize {
+    let body = (e.module.func(e.func))
+        .and_then(|f| f.body.as_ref())
+        .expect("the entry's body");
+    (body.insts.iter())
+        .filter(|(_, inst)| matches!(inst.kind, InstKind::Store { .. }))
+        .count()
+}
+
+/// `sst_lanes`' entry as a compile of it on `p` orders it.
+fn lanes_entry(bc: &[u8], what: &str, p: &DeviceProfile) -> Entry {
+    let consts = FunctionConstantValues::defaults();
+    specialized_entry(bc, "sst_lanes", p, &consts, &[], &mut meter())
+        .unwrap_or_else(|e| panic!("{what}: the ordered entry: {e}"))
+}
+
+/// Under a key that orders lanes (the descriptor profiles, `lower::simd::lockstep`), the store
+/// before `sst_lanes`' branch stays in its block, where lockstep pairs it with the read of its
+/// word in one way of the branch and orders the two: moved into each way, the copy in the other
+/// way would reach the read on no path, and lockstep would leave that pair of the program's
+/// unordered. The ordered entry keeps the AIR's six stores beside an inserted barrier. Under the
+/// identity domains, which order nothing, it moves into both ways (seven stores) and no barrier is
+/// inserted.
+#[test]
+fn a_store_before_a_divergent_branch_stays_where_lockstep_orders_lanes() {
+    let bc = match metal2vulkan_devtools::llvm_assemble_text(LANES) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected sst_lanes: {why}"),
+    };
+    for (what, p) in profiles() {
+        let e = lanes_entry(&bc, &what, &p);
+        assert_eq!(
+            entry_stores(&e),
+            6,
+            "{what}: the store before the branch stays"
+        );
+        assert!(
+            !e.lockstep.barriers.is_empty(),
+            "{what}: lockstep orders the store with the other lanes' read"
+        );
+    }
+    for (what, p) in identity_profiles() {
+        let e = lanes_entry(&bc, &what, &p);
+        assert_eq!(
+            entry_stores(&e),
+            7,
+            "{what}: the store moves into both ways"
+        );
+        assert!(e.lockstep.barriers.is_empty(), "{what}: no barrier");
+    }
 }
