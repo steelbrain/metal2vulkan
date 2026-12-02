@@ -3188,6 +3188,71 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
+    /// A quiesce whose deadline passed before the reaper's last write began, no creation running:
+    /// the reaper, held at a job of the test's past a quiesce of no time, comes to its end once the
+    /// creation is over, and begins no write; the skip is counted, nothing is written, and the
+    /// drop then writes the grown cache.
+    #[test]
+    fn every_device_begins_no_last_blob_write_past_the_quiesce_s_deadline() {
+        let Some(kernel) = descriptor("a1_pack_rounding") else {
+            return;
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir =
+                std::env::temp_dir().join(format!("m2v-rt-quiesce-late-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let device = on_directory(name, physical, &dir);
+            if !keeps_a_blob(name, &device) {
+                drop(device);
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+            let core = std::sync::Arc::clone(device.core());
+            let counters = device.counters();
+            let blob = core.caches.blob().expect("a cache directory").to_path_buf();
+            let (made, open) = grown_unwritten(name, &device, &core, &kernel);
+            // The reaper holds at this job until `resume` drops, so it looks no more.
+            let (resume, parked) = std::sync::mpsc::channel::<()>();
+            let (arrived, at) = std::sync::mpsc::channel::<()>();
+            (core.reaper).give(crate::reaper::Job::Teardown(Box::new(
+                move |_: &std::sync::Arc<crate::device::Core>| {
+                    let _ = arrived.send(());
+                    let _ = parked.recv();
+                },
+            )));
+            let patience = crate::tests::command::on_device::PATIENCE;
+            at.recv_timeout(patience)
+                .expect("the reaper at the test's job");
+            drop(open);
+            let skipped = counters.metrics().pipeline_cache_writes_skipped;
+            let quiesced = device.quiesce(std::time::Duration::ZERO);
+            assert!(!quiesced, "{name}: the reaper ended past the deadline");
+            drop(resume);
+            within("the skip", || {
+                counters.metrics().pipeline_cache_writes_skipped > skipped
+            });
+            assert_eq!(
+                counters.metrics().pipeline_cache_writes_skipped,
+                skipped + 1,
+                "{name}: the last write skipped past the deadline"
+            );
+            assert!(!blob.exists(), "{name}: nothing written past the deadline");
+            drop(made);
+            drop(device);
+            drop(core);
+            within("the teardown", || counters.gauges() == Gauges::default());
+            assert!(blob.exists(), "{name}: the drop wrote the grown cache");
+            let _ = std::fs::remove_dir_all(&dir);
+            println!(
+                "quiesce late: {name}: the last write past a passed deadline skipped, the drop \
+                 wrote the blob"
+            );
+        }
+    }
+
     /// The blob's writes over a device's life come to at most three times the blob it leaves: ten
     /// kernels made one after another on a new cache directory, each followed by the reaper's
     /// look, grow the cache, and the look writes the blob only where the cache's size at least
