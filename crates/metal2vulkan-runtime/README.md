@@ -4147,7 +4147,10 @@ cache is answered compile-required on both.
   - program-scope constant data past 64 KiB read through memory ("constant data of N bytes read
     through memory"): `tests::engine_identity`'s
     `a_constant_blob_past_the_modules_bound_is_refused_naming_its_size` asserts the text;
-  - a resource bound through a descriptor ("a resource bound through a descriptor"): no test yet;
+  - a resource bound through a descriptor ("a resource bound through a descriptor"): the device
+    test `tests::reflection_answers` reaches it with the translator's tile pipeline of
+    `engine/k10ts_tile_grid`, which the identity domains refuse with that text, and compares the
+    refusal's text across every make;
   - with no symbol, a storage texture access without a format that the device's
     `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does not take
     and the formats' own bits do not grant: no test yet;
