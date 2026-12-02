@@ -1383,13 +1383,22 @@ impl Device {
     /// Shared memory type is sized here and refused where it is placed in a Shared heap
     /// ([`Device::new_heap_texture`]).
     ///
-    /// Err: as [`Device::new_texture`], but for the index and allocation errors;
+    /// A texture buffer ([`TextureType::TextureBuffer`]) has no image: its answer is its texels'
+    /// bytes, the width times a texel's, unrounded, at Metal's alignment of 16, or at the device's
+    /// texel-buffer offset alignment for the format
+    /// ([`Device::minimum_texture_buffer_alignment`]) where that is larger.
+    ///
+    /// Err: as [`Device::new_texture`], but for the index and allocation errors, and, for a
+    /// texture buffer, as [`Buffer::new_texture`], but for the index and the buffer's layout;
     /// [`Gap::HeapTexture`] for an image the device requires an allocation of its own for, or
     /// that does not take the Private memory type.
     pub fn heap_texture_size_and_align(
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<SizeAndAlign, Error> {
+        if descriptor.texture_type == TextureType::TextureBuffer {
+            return self.heap_texels_fit(descriptor);
+        }
         let (requirements, dedicated) = self.heap_image_requirements(descriptor)?;
         let private = MemoryClass::Private;
         heap_fit(self.core(), descriptor, private, &requirements, dedicated)
@@ -1524,12 +1533,23 @@ impl Device {
     /// is system memory, the image's reads and writes cross the device's bus (the crate's README,
     /// the known gaps of textures).
     ///
-    /// Err: as [`Device::new_texture`]; [`Error::NoSuchBlock`] for a block the consumer does not
-    /// hold; [`Gap::HeapTexture`] for an exported block
+    /// A texture buffer ([`TextureType::TextureBuffer`]) is made in place in the heap's bytes, as
+    /// Metal's is: a buffer of its texels' bytes is placed at `offset` as
+    /// [`Device::new_heap_buffer`] places one, and the texture buffer is made over it as
+    /// [`Buffer::new_texture`] makes one at the buffer's first byte, its texels laid one after
+    /// another from `offset`. In either heap class, its bytes are the ones the heap's buffers
+    /// placed over them read and write. Where Metal answers its `buffer` with nil, the texture
+    /// buffer is no buffer of the consumer's ([`TextureBacking::Texture`]); the buffer it is
+    /// over counts in [`Gauges::buffers`](crate::Gauges::buffers) while the texture lives.
+    ///
+    /// Err: as [`Device::new_texture`], but for [`Refusal::TextureBufferNotOverBuffer`], a texture
+    /// buffer's errors being [`Buffer::new_texture`]'s; [`Error::NoSuchBlock`] for a block the
+    /// consumer does not hold; [`Gap::HeapTexture`] for an image in an exported block
     /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or an image the device
     /// requires an allocation of its own for or that does not take the memory type of the block's
-    /// class (the Private or the Shared type); [`Refusal::HeapTexturePlace`] for a heap range that leaves its block, or an image
-    /// that does not fit in the heap at `offset` or is not aligned there as the device requires.
+    /// class (the Private or the Shared type); [`Refusal::HeapTexturePlace`] for a heap range that
+    /// leaves its block, or a texture that does not fit in the heap at `offset` or is not aligned
+    /// there as the device requires ([`Device::heap_texture_size_and_align`]).
     pub fn new_heap_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -1537,6 +1557,9 @@ impl Device {
         heap: HeapRange,
         offset: u64,
     ) -> Result<Texture, Error> {
+        if descriptor.texture_type == TextureType::TextureBuffer {
+            return self.heap_texels(descriptor, Reach::Index(index), heap, offset);
+        }
         let source = self.heap_source(descriptor, heap, offset)?;
         self.texture(descriptor, Reach::Index(index), source)
     }
@@ -1548,7 +1571,8 @@ impl Device {
     /// views', take the heap's id in the compute encoders' hazard sets, and the texture holds the
     /// block. Where Metal's heap texture has a `gpuResourceID` of its own, this one has none, as
     /// [`Device::new_texture_for_views`] says: shaders reach it through its views
-    /// ([`Texture::new_texture_view`]) alone.
+    /// ([`Texture::new_texture_view`]) alone. A texture buffer is made in the heap's bytes as
+    /// [`Device::new_heap_texture`] makes one; it has no views, so no shader reaches it.
     ///
     /// Err: as [`Device::new_texture_for_views`]; [`Error::NoSuchBlock`], [`Gap::HeapTexture`]
     /// and [`Refusal::HeapTexturePlace`] as [`Device::new_heap_texture`].
@@ -1558,6 +1582,9 @@ impl Device {
         heap: HeapRange,
         offset: u64,
     ) -> Result<Texture, Error> {
+        if descriptor.texture_type == TextureType::TextureBuffer {
+            return self.heap_texels(descriptor, Reach::Views, heap, offset);
+        }
         let source = self.heap_source(descriptor, heap, offset)?;
         self.texture(descriptor, Reach::Views, source)
     }
@@ -6285,7 +6312,8 @@ pub(crate) trait TextureObject {
     /// What holds its texels: a buffer's bytes for a texture buffer and a texture over a buffer
     /// (in place or through the image the runtime copies them into), else what holds its image; a
     /// Managed texture's are its image's, the bytes the consumer names being a copy beside it, as
-    /// Metal answers a Managed texture's `buffer` with nil; a view's are its parent's.
+    /// Metal answers a Managed texture's `buffer` with nil; a heap's own texture buffer's are its
+    /// heap's, as Metal answers its `buffer` with nil too; a view's are its parent's.
     fn backing(&self) -> TextureBacking {
         let inner = match &self.object().view {
             Some(view) => &view.parent,
@@ -6293,6 +6321,7 @@ pub(crate) trait TextureObject {
         };
         let over_buffer = (inner.named.as_ref()).is_some_and(|named| named.form != Form::Managed);
         match &inner.body {
+            Body::Texels(_) if inner.heap.is_some() => TextureBacking::Texture,
             _ if over_buffer => TextureBacking::Buffer,
             Body::Texels(_) => TextureBacking::Buffer,
             Body::Image(image) => match (&image._under, image.backing) {
@@ -6722,9 +6751,7 @@ impl Buffer {
     ) -> Result<Texture, Error> {
         let d = self.over_descriptor(descriptor);
         if d.texture_type == TextureType::TextureBuffer {
-            return self
-                .device()
-                .texel_texture(&d, reach, self, offset, bytes_per_row);
+            return (self.device()).texel_texture(&d, reach, self, offset, bytes_per_row, false);
         }
         let over = Source::Over(self, offset, bytes_per_row);
         self.device().texture(&d, reach, over)
@@ -6827,6 +6854,67 @@ fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
     })
 }
 
+/// The usage a texture buffer of `d` takes, where `d` is Metal's texture buffer: a width of texels
+/// in one row, level, sample and slice, read through each channel's own swizzle.
+///
+/// Err: [`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
+/// [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
+/// [`Refusal::TextureLevelCount`] and [`Refusal::TextureSwizzleWithWrites`] for any other;
+/// [`Gap::TextureBufferSwizzle`] for a swizzle of a texture buffer shaders only read.
+fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
+    let refused = |refusal| Err(Error::Refused(refusal));
+    if d.width == 0 || d.height == 0 || d.depth == 0 {
+        return refused(Refusal::TextureZeroExtent);
+    }
+    if d.height != 1 || d.depth != 1 {
+        return refused(Refusal::TextureExtentForType);
+    }
+    if d.array_length != 1 {
+        return refused(Refusal::TextureArrayLength {
+            array_length: d.array_length,
+        });
+    }
+    if d.sample_count != 1 {
+        return refused(Refusal::TextureSampleCount {
+            sample_count: d.sample_count,
+        });
+    }
+    if d.mipmap_level_count != 1 {
+        return refused(Refusal::TextureLevelCount {
+            levels: d.mipmap_level_count,
+            max: 1,
+        });
+    }
+    let usage = usage_taken(d);
+    if d.swizzle != TextureSwizzleChannels::DEFAULT {
+        if usage.intersects(TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET) {
+            return refused(Refusal::TextureSwizzleWithWrites);
+        }
+        // Metal applies it to the reads, which no buffer view maps and no resource ID carries.
+        return Err(Error::Unsupported(Gap::TextureBufferSwizzle {
+            pixel_format: d.pixel_format,
+        }));
+    }
+    Ok(usage)
+}
+
+/// Whether the device of `core` holds a texture buffer of `d`'s width: no more texels than its
+/// `maxTexelBufferElements`.
+///
+/// Err: [`Limit::TextureSize`] for a wider one.
+fn texel_width(core: &Core, d: &TextureDescriptor) -> Result<(), Error> {
+    let max = core.texels.max_elements;
+    if d.width > max {
+        return Err(Error::Limit(Limit::TextureSize {
+            extent: [d.width, 1, 1],
+            layers: 1,
+            max_extent: [max, 1, 1],
+            max_layers: 1,
+        }));
+    }
+    Ok(())
+}
+
 impl Device {
     /// `minimumTextureBufferAlignmentForPixelFormat:`: what a texture buffer's offset in its
     /// buffer is a multiple of ([`Buffer::new_texture`]), the device's texel-buffer offset
@@ -6851,8 +6939,68 @@ impl Device {
         Ok(core.texels.alignment(u64::from(form.bytes)))
     }
 
+    /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
+    /// times a texel's, unrounded, at Metal's alignment of 16, or at the device's texel-buffer
+    /// offset alignment for the format ([`Device::minimum_texture_buffer_alignment`]) where that
+    /// is larger. No Vulkan call is made.
+    ///
+    /// Err: as [`Buffer::new_texture`] of the descriptor, but for the index and the buffer's
+    /// layout.
+    fn heap_texels_fit(&self, d: &TextureDescriptor) -> Result<SizeAndAlign, Error> {
+        let core = self.core();
+        texel_shape(d)?;
+        let form = texel_form(core, d.pixel_format)?;
+        texel_width(core, d)?;
+        let texel = u64::from(form.bytes);
+        Ok(SizeAndAlign {
+            size: u64::from(d.width) * texel,
+            align: core.texels.alignment(texel).max(16),
+        })
+    }
+
+    /// A heap's own texture buffer of `descriptor` at `offset` in `heap`, reached as `reach` says
+    /// ([`Device::new_heap_texture`]): a buffer of its texels' bytes placed there as
+    /// [`Device::new_heap_buffer`] places one, and the texture buffer over the buffer's bytes from
+    /// their first as [`Buffer::new_texture`] makes one, which takes the heap's id and the
+    /// buffer's placement in it.
+    ///
+    /// Err: as [`Device::heap_texture_size_and_align`] and [`Buffer::new_texture`];
+    /// [`Error::NoSuchBlock`]; [`Refusal::HeapTexturePlace`] for a heap range that leaves its
+    /// block, or texels that do not fit in the heap at `offset` or are not aligned there as
+    /// [`Device::heap_texture_size_and_align`] answers.
+    fn heap_texels(
+        &self,
+        descriptor: &TextureDescriptor,
+        reach: Reach,
+        heap: HeapRange,
+        offset: u64,
+    ) -> Result<Texture, Error> {
+        let fit = self.heap_texels_fit(descriptor)?;
+        let block = self.block(heap.block)?;
+        let at = heap.offset.checked_add(offset);
+        let fits = (heap.offset.checked_add(heap.len)).is_some_and(|end| end <= block.memory.len)
+            && offset
+                .checked_add(fit.size)
+                .is_some_and(|end| end <= heap.len)
+            && at.is_some_and(|at| (block.memory.base() + at).is_multiple_of(fit.align));
+        if !fits {
+            return Err(Error::Refused(Refusal::HeapTexturePlace {
+                offset,
+                size: fit.size,
+                align: fit.align,
+                heap_len: heap.len,
+            }));
+        }
+        let bytes = self.new_heap_buffer(heap, offset, fit.size)?;
+        let d = bytes.over_descriptor(descriptor);
+        self.texel_texture(&d, reach, &bytes, 0, fit.size, true)
+    }
+
     /// A texture buffer of `descriptor` over `buffer`'s bytes from `offset`, reached as `reach`
     /// says, as [`Buffer::new_texture`] makes it: one buffer view of the bytes shaders reach.
+    /// Where `heaps` (a heap's own, [`Device::new_heap_texture`]), it takes the buffer's heap and
+    /// placement as its own, and so has no buffer of the consumer's
+    /// ([`TextureBacking::Texture`]).
     fn texel_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -6860,43 +7008,12 @@ impl Device {
         buffer: &Buffer,
         offset: u64,
         bytes_per_row: u64,
+        heaps: bool,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let core = self.core();
         let refused = |refusal| Err(Error::Refused(refusal));
-        // Metal's texture buffer: a width of texels in one row, level, sample and slice.
-        if d.width == 0 || d.height == 0 || d.depth == 0 {
-            return refused(Refusal::TextureZeroExtent);
-        }
-        if d.height != 1 || d.depth != 1 {
-            return refused(Refusal::TextureExtentForType);
-        }
-        if d.array_length != 1 {
-            return refused(Refusal::TextureArrayLength {
-                array_length: d.array_length,
-            });
-        }
-        if d.sample_count != 1 {
-            return refused(Refusal::TextureSampleCount {
-                sample_count: d.sample_count,
-            });
-        }
-        if d.mipmap_level_count != 1 {
-            return refused(Refusal::TextureLevelCount {
-                levels: d.mipmap_level_count,
-                max: 1,
-            });
-        }
-        let usage = usage_taken(&d);
-        if d.swizzle != TextureSwizzleChannels::DEFAULT {
-            if usage.intersects(TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET) {
-                return refused(Refusal::TextureSwizzleWithWrites);
-            }
-            // Metal applies it to the reads, which no buffer view maps and no resource ID carries.
-            return Err(Error::Unsupported(Gap::TextureBufferSwizzle {
-                pixel_format: d.pixel_format,
-            }));
-        }
+        let usage = texel_shape(&d)?;
         let index = match reach {
             Reach::Index(index) if reached(d.pixel_format, usage) != index.is_some() => {
                 return refused(Refusal::TextureIndex { index });
@@ -6922,15 +7039,7 @@ impl Device {
                 len,
             });
         }
-        let max = core.texels.max_elements;
-        if d.width > max {
-            return Err(Error::Limit(Limit::TextureSize {
-                extent: [d.width, 1, 1],
-                layers: 1,
-                max_extent: [max, 1, 1],
-                max_layers: 1,
-            }));
-        }
+        texel_width(core, &d)?;
         // The bytes shaders reach: a Managed buffer's device copy, where it has one.
         let (of, base) = buffer.device_range();
         if !(base + offset).is_multiple_of(alignment) {
@@ -6984,8 +7093,13 @@ impl Device {
         if index.is_some() && elements[1] {
             buffer.address_out();
         }
+        let object = buffer.object();
+        let (heap, place) = match heaps {
+            true => (object.heap().cloned(), object.placement().cloned()),
+            false => (None, None),
+        };
         let named = Named {
-            buffer: Arc::clone(buffer.object()),
+            buffer: Arc::clone(object),
             places: vec![BytesPlace {
                 offset,
                 bytes_per_row,
@@ -7013,8 +7127,8 @@ impl Device {
             index,
             word: form.word,
             id: core.ids.take(),
-            heap: None,
-            place: None,
+            heap,
+            place,
             named: Some(named),
             view: None,
             emulation: FormatEmulation::Direct,

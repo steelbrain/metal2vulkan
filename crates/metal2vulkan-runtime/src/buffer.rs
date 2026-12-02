@@ -122,6 +122,12 @@ impl Drop for DeviceCopy {
 }
 
 impl BufferInner {
+    /// The heap it was placed in ([`Device::new_heap_buffer`]), whose id its uses take in the
+    /// hazard sets.
+    pub(crate) fn heap(&self) -> Option<&Arc<HeapId>> {
+        self.heap.as_ref()
+    }
+
     /// Its bytes' placement in its heap, where it was placed in one (`crate::alias`).
     pub(crate) fn placement(&self) -> Option<&Arc<Placement>> {
         self.place.as_ref()

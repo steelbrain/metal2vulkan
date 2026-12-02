@@ -885,11 +885,11 @@ block-maker thread frees its memory. An import of the
 handle may outlive the block, unused. Neither `BlockMappings` hook runs for an exported block, and
 its bytes are undefined until written, as a taken block's are. No image is made in its memory,
 which is dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`): a texture over a buffer
-in it is the counted copy, as over host memory's import, and a heap texture in it is
-`Gap::HeapTexture`. The `Block` handle states no address (`BlockInfo::gpu_address` is `None`): an
-address of the block's memory goes out only as `Buffer::gpu_address` of a buffer in it, which
-counts in `Metrics::exported_blocks_addressed` (Textures over a buffer, the exported block's
-rule).
+in it is the counted copy, as over host memory's import, and a heap texture's image in it is
+`Gap::HeapTexture` (a heap's texture buffer, which has no image, is made there). The `Block`
+handle states no address (`BlockInfo::gpu_address` is `None`): an address of the block's memory
+goes out only as `Buffer::gpu_address` of a buffer in it, which counts in
+`Metrics::exported_blocks_addressed` (Textures over a buffer, the exported block's rule).
 
 **The making and the ready point.** The block is the runtime's until its making: the release of
 its buffer from the runtime's queue family to the other API's (`VK_QUEUE_FAMILY_EXTERNAL` for an
@@ -1778,8 +1778,9 @@ made, with no lock, and never rewritten for layouts.
   `TextureExtentForType`, `TextureCubeNotSquare`, `TextureArrayLength`, `TextureLevelCount`,
   `TextureSampleCount`, `TextureSwizzleWithWrites`). Memoryless storage
   (`Gap::MemorylessTexture`) is not built. A texture buffer's descriptor is
-  `Refusal::TextureBufferNotOverBuffer` at every make but `Buffer::new_texture`, which makes texture
-  buffers (below). A cube array texture's image
+  `Refusal::TextureBufferNotOverBuffer` at every make but `Buffer::new_texture` and the heap's
+  (`Device::new_heap_texture`, `Device::new_heap_texture_for_views`), which make texture buffers
+  (below). A cube array texture's image
   is cube-compatible with six layers a cube, and its view is a cube array view (`imageCubeArray`,
   in the floor). A 3D texture of `RenderTarget` usage and a colour format is made
   2D-array-compatible (`VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT`, in its image format query too),
@@ -1818,7 +1819,7 @@ made, with no lock, and never rewritten for layouts.
   texture's CPU copy.
 - A heap is a range of a Private or Shared block the consumer took at the heap's creation
   (`HeapRange`: block, offset, length), of the heap's storage mode. An exported block holds no
-  heap texture (`Gap::HeapTexture`, Exported blocks).
+  heap texture's image (`Gap::HeapTexture`, Exported blocks).
   `Device::heap_texture_size_and_align(descriptor)` answers Metal's
   `heapTextureSizeAndAlignWithDescriptor:` with the device's own image requirements, not Metal's:
   the size rounded up to, and the alignment raised to, the device's `bufferImageGranularity`, so
@@ -1848,6 +1849,17 @@ made, with no lock, and never rewritten for layouts.
   range past its block is refused
   (`Refusal::HeapTexturePlace`); the image is never bound outside its heap. The texture holds
   the block, so a released block goes back to the pool only once its textures' images are gone.
+- A heap makes a texture buffer (`MTLTextureTypeTextureBuffer`) in place in its bytes, as Metal's
+  heap does, in either class and in an exported block too. `heap_texture_size_and_align` answers
+  its texels' bytes, the width times a texel's, unrounded, at Metal's alignment of 16, or at
+  `Device::minimum_texture_buffer_alignment(pixel_format)` where the device's is larger.
+  `new_heap_texture` places a buffer of those bytes at `offset` as `Device::new_heap_buffer` places
+  one, and makes the texture buffer over it from its first byte as `Buffer::new_texture` makes one
+  (below): its texels lie one after another from `offset`, the bytes the heap's buffers placed over
+  them read and write, nothing is zeroed, and its uses take the heap's id in the hazard sets. A
+  placement past the heap's end or off that alignment is `Refusal::HeapTexturePlace`. Where Metal
+  answers its `buffer` with nil, it is no buffer of the consumer's (`TextureBacking::Texture`); the
+  buffer it is over counts in `Gauges::buffers` while it lives.
   `Device::new_heap_buffer(heap, offset, length)` is `newBufferWithLength:options:offset:` of a
   heap: `Device::new_buffer` at the heap's offset plus `offset` in its block, none of its bytes
   zeroed, and a range past the heap's end refused (`Refusal::HeapBufferPlace`). The heap is the
@@ -1895,12 +1907,13 @@ made, with no lock, and never rewritten for layouts.
   the buffer's bytes, with no submission; a dispatch's use of the texture is a use of the buffer in the
   hazard sets, and a write to it reaches the host as a write to a Shared buffer does. The texture
   holds the buffer.
-- A texture buffer (`MTLTextureTypeTextureBuffer`) is made over a buffer alone:
+- A texture buffer (`MTLTextureTypeTextureBuffer`) is made over a buffer or in a heap:
   `Buffer::new_texture` of its descriptor is one `VkBufferView` of the bytes shaders reach from
-  `offset`, its width's texels long, with no image and no copy. Metal's
+  `offset`, its width's texels long, with no image and no copy. Metal's device's
   `newTextureWithDescriptor:` of a texture buffer's descriptor allocates the bytes itself; here it
   is `Refusal::TextureBufferNotOverBuffer`, and the consumer places a buffer of the texels' bytes,
-  as it places every buffer, and makes the texture buffer over it. `offset` is a multiple of
+  as it places every buffer, and makes the texture buffer over it. A heap makes one in place in
+  its bytes, as Metal's heap does (the heap paragraph above). `offset` is a multiple of
   `Device::minimum_texture_buffer_alignment(pixel_format)`, `minimumTextureBufferAlignmentForPixelFormat:`
   (`Refusal::TextureBufferAlignment` otherwise): the device's texel-buffer offset alignment for
   the format's texel, the larger of the uniform and the storage texel buffer's (Vulkan 1.3's

@@ -852,33 +852,32 @@ pub enum Refusal {
         /// The device's minimum texture-buffer alignment for the pixel format.
         alignment: u64,
     },
-    /// A texture buffer (`MTLTextureTypeTextureBuffer`) made other than over a buffer:
-    /// [`Device::new_texture`](crate::Device::new_texture),
+    /// A texture buffer (`MTLTextureTypeTextureBuffer`) made other than over a buffer or in a
+    /// heap: [`Device::new_texture`](crate::Device::new_texture),
     /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views),
-    /// [`Device::new_heap_texture`](crate::Device::new_heap_texture),
-    /// [`Device::new_heap_texture_for_views`](crate::Device::new_heap_texture_for_views),
-    /// [`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align),
     /// [`Device::new_managed_texture`](crate::Device::new_managed_texture) and
     /// [`Device::new_drawable_texture`](crate::Device::new_drawable_texture) of a texture buffer's
     /// descriptor. The consumer places a buffer of the texture buffer's bytes, as it places every
     /// buffer, and makes it over that buffer with
-    /// [`Buffer::new_texture`](crate::Buffer::new_texture), where Metal's
+    /// [`Buffer::new_texture`](crate::Buffer::new_texture), or makes it in a heap
+    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)), where Metal's
     /// `newTextureWithDescriptor:` of a texture buffer's descriptor allocates the bytes itself.
     ///
     /// Basis: ours (a texture buffer's texels are a buffer's bytes, read through a buffer view of
-    /// the buffer; the runtime places no buffer of its own).
+    /// the buffer; the runtime places no buffer of its own outside the consumer's heaps).
     TextureBufferNotOverBuffer,
-    /// A heap texture whose image does not lie in its heap
+    /// A heap texture whose image, or a texture buffer's texels, do not lie in its heap
     /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture),
     /// [`Device::new_heap_texture_for_views`](crate::Device::new_heap_texture_for_views)): past
     /// the heap's end at its offset, at an offset in the block that is not a multiple of the
-    /// image's alignment, or in a heap range that leaves its block. The size and alignment are the
-    /// device's image's, as
+    /// alignment, or in a heap range that leaves its block. The size and alignment are the
+    /// device's image's, or a texture buffer's texels' at its texel-buffer alignment, as
     /// [`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)
     /// answers them, which may exceed what another device answered for the same descriptor.
     ///
     /// Basis: ours (an image bound past its heap's range would take memory the heap does not
-    /// hold, and Vulkan binds an image only at its alignment).
+    /// hold, and Vulkan binds an image only at its alignment, and views a texel buffer only at its
+    /// offset alignment).
     HeapTexturePlace {
         /// The texture's offset in the heap.
         offset: u64,

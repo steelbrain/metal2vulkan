@@ -22,7 +22,8 @@
 //!   bytes and through a kernel, and the bytes around them keep theirs;
 //! - `R32Uint` texture buffers a Shared and a Private heap make at offsets 0, 16 and 4096
 //!   (`Device::new_heap_texture`), sized and aligned as Metal answers, read the bytes a buffer
-//!   placed there wrote and leave the sums `tb_atomic` adds in place, linear, in the heap's bytes;
+//!   placed there wrote and leave the sums `tb_atomic` adds in place, linear, in the heap's bytes,
+//!   and one off the alignment of 16 or past the heap's end is `Refusal::HeapTexturePlace`;
 //! - blit copies between two texture buffers and between a texture buffer and a 2D texture, both
 //!   ways, move the region's texels and no other byte;
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
@@ -469,6 +470,22 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                         "{name}: {class:?} at {at}: the heap's bytes"
                     );
                     drop((texels, held));
+                }
+                // Off the alignment of 16, and past the heap's end.
+                for at in [8, BLOCK - 8] {
+                    let placed = device.new_heap_texture_for_views(&d, heap, at).map(|_| ());
+                    assert!(
+                        matches!(
+                            placed,
+                            Err(Error::Refused(Refusal::HeapTexturePlace {
+                                offset,
+                                size: 16,
+                                align: 16,
+                                heap_len: BLOCK,
+                            })) if offset == at
+                        ),
+                        "{name}: {class:?} at {at}: {placed:?}"
+                    );
                 }
                 println!(
                     "{name}: {class:?} heap texture buffers in place at 0, 16 and 4096 (the device's \

@@ -2680,15 +2680,18 @@ named states the rule in full.
   `Device::heap_texture_size_and_align`, its README's textures): the device's own image
   requirements, not Metal's, the size rounded up to and the alignment raised to the device's
   `bufferImageGranularity`, so a buffer placed by the same answers never shares a granularity page
-  with the texture. The answers differ by device, so the consumer places by this device's. The
-  conformance suite does not compare the two numbers with Metal's; it holds each answer to three
-  steps: (1) the alignment is a power of two; (2) a Private descriptor's texture is made at offset
-  `align` in a heap of `align + size` bytes; (3) there, level 0's first slice written from a buffer
-  reads back unchanged. A Shared descriptor is held to the same steps in a heap of a Shared block
-  where the device's image takes the Shared memory type, and to step 1 where its placement there
-  is `Gap::HeapTexture`. A Managed or Memoryless descriptor is held to step 1 alone, as no heap of
-  either mode is made. A descriptor whose bytes the runtime does not move (depth and stencil both,
-  multisample, `Depth32Float`) is held to steps 1 and 2.
+  with the texture. The answers differ by device, so the consumer places by this device's. A texture
+  buffer's are Metal's: its texels' bytes, the width times a texel's, at an alignment of 16, raised
+  to the device's texel-buffer offset alignment for the format where that is larger
+  (`Device::minimum_texture_buffer_alignment`). The conformance suite does not compare the two
+  numbers with Metal's; it holds each answer to three steps: (1) the alignment is a power of two;
+  (2) a Private descriptor's texture is made at offset `align` in a heap of `align + size` bytes;
+  (3) there, level 0's first slice written from a buffer reads back unchanged. A Shared descriptor
+  is held to the same steps in a heap of a Shared block where the device's image takes the Shared
+  memory type, and to step 1 where its placement there is `Gap::HeapTexture`. A Managed or
+  Memoryless descriptor is held to step 1 alone, as no heap of either mode is made. A descriptor
+  whose bytes the runtime does not move (depth and stencil both, multisample, `Depth32Float`) is
+  held to steps 1 and 2.
 - **Apple's private texture usage bits are kept** in `TextureUsage` (`NO_CONCURRENT_ACCESS`,
   `VIDEO`, `BLOCK_WRITES_ONLY`).
 - **A pipeline state's `allocatedSize` is the bytes of its translated SPIR-V**
