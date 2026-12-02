@@ -1075,8 +1075,9 @@ import across instances and APIs, and rt takes imports in one instance as those 
 planes already do so, each on an import of its own. The surface, its planes and their views, and
 its buffer are one resource in rt's ordering of reads and writes, as a heap's resources are. A
 kernel's write through the buffer is ordered before the next kernel's read through a plane, by
-the global memory barrier rt records between them. `Surface::buffer`'s doc comment quotes the
-sections.
+the global memory barrier rt records between them. A blit copy between the buffer and a plane
+takes the plane's rows at their place in the buffer, and copies as from the source before the
+copy where they meet the region's (Blit encoders). `Surface::buffer`'s doc comment quotes the sections.
 
 On Windows, `Device::import_d3d11_surface(&[D3d11Plane])` takes a picture's planes the other API
 made as Direct3D 11 textures, each by its NT handle (`IDXGIResource1::CreateSharedHandle`), its
@@ -3074,8 +3075,15 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   that from a destination row to a source row on its bytes, by the row pitch the device reports
   for the linear images: in rows along y, in whole texels along x. Regions on the same bytes copy
   nothing. Where the rows meet shifted both ways, or not shifted, along each axis (a destination
-  row across the end of its own source row and the start of the next), no cut along one axis
-  keeps the order, and the copy is `Gap::OverlappingCopy` (below).
+  row across the end of its own source row and the start of the next, or rows of two pitches),
+  no cut along one axis keeps the order, and the rows go one at a time: each before every row
+  whose source its destination lies on, the last row first where each destination row lies on a
+  source row after its own, else the first. A row whose destination meets its own source is cut
+  across in slabs no wider than the shift between the two, the far end first; a row on its own
+  bytes copies nothing. Each row's slab is one `vkCmdCopyImage`, with an execution barrier between
+  two. Where one destination row lies on a source row before its own and another on one after
+  its own (rows of two pitches that cross), no such order is taken, and the copy is
+  `Gap::OverlappingCopy` (below).
 - Two textures whose memory meets where one is placed in a heap (`Device::new_heap_texture`),
   which Metal leaves undefined as it does any aliased heap resources' contents: the device lays
   that texture's texels out as it chooses, so no copy command is known to read no byte it writes,
@@ -3112,8 +3120,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   destination row to a source row on its bytes, the region's rows its `bytes_per_row` apart and
   the texture's at the row pitch the device reports, as from the source before the copy, an
   execution barrier between two slabs. The region on the texture's own texels copies nothing.
-  Where the rows meet in no order a cut along one axis keeps, and where the region's bytes meet
-  the memory of a texture placed in a heap, the copy is `Gap::OverlappingCopy` (below). Metal
+  Where the rows meet in no order a cut along one axis keeps, they go one at a time, as between
+  two textures over one buffer. An exported surface's buffer (`Surface::buffer`) and its own
+  plane in place are a buffer and a texture in place over it so. Where rows of two pitches cross,
+  and where the region's bytes meet the memory of a texture placed in a heap, the copy is
+  `Gap::OverlappingCopy` (below). Metal
   leaves such a copy undefined; the answer between a buffer and its texture was not recorded on
   a Mac, and is the one an Apple M3 Max gives between two textures over one buffer.
 - Refused (`Refusal::BufferCopyLayout`), as Metal's validation stops them: an offset or row stride
@@ -3177,11 +3188,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   built (`Gap::OverlappingCopy`), and each refusal counts in
   `Metrics::overlapping_copies_refused`: no Vulkan copy command reads bytes it writes
   (`VUID-vkCmdCopyImage-pRegions-00124`, `VUID-vkCmdCopyBufferToImage-pRegions-00173`,
-  `VUID-vkCmdCopyImageToBuffer-pRegions-00184`). Two shapes of rows in place over one buffer,
-  between two textures or a buffer and a texture, are cut along no one axis: a destination row
-  across the end of its own source row and the start of the next, and rows of two pitches that
-  meet at their starts. Each is built, as a cut on two levels (rows, then the texels within
-  them), when a replay stream or a walk counts one.
+  `VUID-vkCmdCopyImageToBuffer-pRegions-00184`). Rows in place over one buffer, between two
+  textures or a buffer and a texture, that neither a cut along one axis nor the rows one at a
+  time from one end order are refused: rows of two pitches that cross, one destination row on a
+  source row before its own and another on one after its own. An order of rows from where they
+  cross is built when a replay stream or a walk counts one.
 - A copy between a texture placed in a heap and a texture or a buffer whose memory meets its
   range is refused alike (`Gap::OverlappingCopy`): the device lays the heap texture's texels out
   as it chooses, and Metal leaves the contents of aliased heap resources undefined, so nothing is

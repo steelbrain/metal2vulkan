@@ -59,6 +59,7 @@ use crate::shadow::{self, Area};
 use crate::staging::Stage;
 use crate::submit::Held;
 use crate::ImportHandle;
+use crate::PlaneLayout;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{self as formats, bicubic_texels_word, FormatEmulation};
@@ -733,6 +734,10 @@ enum Under {
         d3d11: bool,
         family: u32,
         aliases: Option<Arc<Aliases>>,
+        /// An exported surface's plane's place in the surface's memory, which the surface's
+        /// buffer spans from its first byte ([`crate::Surface::buffer`]); `None` for a Direct3D
+        /// 11 plane.
+        laid: Option<PlaneLayout>,
     },
 }
 
@@ -6171,6 +6176,27 @@ pub(crate) trait TextureObject {
         })
     }
 
+    /// Of an exported surface's plane in place (and its views), where its texels lie in
+    /// `buffer`'s bytes, where `buffer` is on the surface's memory, which the plane's image
+    /// aliases ([`crate::Surface::buffer`]); `None` for any other texture or buffer.
+    fn rows_in(&self, buffer: &impl BufferObject) -> Option<Rows> {
+        let image = self.object().image_of()?;
+        let Some(Under::Surface {
+            aliases: Some(aliases),
+            laid: Some(laid),
+            ..
+        }) = &image._under
+        else {
+            return None;
+        };
+        let (buffer, offset) = buffer.surface_range(aliases, laid.offset)?;
+        Some(Rows {
+            buffer,
+            offset,
+            pitch: laid.row_pitch,
+        })
+    }
+
     /// Where its image's memory lies in the bytes commands reach a block the consumer holds
     /// through, which other resources there may share: in place over a buffer, from its first
     /// texel ([`in_place`](Self::in_place)); placed in a heap ([`Device::new_heap_texture`]),
@@ -6804,6 +6830,9 @@ pub(crate) struct SurfaceImage {
     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface::Query::plane`):
     /// the image is marked ([`Image`]'s `stand_ins`).
     pub(crate) linear_attachment: bool,
+    /// An exported surface's plane's place in the surface's memory; `None` for a Direct3D 11
+    /// plane.
+    pub(crate) laid: Option<PlaneLayout>,
 }
 
 /// Destroys a surface plane's image not wrapped in a texture, and frees its own import.
@@ -6958,6 +6987,7 @@ impl Device {
                 d3d11: general,
                 family: made.family,
                 aliases,
+                laid: made.laid,
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);

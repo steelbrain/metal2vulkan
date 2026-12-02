@@ -699,6 +699,19 @@ pub(crate) trait BufferObject {
         }
     }
 
+    /// Where byte `offset` of an exported surface's memory, whose resources are `aliases`, lies
+    /// in the `VkBuffer` shaders reach this buffer through, and its offset there, where this
+    /// buffer is on that memory ([`crate::Surface::buffer`]); `None` for any other buffer.
+    fn surface_range(
+        &self,
+        aliases: &Arc<crate::handed::Aliases>,
+        offset: u64,
+    ) -> Option<(vk::Buffer, u64)> {
+        let inner = self.object();
+        let on = (inner.block.aliases.as_ref()).is_some_and(|own| Arc::ptr_eq(own, aliases));
+        (on && inner.copy.is_none()).then(|| inner.block.memory.range(offset))
+    }
+
     /// Its own resource id, whatever heap it is in.
     fn id(&self) -> u32 {
         self.object().id

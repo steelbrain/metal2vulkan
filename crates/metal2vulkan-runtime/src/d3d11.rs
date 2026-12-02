@@ -450,6 +450,7 @@ impl Device {
             d3d11: true,
             family: vk::QUEUE_FAMILY_EXTERNAL,
             linear_attachment: false,
+            laid: None,
         };
         self.surface_texture(d, plane.index, made, unit, None)
     }

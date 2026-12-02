@@ -1315,17 +1315,18 @@ pub enum Gap {
     /// [`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) and
     /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
     /// and their options forms): rows of a texture in place over a buffer
-    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) that meet the other side's rows
-    /// shifted both ways, or not shifted, along each axis, so that no cut into slabs along one
-    /// axis keeps the order (a destination row across the end of its own source row and the
-    /// start of the next; rows of two pitches that meet at their starts); or a texture placed in
-    /// a heap ([`Device::new_heap_texture`](crate::Device::new_heap_texture)), whose texels the
-    /// device lays out as it chooses, whose memory meets the other side's. Counted in
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or of an exported surface's plane
+    /// in place and its buffer, that meet the other side's rows so that neither a cut into slabs along one axis
+    /// nor the rows one at a time keep the order: rows of two pitches where one destination row
+    /// lies on a source row before its own and another on a source row after its own; or a
+    /// texture placed in a heap ([`Device::new_heap_texture`](crate::Device::new_heap_texture)),
+    /// whose texels the device lays out as it chooses, whose memory meets the other side's.
+    /// Counted in
     /// [`Metrics::overlapping_copies_refused`](crate::Metrics::overlapping_copies_refused).
     ///
     /// Basis: ours (no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124`
-    /// and its twins; the first shapes are built, cut on two levels, when a replay stream or a
-    /// walk counts one).
+    /// and its twins; rows of two pitches that cross are built, in an order of rows from where
+    /// they cross, when a replay stream or a walk counts one).
     OverlappingCopy {
         /// The textures' pixel format.
         pixel_format: PixelFormat,

@@ -8,9 +8,10 @@
 //! copy's writes are visible to every later command through any resource over the same bytes (a
 //! heap's aliases), not through the image alone. Nothing is copied but the region Metal names.
 //! Regions whose bytes meet, of one level and slice or of two textures in place over one buffer,
-//! are the one exception to one command: slabs, one `vkCmdCopyImage` each, an execution barrier
-//! between two ([`Slabs`]). Memory a texture placed in a heap shares with the other side is in no
-//! order a copy command keeps (`Gap::OverlappingCopy`).
+//! are the one exception to one command: slabs along one axis, or rows one at a time each cut
+//! across, one `vkCmdCopyImage` each, an execution barrier between two ([`Slabs`]). Memory a
+//! texture placed in a heap shares with the other side is in no order a copy command keeps
+//! (`Gap::OverlappingCopy`).
 //!
 //! A copy between a buffer and a texture is the same: `vkCmdCopyBufferToImage` or
 //! `vkCmdCopyImageToBuffer` against the bytes shaders reach (the buffer's range of its block, or a
@@ -179,14 +180,20 @@ impl BlitCommandEncoder {
     /// row to each source row on its bytes: in rows along y, in whole texels along x), so that its
     /// two regions share no byte, one `vkCmdCopyImage` a slab and the far end of the shift first,
     /// an execution barrier between two slabs. The axis is the one of fewest slabs; a shift of one
-    /// texel takes one slab a texel. Two textures over one buffer whose regions are the same bytes
-    /// copy nothing. The command buffer keeps both textures until it retires.
+    /// texel takes one slab a texel. Rows of two textures over one buffer that no cut along one
+    /// axis orders (a destination row across the end of its own source row and the start of the
+    /// next, or rows of two pitches) go one at a time, each before every row whose source its
+    /// destination lies on, and a row that meets its own source is cut across as above. Two
+    /// textures over one buffer whose regions are the same bytes copy nothing, and so does a row
+    /// on its own bytes. The command buffer keeps both textures until it retires.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's texture; [`Refusal::TextureRegion`] for
     /// a level, slice or region outside either texture or off its format's block grid;
     /// [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Gap::OverlappingCopy`], counted,
-    /// for regions of two textures over one buffer whose bytes meet where no axis cuts them so,
-    /// and for two textures whose memory meets where one is placed in a heap
+    /// for regions of two textures over one buffer whose rows meet where neither a cut along one
+    /// axis nor rows one at a time order them (one destination row on a source row before its own
+    /// and another on one after its own), and for two textures whose memory meets where one is
+    /// placed in a heap
     /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)); [`Error::Vulkan`] where the
     /// command buffer cannot record.
     pub fn copy_from_texture(
@@ -328,16 +335,20 @@ impl BlitCommandEncoder {
     /// those shaders reach: its device copy, where the device keeps one. A texture in place over
     /// those bytes ([`Buffer::new_texture`]) whose rows meet the region's, which Metal leaves
     /// undefined, copies as [`copy_from_texture`](Self::copy_from_texture) copies two textures over
-    /// one buffer whose bytes meet: in slabs, as from the source before the copy; the region on
-    /// its own texels copies nothing. Into a 32-bit float depth it carries
+    /// one buffer whose bytes meet: in slabs, or rows one at a time, as from the source before the
+    /// copy; the region on its own texels copies nothing. An exported surface's plane in place
+    /// ([`Device::new_exported_surface`](crate::Device::new_exported_surface)) lies in its
+    /// surface's buffer's bytes ([`Surface::buffer`](crate::Surface::buffer)) so. Into a 32-bit
+    /// float depth it carries
     /// [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer or texture;
     /// [`Refusal::TextureRegion`]; [`Refusal::BufferCopyLayout`] for a layout Metal's validation
     /// stops; [`Gap::BufferCopyAlignment`] for one no copy command in the floor addresses;
-    /// [`Gap::TextureBytes`]; [`Gap::OverlappingCopy`], counted, for
-    /// rows of a texture in place that meet the region's where no axis cuts them so, and for a
-    /// texture placed in a heap whose memory meets the region's bytes; [`Error::Vulkan`] where the
+    /// [`Gap::TextureBytes`]; [`Gap::OverlappingCopy`], counted, for rows of a texture in place
+    /// that meet the region's where neither a cut along one axis nor rows one at a time order
+    /// them, and for a texture placed in a heap whose memory meets the region's bytes;
+    /// [`Error::Vulkan`] where the
     /// command buffer cannot record.
     pub fn copy_from_buffer(
         &mut self,
@@ -549,7 +560,10 @@ impl BlitCommandEncoder {
             len: buffer.length(),
             layout,
         };
-        let side = Side::of(texture).with_option(option)?;
+        let mut side = Side::of(texture).with_option(option)?;
+        // An exported surface's plane in place lies in the surface's buffer's bytes
+        // (`Surface::buffer`).
+        side.rows = side.rows.or_else(|| texture.rows_in(buffer));
         let Some(copy) = buffer_copy(&side, at, size, lies, into_image)? else {
             return Ok(());
         };
@@ -1325,7 +1339,9 @@ impl ImageCopy {
         self.slabs.into_iter().flat_map(move |slabs| {
             slabs.of(self.from).map(move |(start, from)| {
                 let mut to = self.to;
-                to.origin[slabs.axis] += start;
+                for (origin, start) in to.origin.iter_mut().zip(start) {
+                    *origin += start;
+                }
                 vk::ImageCopy {
                     src_subresource: from.layers(self.aspect),
                     src_offset: from.offset(),
@@ -1338,42 +1354,110 @@ impl ImageCopy {
     }
 }
 
-/// The slabs a copy between textures runs as, one copy command each: the region cut across
-/// `axis` into slabs `thickness` texels thick (the last what is left), from the far end of the
-/// axis first where `reversed`. Regions that share no byte copy as one slab. Regions that do are
-/// cut ([`cut`]) no thicker than the least shift between them along an axis every shift points
-/// the same way along, so that each slab's two regions share no byte, on the axis of fewest
-/// slabs; and the slab at the end the shifts point to goes first, so that no slab reads a byte
-/// an earlier one wrote. The copy so gives what reading its source whole before writing gives,
-/// as `memmove` does.
+/// The slabs a copy between textures runs as, one copy command each. Regions that share no byte
+/// copy as one slab. Regions that do are cut ([`cut`]) no thicker than the least shift between
+/// them along an axis every shift points the same way along, so that each slab's two regions
+/// share no byte, on the axis of fewest slabs; and the slab at the end the shifts point to goes
+/// first, so that no slab reads a byte an earlier one wrote. Rows on one buffer that no such cut
+/// orders go one at a time ([`RowSlabs`]). The copy so gives what reading its source whole before
+/// writing gives, as `memmove` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Slabs {
-    pub(crate) axis: usize,
-    pub(crate) thickness: u32,
-    pub(crate) reversed: bool,
+pub(crate) enum Slabs {
+    /// The region cut across `axis` into slabs `thickness` texels thick (the last what is left),
+    /// from the far end of the axis first where `reversed`.
+    Across {
+        axis: usize,
+        thickness: u32,
+        reversed: bool,
+    },
+    /// The region's rows one at a time, each cut across as its own shift asks.
+    Rows(RowSlabs),
+}
+
+/// Rows of two regions on one buffer whose bytes meet in no order a cut along one axis keeps
+/// ([`row_by_row`]): a destination row across the end of its own source row and the start of the
+/// next, or rows of two pitches. Each row goes before every row whose source its destination
+/// lies on: the last row first where each destination row lies on a source row after its own
+/// (`reversed`), else the first. A row whose destination is its own source's bytes copies
+/// nothing; one whose destination meets its own source is cut across in slabs no wider than the
+/// shift between the two in whole texels, the far end of the shift first, as [`Slabs::Across`]
+/// cuts; any other row is one slab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RowSlabs {
+    reversed: bool,
+    /// The first destination row's first byte less the first source row's.
+    shift: i128,
+    /// What each row on adds to that shift: the destination's pitch less the source's.
+    step: i128,
+    /// A texel's bytes.
+    texel: u64,
+}
+
+impl RowSlabs {
+    /// How row `k` of a region `width` texels wide is cut across: the slabs' thickness in texels
+    /// and whether the far end goes first; `None` for a row whose destination is its own source's
+    /// bytes. A thickness of 0 is a shift of less than a texel, which [`row_by_row`] refuses.
+    fn across(self, k: u32, width: u32) -> Option<(u32, bool)> {
+        let shift = self.shift + i128::from(k) * self.step;
+        let row = i128::from(width) * i128::from(self.texel);
+        match shift {
+            0 => None,
+            _ if shift.abs() >= row => Some((width, false)),
+            _ => {
+                let thickness = shift.unsigned_abs() / u128::from(self.texel);
+                Some((u32::try_from(thickness).unwrap_or(width), shift > 0))
+            }
+        }
+    }
 }
 
 impl Slabs {
-    /// `placed` cut into its slabs, in the order they run: each one's first texel along the axis
-    /// from the region's, and its region.
-    fn of(self, placed: Placed) -> impl Iterator<Item = (u32, Placed)> {
-        let Slabs {
-            axis,
-            thickness,
-            reversed,
-        } = self;
-        let extent = placed.size[axis];
-        let count = extent.div_ceil(thickness);
-        (0..count).map(move |n| {
-            let start = thickness
-                * match reversed {
-                    true => count - 1 - n,
-                    false => n,
-                };
-            let mut slab = placed;
-            slab.origin[axis] += start;
-            slab.size[axis] = thickness.min(extent - start);
-            (start, slab)
+    /// `placed` cut into its slabs, in the order they run: each one's first texel from the
+    /// region's, and its region.
+    fn of(self, placed: Placed) -> impl Iterator<Item = ([u32; 3], Placed)> {
+        let (parts, last_first) = match self {
+            Slabs::Across { .. } => (1, false),
+            Slabs::Rows(rows) => (placed.size[1], rows.reversed),
+        };
+        (0..parts).flat_map(move |n| {
+            let (base, part, across) = match self {
+                Slabs::Across {
+                    axis,
+                    thickness,
+                    reversed,
+                } => ([0; 3], placed, Some((axis, thickness, reversed))),
+                Slabs::Rows(rows) => {
+                    let k = match last_first {
+                        true => parts - 1 - n,
+                        false => n,
+                    };
+                    let mut row = placed;
+                    row.origin[1] += k;
+                    row.size[1] = 1;
+                    let across = rows.across(k, placed.size[0]);
+                    let across = across.map(|(thickness, reversed)| (0, thickness, reversed));
+                    ([0, k, 0], row, across)
+                }
+            };
+            let (axis, thickness, reversed) = across.unwrap_or((0, 1, false));
+            let extent = part.size[axis];
+            let count = match across {
+                Some(_) => extent.div_ceil(thickness),
+                None => 0,
+            };
+            (0..count).map(move |m| {
+                let start = thickness
+                    * match reversed {
+                        true => count - 1 - m,
+                        false => m,
+                    };
+                let mut slab = part;
+                slab.origin[axis] += start;
+                slab.size[axis] = thickness.min(extent - start);
+                let mut at = base;
+                at[axis] += start;
+                (at, slab)
+            })
         })
     }
 }
@@ -1495,7 +1579,10 @@ impl BufferCopy {
         ];
         self.slabs.into_iter().flat_map(move |slabs| {
             slabs.of(self.placed).map(move |(start, placed)| {
-                let offset = self.offset + u64::from(start) * step[slabs.axis];
+                let offset = (start.iter().zip(step))
+                    .fold(self.offset, |offset, (&start, step)| {
+                        offset + u64::from(start) * step
+                    });
                 let [x, y, z] = placed.origin;
                 let [width, height, depth] = placed.size;
                 (0..depth).map(move |image| vk::BufferImageCopy {
@@ -1660,6 +1747,7 @@ pub(crate) fn buffer_copy(
                 [u128::from(bytes), 1, 1],
                 placed.size,
             )
+            .or_else(|| row_by_row(from, to, placed.size, bytes))
         }
         (_, Some(bound)) if bound.meets(region) => None,
         _ => cut(None, [1; 3], placed.size),
@@ -1788,13 +1876,10 @@ pub(crate) fn texture_copy(
         // A texture in place is of one color texel an element (`Buffer::new_texture`), a unit.
         (Some(a), Some(b), Some(unit)) if a.buffer == b.buffer => {
             let texel = u64::from(unit.bytes);
-            let rows = meeting(
-                first(a, &from, texel),
-                first(b, &to, texel),
-                from.size,
-                texel,
-            );
+            let (a, b) = (first(a, &from, texel), first(b, &to, texel));
+            let rows = meeting(a, b, from.size, texel);
             cut(rows, [u128::from(texel), 1, 1], from.size)
+                .or_else(|| row_by_row(a, b, from.size, texel))
         }
         // Memory one of them shares with the other where the device lays its texels out as it
         // chooses (a texture placed in a heap): no order.
@@ -1845,7 +1930,7 @@ fn cut(
         }
     }
     if !any {
-        return Some(Some(Slabs {
+        return Some(Some(Slabs::Across {
             axis: 0,
             thickness: size[0],
             reversed: false,
@@ -1858,14 +1943,39 @@ fn cut(
         .filter_map(|axis| {
             let (least, lower, higher) = along[axis];
             let thickness = u32::try_from(least / units[axis]).ok()?;
-            (thickness > 0 && !(lower && higher)).then_some(Slabs {
+            (thickness > 0 && !(lower && higher)).then_some((axis, thickness, higher))
+        })
+        .min_by_key(|&(axis, thickness, _)| size[axis].div_ceil(thickness))
+        .map(|(axis, thickness, reversed)| {
+            Some(Slabs::Across {
                 axis,
                 thickness,
-                reversed: higher,
+                reversed,
             })
         })
-        .min_by_key(|slabs| size[slabs.axis].div_ceil(slabs.thickness))
-        .map(Some)
+}
+
+/// The slabs of a copy of `size` texels of `texel` bytes between two regions of rows on one
+/// buffer, from the region whose first texel is at `from` to the one at `to`, where no cut along
+/// one axis orders them ([`cut`]): the rows one at a time ([`RowSlabs`]), each before every row
+/// whose source its destination lies on. `None` where one destination row lies on a source row
+/// before its own and another on one after its own ([`meeting`]'s shifts along y both ways), which
+/// no order of whole rows taken from one end keeps, or where a row's destination lies less than a
+/// texel from its own source.
+fn row_by_row(from: Rows, to: Rows, size: [u32; 3], texel: u64) -> Option<Option<Slabs>> {
+    let (mut lower, mut higher) = (false, false);
+    for [_, y, _] in meeting(from, to, size, texel) {
+        lower |= y < 0;
+        higher |= y > 0;
+    }
+    let rows = RowSlabs {
+        reversed: higher,
+        shift: i128::from(to.offset) - i128::from(from.offset),
+        step: i128::from(to.pitch) - i128::from(from.pitch),
+        texel,
+    };
+    let thin = (0..size[1]).any(|k| rows.across(k, size[0]).is_some_and(|(t, _)| t == 0));
+    (!(lower && higher) && !thin).then_some(Some(Slabs::Rows(rows)))
 }
 
 /// Of a texture whose texels of `texel` bytes lie in `rows`, where the first texel of `placed`

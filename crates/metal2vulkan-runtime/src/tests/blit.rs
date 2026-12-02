@@ -295,7 +295,7 @@ fn a_3d_image_copies_to_and_from_a_2d_slice_and_a_cube_face_is_its_slice() {
         let (axis, thickness, reversed) = slabs;
         assert_eq!(
             copy.slabs,
-            Some(Slabs {
+            Some(Slabs::Across {
                 axis,
                 thickness,
                 reversed
@@ -351,7 +351,7 @@ fn overlapping_regions_copy_in_slabs_the_far_end_of_the_shift_first() {
     let both = within([4, 4, 0], [8, 6, 1], [5, 2, 0]);
     assert_eq!(
         both.slabs,
-        Some(Slabs {
+        Some(Slabs::Across {
             axis: 1,
             thickness: 2,
             reversed: false
@@ -382,7 +382,7 @@ fn regions_of_two_textures_over_one_buffer_copy_in_slabs_where_their_bytes_meet(
     };
     let slabs = |from: &Side<'_>, to: &Side<'_>, size| copied(copy(from, to, size)).slabs;
     let cut = |axis, thickness, reversed| {
-        Some(Slabs {
+        Some(Slabs::Across {
             axis,
             thickness,
             reversed,
@@ -487,7 +487,7 @@ fn textures_whose_memory_meets_where_one_is_laid_out_by_the_device_copy_in_no_or
         let origin = at(0, 0, [0; 3]);
         copied(texture_copy(from, origin, size, to, origin, false)).slabs
     };
-    let whole = Some(Slabs {
+    let whole = Some(Slabs::Across {
         axis: 0,
         thickness: 16,
         reversed: false,
@@ -916,7 +916,7 @@ fn a_buffer_copy_over_its_texture_s_own_bytes_copies_in_slabs_or_in_no_order() {
         |size, lies, into_image| buffer_copy(&texture, at(0, 0, [0; 3]), size, lies, into_image);
     let slabs = |size, lies, into_image| buffer_copied(copy(size, lies, into_image)).slabs;
     let cut = |axis, thickness, reversed| {
-        Some(Slabs {
+        Some(Slabs::Across {
             axis,
             thickness,
             reversed,

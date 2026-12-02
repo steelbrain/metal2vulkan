@@ -1153,8 +1153,14 @@ impl Device {
             memory_type: index,
         };
         let source = Source::Opaque(Arc::clone(&block), spec.handle, index);
-        let images = (made.into_iter().zip(alone))
-            .map(|(m, linear)| SurfaceImage {
+        let planes: Vec<PlaneLayout> = (starts.iter())
+            .map(|&offset| PlaneLayout {
+                offset,
+                row_pitch: pitch,
+            })
+            .collect();
+        let images = (made.into_iter().zip(alone).zip(&planes))
+            .map(|((m, linear), &laid)| SurfaceImage {
                 image: m.image,
                 backing: Backing::InBlock,
                 bytes: m.needs.size,
@@ -1165,12 +1171,7 @@ impl Device {
                 d3d11: false,
                 family: spec.handle.family(),
                 linear_attachment: linear,
-            })
-            .collect();
-        let planes = (starts.iter())
-            .map(|&offset| PlaneLayout {
-                offset,
-                row_pitch: pitch,
+                laid: Some(laid),
             })
             .collect();
         Ok(Ok(InPlace {
@@ -1445,8 +1446,15 @@ impl Device {
         };
         free_block();
         step!("export");
+        let planes: Vec<PlaneLayout> = (starts.iter())
+            .map(|&offset| PlaneLayout {
+                offset,
+                row_pitch: pitch,
+            })
+            .collect();
         let imports = imported.into_iter().zip(sizes);
-        for ((m, (memory, size)), (_, _, linear)) in made.into_iter().zip(imports).zip(chosen) {
+        let made = made.into_iter().zip(imports).zip(chosen).zip(&planes);
+        for (((m, (memory, size)), (_, _, linear)), &laid) in made {
             images.push(SurfaceImage {
                 image: m.image,
                 backing: Backing::Import(memory, size),
@@ -1458,6 +1466,7 @@ impl Device {
                 d3d11: false,
                 family: spec.handle.family(),
                 linear_attachment: linear,
+                laid: Some(laid),
             });
         }
         let export = Export {
@@ -1465,12 +1474,6 @@ impl Device {
             size: len,
             memory_type: index,
         };
-        let planes = (starts.iter())
-            .map(|&offset| PlaneLayout {
-                offset,
-                row_pitch: pitch,
-            })
-            .collect();
         Ok(Ok(InPlace {
             images,
             export,
@@ -1541,7 +1544,9 @@ impl Surface {
     /// **Order.** The surface, its planes (and their views) and its buffer are one resource in
     /// the runtime's ordering of reads and writes, as a heap's resources are: a write through the
     /// buffer is ordered before a later read through a plane, and the reverse, as two uses of one
-    /// texture are.
+    /// texture are. A blit copy between the buffer and a plane in place takes the plane's rows at
+    /// their place in the buffer
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)).
     ///
     /// **Basis.** Vulkan makes the buffer and the planes aliases of the surface's memory
     /// (section 12.11, Memory Aliasing): "A range of a VkDeviceMemory allocation is aliased if it
