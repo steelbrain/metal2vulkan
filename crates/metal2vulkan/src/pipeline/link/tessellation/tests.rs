@@ -109,19 +109,34 @@ fn a_control_point_index_type_binds_its_index_buffer() {
     }
 }
 
-/// Where pointers are device addresses used directly, the control-point indices' address takes
-/// the control stage's push words that hold the factors' instance stride and scale: a
-/// control-point index type beside a per-instance factor step or a factor scale is refused by that
-/// structure (`IndexedPatchFactors`), and each of those without the index type is planned.
+/// Where pointers are device addresses used directly (the identity domains' policy, on each
+/// committed profile with `bufferDeviceAddress` and `shaderInt64`), the control-point indices'
+/// address takes the control stage's push words that hold the factors' instance stride and scale:
+/// a control-point index type beside a per-instance factor step or a factor scale is refused by
+/// that structure (`IndexedPatchFactors`), and each of those without the index type is planned.
 #[test]
 fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_address_form() {
+    use crate::device::requirements::VkFeature;
+    use crate::device::{HandleDomain, PointerDomain};
     use crate::error::TessellationCause;
     use crate::metal::TessellationFactorStepFunction as Step;
+    let policy = DevicePolicy {
+        pointer_domain: PointerDomain::Identity,
+        handle_domain: HandleDomain::Identity,
+        ..DevicePolicy::RESIDENT_TABLES
+    };
     let mut tried = 0;
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("committed profiles") {
-        if !crate::lower::access::identity(&p) {
+        let enabled = &p.fields().enabled.features;
+        if !enabled.contains(&VkFeature::BufferDeviceAddress)
+            || !enabled.contains(&VkFeature::ShaderInt64)
+        {
             continue;
         }
+        let desc = crate::pipeline::testing::description(&stem).unwrap_or_else(|e| panic!("{e}"));
+        let dev = Device::from_queries(desc, policy).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let p = dev.profile();
+        assert!(crate::lower::access::identity(p), "{stem}");
         for (step, scale) in [
             (Step::PerInstance, false),
             (Step::PerPatchAndPerInstance, false),
@@ -132,11 +147,11 @@ fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_addr
                 factor_scale_enabled: scale,
                 ..TessellationDescriptor::default()
             };
-            control_plan(Some(&d), stage(), 1, &p)
+            control_plan(Some(&d), stage(), 1, p)
                 .unwrap_or_else(|e| panic!("{stem}: {step:?}, scale {scale}: {e}"));
             d.control_point_index_type = TessellationControlPointIndexType::UInt32;
             assert_eq!(
-                control_plan(Some(&d), stage(), 1, &p).err(),
+                control_plan(Some(&d), stage(), 1, p).err(),
                 Some(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into()),
                 "{stem}: {step:?}, scale {scale}"
             );

@@ -1268,7 +1268,7 @@ fn the_tessellation_state_keys_no_vertex_function() {
 /// patch, counter-clockwise), Metal's defaults and the stream's state under a `UInt16` or a
 /// `UInt32` control-point index type compile; a control-point index type beside a per-instance
 /// factor step or an enabled factor scale, whose fields the indices' address displaces, is
-/// `NotImplemented(Tessellation)`.
+/// `NotImplemented(Tessellation)` of cause `IndexedPatchFactors`.
 #[test]
 fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
     use crate::device::{HandleDomain, PointerDomain};
