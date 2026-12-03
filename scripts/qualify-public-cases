@@ -66,6 +66,12 @@ cases=(
     # (engine/int24_products), with operands in their 24-bit range and outside it.
     5f654fa8f41f1ea09229fc65c9a66261ad4a4ff3fc89c4b3c66851e7daf39194
     36ffb2b4990596138bbf7e50788d8878d0d32ddc4ac7717558ec3ec668768832
+    # A sampler or a texture taken from a branch merged at a join (kernel_handle_word_joins): as
+    # integer words in a phi and in a select, and as pointers in a phi.
+    b0fe67d9b927e646cb76549d72ac73b9c446526a7635d07032d6bdff28362ea5
+    2172332f380f4dd6a7ef3166e1148863511532c4aea0677805fdc20f0a60a3a1
+    a8649cab0d387804f325ea8fa65e10d7064d06fa076a9d4cfba1a15fe2ca41b1
+    d7b7b490f2dfc6a3cbf669b4e3c6ad9d30c93623dca57acc28755923ff3f9427
 )
 
 for case_id in "${cases[@]}"; do
