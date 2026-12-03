@@ -226,12 +226,12 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a buffer in the export: {error}"));
             let (sent, made) = mpsc::channel();
             std::thread::scope(|scope| {
-                let over = &over;
+                let (buffer, d, index, pitch) = (&over.buffer, &over.d, over.first + 1, over.pitch);
+                // Whether the texture is in place, so the make restored.
                 scope.spawn(move || {
-                    let made =
-                        over.buffer
-                            .new_texture(&over.d, Some(over.first + 1), 0, over.pitch);
-                    let _ = sent.send(made.map_err(|error| error.to_string()));
+                    let made = buffer.new_texture(d, Some(index), 0, pitch);
+                    let in_place = made.map(|texture| texture.copied_over().is_none());
+                    let _ = sent.send(in_place.map_err(|error| error.to_string()));
                 });
                 let deadline = Instant::now() + MAKE;
                 while !core.work.flushing() {
@@ -242,11 +242,11 @@ mod on_device {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 core.work.resume();
-                let texture = (made.recv_timeout(MAKE))
+                let in_place = (made.recv_timeout(MAKE))
                     .unwrap_or_else(|_| panic!("{name}: the make did not return within {MAKE:?}"))
                     .unwrap_or_else(|error| panic!("{name}: the make: {error}"));
                 assert!(
-                    texture.copied_over().is_none(),
+                    in_place,
                     "{name}: the texture in place, so the make restored"
                 );
             });
