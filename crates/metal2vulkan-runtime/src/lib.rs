@@ -46,6 +46,7 @@ mod instance;
 mod kept;
 mod kernel_map;
 mod memory;
+mod mesh_draw;
 mod over;
 mod own;
 mod pass;
@@ -91,7 +92,7 @@ pub use error::{
     DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit,
     PartialThreadgroupsCause, PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind,
     RenderPipelineKind, SamplePositionsKind, StageGap, StageInKind, StorageElementCase,
-    TextureBacking, TextureBytesCause, TextureViewKind,
+    TextureBacking, TextureBytesCause, TextureViewKind, WorkGroupLimit,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};

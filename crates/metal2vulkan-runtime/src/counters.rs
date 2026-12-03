@@ -367,10 +367,12 @@ pub(crate) enum Metric {
     SampleInterpolatingStates,
     /// [`Metrics::rendering_interrupts`].
     RenderingInterrupts,
+    /// [`Metrics::mesh_threadgroups_past_device`].
+    MeshThreadgroupsPastDevice,
 }
 
 /// The number of [`Metric`]s.
-const METRICS: usize = Metric::RenderingInterrupts as usize + 1;
+const METRICS: usize = Metric::MeshThreadgroupsPastDevice as usize + 1;
 
 /// Every [`Metric`], in its order: each at its own index.
 const METRIC_ORDER: [Metric; METRICS] = [
@@ -452,6 +454,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::SampleCopies,
     Metric::SampleInterpolatingStates,
     Metric::RenderingInterrupts,
+    Metric::MeshThreadgroupsPastDevice,
 ];
 
 // Each metric of the order is at its own index.
@@ -976,6 +979,7 @@ struct Atomics {
     sample_copies: AtomicU64,
     sample_interpolating_states: AtomicU64,
     rendering_interrupts: AtomicU64,
+    mesh_threadgroups_past_device: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
     parts: [[AtomicU64; 7]; PARTS],
@@ -1201,6 +1205,7 @@ impl Counters {
             Metric::SampleCopies => &a.sample_copies,
             Metric::SampleInterpolatingStates => &a.sample_interpolating_states,
             Metric::RenderingInterrupts => &a.rendering_interrupts,
+            Metric::MeshThreadgroupsPastDevice => &a.mesh_threadgroups_past_device,
         }
     }
 
@@ -2410,6 +2415,7 @@ impl Counters {
             sample_copies: a.sample_copies.load(Relaxed),
             sample_interpolating_states: a.sample_interpolating_states.load(Relaxed),
             rendering_interrupts: a.rendering_interrupts.load(Relaxed),
+            mesh_threadgroups_past_device: a.mesh_threadgroups_past_device.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
             take_makes: part(Part::TakeMake),
@@ -3811,6 +3817,11 @@ pub struct Metrics {
     /// moves of attachments to the feedback layout or of heap textures, and an execution's count
     /// kernel. No Metal counterpart: a Metal render encoder is one pass.
     pub rendering_interrupts: u64,
+    /// Mesh draws refused because an object or mesh threadgroup was within Metal's maximum for its
+    /// stage and past the state's on this device, which the stage's Vulkan limits hold
+    /// ([`Limit::MeshThreadgroupThreads`](crate::Limit::MeshThreadgroupThreads)): draws the guest
+    /// asked for that did not run. No Metal counterpart.
+    pub mesh_threadgroups_past_device: u64,
     /// Takes from the pool on the consumer's threads, each whole: a block of
     /// [`Device::take_block`](crate::Device::take_block) and a texture block, carved from a free
     /// range or from an allocation the take made ([`take_makes`](Self::take_makes)); their bytes

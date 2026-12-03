@@ -5248,12 +5248,21 @@ cache is answered compile-required on both.
   render content's record (The cache directory), so it decodes and specializes no function: on
   lavapipe, a recorded session's warm render state creation is 31 to 44% faster with the records
   than without them.
-- Mesh render pipeline states are made, and not drawn. `Device::new_mesh_render_pipeline_state`
-  (`newRenderPipelineStateWithMeshDescriptor:`) makes the state and its one `VkPipeline`, and the
-  state answers its thread and grid maxima. The render encoder has no object or mesh binding and no
-  mesh draw (`drawMeshThreadgroups:`, `drawMeshThreads:` and the indirect form), so the consumer
-  refuses those itself, and a draw of primitives or patches with a mesh state is
-  `Refusal::MeshDraw`. Each creation compiles its content: the translator gives no key of a mesh
+- Mesh render pipeline states are made and drawn directly, not indirectly.
+  `Device::new_mesh_render_pipeline_state` (`newRenderPipelineStateWithMeshDescriptor:`) makes the
+  state and its one `VkPipeline`, and the state answers its thread and grid maxima. The render
+  encoder binds the object and mesh functions' tables (`set_object_*`, `set_mesh_*`) and draws
+  `drawMeshThreadgroups:` and `drawMeshThreads:`; it has no `drawMeshThreadgroupsWithIndirectBuffer:`
+  yet, which the consumer refuses itself, and a draw of primitives or patches with a mesh state, or
+  a mesh draw with a vertex function's, is `Refusal::MeshDraw`. A draw whose object or mesh
+  threadgroup is within Metal's maximum and past the state's capped one (below) is
+  `Limit::MeshThreadgroupThreads`, naming the stage's Vulkan limit and its value, and counted
+  (`Metrics::mesh_threadgroups_past_device`): Metal draws it. An object grid past the device's task
+  limits runs in pieces of one multi-draw, whose records lie in one ring chunk, so a grid of more
+  than 5,461 pieces (about 2.29 × 10^10 object threadgroups: a piece holds 4,194,240 or 4,194,304
+  on the committed profiles with mesh shading) is `Limit::ObjectThreadgroups`; Metal states no
+  limit there.
+  Each creation compiles its content: the translator gives no key of a mesh
   descriptor before its compile, so neither the device's map of contents nor the cache directory
   holds one, and a guest that makes one state many times compiles it each time. An object or mesh
   function with a `[[threadgroup(n)]]` argument is refused at the creation

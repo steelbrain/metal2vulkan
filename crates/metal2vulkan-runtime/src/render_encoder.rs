@@ -104,6 +104,7 @@ use crate::hazard::Access;
 use crate::indirect::{CommandDraw, IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::memory::BlockId;
+use crate::mesh_draw::{self, Launch, MeshCall, MeshGrid};
 use crate::over::{self, Reached};
 use crate::pass::{
     layout_barrier, ops, resolving, LoadAction, Pass, RenderPassDescriptor, StoreAction, Target,
@@ -705,6 +706,8 @@ enum Call<'a> {
         range: Option<(&'a Buffer, u64)>,
         counts: u64,
     },
+    /// A mesh draw of a mesh render pipeline state (`crate::mesh_draw`).
+    Mesh(MeshCall),
 }
 
 /// The bytes of a draw's indirect arguments: `VkDrawIndexedIndirectCommand`'s 20 for an indexed
@@ -1627,6 +1630,148 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         let clamps = Some((lod_min_clamp, lod_max_clamp));
         self.set_sampler_state(FRAGMENT, sampler, clamps, index)
+    }
+
+    /// `setObjectBuffer:offset:atIndex:` (`setObjectBuffers:offsets:withRange:` is a loop of it),
+    /// as [`set_vertex_buffer`](Self::set_vertex_buffer) for a mesh render pipeline state's
+    /// object function.
+    ///
+    /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
+    pub fn set_object_buffer(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_buffer(OBJECT, buffer, offset, index)
+    }
+
+    /// `setObjectBufferOffset:atIndex:`.
+    ///
+    /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
+    pub fn set_object_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
+        self.set_buffer_offset(OBJECT, offset, index)
+    }
+
+    /// `setObjectBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for a
+    /// mesh render pipeline state's object function.
+    ///
+    /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
+    pub fn set_object_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
+        self.set_bytes(OBJECT, bytes, index)
+    }
+
+    /// `setObjectTexture:atIndex:` (`setObjectTextures:withRange:` is a loop of it), as
+    /// [`set_vertex_texture`](Self::set_vertex_texture) for a mesh render pipeline state's
+    /// object function.
+    ///
+    /// Err: as [`set_vertex_texture`](Self::set_vertex_texture).
+    pub fn set_object_texture(
+        &mut self,
+        texture: Option<&Texture>,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_texture(OBJECT, texture, index)
+    }
+
+    /// `setObjectSamplerState:atIndex:` (`setObjectSamplerStates:withRange:` is a loop of it), as
+    /// [`set_vertex_sampler_state`](Self::set_vertex_sampler_state) for a mesh render pipeline
+    /// state's object function.
+    ///
+    /// Err: as [`set_vertex_sampler_state`](Self::set_vertex_sampler_state).
+    pub fn set_object_sampler_state(
+        &mut self,
+        sampler: Option<&SamplerState>,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_sampler_state(OBJECT, sampler, None, index)
+    }
+
+    /// `setObjectSamplerState:lodMinClamp:lodMaxClamp:atIndex:`
+    /// (`setObjectSamplerStates:lodMinClamps:lodMaxClamps:withRange:` is a loop of it), as
+    /// [`set_vertex_sampler_state_with_lod_clamps`](Self::set_vertex_sampler_state_with_lod_clamps)
+    /// for a mesh render pipeline state's object function.
+    ///
+    /// Err: as
+    /// [`set_vertex_sampler_state_with_lod_clamps`](Self::set_vertex_sampler_state_with_lod_clamps).
+    pub fn set_object_sampler_state_with_lod_clamps(
+        &mut self,
+        sampler: Option<&SamplerState>,
+        lod_min_clamp: f32,
+        lod_max_clamp: f32,
+        index: u32,
+    ) -> Result<(), Error> {
+        let clamps = Some((lod_min_clamp, lod_max_clamp));
+        self.set_sampler_state(OBJECT, sampler, clamps, index)
+    }
+
+    /// `setMeshBuffer:offset:atIndex:` (`setMeshBuffers:offsets:withRange:` is a loop of it),
+    /// as [`set_vertex_buffer`](Self::set_vertex_buffer) for a mesh render pipeline state's
+    /// mesh function.
+    ///
+    /// Err: as [`set_vertex_buffer`](Self::set_vertex_buffer).
+    pub fn set_mesh_buffer(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_buffer(MESH, buffer, offset, index)
+    }
+
+    /// `setMeshBufferOffset:atIndex:`.
+    ///
+    /// Err: as [`set_vertex_buffer_offset`](Self::set_vertex_buffer_offset).
+    pub fn set_mesh_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
+        self.set_buffer_offset(MESH, offset, index)
+    }
+
+    /// `setMeshBytes:length:atIndex:`, as [`set_vertex_bytes`](Self::set_vertex_bytes) for a
+    /// mesh render pipeline state's mesh function.
+    ///
+    /// Err: as [`set_vertex_bytes`](Self::set_vertex_bytes).
+    pub fn set_mesh_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
+        self.set_bytes(MESH, bytes, index)
+    }
+
+    /// `setMeshTexture:atIndex:` (`setMeshTextures:withRange:` is a loop of it), as
+    /// [`set_vertex_texture`](Self::set_vertex_texture) for a mesh render pipeline state's
+    /// mesh function.
+    ///
+    /// Err: as [`set_vertex_texture`](Self::set_vertex_texture).
+    pub fn set_mesh_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error> {
+        self.set_texture(MESH, texture, index)
+    }
+
+    /// `setMeshSamplerState:atIndex:` (`setMeshSamplerStates:withRange:` is a loop of it), as
+    /// [`set_vertex_sampler_state`](Self::set_vertex_sampler_state) for a mesh render pipeline
+    /// state's mesh function.
+    ///
+    /// Err: as [`set_vertex_sampler_state`](Self::set_vertex_sampler_state).
+    pub fn set_mesh_sampler_state(
+        &mut self,
+        sampler: Option<&SamplerState>,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.set_sampler_state(MESH, sampler, None, index)
+    }
+
+    /// `setMeshSamplerState:lodMinClamp:lodMaxClamp:atIndex:`
+    /// (`setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:` is a loop of it), as
+    /// [`set_vertex_sampler_state_with_lod_clamps`](Self::set_vertex_sampler_state_with_lod_clamps)
+    /// for a mesh render pipeline state's mesh function.
+    ///
+    /// Err: as
+    /// [`set_vertex_sampler_state_with_lod_clamps`](Self::set_vertex_sampler_state_with_lod_clamps).
+    pub fn set_mesh_sampler_state_with_lod_clamps(
+        &mut self,
+        sampler: Option<&SamplerState>,
+        lod_min_clamp: f32,
+        lod_max_clamp: f32,
+        index: u32,
+    ) -> Result<(), Error> {
+        let clamps = Some((lod_min_clamp, lod_max_clamp));
+        self.set_sampler_state(MESH, sampler, clamps, index)
     }
 
     /// Binds `sampler` at slot `index` of stage `table`, sampling with the LOD clamps `clamps`
@@ -2701,6 +2846,87 @@ impl RenderCommandEncoder {
         self.draw(primitives(primitive_type), call, None)
     }
 
+    /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` of a mesh
+    /// render pipeline state
+    /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)):
+    /// `threadgroups_per_grid` object threadgroups of `threads_per_object_threadgroup` threads,
+    /// each launching the mesh grid its object function sets, of mesh threadgroups of
+    /// `threads_per_mesh_threadgroup` threads; or, without an object function, that many mesh
+    /// threadgroups, Metal drawing none of a grid past its limits on a mesh grid (65,535 along an
+    /// axis, 1,048,575 in all, as an M3 Max draws them), and reading no object threadgroup size.
+    /// A grid with an empty axis records nothing.
+    ///
+    /// The draw writes the group counts into the parameter ring and pushes their address, with
+    /// each stage's threadgroup size (`crate::mesh_draw`): an object grid within the device's task
+    /// limits is one `vkCmdDrawMeshTasksEXT` of the counts, and one past them is one
+    /// `vkCmdDrawMeshTasksIndirectEXT` of pieces whose records the ring holds; a state without an
+    /// object function draws one task workgroup, `vkCmdDrawMeshTasksEXT(1, 1, 1)`, its launcher's,
+    /// which reads the counts and launches the mesh grid. Nothing ends the pass, and the runtime
+    /// reads nothing back. It binds the state's functions' fields as a draw of primitives does
+    /// ([`draw_primitives`](Self::draw_primitives)), the object and mesh functions' from the
+    /// object and mesh tables (`set_object_*`, `set_mesh_*`).
+    ///
+    /// Err: [`Refusal::NoPipeline`]; [`Refusal::MeshDraw`] for a state of a vertex function;
+    /// [`Refusal::ThreadgroupSize`] for a threadgroup of no threads or past Metal's maximum for its
+    /// stage; [`Limit::MeshThreadgroupThreads`] for one within it and past the state's on this
+    /// device, counted in
+    /// [`Metrics::mesh_threadgroups_past_device`](crate::Metrics::mesh_threadgroups_past_device);
+    /// [`Limit::ObjectThreadgroups`] for an object grid past the pieces one draw launches; as
+    /// [`draw_primitives`](Self::draw_primitives) for the rest.
+    pub fn draw_mesh_threadgroups(
+        &mut self,
+        threadgroups_per_grid: [u32; 3],
+        threads_per_object_threadgroup: [u32; 3],
+        threads_per_mesh_threadgroup: [u32; 3],
+    ) -> Result<(), Error> {
+        let grid = MeshGrid::Threadgroups(threadgroups_per_grid);
+        let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
+        self.draw_mesh(grid, sizes)
+    }
+
+    /// `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`: as
+    /// [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups) over `threads_per_grid` threads.
+    /// With an object function they fill object threadgroups, rounded up, the last along an axis
+    /// running only the threads left, as Metal runs them (an M3 Max, macOS 27.0.1); without one,
+    /// the mesh grid is the threads over `threads_per_mesh_threadgroup` along each axis, rounded
+    /// down, as an M3 Max draws it.
+    ///
+    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups).
+    pub fn draw_mesh_threads(
+        &mut self,
+        threads_per_grid: [u32; 3],
+        threads_per_object_threadgroup: [u32; 3],
+        threads_per_mesh_threadgroup: [u32; 3],
+    ) -> Result<(), Error> {
+        let grid = MeshGrid::Threads(threads_per_grid);
+        let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
+        self.draw_mesh(grid, sizes)
+    }
+
+    /// A mesh draw of `grid` at the object and mesh threadgroup sizes `[object, mesh]`, its sizes
+    /// checked before anything is recorded (`mesh_draw::MeshCall::of`).
+    fn draw_mesh(&mut self, grid: MeshGrid, [object, mesh]: [[u32; 3]; 2]) -> Result<(), Error> {
+        let Some(state) = &self.pipeline else {
+            return Err(Error::Refused(Refusal::NoPipeline));
+        };
+        let Some(threads) = state.inner.compiled.mesh else {
+            return Err(Error::Refused(Refusal::MeshDraw));
+        };
+        let call = match MeshCall::of(&threads, grid, object, mesh) {
+            Ok(call) => call,
+            Err(error) => {
+                if let Error::Limit(Limit::MeshThreadgroupThreads { .. }) = error {
+                    self.building().count(Metric::MeshThreadgroupsPastDevice);
+                }
+                return Err(error);
+            }
+        };
+        // A mesh pipeline has no input assembly: the topology is not recorded
+        // (`record_state`), and its class picks the content's one `VkPipeline`.
+        let triangles = (vk::PrimitiveTopology::TRIANGLE_LIST, false);
+        self.draw(triangles, Call::Mesh(call), Some([1, 0]))
+    }
+
     /// `setTessellationFactorBuffer:offset:instanceStride:`. `None` unbinds it. A draw of
     /// patches pushes the buffer's address plus `offset`, from which the pipeline state's control
     /// stage reads each patch's factors; `instance_stride` is read only under a per-instance
@@ -2927,7 +3153,8 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
-        if compiled.mesh.is_some() {
+        let mesh = matches!(call, Call::Mesh(_));
+        if compiled.mesh.is_some() != mesh {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
         let draws = &compiled.draws;
@@ -2987,7 +3214,9 @@ impl RenderCommandEncoder {
         // draw's count is the GPU's, so its indices are checked to start inside the buffer: one
         // index there.
         let indexed = match call {
-            Call::Direct { .. } | Call::Patches { .. } | Call::Commands { .. } => None,
+            Call::Direct { .. } | Call::Patches { .. } | Call::Commands { .. } | Call::Mesh(_) => {
+                None
+            }
             Call::Indexed {
                 index_count,
                 indices,
@@ -3131,6 +3360,7 @@ impl RenderCommandEncoder {
             Call::Patches { patch_count, .. } => Some(patch_count),
             Call::Indirect { .. } => None,
             Call::Commands { sequences, .. } => Some(sequences),
+            Call::Mesh(call) => Some(u32::from(!call.empty)),
         };
         let [instance_count, base_instance] = instances.unwrap_or([1, 0]);
         if count == Some(0) || instance_count == 0 {
@@ -3282,7 +3512,8 @@ impl RenderCommandEncoder {
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
         let (bind, first) = building.bind_graphics(pipeline);
-        if !self.push_filled || commands {
+        // A mesh draw's push bytes and blocks hold its own counts and regions: each fills them.
+        if !self.push_filled || commands || mesh {
             if let Some(state) = &self.pipeline {
                 // Each texture's level-0 element, where a sampler slot a function samples it at
                 // that element through binds a state whose word reads unnormalized: the bindings
@@ -3337,6 +3568,14 @@ impl RenderCommandEncoder {
                     let places = (&mut self.push, &mut self.blocks);
                     commands_push(places, draws, (buffer, first), range);
                 }
+                // A mesh draw's group counts into the ring, and their address and its regions
+                // into the fields that read them.
+                if let Call::Mesh(call) = call {
+                    let counts = building.write_ring(&mesh_draw::count_bytes(call.counts))?;
+                    let draws = &state.inner.compiled.draws;
+                    let places = (&mut self.push, &mut self.blocks);
+                    mesh_push(places, draws, &call.regions, counts);
+                }
                 // Each spilled function's block into the ring, and its address into the range.
                 let made = &state.inner.compiled.draws.blocks;
                 for (block, made) in self.blocks.iter().zip(made) {
@@ -3347,9 +3586,19 @@ impl RenderCommandEncoder {
                     }
                 }
             }
-            // An execution's push bytes are its own: the next draw fills its own again.
-            self.push_filled = !commands;
+            // An execution's push bytes are its own, and a mesh draw's: the next draw fills its
+            // own again.
+            self.push_filled = !commands && !mesh;
         }
+        // A mesh draw's pieces' records into the ring, which its multi-draw reads (at most one
+        // chunk, `mesh_draw::launch`).
+        let pieces = match call {
+            Call::Mesh(MeshCall {
+                launch: Launch::Pieces { piece, pieces },
+                ..
+            }) => Some(building.write_ring_placed(&mesh_draw::records(piece, pieces))?),
+            _ => None,
+        };
         // A draw by bits records each of its draws' tests and reference before that draw.
         if bits.is_some() {
             self.dirty &= !(DEPTH | STENCIL | REFERENCE);
@@ -3380,7 +3629,7 @@ impl RenderCommandEncoder {
                     core.device.cmd_set_rasterizer_discard_enable(command, true);
                 }
             }
-            self.record_state(topology, restart, hidden);
+            self.record_state((!mesh).then_some((topology, restart)), hidden);
             // A mode's query begins at its first draw, after what that draw ended the rendering
             // to record first: the command buffer is inside the pass's rendering, and keeps the
             // query's pool until it retires.
@@ -3544,6 +3793,25 @@ impl RenderCommandEncoder {
                                 );
                                 (indirect.dgc.execute)(command, vk::FALSE, &generated);
                             }
+                        }
+                    }
+                    (Call::Mesh(drawn), _) => {
+                        let tasks = (core.mesh.as_ref()).expect(
+                            "a mesh state is made only on a device that enabled VK_EXT_mesh_shader",
+                        );
+                        match (drawn.launch, pieces) {
+                            (Launch::Direct([x, y, z]), _) => {
+                                tasks.cmd_draw_mesh_tasks(command, x, y, z)
+                            }
+                            (Launch::Pieces { pieces: count, .. }, Some(placed)) => tasks
+                                .cmd_draw_mesh_tasks_indirect(
+                                    command,
+                                    placed.buffer,
+                                    placed.offset,
+                                    count,
+                                    mesh_draw::RECORD,
+                                ),
+                            (Launch::Pieces { .. }, None) => {}
                         }
                     }
                     (Call::Indexed { .. }, None) => {}
@@ -4147,16 +4415,18 @@ impl RenderCommandEncoder {
     }
 
     /// Records the dynamic state that changed since the last draw, and the draw's topology and
-    /// primitive restart where they changed; the scissor empty where the draw is `hidden`, and
-    /// the encoder's again at the next draw that is not.
+    /// primitive restart (`primitives`) where they changed; the scissor empty where the draw is
+    /// `hidden`, and the encoder's again at the next draw that is not. A mesh draw has no
+    /// primitives (`None`): its pipeline holds no input assembly, which leaves the encoder's
+    /// recorded topology as it was (the specification's dynamic state rules), and it biases as
+    /// triangles do, Vulkan's depth bias biasing its polygons alone.
     ///
     /// # Safety
     ///
     /// The encoder's command buffer is inside its pass's rendering.
     unsafe fn record_state(
         &mut self,
-        topology: vk::PrimitiveTopology,
-        restart: bool,
+        primitives: Option<(vk::PrimitiveTopology, bool)>,
         hidden: bool,
     ) {
         let device = &self.core.device;
@@ -4218,12 +4488,14 @@ impl RenderCommandEncoder {
             }
             // Metal biases triangles alone, where the bias or the slope scale is not zero.
             let [constant, slope, clamp] = self.depth_bias;
-            let triangles = !matches!(
-                topology,
-                vk::PrimitiveTopology::LINE_LIST
-                    | vk::PrimitiveTopology::LINE_STRIP
-                    | vk::PrimitiveTopology::POINT_LIST
-            );
+            let triangles = primitives.is_none_or(|(topology, _)| {
+                !matches!(
+                    topology,
+                    vk::PrimitiveTopology::LINE_LIST
+                        | vk::PrimitiveTopology::LINE_STRIP
+                        | vk::PrimitiveTopology::POINT_LIST
+                )
+            });
             let biased = triangles && (constant != 0.0 || slope != 0.0);
             if dirty & BIAS != 0 {
                 device.cmd_set_depth_bias(command, constant, clamp, slope);
@@ -4232,7 +4504,7 @@ impl RenderCommandEncoder {
                 device.cmd_set_depth_bias_enable(command, biased);
                 self.biased = biased;
             }
-            if self.topology != Some((topology, restart)) {
+            if let Some((topology, restart)) = primitives.filter(|&p| self.topology != Some(p)) {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
                 self.topology = Some((topology, restart));
@@ -4721,8 +4993,7 @@ fn fill_push(
             // A direct draw is every command's: the whole range, and command 0.
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&whole.to_le_bytes()),
             FieldValue::IndirectSequence | FieldValue::IndirectBase => bytes[at..at + 4].fill(0),
-            // A mesh content's region and group counts, which no draw writes: the encoder records
-            // no draw of a mesh state (`Refusal::MeshDraw`).
+            // A mesh draw's region and group counts, which it writes after (`mesh_push`).
             FieldValue::DispatchRegion | FieldValue::GroupCounts => {}
             // A render content has none of these (`crate::render`): no stage-in region, and its
             // stages reach every buffer at its address.
@@ -4760,6 +5031,32 @@ fn commands_push(
             }
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&range.to_le_bytes()),
             FieldValue::IndirectBase => bytes[at..at + 4].copy_from_slice(&first.to_le_bytes()),
+            _ => {}
+        }
+    }
+}
+
+/// Writes a mesh draw's regions and group counts into `push` and `blocks`, as [`fill_push`]
+/// filled them for `draws`: each `DispatchRegion` its stage's region of `regions` (the object's,
+/// then the mesh's, `crate::mesh_draw`), and each `GroupCountsAddress` the counts' address
+/// `counts`.
+fn mesh_push(
+    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
+    draws: &Draws,
+    regions: &[[u8; 32]; 2],
+    counts: u64,
+) {
+    for &(place, table, value) in &draws.fields {
+        let (bytes, at) = match place {
+            DrawPlace::Push(offset) => (&mut *push, offset as usize),
+            DrawPlace::Block(of, offset) => (&mut blocks[of], offset as usize),
+        };
+        match value {
+            FieldValue::DispatchRegion => {
+                let region = &regions[usize::from(table == MESH)];
+                bytes[at..at + 32].copy_from_slice(region);
+            }
+            FieldValue::GroupCounts => bytes[at..at + 8].copy_from_slice(&counts.to_le_bytes()),
             _ => {}
         }
     }

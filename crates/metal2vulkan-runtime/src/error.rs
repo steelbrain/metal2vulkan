@@ -361,7 +361,11 @@ pub enum Refusal {
     /// with a mesh render pipeline state
     /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)),
     /// whose functions only a mesh draw runs: Vulkan's vertex draws take no pipeline with a task or
-    /// mesh stage (`VUID-vkCmdDraw-stage-06481`).
+    /// mesh stage (`VUID-vkCmdDraw-stage-06481`); or a mesh draw
+    /// ([`RenderCommandEncoder::draw_mesh_threadgroups`](crate::RenderCommandEncoder::draw_mesh_threadgroups),
+    /// [`draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads)) with a state of a
+    /// vertex function, which Vulkan's mesh draws take no pipeline of
+    /// (`VUID-vkCmdDrawMeshTasksEXT-stage-06480`).
     ///
     /// Basis: ours (Metal's answer to such a draw is not measured).
     MeshDraw,
@@ -458,14 +462,20 @@ pub enum Refusal {
     },
     /// A threadgroup of no threads, or of more than Metal's `maxTotalThreadsPerThreadgroup` for
     /// the kernel (a required size's threads, where the descriptor requires one). One within it
-    /// and past the state's on this device is the device's [`Limit::ThreadgroupThreads`].
+    /// and past the state's on this device is the device's [`Limit::ThreadgroupThreads`]. A mesh
+    /// draw's object or mesh threadgroup likewise, of more than Metal's maximum for its stage
+    /// (`GraphicsState::max_total_threads_per_object_threadgroup` and its mesh sibling in the
+    /// translator: Metal's rule); one within it and past the state's on this device is
+    /// [`Limit::MeshThreadgroupThreads`].
     ///
     /// Basis: metal-documented (a threadgroup's threads total at most the state's
-    /// `maxTotalThreadsPerThreadgroup`).
+    /// `maxTotalThreadsPerThreadgroup`, an object or mesh threadgroup's at most the state's
+    /// `maxTotalThreadsPerObjectThreadgroup` or `maxTotalThreadsPerMeshThreadgroup`).
     ThreadgroupSize {
         /// The threadgroup size asked for.
         size: [u32; 3],
-        /// The state's `maxTotalThreadsPerThreadgroup`.
+        /// The state's `maxTotalThreadsPerThreadgroup`, or for a mesh draw its stage's maximum on
+        /// this device.
         max: u32,
     },
     /// An imageblock size
@@ -2404,6 +2414,32 @@ pub enum TextureBacking {
     Drawable,
 }
 
+/// A Vulkan limit on a task or a mesh workgroup ([`Limit::MeshThreadgroupThreads`]), of the
+/// stage the limit names: the task stage's for an object function, the mesh stage's for a mesh
+/// function. No Metal counterpart.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WorkGroupLimit {
+    /// `maxTaskWorkGroupInvocations` or `maxMeshWorkGroupInvocations`.
+    Invocations,
+    /// `maxTaskWorkGroupSize[0]` or `maxMeshWorkGroupSize[0]`: the stage's workgroup runs its
+    /// threads in one row.
+    Width,
+}
+
+impl WorkGroupLimit {
+    /// The limit's name in `VkPhysicalDeviceMeshShaderPropertiesEXT` for `stage`'s workgroup:
+    /// the task stage's for [`Stage::Object`], the mesh stage's otherwise.
+    pub fn vulkan_name(self, stage: Stage) -> &'static str {
+        match (stage, self) {
+            (Stage::Object, WorkGroupLimit::Invocations) => "maxTaskWorkGroupInvocations",
+            (Stage::Object, WorkGroupLimit::Width) => "maxTaskWorkGroupSize[0]",
+            (_, WorkGroupLimit::Invocations) => "maxMeshWorkGroupInvocations",
+            (_, WorkGroupLimit::Width) => "maxMeshWorkGroupSize[0]",
+        }
+    }
+}
+
 /// No Metal counterpart: a limit of the device or of the runtime a call ran into, with what it was
 /// asked.
 #[non_exhaustive]
@@ -2455,6 +2491,41 @@ pub enum Limit {
         size: [u32; 3],
         /// The state's `maxTotalThreadsPerThreadgroup` on this device.
         max: u32,
+    },
+    /// A mesh draw whose object or mesh threadgroup is within Metal's maximum for its stage and
+    /// past the mesh render pipeline state's on this device
+    /// ([`RenderPipelineState::max_total_threads_per_object_threadgroup`](crate::RenderPipelineState::max_total_threads_per_object_threadgroup),
+    /// [`max_total_threads_per_mesh_threadgroup`](crate::RenderPipelineState::max_total_threads_per_mesh_threadgroup)):
+    /// the state answers the least of Metal's maximum and the stage's Vulkan limits, and `limit`
+    /// is the one that holds it, `device` its value on this device. Metal runs the threadgroup; one
+    /// past Metal's own maximum is [`Refusal::ThreadgroupSize`]. Each is counted in
+    /// [`Metrics::mesh_threadgroups_past_device`](crate::Metrics::mesh_threadgroups_past_device).
+    ///
+    /// Basis: device (the device's task and mesh work-group limits).
+    MeshThreadgroupThreads {
+        /// The stage: [`Stage::Object`] or [`Stage::Mesh`].
+        stage: Stage,
+        /// The threadgroup size the draw asked for.
+        size: [u32; 3],
+        /// The state's maximum for the stage on this device.
+        max: u32,
+        /// The Vulkan limit that holds the state's maximum there.
+        limit: WorkGroupLimit,
+        /// That limit's value on this device.
+        device: u32,
+    },
+    /// A mesh draw of an object function over more object threadgroups than one draw launches on
+    /// this device: a grid past the device's task limits (`maxTaskWorkGroupCount`,
+    /// `maxTaskWorkGroupTotalCount`) runs in pieces of one multi-draw, whose records lie in one
+    /// parameter ring chunk, so `max` is those records' count times the threadgroups of a piece.
+    /// Metal states no limit on an object grid.
+    ///
+    /// Basis: ours (a ring chunk is 64 KiB).
+    ObjectThreadgroups {
+        /// The object threadgroups the draw asked for.
+        groups: [u32; 3],
+        /// The most one draw launches on this device.
+        max: u64,
     },
     /// `setBytes` data longer than one parameter ring chunk. Metal documents the call for data
     /// under 4 KB.
@@ -3465,6 +3536,23 @@ impl fmt::Display for Limit {
                 f,
                 "a threadgroup of {size:?} threads is within Metal's limit for the kernel and past \
                  this device's {max}"
+            ),
+            Limit::MeshThreadgroupThreads {
+                stage,
+                size,
+                max,
+                limit,
+                device,
+            } => write!(
+                f,
+                "a mesh draw's {stage:?} threadgroup of {size:?} threads is within Metal's limit \
+                 and past this device's {max}, which its {} of {device} holds",
+                limit.vulkan_name(*stage)
+            ),
+            Limit::ObjectThreadgroups { groups, max } => write!(
+                f,
+                "a mesh draw of {groups:?} object threadgroups is past the {max} one draw \
+                 launches on this device"
             ),
             Limit::BytesLength { len, max } => {
                 write!(f, "{len} bytes are past the most one call takes, {max}")

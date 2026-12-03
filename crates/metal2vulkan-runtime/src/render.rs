@@ -83,15 +83,17 @@
 //! are [`OBJECT`], [`MESH`] and [`FRAGMENT`]. Each of its object and mesh stages runs every draw
 //! in one workgroup of the state's maximum ([`MeshThreads`]), specialized at the creation, so its
 //! one `VkPipeline` is its main one, made as a triangle class's: a mesh pipeline takes no vertex
-//! input, input assembly or dynamic topology. The encoder records no draw of it yet
-//! ([`Refusal::MeshDraw`] for a draw of primitives or patches).
+//! input, input assembly or dynamic topology. The encoder's mesh draws draw it
+//! (`crate::mesh_draw`), and only they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Lowerings};
 use crate::counters::{Counters, FirstUse, Gauge, Metric};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::encoder::{BUFFER_SLOTS, TEXTURE_SLOTS};
-use crate::error::{DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap};
+use crate::error::{
+    DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap, WorkGroupLimit,
+};
 use crate::hazard::Access;
 use crate::kernel_map::KernelKey;
 use crate::pass::Pass;
@@ -528,6 +530,15 @@ pub(crate) struct MeshThreads {
     /// `requiredThreadsPerObjectThreadgroup` and `requiredThreadsPerMeshThreadgroup`: the
     /// descriptor's, zeros where it states none.
     pub(crate) required: [[u32; 3]; 2],
+    /// Metal's maximum of the object stage (0 without an object function) and of the mesh stage,
+    /// uncapped: a draw's threadgroup past it is Metal's refusal (`Refusal::ThreadgroupSize`).
+    pub(crate) metal: [u32; 2],
+    /// The Vulkan limit that holds each stage's answer on this device, with its value: the lesser
+    /// of the stage's invocations and its workgroup width (`Limit::MeshThreadgroupThreads`).
+    pub(crate) caps: [(WorkGroupLimit, u32); 2],
+    /// The device's task grid: `maxTaskWorkGroupCount` and `maxTaskWorkGroupTotalCount`, within
+    /// which an object grid runs whole and past which it runs in pieces.
+    pub(crate) task_grid: ([u32; 3], u32),
 }
 
 impl MeshThreads {
@@ -574,6 +585,10 @@ impl MeshThreads {
             .ok_or_else(refused)?;
         let mesh = within(stated, device, multiple).ok_or_else(refused)?;
         let required = |size: Option<[u32; 3]>| size.unwrap_or([0; 3]);
+        let cap = |(invocations, width): (u32, u32)| match invocations <= width {
+            true => (WorkGroupLimit::Invocations, invocations),
+            false => (WorkGroupLimit::Width, width),
+        };
         Ok(MeshThreads {
             object: object.map(|(answer, _)| answer),
             mesh: mesh.0,
@@ -585,6 +600,21 @@ impl MeshThreads {
                 required(d.required_threads_per_object_threadgroup),
                 required(d.required_threads_per_mesh_threadgroup),
             ],
+            metal: [
+                g.max_total_threads_per_object_threadgroup.unwrap_or(0),
+                stated,
+            ],
+            caps: [
+                cap((
+                    limits.max_task_work_group_invocations,
+                    limits.max_task_work_group_size[0],
+                )),
+                cap(device),
+            ],
+            task_grid: (
+                limits.max_task_work_group_count,
+                limits.max_task_work_group_total_count,
+            ),
         })
     }
 }
@@ -925,8 +955,10 @@ impl crate::Device {
     /// [`max_total_threads_per_mesh_threadgroup`](RenderPipelineState::max_total_threads_per_mesh_threadgroup)),
     /// specialized here. The call answers before the driver's create of the content's one
     /// `VkPipeline`, which [`finish_pipeline`](RenderPipelineState::finish_pipeline) makes after
-    /// it, or else the first draw that needs it. The encoder records no mesh draw yet: a draw of
-    /// primitives or patches with the state is [`Refusal::MeshDraw`].
+    /// it, or else the first draw that needs it. The render encoder's mesh draws draw it
+    /// ([`RenderCommandEncoder::draw_mesh_threadgroups`](crate::RenderCommandEncoder::draw_mesh_threadgroups),
+    /// [`draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads)); a draw of primitives
+    /// or patches with the state is [`Refusal::MeshDraw`].
     ///
     /// The state numbers samplers as
     /// [`new_render_pipeline_state`](Self::new_render_pipeline_state) does: `sampler_ids` takes

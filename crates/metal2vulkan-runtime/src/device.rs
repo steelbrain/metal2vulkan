@@ -278,6 +278,9 @@ pub(crate) struct Core {
     /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
     /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
     pub(crate) fault: Option<ash::ext::device_fault::Device>,
+    /// `VK_EXT_mesh_shader`'s draw commands, where device creation enabled it with its stages
+    /// (`floor::MESH_EXTENSIONS`): a mesh render pipeline state's draws record them.
+    pub(crate) mesh: Option<ash::ext::mesh_shader::Device>,
     /// `VK_EXT_device_generated_commands`' entry points, limits and the indirect command buffers'
     /// caches, where device creation enabled it (`floor::Capabilities::indirect_commands`); an
     /// indirect command buffer is refused without them.
@@ -829,6 +832,9 @@ impl Device {
             .extensions
             .contains(&ash::ext::device_fault::NAME))
         .then(|| ash::ext::device_fault::Device::new(vk_instance, &device));
+        let mesh = (capabilities.extensions)
+            .contains(&ash::ext::mesh_shader::NAME)
+            .then(|| ash::ext::mesh_shader::Device::new(vk_instance, &device));
         let sample_locations = (capabilities.extensions)
             .contains(&ash::ext::sample_locations::NAME)
             .then(|| {
@@ -927,6 +933,7 @@ impl Device {
             calibrated,
             feedback_loop: capabilities.feedback_loop,
             fault,
+            mesh,
             indirect,
             linear_attachments: (capabilities.features.linear_attachment).linear_color_attachment
                 == vk::TRUE,

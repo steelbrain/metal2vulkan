@@ -675,6 +675,7 @@ enum	metal2vulkan-runtime::TextureViewKind	#[derive(Clone, Copy, Debug, PartialE
 enum	metal2vulkan-runtime::VariantStart	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum VariantStart
 enum	metal2vulkan-runtime::VisibilityResultMode	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultMode
 enum	metal2vulkan-runtime::VisibilityResultType	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum VisibilityResultType
+enum	metal2vulkan-runtime::WorkGroupLimit	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum WorkGroupLimit
 enum	metal2vulkan-runtime::floor::Missing	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum Missing
 enum	metal2vulkan::bind::ArgumentLayoutError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum ArgumentLayoutError
 enum	metal2vulkan::bind::ArgumentType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ArgumentType
@@ -1587,6 +1588,7 @@ field	metal2vulkan-runtime::Metrics.maker_waits	pub maker_waits: u64
 field	metal2vulkan-runtime::Metrics.maker_yield_nanos	pub maker_yield_nanos: u64
 field	metal2vulkan-runtime::Metrics.maker_yields	pub maker_yields: u64
 field	metal2vulkan-runtime::Metrics.managed_bytes_captured	pub managed_bytes_captured: u64
+field	metal2vulkan-runtime::Metrics.mesh_threadgroups_past_device	pub mesh_threadgroups_past_device: u64
 field	metal2vulkan-runtime::Metrics.other_barriers	pub other_barriers: u64
 field	metal2vulkan-runtime::Metrics.over_copies	pub over_copies: u64
 field	metal2vulkan-runtime::Metrics.over_copies_alignment	pub over_copies_alignment: u64
@@ -6237,6 +6239,8 @@ method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches	pub fn d
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches_indirect	pub fn draw_indexed_patches_indirect(&mut self, number_of_patch_control_points: u32, indices: PatchIndexBuffers<'_>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_primitives	pub fn draw_indexed_primitives(&mut self, primitive_type: PrimitiveType, index_count: u32, indices: IndexBuffer<'_>, instance_count: u32, base_vertex: i32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_primitives_indirect	pub fn draw_indexed_primitives_indirect(&mut self, primitive_type: PrimitiveType, indices: IndexBuffer<'_>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::draw_mesh_threadgroups	pub fn draw_mesh_threadgroups(&mut self, threadgroups_per_grid: [u32; 3], threads_per_object_threadgroup: [u32; 3], threads_per_mesh_threadgroup: [u32; 3]) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::draw_mesh_threads	pub fn draw_mesh_threads(&mut self, threads_per_grid: [u32; 3], threads_per_object_threadgroup: [u32; 3], threads_per_mesh_threadgroup: [u32; 3]) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_patches	pub fn draw_patches(&mut self, number_of_patch_control_points: u32, patch_start: u32, patch_count: u32, patch_index_buffer: Option<(&Buffer, u64)>, instance_count: u32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_patches_indirect	pub fn draw_patches_indirect(&mut self, number_of_patch_control_points: u32, patch_index_buffer: Option<(&Buffer, u64)>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_primitives	pub fn draw_primitives(&mut self, primitive_type: PrimitiveType, vertex_start: u32, vertex_count: u32, instance_count: u32, base_instance: u32) -> Result<(), Error>
@@ -6261,6 +6265,18 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_sampler_state_wi
 method	metal2vulkan-runtime::RenderCommandEncoder::set_fragment_texture	pub fn set_fragment_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_front_facing_winding	pub fn set_front_facing_winding(&mut self, winding: Winding)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_line_width	pub fn set_line_width(&mut self, width: f32)
+method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_buffer	pub fn set_mesh_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_buffer_offset	pub fn set_mesh_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_bytes	pub fn set_mesh_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_sampler_state	pub fn set_mesh_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_sampler_state_with_lod_clamps	pub fn set_mesh_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_mesh_texture	pub fn set_mesh_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_buffer	pub fn set_object_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_buffer_offset	pub fn set_object_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_bytes	pub fn set_object_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_sampler_state	pub fn set_object_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_sampler_state_with_lod_clamps	pub fn set_object_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_object_texture	pub fn set_object_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_render_pipeline_state	pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_scissor_rect	pub fn set_scissor_rect(&mut self, rect: ScissorRect)
 method	metal2vulkan-runtime::RenderCommandEncoder::set_scissor_rects	pub fn set_scissor_rects(&mut self, rects: &[ScissorRect]) -> Result<(), Error>
@@ -6343,6 +6359,7 @@ method	metal2vulkan-runtime::VisibleFunctionTable::gpu_resource_id	pub fn gpu_re
 method	metal2vulkan-runtime::VisibleFunctionTable::set_function	pub fn set_function(&self, function: Option<FunctionHandle>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::VisibleFunctionTable::set_functions	pub fn set_functions(&self, functions: &[Option<FunctionHandle>], first: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::VisibleFunctionTableDescriptor::new	pub fn new(function_count: u64) -> VisibleFunctionTableDescriptor
+method	metal2vulkan-runtime::WorkGroupLimit::vulkan_name	pub fn vulkan_name(self, stage: Stage) -> &'static str
 method	metal2vulkan::Budget::standard	pub fn standard() -> Budget
 method	metal2vulkan::Budget::with_deadline	pub fn with_deadline(deadline: Option<Instant>) -> Budget
 method	metal2vulkan::CancelToken::cancel	pub fn cancel(&self)
@@ -8622,8 +8639,10 @@ variant	metal2vulkan-runtime::Limit::IndexRange	IndexRange { class: IndexClass, 
 variant	metal2vulkan-runtime::Limit::LevelElements	LevelElements { max: u32 }
 variant	metal2vulkan-runtime::Limit::LodClampVariants	LodClampVariants { max: u32 }
 variant	metal2vulkan-runtime::Limit::MemoryAllocations	MemoryAllocations { max: u32 }
+variant	metal2vulkan-runtime::Limit::MeshThreadgroupThreads	MeshThreadgroupThreads { stage: Stage, size: [u32; 3], max: u32, limit: WorkGroupLimit, device: u32 }
 variant	metal2vulkan-runtime::Limit::NoExport	NoExport { handle: ExportHandle }
 variant	metal2vulkan-runtime::Limit::NoImport	NoImport { handle: ImportHandle }
+variant	metal2vulkan-runtime::Limit::ObjectThreadgroups	ObjectThreadgroups { groups: [u32; 3], max: u64 }
 variant	metal2vulkan-runtime::Limit::SparseAddressSpace	SparseAddressSpace { len: u64, live: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::TextureSamples	TextureSamples { sample_count: u32, counts: u32 }
 variant	metal2vulkan-runtime::Limit::TextureSize	TextureSize { extent: [u32; 3], layers: u32, max_extent: [u32; 3], max_layers: u32 }
@@ -8957,6 +8976,8 @@ variant	metal2vulkan-runtime::VisibilityResultMode::Counting	Counting
 variant	metal2vulkan-runtime::VisibilityResultMode::Disabled	Disabled
 variant	metal2vulkan-runtime::VisibilityResultType::Accumulate	Accumulate
 variant	metal2vulkan-runtime::VisibilityResultType::Reset	Reset
+variant	metal2vulkan-runtime::WorkGroupLimit::Invocations	Invocations
+variant	metal2vulkan-runtime::WorkGroupLimit::Width	Width
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)
 variant	metal2vulkan-runtime::floor::Missing::Feature	Feature { structure: &'static str, member: String }
 variant	metal2vulkan-runtime::floor::Missing::Limit	Limit { name: &'static str, device: u32, needed: u32 }

@@ -80,7 +80,10 @@ mod on_device {
         };
         let mut full = Vec::new();
         fill_push(
-            (&mut full, &mut [Vec::new(), Vec::new()]),
+            (
+                &mut full,
+                &mut [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+            ),
             (&encoder.tables, encoder.facts.nil, [0; 3]),
             [
                 encoder.alpha_test,

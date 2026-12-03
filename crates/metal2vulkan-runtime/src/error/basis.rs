@@ -118,6 +118,8 @@ impl Limit {
             Limit::BlockIds => RefusalBasis::Ours,
             Limit::ThreadgroupMemory { .. } => RefusalBasis::Device,
             Limit::ThreadgroupThreads { .. } => RefusalBasis::Device,
+            Limit::MeshThreadgroupThreads { .. } => RefusalBasis::Device,
+            Limit::ObjectThreadgroups { .. } => RefusalBasis::Ours,
             Limit::BytesLength { .. } => RefusalBasis::Ours,
             Limit::IndexRange { .. } => RefusalBasis::Ours,
             Limit::TextureSize { .. } => RefusalBasis::Device,
