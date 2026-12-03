@@ -3001,6 +3001,10 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if words {
+            self.core.counters.ran_twin();
+        }
         let pipeline = compiled.pipeline(topology, self.raster, words)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;

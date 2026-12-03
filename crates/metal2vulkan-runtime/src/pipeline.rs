@@ -1525,6 +1525,9 @@ impl Compiled {
         (notes, answers): (Vec<PrecisionNote>, Answers),
     ) -> Compiled {
         core.counters.rise(Gauge::Kernels);
+        if whole.interface.words.is_some() {
+            core.counters.count(Metric::WordContents);
+        }
         Compiled {
             core,
             id: CONTENTS.fetch_add(1, Relaxed),

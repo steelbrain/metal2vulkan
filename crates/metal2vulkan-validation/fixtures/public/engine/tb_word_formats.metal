@@ -4,9 +4,15 @@
 // writes values[t] to texel t of dst, and reads texel t of rw into rw_reads[t] before writing
 // values[t] there; thread 0 writes the three widths. A thread past the width reads Metal's
 // out-of-bounds texel and writes nothing. Neighbouring threads write neighbouring texels, which
-// share a word where a texel is smaller than one. Loop-free.
+// share a word where a texel is smaller than one. tb_word_formats_args reads src and writes dst
+// through an argument buffer's handles instead of slots. Loop-free.
 #include <metal_stdlib>
 using namespace metal;
+
+struct TbArgs {
+    texture_buffer<float, access::read> src;
+    texture_buffer<float, access::write> dst;
+};
 
 kernel void tb_word_formats(device const float4 *values [[buffer(0)]],
                             texture_buffer<float, access::read> src [[texture(0)]],
@@ -24,5 +30,18 @@ kernel void tb_word_formats(device const float4 *values [[buffer(0)]],
         widths[0] = src.get_width();
         widths[1] = dst.get_width();
         widths[2] = rw.get_width();
+    }
+}
+
+kernel void tb_word_formats_args(device const float4 *values [[buffer(0)]],
+                                 device float4 *reads [[buffer(1)]],
+                                 device uint *widths [[buffer(3)]],
+                                 constant TbArgs &args [[buffer(4)]],
+                                 uint t [[thread_position_in_grid]]) {
+    reads[t] = args.src.read(t);
+    args.dst.write(values[t], t);
+    if (t == 0) {
+        widths[0] = args.src.get_width();
+        widths[1] = args.dst.get_width();
     }
 }

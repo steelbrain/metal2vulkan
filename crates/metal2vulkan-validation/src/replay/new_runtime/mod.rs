@@ -3356,6 +3356,7 @@ impl Backend for NewRuntime {
             ("texture_clear_barriers", metrics.texture_clear_barriers),
             ("pipelines_created", metrics.pipelines_created),
             ("pipeline_creation_nanos", metrics.pipeline_creation_nanos),
+            ("word_contents", metrics.word_contents),
             ("word_pipelines_created", metrics.word_pipelines_created),
             ("word_pipeline_nanos", metrics.word_pipeline_nanos),
             ("first_use_waits", metrics.first_use_waits),

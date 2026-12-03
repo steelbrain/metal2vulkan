@@ -1319,6 +1319,10 @@ impl ComputeCommandEncoder {
             core,
             |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),
         );
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if words {
+            core.counters.ran_twin();
+        }
         let vk_pipeline = match self.last {
             Some(last)
                 if (last.content, last.module, last.local, last.words)

@@ -21,6 +21,11 @@
 //!   rest of its word among them, keep theirs;
 //! - each texture buffer's width is five.
 //!
+//! Its `tb_word_formats_args` then reads the read one and writes the written one again, through an
+//! argument buffer's handles, under the same checks. The dispatch through slots runs the kernel's
+//! words twin (`pipeline::Twins`) exactly where the device holds the format as words; the one
+//! through handles runs it there too.
+//!
 //! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -529,6 +534,8 @@ mod on_device {
             Ok(state) => state,
             Err(error) => return vec![format!("no state: {error}")],
         };
+        let counters = &device.core().counters;
+        let twins = counters.twin_runs();
         if let Err(error) = dispatch(
             device,
             &state,
@@ -536,6 +543,18 @@ mod on_device {
             &[&values, &reads, &rw_reads, &widths],
         ) {
             return vec![format!("not dispatched: {error}")];
+        }
+        // The words twin runs where the device holds the format as words, the plain pipeline
+        // elsewhere.
+        let held = matches!(
+            formats::texel_buffer_form(case.format, device.translator().profile()),
+            Some(formats::TexelBufferForm::Words(_))
+        );
+        let ran = counters.twin_runs() - twins;
+        if ran != u64::from(held) {
+            wrong.push(format!(
+                "{ran} dispatches ran the words twin, held as words: {held}"
+            ));
         }
         let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
         let (reads, rw_reads) = (floats(&reads), floats(&rw_reads));
@@ -583,6 +602,76 @@ mod on_device {
             .collect();
         if widths != [5, 5, 5] {
             wrong.push(format!("widths {widths:?}"));
+        }
+        // Through an argument buffer's handles: the written one cleared first.
+        let args_reads = place((13312, 256));
+        let args_widths = place((13568, 16));
+        let ids: Vec<u8> = [&src, &dst]
+            .iter()
+            .flat_map(|t| t.gpu_resource_id().to_bits().to_le_bytes())
+            .collect();
+        let args = place((13824, 16));
+        set_bytes(&args, 0, &ids);
+        set_bytes(&args_reads, 0, &[0; 256]);
+        set_bytes(&args_widths, 0, &[0; 16]);
+        set_bytes(&data, dst_at, &vec![SENTINEL; len]);
+        let function = library
+            .function("tb_word_formats_args")
+            .expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let state = match device.new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()])) {
+            Ok(state) => state,
+            Err(error) => {
+                wrong.push(format!("no state of the handles' kernel: {error}"));
+                return wrong;
+            }
+        };
+        let twins = counters.twin_runs();
+        if let Err(error) = dispatch(
+            device,
+            &state,
+            &[],
+            &[&values, &args_reads, &rw_reads, &args_widths, &args],
+        ) {
+            wrong.push(format!("not dispatched through handles: {error}"));
+            return wrong;
+        }
+        // A texture buffer held as words lives while this one dispatches, so it runs the twin.
+        let ran = counters.twin_runs() - twins;
+        if held && ran != 1 {
+            wrong.push(format!(
+                "{ran} dispatches through handles ran the words twin"
+            ));
+        }
+        let args_reads = floats(&args_reads);
+        for t in 0..THREADS {
+            let (want, decode) = match t < WIDTH {
+                true => ((case.value)(&texel(&case.texels, t)), case.decode),
+                false => (out_of_bounds, Decode::Exact),
+            };
+            if let Some(d) = differs(&args_reads[4 * t..4 * t + 4], want, decode) {
+                wrong.push(format!("texel {t} read through a handle: {d}"));
+            }
+        }
+        let all = bytes(&data);
+        if all[dst_at..dst_at + len] != case.texels[..] {
+            let got = &all[dst_at..dst_at + len];
+            wrong.push(format!("written through a handle: {got:02x?}"));
+        }
+        if all[dst_at + len..dst_at + len + 64]
+            .iter()
+            .any(|&b| b != SENTINEL)
+        {
+            wrong.push("past the texels written through a handle".to_owned());
+        }
+        let args_widths = bytes(&args_widths);
+        let args_widths: Vec<u32> = (args_widths.as_chunks::<4>().0.iter().take(2))
+            .map(|&c| u32::from_le_bytes(c))
+            .collect();
+        if args_widths != [5, 5] {
+            wrong.push(format!("widths through handles {args_widths:?}"));
         }
         wrong
     }

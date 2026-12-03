@@ -275,6 +275,8 @@ pub(crate) enum Metric {
     RenderRecordsRead,
     /// [`Metrics::render_records_stale`].
     RenderRecordsStale,
+    /// [`Metrics::word_contents`].
+    WordContents,
     /// [`Metrics::creations_before_seed`].
     CreationsBeforeSeed,
     /// [`Metrics::cache_writes_dropped`].
@@ -398,6 +400,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::TranslationsLoaded,
     Metric::RenderRecordsRead,
     Metric::RenderRecordsStale,
+    Metric::WordContents,
     Metric::CreationsBeforeSeed,
     Metric::CacheWritesDropped,
     Metric::PipelineCachesReplaced,
@@ -863,6 +866,7 @@ struct Atomics {
     translations_loaded: AtomicU64,
     render_records_read: AtomicU64,
     render_records_stale: AtomicU64,
+    word_contents: AtomicU64,
     creations_before_seed: AtomicU64,
     pipeline_cache_looks_skipped: AtomicU64,
     pipeline_cache_lock_waits: AtomicU64,
@@ -1058,6 +1062,9 @@ struct Atomics {
     /// Reads of the pipeline cache's data for a blob write, for the tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     cache_data_reads: AtomicU64,
+    /// Dispatches and draws that ran a words twin, for the tests.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    twin_runs: AtomicU64,
 }
 
 impl Counters {
@@ -1121,6 +1128,7 @@ impl Counters {
             Metric::TranslationsLoaded => &a.translations_loaded,
             Metric::RenderRecordsRead => &a.render_records_read,
             Metric::RenderRecordsStale => &a.render_records_stale,
+            Metric::WordContents => &a.word_contents,
             Metric::CreationsBeforeSeed => &a.creations_before_seed,
             Metric::CacheWritesDropped => &a.cache_writes_dropped,
             Metric::PipelineCachesReplaced => &a.pipeline_caches_replaced,
@@ -1882,6 +1890,18 @@ impl Counters {
         self.atomics.cache_data_reads.load(Relaxed)
     }
 
+    /// One more dispatch or draw that ran a words twin.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn ran_twin(&self) {
+        self.atomics.twin_runs.fetch_add(1, Relaxed);
+    }
+
+    /// The dispatches and draws that ran a words twin.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn twin_runs(&self) -> u64 {
+        self.atomics.twin_runs.load(Relaxed)
+    }
+
     /// One more live resource of `gauge`'s kind.
     pub(crate) fn rise(&self, gauge: Gauge) {
         self.gauge(gauge).fetch_add(1, Relaxed);
@@ -2201,6 +2221,7 @@ impl Counters {
             translations_loaded: a.translations_loaded.load(Relaxed),
             render_records_read: a.render_records_read.load(Relaxed),
             render_records_stale: a.render_records_stale.load(Relaxed),
+            word_contents: a.word_contents.load(Relaxed),
             creations_before_seed: a.creations_before_seed.load(Relaxed),
             pipeline_cache_looks_skipped: a.pipeline_cache_looks_skipped.load(Relaxed),
             pipeline_cache_lock_waits: a.pipeline_cache_lock_waits.load(Relaxed),
@@ -3065,6 +3086,11 @@ pub struct Metrics {
     /// a content with no record, decoding and specializing its functions, and kept the record
     /// again.
     pub render_records_stale: u64,
+    /// Contents made, compute and render, one of whose modules declares
+    /// `SpecKey::TexelBufferWords`: each makes a words twin of every `VkPipeline` it makes
+    /// ([`Gauges::word_pipelines`]). Only a device that holds some format's texture buffer as words
+    /// makes them.
+    pub word_contents: u64,
     /// `VkPipeline` creations that went through the device's empty pipeline cache while the
     /// reaper read and took in the device's blob ([`DeviceOptions::pipeline_cache_dir`]): each
     /// compiled without the blob's data, and those pipelines are not in this run's blob, so a

@@ -1536,6 +1536,7 @@ impl RenderCompiled {
         // The words twin's modules: each stage's specialized with the constant true.
         let words = match handles {
             Some(handles) => {
+                core.counters.count(Metric::WordContents);
                 let mut twin = Vec::new();
                 for stage in &pipeline.stages {
                     match stage_module(core, stage, samples, true) {
