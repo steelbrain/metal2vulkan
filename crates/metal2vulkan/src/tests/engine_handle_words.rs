@@ -45,14 +45,18 @@ const JOINS: [&str; 4] = [
 #[test]
 fn handles_merged_at_a_join_compile_on_every_profile() {
     let Some(bc) = fixture() else { return };
+    let mut failed = Vec::new();
     for policy in [DevicePolicy::RESIDENT_TABLES, DevicePolicy::default()] {
         for (stem, p) in committed_profiles_with(policy).expect("profiles") {
             for entry in JOINS {
-                let a = compile(&bc, entry, &p)
-                    .unwrap_or_else(|e| panic!("{stem} {policy:?} {entry}: {e}"));
-                link_and_validate(&a, &p)
-                    .unwrap_or_else(|e| panic!("{stem} {policy:?} {entry}: L3: {e}"));
+                let checked = compile(&bc, entry, &p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|a| link_and_validate(&a, &p).map_err(|e| format!("L3: {e}")));
+                if let Err(e) = checked {
+                    failed.push(format!("{stem} {policy:?} {entry}: {e}"));
+                }
             }
         }
     }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
