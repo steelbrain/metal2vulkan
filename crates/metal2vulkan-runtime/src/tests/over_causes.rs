@@ -13,7 +13,7 @@
 //! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
 //! host memory's import is in place there, a CPU device whose external image query offers its
 //! linear image: its move home's save and write-back, carried by a command buffer ahead of its
-//! read, move host memory's pair by two copies and no other.
+//! read, move the restore pair (`OverCause::HostMemoryRestore`) by two copies and no other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
@@ -21,8 +21,9 @@ use crate::counters::{Counters, OverCause, OverCopyKind, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
 /// Every cause.
-const CAUSES: [OverCause; 12] = [
+const CAUSES: [OverCause; 13] = [
     OverCause::HostMemory,
+    OverCause::HostMemoryRestore,
     OverCause::DmaBuf,
     OverCause::DmaBufs,
     OverCause::Dedicated,
@@ -41,6 +42,10 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
     let m = metrics;
     match cause {
         OverCause::HostMemory => (m.over_copies_host_memory, m.over_copy_bytes_host_memory),
+        OverCause::HostMemoryRestore => (
+            m.over_copies_host_memory_restore,
+            m.over_copy_bytes_host_memory_restore,
+        ),
         OverCause::DmaBuf => (m.over_copies_dma_buf, m.over_copy_bytes_dma_buf),
         OverCause::DmaBufs => (m.over_copies_dma_bufs, m.over_copy_bytes_dma_bufs),
         OverCause::Dedicated => (m.over_copies_dedicated, m.over_copy_bytes_dedicated),
@@ -411,7 +416,7 @@ mod on_device {
                     let after = counters.metrics();
                     for (other, (copies, _)) in moved(&before, &after) {
                         let expected = match other {
-                            OverCause::HostMemory => 2,
+                            OverCause::HostMemoryRestore => 2,
                             _ => 0,
                         };
                         assert_eq!(

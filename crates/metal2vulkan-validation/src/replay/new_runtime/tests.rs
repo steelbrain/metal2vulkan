@@ -297,12 +297,14 @@ fn over_copies_by_frame_give_the_mean_and_the_largest_frame() {
     m.over_copy_bytes_dma_buf = 100;
     frames.released(6);
     frames.ended(&m);
-    // Frame 2, open: host memory's, and 6 named once released.
+    // Frame 2, open: host memory's, a copy at a use and a restore pair, and 6 named once
+    // released.
     frames.located();
     frames.named(&[6]);
     m.over_copy_bytes = 420;
     m.over_copy_bytes_shared = 220;
-    m.over_copy_bytes_host_memory = 20;
+    m.over_copy_bytes_host_memory = 12;
+    m.over_copy_bytes_host_memory_restore = 8;
     assert_eq!(
         frames.line(&m),
         "over copies by frame, 3 frames as the calls played: mean bytes=140 private=66 shared=73 \

@@ -3261,6 +3261,14 @@ impl Backend for NewRuntime {
                 "over_copy_bytes_host_memory",
                 metrics.over_copy_bytes_host_memory,
             ),
+            (
+                "over_copies_host_memory_restore",
+                metrics.over_copies_host_memory_restore,
+            ),
+            (
+                "over_copy_bytes_host_memory_restore",
+                metrics.over_copy_bytes_host_memory_restore,
+            ),
             ("over_copies_dma_buf", metrics.over_copies_dma_buf),
             ("over_copy_bytes_dma_buf", metrics.over_copy_bytes_dma_buf),
             ("over_copies_dma_bufs", metrics.over_copies_dma_bufs),

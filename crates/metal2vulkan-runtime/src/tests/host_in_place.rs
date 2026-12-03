@@ -7,8 +7,8 @@
 //! the import's own memory, made undefined, as an image for imported memory is
 //! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, in the upload
 //! ahead of the first command buffer submitted after its making, between a save of the bytes under
-//! it and their write-back: one pair of counted copies (`Metrics::over_copies_host_memory`), no
-//! other. Three command buffers, each read exact:
+//! it and their write-back: one pair of counted copies, the restore pair
+//! (`Metrics::over_copies_host_memory_restore`), no other. Three command buffers, each read exact:
 //!
 //! - the CPU wrote the pages before the texture's making and again after it, before the commit, and
 //!   a fill of one row through the buffer, committed before the making and not waited for, wrote
@@ -85,11 +85,21 @@ mod on_device {
             .to_vec()
     }
 
-    /// The host-memory pair's move from `before` to `after`: its copies and their bytes.
+    /// The host-memory pair's move from `before` to `after`, a copied texture's copies at its
+    /// uses: its copies and their bytes.
     fn host_pair(before: &Metrics, after: &Metrics) -> (u64, u64) {
         (
             after.over_copies_host_memory - before.over_copies_host_memory,
             after.over_copy_bytes_host_memory - before.over_copy_bytes_host_memory,
+        )
+    }
+
+    /// The restore pair's move from `before` to `after`, an in-place texture's save and
+    /// write-back at its first use: its copies and their bytes.
+    fn restore_pair(before: &Metrics, after: &Metrics) -> (u64, u64) {
+        (
+            after.over_copies_host_memory_restore - before.over_copies_host_memory_restore,
+            after.over_copy_bytes_host_memory_restore - before.over_copy_bytes_host_memory_restore,
         )
     }
 
@@ -169,17 +179,18 @@ mod on_device {
                 "{name}: {taken}: the first read holds the fill submitted before the making"
             );
             let after = counters.metrics();
-            let pair = host_pair(&before, &after);
+            let pair = restore_pair(&before, &after);
             let copies = after.over_copies - before.over_copies;
             if in_place {
                 // One save and one write-back of the bytes under the image, which hold at least
-                // its texels' rows and at most the import.
+                // its texels' rows and at most the import, counted as the restore pair, and no
+                // copy at a use.
                 let spans = (u64::from(HEIGHT) - 1) * pitch + ROW;
                 let (count, bytes) = pair;
                 assert_eq!(
-                    (count, copies),
-                    (2, 2),
-                    "{name}: the first use's pair alone"
+                    (count, copies, host_pair(&before, &after)),
+                    (2, 2, (0, 0)),
+                    "{name}: the first use's restore pair alone"
                 );
                 assert!(
                     bytes % 2 == 0 && bytes / 2 >= spans && bytes / 2 <= len,
@@ -270,8 +281,9 @@ mod on_device {
             let end = counters.metrics();
             println!(
                 "host_in_place: {name}: a texture over host memory at pitch {pitch}: {taken}; \
-                 host-memory copies {:?}",
-                host_pair(&start, &end)
+                 host-memory copies {:?}, restore copies {:?}",
+                host_pair(&start, &end),
+                restore_pair(&start, &end)
             );
             drop((
                 queue,
@@ -294,8 +306,9 @@ mod on_device {
     /// the tests run on offers the linear image of RGBA8Unorm read for host memory's handle), and
     /// on any other, as through the two-copy view of an integrated or CPU device, it is the counted
     /// copy at each use. Two reads by a blit, each in a command buffer of its own: in place, the
-    /// first carries the pair, two copies, and the second copies nothing; copied, each copies the
-    /// texels' bytes in once and nothing back. The texture counts in
+    /// first carries the restore pair, two copies under `OverCause::HostMemoryRestore`, and the
+    /// second copies nothing; copied, each copies the texels' bytes in once and nothing back,
+    /// under `OverCause::HostMemory`. The texture counts in
     /// `Metrics::textures_in_place_over_imports` where it is in place alone.
     #[test]
     fn each_device_takes_a_texture_over_host_memory_in_place_by_its_device_type() {
@@ -346,31 +359,33 @@ mod on_device {
                 let after = counters.metrics();
                 reads.push((
                     host_pair(&before, &after),
+                    restore_pair(&before, &after).0,
                     after.over_copies - before.over_copies,
                 ));
             }
             println!(
                 "host_by_type: {name}: unified memory {unified}: in place {in_place}; \
                  textures_in_place_over_imports +{counted}; per read, host-memory copies \
-                 (count, bytes) and all copies: {reads:?}"
+                 (count, bytes), restore copies and all copies: {reads:?}"
             );
             assert_eq!(
                 (in_place, counted),
                 (unified, u64::from(unified)),
                 "{name}: unified memory {unified}: in place and counted so"
             );
+            // Host memory's copies, the restore pair's and all.
             let want = match unified {
-                // The pair at the first use, nothing after.
-                true => [(2, 2), (0, 0)],
+                // The restore pair at the first use, nothing after.
+                true => [(0, 2, 2), (0, 0, 0)],
                 // The copy in at each use, its texels' bytes, and none back.
-                false => [(1, 1), (1, 1)],
+                false => [(1, 0, 1), (1, 0, 1)],
             };
-            for (round, (((count, bytes), all), (pair, copies))) in
+            for (round, (((count, bytes), restores, all), want)) in
                 reads.iter().zip(want).enumerate()
             {
                 assert_eq!(
-                    (*count, *all),
-                    (pair, copies),
+                    (*count, *restores, *all),
+                    want,
                     "{name}: unified memory {unified}: read {round}'s copies"
                 );
                 if !unified {

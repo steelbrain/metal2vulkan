@@ -1511,6 +1511,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_dedicated	pub over_copies_dedica
 field	metal2vulkan-runtime::Metrics.over_copies_dma_buf	pub over_copies_dma_buf: u64
 field	metal2vulkan-runtime::Metrics.over_copies_dma_bufs	pub over_copies_dma_bufs: u64
 field	metal2vulkan-runtime::Metrics.over_copies_host_memory	pub over_copies_host_memory: u64
+field	metal2vulkan-runtime::Metrics.over_copies_host_memory_restore	pub over_copies_host_memory_restore: u64
 field	metal2vulkan-runtime::Metrics.over_copies_image_memory	pub over_copies_image_memory: u64
 field	metal2vulkan-runtime::Metrics.over_copies_imported	pub over_copies_imported: u64
 field	metal2vulkan-runtime::Metrics.over_copies_linear	pub over_copies_linear: u64
@@ -1526,6 +1527,7 @@ field	metal2vulkan-runtime::Metrics.over_copy_bytes_dedicated	pub over_copy_byte
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_buf	pub over_copy_bytes_dma_buf: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dma_bufs	pub over_copy_bytes_dma_bufs: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_host_memory	pub over_copy_bytes_host_memory: u64
+field	metal2vulkan-runtime::Metrics.over_copy_bytes_host_memory_restore	pub over_copy_bytes_host_memory_restore: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_image_memory	pub over_copy_bytes_image_memory: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_imported	pub over_copy_bytes_imported: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_linear	pub over_copy_bytes_linear: u64
@@ -8552,6 +8554,7 @@ variant	metal2vulkan-runtime::OverCause::Dedicated	Dedicated
 variant	metal2vulkan-runtime::OverCause::DmaBuf	DmaBuf
 variant	metal2vulkan-runtime::OverCause::DmaBufs	DmaBufs
 variant	metal2vulkan-runtime::OverCause::HostMemory	HostMemory
+variant	metal2vulkan-runtime::OverCause::HostMemoryRestore	HostMemoryRestore
 variant	metal2vulkan-runtime::OverCause::ImageMemory	ImageMemory
 variant	metal2vulkan-runtime::OverCause::Linear	Linear
 variant	metal2vulkan-runtime::OverCause::LinearFeatures	LinearFeatures

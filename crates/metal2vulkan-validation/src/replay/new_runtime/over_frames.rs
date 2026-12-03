@@ -15,9 +15,10 @@ use std::collections::{HashMap, HashSet};
 
 /// The parts of a frame's bytes, in the line's order: every over copy's; those over Private and
 /// over Shared buffers (the rest are over Managed buffers' device copies); and by cause, a row
-/// pitch the linear image does not take, a dma-buf's import, host memory's import, and every
-/// other cause's (`own_image`: the device's linear image does not take the texture for another
-/// reason, `Metrics::over_copy_bytes_linear` and the rest).
+/// pitch the linear image does not take, a dma-buf's import, host memory's import (a copied
+/// texture's copies at its uses and an in-place texture's restore pair), and every other cause's
+/// (`own_image`: the device's linear image does not take the texture for another reason,
+/// `Metrics::over_copy_bytes_linear` and the rest).
 const PARTS: [&str; 7] = [
     "bytes",
     "private",
@@ -47,7 +48,7 @@ fn parts(m: &rt::Metrics) -> Parts {
         m.over_copy_bytes_shared,
         m.over_copy_bytes_pitch,
         m.over_copy_bytes_dma_buf,
-        m.over_copy_bytes_host_memory,
+        m.over_copy_bytes_host_memory + m.over_copy_bytes_host_memory_restore,
         own_image,
     ]
 }
