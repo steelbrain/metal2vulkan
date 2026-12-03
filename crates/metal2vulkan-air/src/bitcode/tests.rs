@@ -547,12 +547,15 @@ fn unknown_and_unsupported_records_are_typed() {
         bitcode_kind(&e),
         Some(&BitcodeError::UnknownBlock { block: 60 })
     );
-    // A thread-local global.
-    let e = with_body(|w| w.unabbrev(7, &[0, 1, 0, 2, 0, 0, 0, 0, 0, 1])).unwrap_err();
+    // A thread-local global outside the thread address space (flags 14: explicit type,
+    // threadgroup): Metal gives a thread-local global meaning only in the thread space.
+    let e = with_body(|w| w.unabbrev(7, &[0, 1, 0, 14, 0, 0, 0, 0, 0, 1])).unwrap_err();
     assert_eq!(
         unsupported_feature(&e),
         Some(&Feature::ModuleRecord { code: 7 })
     );
+    // A thread-local global of the thread address space is read: each thread's own object.
+    assert!(with_body(|w| w.unabbrev(7, &[0, 1, 0, 2, 0, 0, 0, 0, 0, 1])).is_ok());
     // A calling convention other than C or fast.
     let e = with_body(|w| w.unabbrev(8, &[1, 1, 4, 9, 1, 0, 0, 0, 0])).unwrap_err();
     assert_eq!(
