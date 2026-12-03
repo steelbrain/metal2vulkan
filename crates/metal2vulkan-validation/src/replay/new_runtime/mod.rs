@@ -3538,6 +3538,7 @@ impl Backend for NewRuntime {
             ("samplers", gauges.samplers),
             ("lod_clamp_variants", gauges.lod_clamp_variants),
             ("level_elements", gauges.level_elements),
+            ("level_zero_views", gauges.level_zero_views),
             ("pipelines", gauges.pipelines),
             ("kernels", gauges.kernels),
             ("kernel_variants", gauges.kernel_variants),

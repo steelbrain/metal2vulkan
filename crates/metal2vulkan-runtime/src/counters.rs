@@ -504,6 +504,8 @@ pub(crate) enum Gauge {
     LodClampVariants,
     /// [`Gauges::level_elements`].
     LevelElements,
+    /// [`Gauges::level_zero_views`].
+    LevelZeroViews,
     /// [`Gauges::descriptor_slots`].
     DescriptorSlots,
     /// [`Gauges::pipelines`].
@@ -981,6 +983,7 @@ struct Atomics {
     samplers: AtomicU64,
     lod_clamp_variants: AtomicU64,
     level_elements: AtomicU64,
+    level_zero_views: AtomicU64,
     pipelines: AtomicU64,
     kernels: AtomicU64,
     kernel_variants: AtomicU64,
@@ -1991,6 +1994,7 @@ impl Counters {
             Gauge::Samplers => &a.samplers,
             Gauge::LodClampVariants => &a.lod_clamp_variants,
             Gauge::LevelElements => &a.level_elements,
+            Gauge::LevelZeroViews => &a.level_zero_views,
             Gauge::DescriptorSlots => &a.descriptor_slots,
             Gauge::Pipelines => &a.pipelines,
             Gauge::Kernels => &a.kernels,
@@ -2449,6 +2453,7 @@ impl Counters {
             samplers: a.samplers.load(Relaxed),
             lod_clamp_variants: a.lod_clamp_variants.load(Relaxed),
             level_elements: a.level_elements.load(Relaxed),
+            level_zero_views: a.level_zero_views.load(Relaxed),
             pipelines: a.pipelines.load(Relaxed),
             kernels: a.kernels.load(Relaxed),
             kernel_variants: a.kernel_variants.load(Relaxed),
@@ -4004,6 +4009,12 @@ pub struct Gauges {
     /// is released and its work retired: at most 4,096
     /// ([`Limit::LevelElements`](crate::Limit::LevelElements)).
     pub level_elements: u64,
+    /// Views of a texture's first level alone that textures hold at their level-0 elements of set
+    /// 1's sampled-texture array, each made at the first dispatch or draw that samples a texture of
+    /// more than one level through a sampler whose word reads unnormalized
+    /// (`SamplerWord::reads_unnormalized`), one per texture, until it is released and its work
+    /// retired.
+    pub level_zero_views: u64,
     /// `VkPipeline`s.
     pub pipelines: u64,
     /// Compiled kernels: each the translation of one compute pipeline content (its descriptor's
