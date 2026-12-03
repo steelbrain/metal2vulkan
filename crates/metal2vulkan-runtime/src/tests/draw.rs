@@ -16,6 +16,9 @@
 //!     target, draw nothing, set alone or among several, and a draw after them through a
 //!     viewport that fits lands where Metal puts it; a viewport wider than the device's largest,
 //!     over the target, is refused.
+//!   - a viewport depth range past `[0, 1]` is set, and draws where nothing reads the depth; a
+//!     draw into a depth attachment, or of a fragment function that reads `[[position]]`'s z, is
+//!     refused while it is set, alone or among several, and draws once it is back in `[0, 1]`.
 //!   - 2,000 draws in one encoder move none of the device's counters while it is open; its end
 //!     adds the pass, the push and the 1,999 pushes held.
 //!   - on a GPU, the lock budget (`crate::tests::locks`): 2,000 draws more in a recording, and
@@ -551,6 +554,145 @@ pub(crate) mod on_device {
                  drew nothing",
                 past.len() + 1
             );
+        });
+    }
+
+    /// A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`) is set on every device, as Metal
+    /// and its API validation take it. A draw through it whose pass has no depth attachment and
+    /// whose fragment function reads no `[[position]]` z or w draws as Metal draws it: the range
+    /// shows nowhere, clipping being in clip space. A draw whose fragment function reads
+    /// `[[position]].z`, which Metal answers with `znear + z * (zfar - znear)` unclamped, is
+    /// refused at the draw, as is a draw into a depth attachment, which Metal stores clamped to
+    /// `[0, 1]` (an Apple M3 Max, macOS 27.0.1: the conformance crate's
+    /// `probes/viewport_depth_past_unit.m`). The refusal follows the state and the viewports as
+    /// they are set: from one function to the other and back, one viewport or several, and the
+    /// range back in `[0, 1]`.
+    #[test]
+    fn every_device_draws_through_a_depth_range_past_zero_to_one_where_nothing_reads_the_depth() {
+        let (Some(library), Some(linked)) = (
+            examples(),
+            library(&fixtures_dir().join("examples/icb_linked_arguments.ll")),
+        ) else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                linked.function(name).expect("the function"),
+            ))
+        };
+        // `depth_fragment` returns its `[[position]].z` in red.
+        let mut position = RenderPipelineDescriptor::new(function("plain_vertex"));
+        position.fragment = Some(function("depth_fragment"));
+        position.color_attachments[0] =
+            Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        let mut with_depth = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        with_depth.depth_format = Some(PixelFormat::Depth32Float);
+        each_device("draw_depth_range", |name, _, device| {
+            let plain = state(name, &device, &plain);
+            let position = state(name, &device, &position);
+            let with_depth = state(name, &device, &with_depth);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let depth = target(
+                &device,
+                PixelFormat::Depth32Float,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let refused = |result: Result<(), Error>, case: &str| {
+                assert_eq!(
+                    format!("{result:?}"),
+                    format!(
+                        "{:?}",
+                        Err::<(), _>(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::Viewport
+                        }))
+                    ),
+                    "{name}: {case}"
+                );
+            };
+            let side = f64::from(SIDE);
+            let past = Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: side,
+                height: side,
+                znear: -1.0,
+                zfar: 1.0,
+            };
+            let inside = Viewport { znear: 0.0, ..past };
+            // The whole of clip space in blue (the second of `vertices`' three) through the range,
+            // which nothing reads; a draw of the function that reads `[[position]].z` is refused
+            // while the range is set, alone or as the second of two viewports, and the plain one
+            // draws again once the state is set back.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            encoder.set_cull_mode(CullMode::None);
+            draw(encoder.set_viewport(past));
+            draw(encoder.set_render_pipeline_state(&position));
+            refused(
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                "a draw whose fragment function reads [[position]].z, through [-1, 1]",
+            );
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            draw(encoder.set_render_pipeline_state(&position));
+            draw(encoder.set_viewports(&[inside, past]));
+            refused(
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0),
+                "a draw whose fragment function reads [[position]].z, [-1, 1] the second viewport",
+            );
+            draw(encoder.set_viewport(inside));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            // `depth_fragment`'s red is its z, 0 at every pixel.
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.set_viewport(past));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                read(&color, 4),
+                texels(|_, _| BLUE),
+                "{name}: draws through a depth range past [0, 1] that nothing reads"
+            );
+            // A pass with a depth attachment stores the range's depths, clamped, as Metal does:
+            // such a draw is refused while the range is past `[0, 1]`, and draws once it is not.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut p = pass(&color, None);
+            p.depth_attachment.texture = Some(depth.clone());
+            p.depth_attachment.load_action = crate::LoadAction::Clear;
+            p.depth_attachment.clear_depth = 0.5;
+            let mut encoder = (command_buffer.render_command_encoder(&p))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&with_depth));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            encoder.set_cull_mode(CullMode::None);
+            draw(encoder.set_viewport(past));
+            refused(
+                encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
+                "a draw into a depth attachment, through [-1, 1]",
+            );
+            draw(encoder.set_viewport(inside));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                read(&color, 4),
+                texels(|_, _| BLUE),
+                "{name}: a draw into a depth attachment through [0, 1]"
+            );
+            println!("{name}: a depth range past [0, 1] drew where nothing read the depth");
         });
     }
 
