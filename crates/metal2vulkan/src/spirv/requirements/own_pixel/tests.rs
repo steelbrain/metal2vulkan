@@ -3,7 +3,11 @@
 
 use super::own_pixel_textures;
 use crate::budget::{Budget, Meter};
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::interface::{PlacedField, PushLoc};
+use crate::pipeline::sym::{
+    HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
+    SampledType, SlotClass, SlotRef, Stage, StorageFormatClass,
+};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{
@@ -437,7 +441,7 @@ fn only_the_own_pixel_forms_qualify() {
         (Form::Arrayed, false),
     ] {
         let mut meter = Meter::new(&Budget::default());
-        let slots = own_pixel_textures(&module(form), &mut meter).expect("analysis");
+        let slots = own_pixel_textures(&module(form), &[], &mut meter).expect("analysis");
         assert_eq!(
             meter.ledger(),
             0,
@@ -458,7 +462,7 @@ fn only_the_own_pixel_forms_qualify() {
 fn what_the_analysis_holds_uncharged_does_not_grow_with_the_function() {
     let uncharged = |m: &TypedModule| {
         let mut meter = Meter::new(&Budget::default());
-        let (slots, held) = held_during(|| own_pixel_textures(m, &mut meter));
+        let (slots, held) = held_during(|| own_pixel_textures(m, &[], &mut meter));
         assert_eq!(slots.expect("analysis"), [0, 1]);
         assert_eq!(meter.ledger(), 0, "every charge released");
         held.saturating_sub(meter.ledger_peak())
@@ -469,4 +473,188 @@ fn what_the_analysis_holds_uncharged_does_not_grow_with_the_function() {
         large <= small + 1024,
         "{large} bytes uncharged over 20,000 more instructions, {small} without them"
     );
+}
+
+/// How [`identity_module`] uses slot 0's resource ID beside its fetch at the fragment's own pixel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Identity {
+    /// Only the fetch.
+    Fetch,
+    /// The ID stored to a private variable too.
+    Stored,
+    /// Its low word plus one indexes the array too, a fetch at the pixel of another element.
+    NextElement,
+    /// Its low word loaded through an access chain into its member's words, which indexes the
+    /// array for the fetch.
+    Within,
+}
+
+/// Texture slot `index` of the fragment stage.
+fn texture_slot(index: u32) -> SlotRef {
+    SlotRef {
+        stage: Stage::Fragment,
+        class: SlotClass::Texture,
+        index,
+    }
+}
+
+/// A fragment that, as the identity domains lower it, fetches texture slot 0 at the fragment's own
+/// pixel (Metal's saturating `uint2(FragCoord.xy)`) through its element of a set-1 image array, at
+/// the low word of the resource ID its push member (`PushField::SlotGuestBase`) holds, and only
+/// queries the size of slot 1's element; slot 0's ID used as `how` says.
+fn identity_module(how: Identity) -> TypedModule {
+    let mut b = ModuleBuilder::new();
+    let u32_ = b
+        .ty(Type::Int {
+            width: 32,
+            signed: false,
+        })
+        .expect("uint");
+    let f32_ = b.ty(Type::Float { width: 32 }).expect("float");
+    let vec2 = b.ty(Type::Vector { elem: f32_, len: 2 }).expect("vec2");
+    let vec4 = b.ty(Type::Vector { elem: f32_, len: 4 }).expect("vec4");
+    let uvec2 = b.ty(Type::Vector { elem: u32_, len: 2 }).expect("uvec2");
+    let image = b
+        .ty(Type::Image(ImageType {
+            sampled_type: f32_,
+            dim: Dim::D2,
+            depth: false,
+            arrayed: false,
+            multisampled: false,
+            usage: ImageUsage::Sampled,
+            format: crate::spv::ImageFormat::Unknown,
+        }))
+        .expect("image");
+    let images = b
+        .ty(Type::RuntimeArray {
+            elem: image,
+            stride: None,
+        })
+        .expect("images");
+    let class = ImageHandleClass {
+        dim: ImageDim::D2,
+        arrayed: false,
+        multisampled: false,
+        sampled_type: SampledType::Float,
+        depth_compare: false,
+        access: ImageAccess::Sampled,
+        format: StorageFormatClass::NotStorage,
+    };
+    let array = b
+        .resource(
+            ResourceSlot {
+                stage: Stage::Fragment,
+                kind: ResourceKind::Heap(HandleClass::Image(class)),
+                index: 0,
+            },
+            StorageClass::UniformConstant,
+            images,
+        )
+        .expect("array");
+    for (slot, offset) in [(0, 0), (1, 8)] {
+        b.push_member(PushField::SlotGuestBase(texture_slot(slot)), uvec2, offset)
+            .expect("member");
+    }
+    let push = b.push_global().expect("push block");
+    let private = b
+        .plain_global(StorageClass::Private, uvec2, None)
+        .expect("private");
+    let frag_coord = b
+        .builtin(crate::spv::BuiltIn::FragCoord, IoDir::Input, vec4)
+        .expect("FragCoord");
+    let void = b.ty(Type::Void).expect("void");
+    let mut f = b.function(void).expect("main");
+    let array = f.module().global_value(array).expect("array");
+    let push = f.module().global_value(push).expect("push");
+    let private = f.module().global_value(private).expect("private");
+    let fc = f.module().global_value(frag_coord).expect("FragCoord");
+    let zero = scalar(&mut f, u32_, 0);
+    let one = scalar(&mut f, u32_, 1);
+    // Slot `slot`'s resource ID and its low word, as `lower::texture`'s `identity_id` reads them.
+    let id = |f: &mut FunctionBuilder<'_>, slot: u64| {
+        let member = scalar(f, u32_, slot);
+        let p = f.access_chain(push, &[member]).expect("member");
+        let id = f.load(p, MemAccess::default()).expect("id");
+        let low = f.composite_extract(id, &[0]).expect("low word");
+        (id, low)
+    };
+    let element = |f: &mut FunctionBuilder<'_>, low: Value| {
+        let p = f.access_chain(array, &[low]).expect("element");
+        f.load(p, MemAccess::default()).expect("image")
+    };
+    let (id0, mut low0) = id(&mut f, 0);
+    if how == Identity::Within {
+        let p = f
+            .access_chain(push, &[zero, zero])
+            .expect("low word's pointer");
+        low0 = f.load(p, MemAccess::default()).expect("low word");
+    }
+    let img = element(&mut f, low0);
+    let (_, low1) = id(&mut f, 1);
+    let other = element(&mut f, low1);
+    f.query(ImageQuery::SizeLod(zero), other).expect("size");
+    let position = f.load(fc, MemAccess::default()).expect("position");
+    let xy = f.vector_shuffle(position, position, &[0, 1]).expect("xy");
+    let pair = Types {
+        f32_,
+        float: vec2,
+        u32_,
+        uint: uvec2,
+        lanes: 2,
+    };
+    let coord = saturating(&mut f, xy, pair, METAL);
+    let ops = ImageOperands {
+        lod: Some(zero),
+        ..ImageOperands::default()
+    };
+    f.fetch(img, coord, &ops).expect("fetch");
+    match how {
+        Identity::Fetch | Identity::Within => {}
+        Identity::Stored => f.store(private, id0, MemAccess::default()).expect("store"),
+        Identity::NextElement => {
+            let next = f.binary(BinOp::IAdd, low0, one).expect("next");
+            let next = element(&mut f, next);
+            f.fetch(next, coord, &ops).expect("next fetch");
+        }
+    }
+    f.ret(None).expect("ret");
+    let main = f.finish().expect("finish");
+    b.entry(ExecModel::Fragment, main, Vec::new())
+        .expect("entry");
+    b.finalize().expect("finalize")
+}
+
+/// Under the identity domains a slot's element of a set-1 image array, at the low word of the
+/// resource ID its push member holds, is a binding of the slot: a fetch through it at the
+/// fragment's own pixel qualifies, and slot 1, whose element only answers its size, reads no
+/// texel. Slot 0's ID going anywhere else leaves slot 0 out: stored, its low word in arithmetic
+/// that indexes another element, its low word loaded through an access chain into its member; and
+/// so does a slot whose ID the stage reads from its parameter block, or whose levels a run of the
+/// array holds (`PushField::TextureLevelBase`), whose reads take no binding the analysis follows.
+#[test]
+fn under_the_identity_domains_a_slots_element_is_its_binding() {
+    let level_base = PlacedField {
+        field: PushField::TextureLevelBase(texture_slot(0)),
+        loc: PushLoc::Push { offset: 16 },
+        size: 4,
+    };
+    let in_table = PlacedField {
+        field: PushField::SlotGuestBase(texture_slot(0)),
+        loc: PushLoc::ArgumentTable { offset: 0 },
+        size: 8,
+    };
+    for (how, placed, want) in [
+        (Identity::Fetch, &[][..], &[0, 1][..]),
+        (Identity::Stored, &[][..], &[1][..]),
+        (Identity::NextElement, &[][..], &[1][..]),
+        (Identity::Within, &[][..], &[1][..]),
+        (Identity::Fetch, &[level_base][..], &[1][..]),
+        (Identity::Fetch, &[in_table][..], &[1][..]),
+    ] {
+        let mut meter = Meter::new(&Budget::default());
+        let slots =
+            own_pixel_textures(&identity_module(how), placed, &mut meter).expect("analysis");
+        assert_eq!(meter.ledger(), 0, "{how:?}: every charge released");
+        assert_eq!(slots, want, "{how:?} {placed:?}");
+    }
 }

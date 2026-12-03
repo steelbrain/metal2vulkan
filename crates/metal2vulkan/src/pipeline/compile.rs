@@ -3100,7 +3100,8 @@ fn lower_bounded<K>(
         return Err(crate::lower::stage_io::stencil_export_refused());
     }
     // A fragment function's texture slots read only at the fragment's own pixel.
-    let own_pixel_textures = crate::spirv::requirements::own_pixel_textures(&module, m)?;
+    let own_pixel_textures =
+        crate::spirv::requirements::own_pixel_textures(&module, &plan.push.fields, m)?;
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();

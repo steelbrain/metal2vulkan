@@ -2607,48 +2607,59 @@ fn a_render_pipeline_requires_its_framebuffer_sample_counts() {
 /// (`spirv::requirements::own_pixel`): owned fixture `tob_renders`'s `tob_read`
 /// (`t.read(uint2(in.position.xy))`) on every profile, whether the device's robustness returns
 /// Metal's out-of-bounds texel or the shader clamps the read (the runtime's floor without
-/// `robustImageAccess2`, a device below that floor); not `tob_sample` (a sample at the pixel's
-/// center), `tob_read_buffer` (a texture buffer's texel by arithmetic), nor `tob_solid`, which
-/// reads no texture.
+/// `robustImageAccess2`, a device below that floor), under the resident domains and under the
+/// identity domains, where the slot's image is its element of a set-1 array at its pushed resource
+/// ID; not `tob_sample` (a sample at the pixel's center), `tob_read_buffer` (a texture buffer's
+/// texel by arithmetic), nor `tob_solid`, which reads no texture.
 #[test]
 fn the_interface_states_the_textures_read_at_the_fragments_own_pixel() {
     use crate::device::requirements::VkFeature;
+    use crate::device::{HandleDomain, PointerDomain};
     let Some(bc) = fixture("tob_renders") else {
         return;
     };
+    let identity = DevicePolicy {
+        pointer_domain: PointerDomain::Identity,
+        handle_domain: HandleDomain::Identity,
+        ..DevicePolicy::RESIDENT_TABLES
+    };
     let mut checks = std::collections::BTreeSet::new();
-    let mut profiles: Vec<(&str, crate::device::profile::DeviceProfile)> = [
-        "intel-irisxe-anv",
-        "nvidia-rtx5080-laptop",
-        "amd-780m-radv",
-        "lavapipe",
-        "moltenvk-m3",
-        "runtime-floor",
-    ]
-    .map(|stem| {
-        let p = crate::pipeline::testing::profile(stem, DevicePolicy::RESIDENT_TABLES)
-            .expect("profile");
-        (stem, p)
-    })
-    .into();
-    let clamped = crate::pipeline::testing::profile_without(
-        "runtime-floor",
-        &[VkFeature::RobustImageAccess2],
-        DevicePolicy::RESIDENT_TABLES,
-    )
-    .expect("profile");
-    profiles.push(("runtime-floor without robustImageAccess2", clamped));
-    for (stem, p) in profiles {
-        checks.insert(crate::memory::contain::device_reads_texels(&p, false));
-        for (entry, own) in [
-            ("tob_read", &[0u32][..]),
-            ("tob_sample", &[]),
-            ("tob_read_buffer", &[]),
-            ("tob_solid", &[]),
-        ] {
-            let a = crate::pipeline::testing::compile(&bc, entry, &p)
-                .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            assert_eq!(a.interface.own_pixel_textures, own, "{stem} {entry}");
+    for policy in [DevicePolicy::RESIDENT_TABLES, identity] {
+        let mut profiles: Vec<(&str, crate::device::profile::DeviceProfile)> = [
+            "intel-irisxe-anv",
+            "nvidia-rtx5080-laptop",
+            "amd-780m-radv",
+            "lavapipe",
+            "moltenvk-m3",
+            "runtime-floor",
+        ]
+        .map(|stem| {
+            let p = crate::pipeline::testing::profile(stem, policy).expect("profile");
+            (stem, p)
+        })
+        .into();
+        let clamped = crate::pipeline::testing::profile_without(
+            "runtime-floor",
+            &[VkFeature::RobustImageAccess2],
+            policy,
+        )
+        .expect("profile");
+        profiles.push(("runtime-floor without robustImageAccess2", clamped));
+        for (stem, p) in profiles {
+            checks.insert(crate::memory::contain::device_reads_texels(&p, false));
+            for (entry, own) in [
+                ("tob_read", &[0u32][..]),
+                ("tob_sample", &[]),
+                ("tob_read_buffer", &[]),
+                ("tob_solid", &[]),
+            ] {
+                let a = crate::pipeline::testing::compile(&bc, entry, &p)
+                    .unwrap_or_else(|e| panic!("{stem} {policy:?} {entry}: {e}"));
+                assert_eq!(
+                    a.interface.own_pixel_textures, own,
+                    "{stem} {policy:?} {entry}"
+                );
+            }
         }
     }
     assert_eq!(checks.len(), 2, "both read checks");
