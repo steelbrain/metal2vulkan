@@ -73,9 +73,13 @@
 //! five seconds, so that an integrated GPU's clock has risen before it is timed. `--no-settle`
 //! runs `--warmup` runs alone, for a run that counts rather than times (its pipelines).
 //!
-//! The command prints, per workload and runtime: the warm-up's runs (marked `~` where the time
-//! did not settle), the GPU time of a run (from its first command buffer's `GPUStartTime` to its
-//! last's `GPUEndTime`) at the 10th, 50th and
+//! The command prints, before a plan workload's rows, a line naming each of its buffers' storage
+//! mode and length and each of its textures' storage mode, in its plan's order
+//! (`burst_160_shared storage: buffer 0 private 1024 bytes, buffer 1 shared 16 bytes`): on a
+//! discrete device a kernel's reads of a `Shared` buffer cross the bus. Then, per workload and
+//! runtime: the warm-up's runs (marked `~` where the time did not settle), the GPU time of a run
+//! (from its first command buffer's `GPUStartTime` to its last's `GPUEndTime`) at the 10th, 50th
+//! and
 //! 90th percentiles of the timed runs, the encoding thread's wall time per dispatch from the
 //! command buffer's creation through `commit`'s return, and the process's CPU time per dispatch
 //! from there to the return of the wait for the run before (unix only), each the median of the

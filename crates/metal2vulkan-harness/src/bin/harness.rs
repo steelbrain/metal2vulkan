@@ -38,7 +38,7 @@ use metal2vulkan_harness::run::{
     count_instructions, matrix_time, percentile, run_each, steady, CreateReport, Harness, Report,
     Runs, Session, Warmup, FROM_IDLE,
 };
-use metal2vulkan_harness::{authored, description, rt, Error, Failed, Result, Waits};
+use metal2vulkan_harness::{authored, description, rt, Error, Failed, Result, Storage, Waits};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -319,8 +319,13 @@ fn run_all(args: &Args) -> Result<bool> {
         let size = (args.sizes.iter().rev())
             .find(|(sized, _)| sized == name)
             .map(|&(_, size)| size);
-        match plan().and_then(|plan| run_each(&plan, &mut sessions, args.runs, size)) {
-            Ok(runs) => {
+        let run = |plan: Plan| -> Result<_> {
+            let runs = run_each(&plan, &mut sessions, args.runs, size)?;
+            Ok((storages(&plan), runs))
+        };
+        match plan().and_then(run) {
+            Ok((storages, runs)) => {
+                println!("{name:<17} storage: {storages}");
                 for (at, ((runtime, _), run)) in sessions.iter().zip(&runs).enumerate() {
                     match run {
                         Ok(report) => print(runtime, name, report),
@@ -613,6 +618,23 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
     }
 }
 
+/// Each of `plan`'s buffers' storage mode and length and each of its textures' storage mode, in
+/// its plan's order: the line before its rows.
+fn storages(plan: &Plan) -> String {
+    let mode = |storage: Storage| match storage {
+        Storage::Shared => "shared",
+        Storage::Private => "private",
+        Storage::Managed => "managed",
+    };
+    let buffers = (plan.buffers.iter().enumerate()).map(|(at, buffer)| {
+        let storage = mode(buffer.storage);
+        format!("buffer {at} {storage} {} bytes", buffer.length)
+    });
+    let textures = (plan.textures.iter().enumerate())
+        .map(|(at, texture)| format!("texture {at} {}", mode(texture.storage)));
+    buffers.chain(textures).collect::<Vec<_>>().join(", ")
+}
+
 /// `report`'s row, and its matrix lines.
 fn print(runtime: &str, name: &str, report: &Report) {
     let gpu = |p| percentile(&report.gpu_us, p).map_or("-".to_owned(), |us| format!("{us:.1}"));
@@ -746,7 +768,7 @@ fn print(runtime: &str, name: &str, report: &Report) {
 
 #[cfg(test)]
 mod tests {
-    use super::{names, parse, workloads};
+    use super::{names, parse, storages, workloads};
     use metal2vulkan_harness::authored;
 
     /// The workloads, creation rows and rows of a runtime's own that ARGS select, by name.
@@ -758,6 +780,26 @@ mod tests {
             creates.iter().map(|create| create.name).collect(),
             owns.iter().map(|own| own.name).collect(),
         )
+    }
+
+    #[test]
+    fn a_workloads_storage_line_names_each_buffer_and_texture_in_order() {
+        let plan = |name: &str| {
+            let workload = (authored::WORKLOADS.iter()).find(|workload| workload.name == name);
+            (workload.expect(name).plan)()
+        };
+        assert_eq!(
+            storages(&plan("burst_160_shared")),
+            "buffer 0 private 1024 bytes, buffer 1 shared 16 bytes"
+        );
+        assert_eq!(
+            storages(&plan("burst_160")),
+            "buffer 0 private 1024 bytes, buffer 1 managed 16 bytes"
+        );
+        assert_eq!(
+            storages(&plan("draw_2000")),
+            "buffer 0 private 32 bytes, buffer 1 private 48 bytes, texture 0 private"
+        );
     }
 
     #[test]
