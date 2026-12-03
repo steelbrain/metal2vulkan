@@ -1,0 +1,116 @@
+target triple = "air64_v28-apple-macosx26.0.0"
+source_filename = "-"
+; datalayout DataLayout { endian: Little, pointers: {0: PointerSpec { size_bits: 64, abi_bits: 64, pref_bits: 64, index_bits: 64 }}, ints: {1: AlignSpec { abi_bits: 8, pref_bits: 8 }, 8: AlignSpec { abi_bits: 8, pref_bits: 8 }, 16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }}, floats: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }}, vectors: {16: AlignSpec { abi_bits: 16, pref_bits: 16 }, 24: AlignSpec { abi_bits: 32, pref_bits: 32 }, 32: AlignSpec { abi_bits: 32, pref_bits: 32 }, 48: AlignSpec { abi_bits: 64, pref_bits: 64 }, 64: AlignSpec { abi_bits: 64, pref_bits: 64 }, 96: AlignSpec { abi_bits: 128, pref_bits: 128 }, 128: AlignSpec { abi_bits: 128, pref_bits: 128 }, 192: AlignSpec { abi_bits: 256, pref_bits: 256 }, 256: AlignSpec { abi_bits: 256, pref_bits: 256 }, 512: AlignSpec { abi_bits: 512, pref_bits: 512 }, 1024: AlignSpec { abi_bits: 1024, pref_bits: 1024 }}, aggregate: AlignSpec { abi_bits: 0, pref_bits: 64 }, native_ints: [8, 16, 32], stack_align_bits: None, alloca_space: 0, program_space: 0, globals_space: 0, mangling: None, fn_ptr_align: None, non_integral: [] }
+%t4 = type void (ptr addrspace(0), i32, i32, ptr addrspace(1))
+%t6 = type { float }
+%t7 = type %t6 (i32, ptr addrspace(0))
+%t8 = type float (i32)
+%t10 = type [2 x i32]
+c5 = %t10 [27, 2]
+
+define %t4 @f0 "tess_indexed_patches" convergent "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a3( Mod nocapture "air-buffer-no-alias"="" ) {
+bb0:
+  %i0 = tail call %t6 @f1(i32 0, %a0) convergent
+  %i1 = extractvalue float %i0, 0
+  %i2 = insertelement <4 x float> undef, %i1, i64 0
+  %i3 = tail call %t6 @f1(i32 1, %a0) convergent
+  %i4 = extractvalue float %i3, 0
+  %i5 = insertelement %i2, %i4, i64 1
+  %i6 = tail call %t6 @f1(i32 2, %a0) convergent
+  %i7 = extractvalue float %i6, 0
+  %i8 = insertelement %i5, %i7, i64 2
+  %i9 = tail call reassoc nnan ninf nsz arcp contract afn float @f2 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%a2)
+  %i10 = insertelement %i8, %i9, i64 3
+  %i11 = shl i32 %a2, i32 3
+  %i12 = and i32 %i11, i32 8
+  %i13 = and i32 %a1, i32 7
+  %i14 = or i32 %i12, %i13
+  %i15 = zext %i14 to i64
+  %i16 = getelementptr inbounds <4 x float>, %a3, %i15
+  store %i10, %i16, align 16
+  ret void
+}
+
+declare %t7 @f1 "_Z12IndexedPoint.MTL_CONTROL_POINT_FN" convergent memory(Ref, Ref, Ref), section "air.externally_defined"
+
+declare %t8 @f2 "air.convert.f.f32.u.i32" memory(NoModRef, NoModRef, NoModRef)
+!md0 = !"SDK Version"
+!md1 = !"wchar_size"
+!md2 = !"frame-pointer"
+!md3 = !"air.max_device_buffers"
+!md4 = !"air.max_constant_buffers"
+!md5 = !"air.max_threadgroup_buffers"
+!md6 = !"air.max_textures"
+!md7 = !"air.max_read_write_textures"
+!md8 = !"air.max_samplers"
+!md9 = !"air.patch_control_point_input"
+!md10 = !"air.patch_control_point_function"
+!md11 = !"air.location_index"
+!md12 = !"air.arg_type_name"
+!md13 = !"float"
+!md14 = !"air.arg_name"
+!md15 = !"value"
+!md16 = !"air.patch_id"
+!md17 = !"uint"
+!md18 = !"pid"
+!md19 = !"air.instance_id"
+!md20 = !"iid"
+!md21 = !"air.buffer"
+!md22 = !"air.read_write"
+!md23 = !"air.address_space"
+!md24 = !"air.arg_type_size"
+!md25 = !"air.arg_type_align_size"
+!md26 = !"float4"
+!md27 = !"out"
+!md28 = !"air.patch"
+!md29 = !"triangle"
+!md30 = !"air.patch_control_point"
+!md31 = !"air.compile.denorms_disable"
+!md32 = !"air.compile.fast_math_enable"
+!md33 = !"air.compile.framebuffer_fetch_enable"
+!md34 = !"Apple metal version 32023.922 (metalfe-32023.922.4)"
+!md35 = !"Metal"
+!md36 = i32 2
+!md37 = %t10 c5
+!md38 = i32 1
+!md39 = i32 4
+!md40 = i32 7
+!md41 = i32 31
+!md42 = i32 128
+!md43 = i32 8
+!md44 = i32 16
+!md45 = ptr addrspace(0) @f0
+!md46 = i32 0
+!md47 = ptr addrspace(0) @f1
+!md48 = i32 3
+!md49 = !{!md36, !md0, !md37}
+!md50 = !{!md38, !md1, !md39}
+!md51 = !{!md40, !md2, !md36}
+!md52 = !{!md40, !md3, !md41}
+!md53 = !{!md40, !md4, !md41}
+!md54 = !{!md40, !md5, !md41}
+!md55 = !{!md40, !md6, !md42}
+!md56 = !{!md40, !md7, !md43}
+!md57 = !{!md40, !md8, !md44}
+!md58 = !{}
+!md59 = !{!md10, !md47}
+!md60 = !{!md11, !md46, !md38, !md12, !md13, !md14, !md15}
+!md61 = !{!md46, !md9, !md59, !md60}
+!md62 = !{!md38, !md16, !md12, !md17, !md14, !md18}
+!md63 = !{!md36, !md19, !md12, !md17, !md14, !md20}
+!md64 = !{!md48, !md21, !md11, !md46, !md38, !md22, !md23, !md38, !md24, !md44, !md25, !md44, !md12, !md26, !md14, !md27}
+!md65 = !{!md61, !md62, !md63, !md64}
+!md66 = !{!md28, !md29, !md30, !md48}
+!md67 = !{!md45, !md58, !md65, !md66}
+!md68 = !{!md31}
+!md69 = !{!md32}
+!md70 = !{!md33}
+!md71 = !{!md34}
+!md72 = !{!md36, !md43, !md46}
+!md73 = !{!md35, !md39, !md46, !md46}
+!"llvm.module.flags" = !{!md49, !md50, !md51, !md52, !md53, !md54, !md55, !md56, !md57}
+!"air.vertex" = !{!md67}
+!"air.compile_options" = !{!md68, !md69, !md70}
+!"llvm.ident" = !{!md71}
+!"air.version" = !{!md72}
+!"air.language_version" = !{!md73}
