@@ -125,6 +125,32 @@ fn a_run_of_compiles_derives_no_profile_fingerprint() {
     );
 }
 
+/// The count is this thread's: a device another thread makes, as a test the harness runs beside
+/// this one does, derives its fingerprint there and moves this thread's count by nothing, while
+/// a device made here moves it by one.
+#[test]
+fn a_device_made_on_another_thread_moves_this_thread_s_count_by_nothing() {
+    let before = fingerprints_derived();
+    std::thread::spawn(|| {
+        let start = fingerprints_derived();
+        Device::from_queries(description("lavapipe")).expect("device");
+        assert_eq!(
+            fingerprints_derived() - start,
+            1,
+            "the other thread's own count"
+        );
+    })
+    .join()
+    .expect("the other thread");
+    assert_eq!(
+        fingerprints_derived() - before,
+        0,
+        "a device made on another thread must not move this thread's count"
+    );
+    Device::from_queries(description("lavapipe")).expect("device");
+    assert_eq!(fingerprints_derived() - before, 1, "a device made here");
+}
+
 /// The memo must not outlive the fields it is of: two profiles that differ carry different
 /// fingerprints, and an edited profile carries the edit's.
 #[test]
