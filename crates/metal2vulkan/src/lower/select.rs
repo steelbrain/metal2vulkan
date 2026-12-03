@@ -52,8 +52,8 @@ use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::subgroup::{self, SimdClass, SubgroupRequirement, Tier};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, DiagName, Error, Feature, ImageblockCause, InternalError, InternalKind,
-    LowerFamily, Unsupported,
+    Capability, DiagName, Error, Feature, IdentityCause, ImageblockCause, InternalError,
+    InternalKind, LowerFamily, Unsupported,
 };
 use crate::lower::dispatch::DispatchPlan;
 use crate::lower::push;
@@ -1890,7 +1890,7 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 fn identity_admits(plan: &Plan) -> Result<(), Error> {
     match identity_refusal(plan) {
         None => Ok(()),
-        Some(form) => Err(Unsupported::not_implemented(Feature::IdentityDomains)
+        Some((cause, form)) => Err(Unsupported::identity(cause)
             .naming(DiagName::new(form))
             .into()),
     }
@@ -1902,11 +1902,12 @@ pub(crate) const BICUBIC_LINE_FORM: &str = "a bicubic filter of a 1D texture";
 /// The first form plan `plan` holds that the identity domains do not lower yet, as a Metal
 /// program reaches it, which [`identity_admits`]'s refusal names (diagnostics only); `None` where
 /// it holds none.
-fn identity_refusal(plan: &Plan) -> Option<String> {
+fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     if !matches!(plan.stage, Stage::Kernel | Stage::Vertex | Stage::Fragment) {
-        return Some(
+        return Some((
+            IdentityCause::ObjectOrMeshStage,
             "a function of a stage other than a kernel, vertex or fragment function".to_owned(),
-        );
+        ));
     }
     // A kernel on a device that binds its buffer arguments reaches each storage view at its
     // pushed bind offset (`AccessPlan::robust_views`).
@@ -1939,15 +1940,18 @@ fn identity_refusal(plan: &Plan) -> Option<String> {
         ),
     });
     if let Some(f) = field {
-        return Some(format!(
-            "an encoder value the function reads as {:?}",
-            f.field
+        return Some((
+            IdentityCause::EncoderValue,
+            format!("an encoder value the function reads as {:?}", f.field),
         ));
     }
     if (plan.slots.iter().flatten())
         .any(|c| !(c.form == BufferForm::Psb || views && c.form == BufferForm::Descriptor))
     {
-        return Some("a buffer argument not reached through its device address".to_owned());
+        return Some((
+            IdentityCause::Descriptor,
+            "a buffer argument not reached through its device address".to_owned(),
+        ));
     }
     let t = &plan.families.texture;
     // An argument buffer's texture is the element its resource ID's index names in its class's
@@ -1955,22 +1959,25 @@ fn identity_refusal(plan: &Plan) -> Option<String> {
     // nothing from a handle-table entry but its word's out-of-bounds alpha.
     for h in t.heap.values() {
         if h.decl.as_ref().and_then(texture::identity_class) != h.class {
-            return Some(
+            return Some((
+                IdentityCause::HeapResource,
                 "an argument buffer's texture of a type the identity arrays hold no element of"
                     .to_owned(),
-            );
+            ));
         }
         if h.raw.is_some() {
-            return Some(
+            return Some((
+                IdentityCause::HeapResource,
                 "an argument buffer's texture read as the raw texels of an extended-range member"
                     .to_owned(),
-            );
+            ));
         }
         if !h.cross.is_empty() {
-            return Some(
+            return Some((
+                IdentityCause::HeapResource,
                 "an argument buffer's texture read through another numeric type than its own"
                     .to_owned(),
-            );
+            ));
         }
     }
     let lookup = plan.families.access.lookup();
@@ -1985,21 +1992,26 @@ fn identity_refusal(plan: &Plan) -> Option<String> {
             }
     );
     if !entry {
-        return Some(format!(
-            "a texture handle that reads its table entry beyond its element ({lookup:?})"
+        return Some((
+            IdentityCause::HeapResource,
+            format!("a texture handle that reads its table entry beyond its element ({lookup:?})"),
         ));
     }
     if !t.heap_raw.is_empty() {
-        return Some(
+        return Some((
+            IdentityCause::HeapResource,
             "a read of an argument buffer's texture that decodes an extended-range member"
                 .to_owned(),
-        );
+        ));
     }
     if let Some(s) = t.slots.values().find(|s| !s.identity_lowered()) {
-        return Some(format!(
-            "texture argument {:?}: a type the identity arrays hold no element of, or state of \
-             the bound texture beyond its resource ID",
-            s.slot
+        return Some((
+            IdentityCause::TextureState,
+            format!(
+                "texture argument {:?}: a type the identity arrays hold no element of, or state \
+                 of the bound texture beyond its resource ID",
+                s.slot
+            ),
         ));
     }
     // Samples only of a texture slot or an argument buffer's texture through a runtime sampler
@@ -2029,19 +2041,21 @@ fn identity_refusal(plan: &Plan) -> Option<String> {
         ),
     ];
     if let Some((_, form)) = refused.iter().find(|(refused, _)| *refused) {
-        return Some((*form).to_owned());
+        return Some((IdentityCause::SamplerState, (*form).to_owned()));
     }
     if let Some(f) = plan.facts.iter().find(|f| identity_unsourced(f)) {
-        return Some(format!(
-            "state of a bound texture or sampler beyond its resource ID ({f:?})"
+        return Some((
+            IdentityCause::TextureState,
+            format!("state of a bound texture or sampler beyond its resource ID ({f:?})"),
         ));
     }
     // The module holds the blob's words (`memory::blob`) up to its bound.
     if let Some(blob) = &plan.families.access.blob {
         let bytes = blob.bytes.len() as u64;
         if bytes > crate::memory::blob::MODULE_BYTES {
-            return Some(format!(
-                "constant data of {bytes} bytes read through memory"
+            return Some((
+                IdentityCause::ConstantBlob,
+                format!("constant data of {bytes} bytes read through memory"),
             ));
         }
     }
@@ -2055,7 +2069,10 @@ fn identity_refusal(plan: &Plan) -> Option<String> {
     if plan.descriptors.descriptors() != bound
         || u64::from(plan.descriptors.storage_buffers) != bound
     {
-        return Some("a resource bound through a descriptor".to_owned());
+        return Some((
+            IdentityCause::Descriptor,
+            "a resource bound through a descriptor".to_owned(),
+        ));
     }
     None
 }

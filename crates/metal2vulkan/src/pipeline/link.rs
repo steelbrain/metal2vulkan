@@ -62,7 +62,8 @@ use crate::device::requirements::VkFeature;
 use crate::device::requirements::VkLimit;
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, DescriptorError, Error, Feature, InternalError, InternalKind, Unsupported,
+    Capability, DescriptorError, Error, Feature, IdentityCause, InternalError, InternalKind,
+    Unsupported,
 };
 use crate::library::FunctionArtifact;
 use crate::metal;
@@ -1088,7 +1089,7 @@ fn identity_set(
                     integer: true,
                 },
             ) => 4,
-            _ => return Err(Unsupported::not_implemented(Feature::IdentityDomains).into()),
+            _ => return Err(Unsupported::identity(IdentityCause::HeapResource).into()),
         };
         for slot in &h.slots {
             table.bindings.insert(*slot, (1, binding));

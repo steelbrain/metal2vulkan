@@ -273,6 +273,29 @@ fn a_tessellation_refusal_names_its_cause() {
     );
 }
 
+/// An identity-domains refusal of a form they do not lower renders that form's cause after its
+/// feature, and its symbol before it.
+#[test]
+fn an_identity_refusal_names_its_cause() {
+    let u = Unsupported::identity(IdentityCause::StorageTextureFormat);
+    assert_eq!(u.feature, Feature::IdentityDomains);
+    assert_eq!(u.needs, Needs::NotImplemented);
+    assert_eq!(
+        u.cause,
+        Some(Cause::Identity(IdentityCause::StorageTextureFormat))
+    );
+    assert_eq!(
+        u.to_string(),
+        "IdentityDomains: StorageTextureFormat; needs NotImplemented"
+    );
+    let named = Unsupported::identity(IdentityCause::SeqCstFence)
+        .naming(DiagName::new("a sequentially consistent fence"));
+    assert_eq!(
+        named.to_string(),
+        "IdentityDomains (a sequentially consistent fence): SeqCstFence; needs NotImplemented"
+    );
+}
+
 #[test]
 fn error_types_are_send_and_sync() {
     fn send_sync<T: Send + Sync>() {}

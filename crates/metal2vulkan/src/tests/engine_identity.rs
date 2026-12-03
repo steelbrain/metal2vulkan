@@ -134,7 +134,7 @@ use crate::budget::Budget;
 use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
 use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription, DevicePolicy};
-use crate::error::{Error, Feature, Needs};
+use crate::error::{Cause, Error, Feature, IdentityCause, Needs};
 use crate::library::Library;
 use crate::lower::dispatch::{nonuniform_region_bytes, region_bytes, NONUNIFORM};
 use crate::lower::select::{LowerInputs, Plan, BICUBIC_LINE_FORM};
@@ -1245,6 +1245,11 @@ fn a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field() {
                 assert_eq!(
                     (u.feature, u.needs),
                     (Feature::IdentityDomains, Needs::NotImplemented),
+                    "{stem}: bcu_forms"
+                );
+                assert_eq!(
+                    u.cause,
+                    Some(Cause::Identity(IdentityCause::SamplerState)),
                     "{stem}: bcu_forms"
                 );
                 assert_eq!(
@@ -4297,10 +4302,16 @@ fn a_storage_read_the_formats_bits_grant_is_formatless_under_the_identity_domain
     let cleared = Device::from_queries(cleared, identity()).unwrap_or_else(|e| panic!("{e}"));
     assert!(cleared.profile().storage_reads_by_format_bits());
     match compiled(&cleared) {
-        Err(Error::Unsupported(u)) => assert_eq!(
-            (u.feature, u.needs),
-            (Feature::IdentityDomains, Needs::NotImplemented)
-        ),
+        Err(Error::Unsupported(u)) => {
+            assert_eq!(
+                (u.feature, u.needs),
+                (Feature::IdentityDomains, Needs::NotImplemented)
+            );
+            assert_eq!(
+                u.cause,
+                Some(Cause::Identity(IdentityCause::StorageTextureFormat))
+            );
+        }
         other => panic!("cleared: {:?}", other.map(|_| ())),
     }
 
@@ -4521,6 +4532,11 @@ fn a_constant_blob_past_the_modules_bound_is_refused_naming_its_size() {
             (Feature::IdentityDomains, Needs::NotImplemented),
             "{stem}"
         );
+        assert_eq!(
+            u.cause,
+            Some(Cause::Identity(IdentityCause::ConstantBlob)),
+            "{stem}"
+        );
     }
 }
 
@@ -4545,6 +4561,11 @@ fn a_seq_cst_fence_is_refused_naming_its_form_under_the_identity_domains() {
                 assert_eq!(
                     (u.feature, u.needs),
                     (Feature::IdentityDomains, Needs::NotImplemented),
+                    "{stem}"
+                );
+                assert_eq!(
+                    u.cause,
+                    Some(Cause::Identity(IdentityCause::SeqCstFence)),
                     "{stem}"
                 );
                 assert_eq!(
@@ -4608,6 +4629,11 @@ fn a_storage_choice_the_identity_arrays_hold_no_element_of_is_refused_naming_the
                     assert_eq!(
                         (u.feature, u.needs),
                         (Feature::IdentityDomains, Needs::NotImplemented),
+                        "{stem} {format:?}"
+                    );
+                    assert_eq!(
+                        u.cause,
+                        Some(Cause::Identity(IdentityCause::TextureState)),
                         "{stem} {format:?}"
                     );
                     let symbol = u.symbol.map(|f| f.to_string()).unwrap_or_default();

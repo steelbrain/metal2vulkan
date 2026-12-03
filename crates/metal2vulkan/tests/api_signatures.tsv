@@ -695,6 +695,7 @@ enum	metal2vulkan::error::Error	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exh
 enum	metal2vulkan::error::ErrorClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ErrorClass
 enum	metal2vulkan::error::Feature	#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum Feature
 enum	metal2vulkan::error::GenericPointer	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum GenericPointer
+enum	metal2vulkan::error::IdentityCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum IdentityCause
 enum	metal2vulkan::error::ImageblockCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum ImageblockCause
 enum	metal2vulkan::error::InputErrorKind	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum InputErrorKind
 enum	metal2vulkan::error::InternalKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum InternalKind
@@ -9535,6 +9536,7 @@ variant	metal2vulkan::error::Capability::Format	Format { format: vk::Format, usa
 variant	metal2vulkan::error::Capability::Limit	Limit { limit: VkLimit, required: u64, available: u64 }
 variant	metal2vulkan::error::Capability::Property	Property(VkProperty)
 variant	metal2vulkan::error::Cause::Access	Access(AccessCause)
+variant	metal2vulkan::error::Cause::Identity	Identity(IdentityCause)
 variant	metal2vulkan::error::Cause::Imageblocks	Imageblocks(ImageblockCause)
 variant	metal2vulkan::error::Cause::Tessellation	Tessellation(TessellationCause)
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsDiffer	MaxThreadsDiffer { specified: u32, max: u32 }
@@ -9738,6 +9740,15 @@ variant	metal2vulkan::error::GenericPointer::Call	Call
 variant	metal2vulkan::error::GenericPointer::Integer	Integer
 variant	metal2vulkan::error::GenericPointer::Memory	Memory
 variant	metal2vulkan::error::GenericPointer::TwoSpaces	TwoSpaces
+variant	metal2vulkan::error::IdentityCause::ConstantBlob	ConstantBlob
+variant	metal2vulkan::error::IdentityCause::Descriptor	Descriptor
+variant	metal2vulkan::error::IdentityCause::EncoderValue	EncoderValue
+variant	metal2vulkan::error::IdentityCause::HeapResource	HeapResource
+variant	metal2vulkan::error::IdentityCause::ObjectOrMeshStage	ObjectOrMeshStage
+variant	metal2vulkan::error::IdentityCause::SamplerState	SamplerState
+variant	metal2vulkan::error::IdentityCause::SeqCstFence	SeqCstFence
+variant	metal2vulkan::error::IdentityCause::StorageTextureFormat	StorageTextureFormat
+variant	metal2vulkan::error::IdentityCause::TextureState	TextureState
 variant	metal2vulkan::error::ImageblockCause::CellPointer	CellPointer
 variant	metal2vulkan::error::ImageblockCause::DataOperands	DataOperands
 variant	metal2vulkan::error::ImageblockCause::DataSize	DataSize

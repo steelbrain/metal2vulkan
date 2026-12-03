@@ -338,8 +338,8 @@ pub(super) fn select(
             // compiled without the slot is bound with there.
             // Under the identity domains no binder chooses the variant.
             if reached && crate::lower::access::identity(cx.profile) {
-                return Err(crate::error::Unsupported::not_implemented(
-                    crate::error::Feature::IdentityDomains,
+                return Err(crate::error::Unsupported::identity(
+                    crate::error::IdentityCause::SamplerState,
                 )
                 .into());
             }

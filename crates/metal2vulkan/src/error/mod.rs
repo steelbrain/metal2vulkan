@@ -444,6 +444,15 @@ impl Unsupported {
             ..Unsupported::not_implemented(Feature::Imageblocks)
         }
     }
+
+    /// The identity domains' refusal of a function holding the form `cause` names
+    /// (`Feature::IdentityDomains`, not implemented).
+    pub(crate) fn identity(cause: IdentityCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Identity(cause)),
+            ..Unsupported::not_implemented(Feature::IdentityDomains)
+        }
+    }
 }
 
 impl fmt::Display for Unsupported {
@@ -788,9 +797,9 @@ pub enum Feature {
     /// a render pipeline's two stages together.
     PushWindow,
     /// The identity pointer and handle domains (`PointerDomain::Identity`,
-    /// `HandleDomain::Identity`): on a device without `bufferDeviceAddress` and `shaderInt64`,
-    /// and, on any device, a compile of a function they do not lower yet: anything but a kernel
-    /// that reaches memory only through its buffer slots.
+    /// `HandleDomain::Identity`): on a device without `bufferDeviceAddress` and `shaderInt64`
+    /// (needing them, with no cause), and, on any device, a compile of a function holding a form
+    /// they do not lower yet ([`Needs::NotImplemented`], the form named by [`IdentityCause`]).
     IdentityDomains,
     /// A constants-block record LLVM defines that the typed model has no form for (a block
     /// address, a `select` and the other constant expressions of [`ConstantRecord`]), by LLVM's
@@ -1049,6 +1058,9 @@ pub enum Cause {
     Tessellation(TessellationCause),
     /// The imageblocks' refusal (`Feature::Imageblocks`, [`Needs::NotImplemented`]).
     Imageblocks(ImageblockCause),
+    /// The identity domains' refusal of a form they do not lower (`Feature::IdentityDomains`,
+    /// [`Needs::NotImplemented`]).
+    Identity(IdentityCause),
 }
 
 impl fmt::Display for Cause {
@@ -1057,8 +1069,53 @@ impl fmt::Display for Cause {
             Cause::Access(cause) => write!(f, "{cause:?}"),
             Cause::Tessellation(cause) => write!(f, "{cause:?}"),
             Cause::Imageblocks(cause) => write!(f, "{cause:?}"),
+            Cause::Identity(cause) => write!(f, "{cause:?}"),
         }
     }
+}
+
+/// The form a function holds that the identity domains do not lower yet
+/// (`Feature::IdentityDomains`, [`Needs::NotImplemented`]): the function's stage, how it reaches a
+/// resource, or the state of a bound resource it reads beyond the resource's ID. Refusals that meet
+/// the same form name the same cause, wherever the translator meets it; the refusal's symbol, where
+/// it has one, says more of the form (diagnostics only).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum IdentityCause {
+    /// Constant data past the module's bound (`memory::blob`) that the function reads through
+    /// memory: the module holds no such blob's words.
+    ConstantBlob,
+    /// A resource reached through a descriptor of its own: a buffer argument not reached through
+    /// its device address, or a descriptor beyond a bound kernel's storage views (an
+    /// intersection function table, an acceleration structure, an argument table, a tile's
+    /// memory).
+    Descriptor,
+    /// A value of the encoder's that the function reads and the identity push window does not
+    /// carry (an acceleration structure's instance count, a replay region's address, and the other
+    /// push fields the identity domains do not lower).
+    EncoderValue,
+    /// An argument buffer's texture or sampler the identity arrays hold no element for: a type or
+    /// handle class of none of the set-1 arrays, an extended-range member read as raw texels or
+    /// decoded, a texture read through another numeric type than its own, or a handle that reads
+    /// its table entry beyond its element.
+    HeapResource,
+    /// A function of a stage other than a kernel, vertex or fragment function: an object or mesh
+    /// function.
+    ObjectOrMeshStage,
+    /// A sample through a sampler the identity sampling does not take: a sampler argument whose
+    /// minimum level or emulated filter the function specializes, a bicubic filter of a 1D
+    /// texture, or an anisotropic sampler slot whose filter the function emulates.
+    SamplerState,
+    /// A sequentially consistent fence, which orders through the command buffer's execution status
+    /// word the identity domains do not reach.
+    SeqCstFence,
+    /// A storage texture access the device takes only with a declared format, whose bound format
+    /// no input names under the identity domains.
+    StorageTextureFormat,
+    /// A texture argument of a type the identity arrays hold no element of, or state of a bound
+    /// texture or sampler beyond its resource ID that the function reads (a swizzle, a sparse
+    /// texture's residency, an extended-range or sRGB-twin form, a bound format's class).
+    TextureState,
 }
 
 /// The structure an access the translator does not lower yet met

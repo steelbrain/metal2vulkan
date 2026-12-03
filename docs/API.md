@@ -279,8 +279,8 @@ and so do the command line, the compile worker and every validation tool. It hol
   samples its texture slots
   through its runtime sampler slots and its constexpr samplers and reads them through those (MSL
   4.1's `read(sampler, coord)`, its border texel from bits 0-11 of the ID's word). Any other
-  function is refused as `Unsupported{IdentityDomains}`, whose symbol names the first such form
-  the function holds: one that samples through an argument buffer's sampler or samples an
+  function is refused as `Unsupported{IdentityDomains}`, whose cause (`Cause::Identity`) names
+  the family of the first such form the function holds and whose symbol names the form: one that samples through an argument buffer's sampler or samples an
   argument buffer's texture, emulates a sampler's anisotropy, samples a 1D
   texture through a bicubic filter, uses a texture buffer's parts or rows
   form, a slot's swizzle, a two-plane, extended-range or sRGB-twin form, reads an
@@ -1516,7 +1516,7 @@ match floor.compile_function(&min_lod, &LoweringInputs::new(), &Budget::standard
 
 | Variant | Means | Retry |
 |---|---|---|
-| `Unsupported` | The device cannot run this exactly. `feature` names the Metal feature, `needs` what would change it, and `cause`, where the feature covers more than one cause, the structure the translator met (`Cause::Access` names an access's: `AccessCause::PointerStore`, `AccessCause::UnderAligned`, ...; `Cause::Tessellation` a tessellation input's: `TessellationCause::UncountedPatch`, `TessellationCause::SimdGroup`, ...; `Cause::Imageblocks` an imageblock's: `ImageblockCause::TwoImageblocks`, `ImageblockCause::DataOperands`, ...); its `Display` prints the cause after the feature | No |
+| `Unsupported` | The device cannot run this exactly. `feature` names the Metal feature, `needs` what would change it, and `cause`, where the feature covers more than one cause, the structure the translator met (`Cause::Access` names an access's: `AccessCause::PointerStore`, `AccessCause::UnderAligned`, ...; `Cause::Tessellation` a tessellation input's: `TessellationCause::UncountedPatch`, `TessellationCause::SimdGroup`, ...; `Cause::Imageblocks` an imageblock's: `ImageblockCause::TwoImageblocks`, `ImageblockCause::DataOperands`, ...; `Cause::Identity` the form the identity domains do not lower: `IdentityCause::ObjectOrMeshStage`, `IdentityCause::StorageTextureFormat`, ...); its `Display` prints the cause after the feature | No |
 | `NeedsInput` | The compile needs a pipeline input you did not supply | After supplying it |
 | `InvalidInput` | The AIR or container is malformed | No |
 | `InvalidDescriptor` | The descriptor is invalid as Metal would refuse it, or names a missing entry | No |

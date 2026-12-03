@@ -57,7 +57,7 @@ use crate::air::intrinsics::{
 use crate::air::ir::{Callee, Inst, InstId, InstKind, Value, ValueId};
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{OpBits, SimdClass, Tier};
-use crate::error::{Capability, DiagName, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Capability, DiagName, Error, Feature, IdentityCause, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::{FamilyStrategy, Strategy};
@@ -503,7 +503,7 @@ pub(crate) const SEQ_CST_FORM: &str = "a sequentially consistent fence";
 pub fn require_seq_cst(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     use crate::lower::access::absent::{state_status, status_short, StatusBinding, StatusShort};
     if crate::lower::access::identity(cx.profile) {
-        return Err(Unsupported::not_implemented(Feature::IdentityDomains)
+        return Err(Unsupported::identity(IdentityCause::SeqCstFence)
             .naming(DiagName::new(SEQ_CST_FORM))
             .into());
     }

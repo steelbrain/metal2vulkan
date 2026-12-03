@@ -185,7 +185,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, SamplerOp};
 use crate::air::ir::{Callee, Inst, InstId, InstKind, ValueId};
-use crate::error::{Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported};
+use crate::error::{
+    Error, Feature, IdentityCause, InternalError, InternalKind, LowerFamily, Unsupported,
+};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{DescriptorCounts, FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::FamilyStrategy;
@@ -1379,7 +1381,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             parts: None,
         };
         if crate::lower::access::identity(cx.profile) {
-            let refused = || Unsupported::not_implemented(Feature::IdentityDomains);
+            let refused = || Unsupported::identity(IdentityCause::TextureState);
             if key.unnormalized {
                 return Err(invariant(
                     "an identity sampling through the device's unnormalized sampler",

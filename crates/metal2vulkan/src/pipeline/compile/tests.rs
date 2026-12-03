@@ -3134,6 +3134,13 @@ fn a_replay_variant_under_the_identity_domains_is_refused_typed() {
                 "{what}"
             );
             assert_eq!(
+                u.cause,
+                Some(crate::error::Cause::Identity(
+                    crate::error::IdentityCause::EncoderValue
+                )),
+                "{what}"
+            );
+            assert_eq!(
                 u.symbol.map(|f| f.to_string()).as_deref(),
                 Some("an encoder value the function reads as RootTableAddress"),
                 "{what}"

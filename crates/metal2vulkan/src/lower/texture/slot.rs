@@ -4,7 +4,9 @@
 use crate::air::abi::Access as AbiAccess;
 use crate::air::intrinsics::{ImageDim, ImageShape};
 use crate::device::requirements::{FormatUsage, VkFeature};
-use crate::error::{Capability, Error, Feature, LowerFamily, RuntimeInput, Unsupported};
+use crate::error::{
+    Capability, Error, Feature, IdentityCause, LowerFamily, RuntimeInput, Unsupported,
+};
 use crate::lower::select::{DescriptorCounts, SelectCx};
 use crate::memory::contain;
 use crate::metal::TextureType;
@@ -765,7 +767,7 @@ fn storage_format(
                     StorageImageClass::Identity,
                 ));
             }
-            return Err(Unsupported::not_implemented(Feature::IdentityDomains).into());
+            return Err(Unsupported::identity(IdentityCause::StorageTextureFormat).into());
         }
         return Err(Error::NeedsInput(RuntimeInput::StorageTextureFormat {
             slot: s.slot,
