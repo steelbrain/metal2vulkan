@@ -277,6 +277,8 @@ pub(crate) enum Metric {
     RenderRecordsStale,
     /// [`Metrics::word_contents`].
     WordContents,
+    /// [`Metrics::depth_range_twins`].
+    DepthRangeTwins,
     /// [`Metrics::creations_before_seed`].
     CreationsBeforeSeed,
     /// [`Metrics::cache_writes_dropped`].
@@ -405,6 +407,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::RenderRecordsRead,
     Metric::RenderRecordsStale,
     Metric::WordContents,
+    Metric::DepthRangeTwins,
     Metric::CreationsBeforeSeed,
     Metric::CacheWritesDropped,
     Metric::PipelineCachesReplaced,
@@ -879,6 +882,7 @@ struct Atomics {
     render_records_read: AtomicU64,
     render_records_stale: AtomicU64,
     word_contents: AtomicU64,
+    depth_range_twins: AtomicU64,
     creations_before_seed: AtomicU64,
     pipeline_cache_looks_skipped: AtomicU64,
     pipeline_cache_lock_waits: AtomicU64,
@@ -1152,6 +1156,7 @@ impl Counters {
             Metric::RenderRecordsRead => &a.render_records_read,
             Metric::RenderRecordsStale => &a.render_records_stale,
             Metric::WordContents => &a.word_contents,
+            Metric::DepthRangeTwins => &a.depth_range_twins,
             Metric::CreationsBeforeSeed => &a.creations_before_seed,
             Metric::CacheWritesDropped => &a.cache_writes_dropped,
             Metric::PipelineCachesReplaced => &a.pipeline_caches_replaced,
@@ -2272,6 +2277,7 @@ impl Counters {
             render_records_read: a.render_records_read.load(Relaxed),
             render_records_stale: a.render_records_stale.load(Relaxed),
             word_contents: a.word_contents.load(Relaxed),
+            depth_range_twins: a.depth_range_twins.load(Relaxed),
             creations_before_seed: a.creations_before_seed.load(Relaxed),
             pipeline_cache_looks_skipped: a.pipeline_cache_looks_skipped.load(Relaxed),
             pipeline_cache_lock_waits: a.pipeline_cache_lock_waits.load(Relaxed),
@@ -3166,6 +3172,11 @@ pub struct Metrics {
     /// ([`Gauges::word_pipelines`]). Only a device that holds some format's texture buffer as words
     /// makes them.
     pub word_contents: u64,
+    /// Depth range twins made: render contents lowered again with the vertex function folding
+    /// the viewport's depth range into its position, for draws under a range past `[0, 1]` that
+    /// reads the depth (`RenderCommandEncoder::set_viewport`), each at the first such draw of
+    /// its content, its time in [`translations_at_encode`](Self::translations_at_encode).
+    pub depth_range_twins: u64,
     /// `VkPipeline` creations that went through the device's empty pipeline cache while the
     /// reaper read and took in the device's blob ([`DeviceOptions::pipeline_cache_dir`]): each
     /// compiled without the blob's data, and those pipelines are not in this run's blob, so a
