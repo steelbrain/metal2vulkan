@@ -1038,6 +1038,20 @@ fn read_texel(
     }
 }
 
+/// For the tests: the words `(lo, hi)` a write of `v` (a `vec4` of `f32`) stores in a texel of
+/// `pf`, a format held as words ([`write_texel`]), at `textureWriteRoundingMode` 2 where
+/// `half_up`.
+#[cfg(test)]
+pub(crate) fn written_words(
+    fb: &mut FunctionBuilder<'_>,
+    pf: crate::metal::PixelFormat,
+    half_up: bool,
+    v: SValue,
+) -> BResult<(SValue, SValue)> {
+    let layout = texel_words(pf).expect("a format held as words").layout;
+    write_texel(fb, (layout, half_up), v)
+}
+
 /// The words `(lo, hi)` of the texel of `layout` that a write of `v` (a `vec4` of `f32` for the
 /// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`;
 /// an `RGB9E5Float` word's mantissas rounded half up where `half_up` (`emit::rgb9e5_word`).
