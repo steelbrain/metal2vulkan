@@ -806,7 +806,7 @@ pub fn specialize_dynamic(
     // The AIR 2.7 simdgroup-matrix block loads and stores in their AIR 2.8 form.
     let body = legacy_matrix::expand(body, &mut parts, m)?;
     // Metal runtime routines: each `frexp` and `ilogb` call becomes the routine's measured answer
-    // in plain AIR.
+    // in plain AIR, and each OpenCL C `mad` call its multiply and addition.
     let body = routine::expand(body, &mut parts, m)?;
     // Aggregate loads and stores of buffer and threadgroup memory as their members' accesses.
     let body = aggregates::expand(body, &mut parts, func, m)?;

@@ -1598,11 +1598,12 @@ fn air_math(f: MathFn) -> Result<Fun, Error> {
         M::Clz { .. } => Fun::Int(IntFn::Clz),
         M::Ctz { .. } => Fun::Int(IntFn::Ctz),
         M::SinCos => Fun::SinCos,
-        // Canonicalization replaces every runtime routine's call (`air::canon::routine`).
-        M::Frexp | M::Ilogb => {
+        // Canonicalization replaces every runtime routine's call and every `mad` call
+        // (`air::canon::routine`).
+        M::Frexp | M::Ilogb | M::Mad => {
             return Err(Error::Internal(crate::error::InternalError::new(
                 crate::error::InternalKind::Invariant,
-                "a runtime routine's call survived canonicalization",
+                "a runtime routine's or mad's call survived canonicalization",
             )))
         }
     })
@@ -2181,7 +2182,8 @@ fn float_call_of(
 /// fast-math flags `fmf` on profile `p`: exactly what [`select`] records for the call itself
 /// (its operands' and result's own instructions record theirs; a `half` result's rounding is
 /// noted from the emitted module: native half rounding's where its form is not Metal's). `None` where the family does not lower `call` as a float
-/// function: an integer function, `sincos` (selected with its store), or a function its type
+/// function: an integer function, `sincos` (selected with its store), `mad` (canonicalization
+/// makes it a multiply and an addition, each noted as its operator), or a function its type
 /// refuses.
 ///
 /// Validation reads it, through the AIR symbol Metal compiles an MSL function to, to tell which
@@ -2234,7 +2236,9 @@ impl PrecisionNote {
     /// `air.*` function, as `metal2vulkan_air::intrinsics::AirIntrinsic::parse` decodes its
     /// symbol) with fast-math flags `fmf`: the notes for the call
     /// itself. `None` where the crate does not lower `call` as a float function: an integer
-    /// function, `sincos` (lowered with its store), or a type it refuses.
+    /// function, `sincos` (lowered with its store), OpenCL C's `mad` (lowered as a multiply and an
+    /// addition, each noted as [`PrecisionNote::of_float_operator`] notes it, with no fast-math
+    /// flags), or a type it refuses.
     pub fn of_math_call(
         call: Math,
         fmf: FastMath,

@@ -865,6 +865,14 @@ through buffer arguments it reads at any index.
     leaves their precision to the implementation, and Metal's devices differ:
     `native_powr(100, 0.5)` is `0x1.400002p+3` on the M3 Max and `0x1.4p+3` on the Radeon Pro
     5300M.
+  - OpenCL C's `mad(a, b, c)` of `float`, `float4` and `half` (`air.mad.f32`, `air.mad.v4f32` and
+    `air.mad.f16`, `MathFn::Mad`; the compiler is measured to spell no other type, and any other
+    stays undecoded) is the product `a * b` and then the sum with `c`, each rounded on its own and
+    neither fused: the module's `fmul` and `fadd` without fast-math flags, each `NoContraction`.
+    OpenCL C leaves how `mad` rounds to the implementation; the M3 Max's GPU, run through the
+    OpenCL framework (macOS 27.0.1), answers `mad(1 + 2^-12, 1 + 2^-12, -(1 + 2^-11))` as 0 on
+    `float` and each lane of `float4` (`fma` answers `2^-24`), and of `half` at `1 + 2^-6` and
+    `-(1 + 2^-5)` 0 (`fma` `2^-12`).
   - OpenCL C's vector data functions (`vload<n>`, `vstore<n>`, `vload_half[<n>]`,
     `vloada_half<n>`, `vstore_half[<n>][_<rounding>]` and `vstorea_half<n>[_<rounding>]`, which
     the compiler spells `air.vload[a][_half].<space>.<type>` and

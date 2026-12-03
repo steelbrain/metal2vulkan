@@ -1,4 +1,4 @@
-//! Metal runtime routines as plain AIR.
+//! Metal runtime routines, and OpenCL C's `mad`, as plain AIR.
 //!
 //! Apple's compiler emits MSL's `frexp` and `ilogb` as calls to routines its backend defines at
 //! pipeline creation, `___metal_frexp_<T>_pthread<I>(T x, thread I *e)` and
@@ -30,6 +30,12 @@
 //!
 //! Runtime-compiled source keeps `float` denormals (`frexp(0x1p-149) = (0.5, -148)`): what it
 //! compiles to is not this routine, which AIR the translator receives calls by name.
+//!
+//! **OpenCL C's `mad`.** [`expand`] also replaces each `air.mad` call ([`MathFn::Mad`]) by its
+//! product, an `fmul` of `a` and `b`, and the `fadd` of that product and `c`, in `T`'s shape and
+//! with no fast-math flags, whatever the call's own: each is rounded on its own and neither is
+//! fused, as the M3 Max answers `mad` (`intrinsics::math`'s module doc). Lowering takes them as it
+//! takes any such pair.
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -41,10 +47,28 @@ use crate::ir::{
 
 use super::rewrite::invariant;
 
+/// What a call [`expand`] replaces computes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Frexp,
+    Ilogb,
+    Mad,
+}
+
+impl Kind {
+    /// The call's operand count.
+    fn arity(self) -> usize {
+        match self {
+            Kind::Frexp | Kind::Ilogb => 2,
+            Kind::Mad => 3,
+        }
+    }
+}
+
 /// The routine a call is, and its value type's lanes and element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Routine {
-    frexp: bool,
+    kind: Kind,
     half: bool,
     lanes: u32,
 }
@@ -61,9 +85,10 @@ fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
     else {
         return None;
     };
-    let frexp = match f {
-        MathFn::Frexp => true,
-        MathFn::Ilogb => false,
+    let kind = match f {
+        MathFn::Frexp => Kind::Frexp,
+        MathFn::Ilogb => Kind::Ilogb,
+        MathFn::Mad => Kind::Mad,
         _ => return None,
     };
     let half = match ty.elem {
@@ -73,7 +98,7 @@ fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
     };
     Some((
         Routine {
-            frexp,
+            kind,
             half,
             lanes: ty.lanes,
         },
@@ -267,12 +292,42 @@ impl Sink<'_> {
         Ok(())
     }
 
+    /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags; the last
+    /// instruction is the sum.
+    fn mad(&mut self, r: Routine, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<(), Error> {
+        let ty = self.shaped(if r.half { Type::Half } else { Type::Float }, m)?;
+        let product = self.push(
+            ty,
+            InstKind::BinOp {
+                op: BinOp::FMul,
+                flags: IntFlags::NONE,
+                fmf: FastMath::NONE,
+                a,
+                b,
+            },
+            m,
+        )?;
+        self.push(
+            ty,
+            InstKind::BinOp {
+                op: BinOp::FAdd,
+                flags: IntFlags::NONE,
+                fmf: FastMath::NONE,
+                a: product,
+                b: c,
+            },
+            m,
+        )?;
+        Ok(())
+    }
+
     /// The instructions of call `r` with operands `args`; the last is the call's result.
     fn emit(&mut self, r: Routine, args: &[Value], m: &mut Meter) -> Result<(), Error> {
-        match (r.frexp, args) {
-            (true, [x, p]) => self.frexp(r, *x, *p, m),
-            (false, [x, _mode]) => self.ilogb(r, *x, m),
-            _ => Err(invariant("a runtime routine's call without its operands")),
+        match (r.kind, args) {
+            (Kind::Frexp, [x, p]) => self.frexp(r, *x, *p, m),
+            (Kind::Ilogb, [x, _mode]) => self.ilogb(r, *x, m),
+            (Kind::Mad, [a, b, c]) => self.mad(r, [*a, *b, *c], m),
+            _ => Err(invariant("a replaced call without its operands")),
         }
     }
 }
@@ -285,14 +340,15 @@ fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32
         parts,
         lanes: r.lanes,
     };
-    let any = Value::Inst(InstId::new(0));
-    s.emit(r, &[any, any], m)?;
+    let any = [Value::Inst(InstId::new(0)); 3];
+    s.emit(r, &any[..r.kind.arity()], m)?;
     let len = scratch.insts.len();
     scratch.release(m);
     u32::try_from(len).map_err(|_| invariant("routine length"))
 }
 
-/// Replace every `frexp` and `ilogb` routine call of `body` by its answer (the module docs).
+/// Replace every `frexp` and `ilogb` routine call and every `mad` call of `body` by its answer
+/// (the module docs).
 pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Result<Body, Error> {
     if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
         return Ok(body);

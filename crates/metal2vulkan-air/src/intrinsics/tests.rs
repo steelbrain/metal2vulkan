@@ -1234,6 +1234,40 @@ fn opencl_native_and_half_functions_read_as_the_fast_form() {
     }
 }
 
+/// OpenCL C's `mad` decodes in the types Apple's OpenCL compiler is measured to spell it, `float`,
+/// `float4` and `half`, as the precise `Mad`; any other type or spelling stays unknown.
+#[test]
+fn opencl_mad_decodes_in_its_measured_types_alone() {
+    for (name, elem, lanes) in [
+        ("air.mad.f32", Elem::F32, 1),
+        ("air.mad.v4f32", Elem::F32, 4),
+        ("air.mad.f16", Elem::F16, 1),
+    ] {
+        let AirIntrinsic::Math(m) = air(name) else {
+            panic!("{name}");
+        };
+        assert_eq!(
+            (m.f, m.precision, m.ty),
+            (MathFn::Mad, Precision::Precise, NumTy { elem, lanes }),
+            "{name}"
+        );
+    }
+    for name in [
+        "air.mad.v2f32",      // not measured
+        "air.mad.v3f32",      // not measured
+        "air.mad.v8f32",      // not measured
+        "air.mad.v4f16",      // not measured
+        "air.mad.bf16",       // not measured
+        "air.mad.i32",        // float types only
+        "air.fast_mad.f32",   // no prefix
+        "air.native_mad.f32", // no prefix
+        "air.mad.s.f32",      // no sign token
+        "air.mad.f32.extra",  // trailing token
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+    }
+}
+
 #[test]
 fn opencl_vector_data_functions_decode_with_their_strides() {
     use AddrSpace::{Constant as C, Device as G, Thread as P, Threadgroup as L};

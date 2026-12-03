@@ -1,5 +1,5 @@
 //! The math family: `air.[fast_]<function>[.<s|u>].<type>`, and OpenCL C's
-//! `air.{native,half}_<function>.<type>`.
+//! `air.{native,half}_<function>.<type>` and `air.mad.<type>`.
 //!
 //! One declarative table ([`TABLE`]) lists every function stem with its domain and operand
 //! shape. A float function takes an optional `fast_` prefix and no sign token; a sign-sensitive
@@ -14,6 +14,15 @@
 //! Metal's differ by device: `native_powr(100, 0.5)` answers `0x1.400002p+3` on an M3 Max (macOS
 //! 27.0.1) and `0x1.4p+3` on a Radeon Pro 5300M (macOS 26.7.1). Each reads as the function at
 //! [`Precision::Fast`], the device's fast form.
+//!
+//! It spells OpenCL C's `mad(a, b, c)` `air.mad.<type>`, `T (T, T, T)`, for the types
+//! [`MAD_TYPES`] lists: `float`, `float4` and `half`, measured over our own kernels in Metal's
+//! OpenCL mode (`newLibraryWithSource` with `sourceLanguage` 1, macOS 27.0.1, AIR 2.9; `fma` is
+//! `air.fma`). OpenCL C leaves how `mad` rounds its product to the implementation; the M3 Max's GPU
+//! rounds the product and then the sum, run through the OpenCL framework (macOS 27.0.1): at
+//! `a = b = 1 + 2^-12`, `c = -(1 + 2^-11)` `mad` answers 0 where `fma` answers `2^-24`, on `float`
+//! and on each lane of `float4`, and of `half` at `a = b = 1 + 2^-6`, `c = -(1 + 2^-5)` 0 where
+//! `fma` answers `2^-12`. It reads as [`MathFn::Mad`], that multiply and addition.
 //!
 //! Two functions reach AIR as calls to Metal runtime routines instead, declarations Apple's
 //! compiler emits and its backend defines at pipeline creation: `frexp` as
@@ -46,6 +55,17 @@ pub enum Precision {
 /// types only: OpenCL C's `native_<stem>` and `half_<stem>` but `divide` and `recip`.
 pub(super) const OPENCL_STEMS: &[&str] = &[
     "cos", "exp", "exp10", "exp2", "log", "log10", "log2", "powr", "rsqrt", "sin", "sqrt", "tan",
+];
+
+/// The types of OpenCL C's `mad` that Apple's OpenCL compiler is measured to spell, as
+/// `air.mad.<type>`: `float`, `float4` and `half` (module doc). Any other type stays undecoded.
+pub(super) const MAD_TYPES: &[NumTy] = &[
+    NumTy::scalar(Elem::F32),
+    NumTy {
+        elem: Elem::F32,
+        lanes: 4,
+    },
+    NumTy::scalar(Elem::F16),
 ];
 
 /// A math function. Integer functions whose result depends on signedness carry the [`Sign`] the
@@ -137,6 +157,11 @@ pub enum MathFn {
     // Float, three operands.
     /// `air.fma`: `a * b + c`, rounded once.
     Fma,
+    /// `air.mad`: OpenCL C's `mad(a, b, c)`, `a * b + c` rounded twice, the product and then the
+    /// sum, as the M3 Max answers it; spelled for `float`, `float4` and `half` alone, as Apple's
+    /// OpenCL compiler is measured to spell it. Canonicalization replaces each call by that
+    /// multiply and addition in plain AIR.
+    Mad,
     /// `air.mix`: `x + (y - x) * a`.
     Mix,
     /// `air.clamp` with a float type: `x` clamped to `[min, max]`.
@@ -348,10 +373,19 @@ pub(super) const TABLE: &[(&str, Domain, Shape)] = {
 };
 
 impl Math {
-    /// Parse the part of a name after `air.`: `[fast_]stem.[s|u.]type`, or
-    /// `{native,half}_stem.type` of a stem [`OPENCL_STEMS`] lists and a `float` type. `None` is not
-    /// a math name (another family's, or an unknown one).
+    /// Parse the part of a name after `air.`: `[fast_]stem.[s|u.]type`,
+    /// `{native,half}_stem.type` of a stem [`OPENCL_STEMS`] lists and a `float` type, or
+    /// `mad.type` of a type [`MAD_TYPES`] lists. `None` is not a math name (another family's, or an
+    /// unknown one).
     pub(super) fn parse(rest: &str) -> Option<Math> {
+        if let Some(ty) = rest.strip_prefix("mad.") {
+            let ty = NumTy::parse(ty)?;
+            return MAD_TYPES.contains(&ty).then_some(Math {
+                f: MathFn::Mad,
+                precision: Precision::Precise,
+                ty,
+            });
+        }
         let opencl = ["native_", "half_"]
             .iter()
             .find_map(|p| rest.strip_prefix(p));
@@ -455,6 +489,7 @@ impl Math {
         match self.f {
             MathFn::Frexp => return Shape::Frexp,
             MathFn::Ilogb => return Shape::Ilogb,
+            MathFn::Mad => return Shape::Same(3),
             _ => {}
         }
         TABLE

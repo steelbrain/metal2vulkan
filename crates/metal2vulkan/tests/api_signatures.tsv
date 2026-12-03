@@ -7999,6 +7999,7 @@ variant	metal2vulkan-air::intrinsics::MathFn::Ldexp	Ldexp
 variant	metal2vulkan-air::intrinsics::MathFn::Log	Log
 variant	metal2vulkan-air::intrinsics::MathFn::Log10	Log10
 variant	metal2vulkan-air::intrinsics::MathFn::Log2	Log2
+variant	metal2vulkan-air::intrinsics::MathFn::Mad	Mad
 variant	metal2vulkan-air::intrinsics::MathFn::MadHi	MadHi(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::MadSat	MadSat(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::Max	Max
