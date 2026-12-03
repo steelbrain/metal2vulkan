@@ -1044,4 +1044,121 @@ mod on_device {
             }
         });
     }
+
+    /// `a8r_targets`' `a8r_fetch` reads its `A8Unorm` attachment at its own pixel and stores the
+    /// colour it read in buffer 1: Metal's `(0, 0, 0, a)`, the attachment's alpha. The pass clears
+    /// the attachment to alpha 51/255, `a8r_fill` writes alpha 204/255 over the lower left half
+    /// (`a8r_half_vertex`, its edge through the texel centres of the diagonal), and the fetching
+    /// draw covers the target: each texel below the diagonal reads alpha 204/255, each above it
+    /// 51/255, one on it either, and red, green and blue 0. A device that holds the format's alpha
+    /// in red (no `A8_UNORM` image) reads the attachment through the texture's element, whose view
+    /// presents Metal's channels; the line names how the device holds the format. A device
+    /// without the attachment reads refuses the fetching draw, `Gap::Draw { FetchedAttachment }`.
+    #[test]
+    fn every_device_fetches_an_a8unorm_attachment_as_metals_alpha() {
+        use crate::ColorAttachmentDescriptor;
+        use metal2vulkan::metal::format as formats;
+        let Some(library) = library(&engine_dir().join("a8r_targets.ll")) else {
+            return;
+        };
+        let function = |name: &str| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let pipeline = |vertex: &str, fragment: &str| {
+            let mut d = RenderPipelineDescriptor::new(function(vertex));
+            d.fragment = Some(function(fragment));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::A8Unorm));
+            d
+        };
+        let (fill, fetch) = (
+            pipeline("a8r_half_vertex", "a8r_fill"),
+            pipeline("a8r_vertex", "a8r_fetch"),
+        );
+        let (cleared, filled) = (51u32, 204u32);
+        each_device("fetch_a8", |name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let reads = device.core().attachment_reads;
+            let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            let held = formats::vk_format(
+                PixelFormat::A8Unorm,
+                &formats::texture_usages(PixelFormat::A8Unorm, usage),
+                device.core().translator.profile(),
+            )
+            .map(|mapping| mapping.emulation);
+            let (fill, fetch) = (state(name, &device, &fill), state(name, &device, &fetch));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let color = readable(&device, PixelFormat::A8Unorm, 1, 4096);
+            let mut buffers = Buffers::new(&device);
+            let alpha = filled as f32 / 255.0;
+            let fill_color = buffers.of(&device, &floats(&[0.0, 0.0, 0.0, alpha]));
+            let fetch_color = buffers.of(&device, &floats(&[0.0; 4]));
+            let texels = (SIDE * SIDE) as usize;
+            let out = buffers.of(&device, &vec![0xab; 16 * texels]);
+            let mut d = RenderPassDescriptor::default();
+            let c = &mut d.color_attachments[0];
+            c.texture = Some(color.clone());
+            c.load_action = LoadAction::Clear;
+            c.clear_color = ClearColor {
+                red: 0.0,
+                green: 0.0,
+                blue: 0.0,
+                alpha: f64::from(cleared) / 255.0,
+            };
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let set = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            set(encoder.set_render_pipeline_state(&fill));
+            set(encoder.set_fragment_buffer(Some(&fill_color), 0, 0));
+            set(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            set(encoder.set_render_pipeline_state(&fetch));
+            set(encoder.set_fragment_buffer(Some(&fetch_color), 0, 0));
+            set(encoder.set_fragment_buffer(Some(&out), 0, 1));
+            let drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            if !reads {
+                assert_eq!(
+                    format!("{drew:?}"),
+                    format!(
+                        "{:?}",
+                        Err::<(), _>(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::FetchedAttachment
+                        }))
+                    ),
+                    "{name}: a device without the attachment reads"
+                );
+                println!("fetch-a8: {name}: no attachment reads; the fetching draw refused");
+                return;
+            }
+            drew.unwrap_or_else(|error| panic!("{name}: the fetching draw: {error}"));
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the buffer is alive, `16 * texels` bytes long, and no GPU work uses it.
+            let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 16 * texels) };
+            let lanes: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
+                .map(|b| f32::from_le_bytes(*b))
+                .collect();
+            let near = |x: f32, code: u32| (x - code as f32 / 255.0).abs() <= 1.0 / 1024.0;
+            for (n, texel) in lanes.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (n as u32 % SIDE, n as u32 / SIDE);
+                let codes: &[u32] = match x.cmp(&y) {
+                    std::cmp::Ordering::Less => &[filled],
+                    std::cmp::Ordering::Greater => &[cleared],
+                    std::cmp::Ordering::Equal => &[cleared, filled],
+                };
+                assert!(
+                    texel[..3] == [0.0; 3] && codes.iter().any(|&c| near(texel[3], c)),
+                    "{name}: A8Unorm held as {held:?}: texel ({x}, {y}) read {texel:?}, \
+                     where Metal reads (0, 0, 0, a) of alpha codes {codes:?} / 255"
+                );
+            }
+            println!(
+                "fetch-a8: {name}: A8Unorm held as {held:?}; every texel's fetch read Metal's \
+                 (0, 0, 0, a)"
+            );
+        });
+    }
 }

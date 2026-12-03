@@ -1828,6 +1828,70 @@ fn an_identity_fetch_reads_its_attachments_pushed_texture_in_the_attachments_cla
     }
 }
 
+/// Under the identity domains a colour the fragment function reads and never writes reaches no
+/// input attachment: `fetch_blend` reads its colour 2 through the element pushed for it
+/// (`PushField::FetchedColor`). An `A8Unorm` attachment there, held in red on lavapipe (no
+/// `A8_UNORM` image), links: the element's view presents Metal's `(0, 0, 0, a)`, which the
+/// function reads with no alpha-in-red conversion and records in no alpha-in-red set, so link's
+/// set and the function's agree. (Before, the function converted and recorded it, link's set left
+/// it out, and the pipeline was refused `NeedsInput(ColorWrites)`.)
+#[test]
+fn an_identity_fetch_of_an_alpha_held_in_red_reads_through_the_view() {
+    use crate::device::requirements::VkFeature;
+    use crate::device::{HandleDomain, PointerDomain};
+    use crate::pipeline::sym::{PushField, SampledType, Stage};
+    let (Some(io), Some(fetch)) = (fixture("stage_io"), fixture("fragment_fetch")) else {
+        return;
+    };
+    let function = |bytes: &[u8], name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            (Library::from_air(bytes).expect("library").function(name)).expect(name),
+        ))
+    };
+    let mut without = description("lavapipe");
+    without
+        .features
+        .remove(&VkFeature::FragmentShaderPixelInterlock);
+    let policy = DevicePolicy {
+        pointer_domain: PointerDomain::Identity,
+        handle_domain: HandleDomain::Identity,
+        ..DevicePolicy::RESIDENT_TABLES
+    };
+    let dev = Device::from_queries(without, policy).expect("device");
+    assert!(
+        metal::format::alpha_in_red(metal::PixelFormat::A8Unorm, dev.profile()),
+        "lavapipe's profile holds an A8_UNORM image"
+    );
+    let mut d = RenderPipelineDescriptor::new(function(&io, "stage_io_vertex_position"));
+    d.fragment = Some(function(&fetch, "fetch_blend"));
+    let formats = [
+        metal::PixelFormat::RGBA16Float,
+        metal::PixelFormat::RGBA32Uint,
+        metal::PixelFormat::A8Unorm,
+    ];
+    for (i, format) in formats.into_iter().enumerate() {
+        d.color_attachments[i] = Some(ColorAttachmentDescriptor::new(format));
+    }
+    let pipe = (dev.compile_render_pipeline(&d, &Budget::standard()))
+        .unwrap_or_else(|e| panic!("fetch_blend with an A8Unorm colour 2: {e:?}"));
+    let fetched: Vec<PushField> = (pipe.interface.push.iter())
+        .filter(|p| p.stage == Stage::Fragment)
+        .flat_map(|p| p.fields.iter().map(|f| f.field))
+        .filter(|f| matches!(f, PushField::FetchedColor { .. }))
+        .collect();
+    assert!(
+        fetched.contains(&PushField::FetchedColor {
+            color: 2,
+            texels: SampledType::Float
+        }),
+        "{fetched:?}"
+    );
+    assert!(pipe.graphics.input_attachments.is_empty());
+    for s in &pipe.stages {
+        l3(&s.spirv, &pipe.requirements, &dev);
+    }
+}
+
 /// The SPIR-V `OpTypeImage`s of `words` as `(dim, arrayed, ms)` operand triples, and whether a
 /// variable is decorated `BuiltIn SampleId`.
 fn images_and_sample_id(words: &[u32]) -> (Vec<(u32, u32, u32)>, bool) {

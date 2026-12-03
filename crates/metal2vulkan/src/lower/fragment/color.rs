@@ -49,7 +49,10 @@
 //! without `A8_UNORM`, `LoweringInputs::alpha_in_red_colors`) reads `(r, 0, 0, 1)` through its
 //! input attachment, which the read turns into Metal's `(0, 0, 0, r)` ([`alpha_in_red`]); the
 //! interface records the color (`StageIo::alpha_in_red_colors`), which link holds the pipeline's
-//! to.
+//! to. Under the identity domains the read takes the texture's element instead, whose view
+//! presents Metal's channels (its components `(0, 0, 0, R)`, which a fetch applies too, Vulkan's
+//! Component Swizzle): that read is Metal's `(0, 0, 0, a)` already, converted by nothing and
+//! recorded nowhere.
 //!
 //! A color input in a raster order group is read like any other: the family runs the whole body
 //! inside the interlock, and the read's ordering against other fragments' color writes is still the
@@ -102,7 +105,9 @@ pub struct ColorInput {
     /// the read decodes to Metal's tile value. `None` for a format held directly.
     pub extended: Option<ExtendedRange>,
     /// The attachment's image holds Metal's alpha in red (`LoweringInputs::alpha_in_red_colors`,
-    /// `A8Unorm` in `R8_UNORM`): a read, `(r, 0, 0, 1)` from the image, is Metal's `(0, 0, 0, r)`.
+    /// `A8Unorm` in `R8_UNORM`) and the read takes its input attachment: a read, `(r, 0, 0, 1)`
+    /// from the image, is Metal's `(0, 0, 0, r)`. False for the identity domains' read through the
+    /// texture's element, whose view presents Metal's channels.
     pub alpha_red: bool,
 }
 
@@ -168,21 +173,22 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
+    // Under the identity domains no descriptor holds the attachment: the function reads it through
+    // the sampled-texture array's element the consumer pushes for it (`PushField::FetchedColor`),
+    // a view of the attachment's own texels, so an extended-range attachment's view holds no raw
+    // codes to decode there, and an alpha held in red reads as Metal's alpha through the view's
+    // components.
+    let textured = crate::lower::access::identity(cx.profile);
     let input = ColorInput {
         param: b.param,
         color,
         form,
         extended: extended.map(|e| e.form),
-        alpha_red: cx.inputs.alpha_in_red_colors.contains(&color),
+        alpha_red: cx.inputs.alpha_in_red_colors.contains(&color) && !textured,
     };
     // The read is ordered between draws alone, by the consumer's barriers: overlapping fragments
     // of one draw are not.
     cx.precision.insert(PrecisionNote::UnorderedFetchWithinDraw);
-    // Under the identity domains no descriptor holds the attachment: the function reads it through
-    // the sampled-texture array's element the consumer pushes for it (`PushField::FetchedColor`),
-    // a view of the attachment's own texels, so an extended-range attachment's view holds no raw
-    // codes to decode there.
-    let textured = crate::lower::access::identity(cx.profile);
     if textured && extended.is_some() {
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
