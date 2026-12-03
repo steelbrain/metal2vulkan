@@ -318,6 +318,15 @@ pub(crate) struct Core {
     /// driver is called.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail_begins: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more of the completion thread's wakes
+    /// (`complete::Done::wake`) fail as `vkSignalSemaphore` out of host memory, before the driver
+    /// is called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_wakes: std::sync::atomic::AtomicU32,
+    /// For the device tests: how many more host waits on what the GPU has pending (the device's
+    /// idle wait, an import's bind wait) fail as out of host memory, before the driver is called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fail_waits: std::sync::atomic::AtomicU32,
     /// For the device tests: where nonzero, the private arena's budget in place of the device's
     /// ([`Core::arena_budget`]), so a small dispatch splits.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -921,6 +930,10 @@ impl Device {
             fail_private: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail_begins: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_wakes: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            fail_waits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             arena_budget: std::sync::atomic::AtomicU64::new(0),
             arena: Mutex::new(Weak::new()),
@@ -1839,6 +1852,17 @@ impl Core {
         let _runtime = lock(&self.queues.runtime);
         let _present = (!Arc::ptr_eq(&self.queues.runtime, &self.queues.present))
             .then(|| lock(&self.queues.present));
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let failed = (self.fail_waits)
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+        let failed = false;
+        if failed {
+            return;
+        }
         // SAFETY: every queue is held. A lost device fails the wait, and then nothing is pending.
         let _ = unsafe { self.device.device_wait_idle() };
     }

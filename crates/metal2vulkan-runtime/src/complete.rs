@@ -331,22 +331,37 @@ impl Done {
 
     /// Wakes the completion thread where it waits. With `flight_only` (the change is only more
     /// work in flight), a thread that already waits for the progress semaphore is left to wait.
-    fn wake(&self, state: &mut DoneState, device: &ash::Device, flight_only: bool) {
+    fn wake(&self, state: &mut DoneState, core: &Core, flight_only: bool) {
         match state.waiting {
             Waiting::Not => return,
             Waiting::Gpu { progress: true } if flight_only => return,
             Waiting::Host => self.changed.notify_one(),
             Waiting::Gpu { .. } => {
                 state.woken += 1;
-                let signal = vk::SemaphoreSignalInfo::default()
-                    .semaphore(self.wake)
-                    .value(state.woken);
-                // SAFETY: only the host signals the semaphore, under this lock, each time higher.
                 // A failure is a loss, which the thread's wait then reports.
-                let _ = unsafe { device.signal_semaphore(&signal) };
+                let _ = self.signal_wake(core, state.woken);
             }
         }
         state.waiting = Waiting::Not;
+    }
+
+    /// Signals the wake semaphore to `value`, above every value it was given.
+    fn signal_wake(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (core.fail_wakes)
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY);
+        }
+        let signal = vk::SemaphoreSignalInfo::default()
+            .semaphore(self.wake)
+            .value(value);
+        // SAFETY: only the host signals the semaphore, under the completion side's lock, each
+        // time higher.
+        unsafe { core.device.signal_semaphore(&signal) }
     }
 
     /// From the submit thread: a submission passed to `vkQueueSubmit2` (`sent`). Its command
@@ -422,7 +437,7 @@ impl Done {
             );
         }
         state.watched.extend(watch);
-        self.wake(&mut state, &core.device, flight_only);
+        self.wake(&mut state, core, flight_only);
     }
 
     /// Command buffers that retire with no submission of their own, each with its error where
@@ -461,14 +476,14 @@ impl Done {
                 state.flight.insert(at, retiree);
             }
         }
-        self.wake(&mut state, &core.device, false);
+        self.wake(&mut state, core, false);
     }
 
     /// A host value of `event` may reach some of its listeners.
     pub(crate) fn fire(&self, core: &Core, event: Arc<EventInner>) {
         let mut state = self.lock();
         state.fire.push(event);
-        self.wake(&mut state, &core.device, false);
+        self.wake(&mut state, core, false);
     }
 
     /// Tells the completion thread to end once nothing is in flight. The submit thread tells it
@@ -479,7 +494,7 @@ impl Done {
     pub(crate) fn stop(&self, core: &Core) {
         let mut state = self.lock();
         state.stop = true;
-        self.wake(&mut state, &core.device, false);
+        self.wake(&mut state, core, false);
     }
 }
 
@@ -490,7 +505,7 @@ pub(crate) fn lose(core: &Core, loss: DeviceLoss) {
     core.work.lose(loss);
     let mut state = core.done.lock();
     state.lost = true;
-    core.done.wake(&mut state, &core.device, false);
+    core.done.wake(&mut state, core, false);
 }
 
 impl Retiree {
