@@ -212,6 +212,10 @@ pub enum ComputeStep {
         offset: u64,
         threads: [u32; 3],
     },
+    /// `dispatchThreads:threadsPerThreadgroup:`: a grid of `grid` threads, which need not be a
+    /// whole number of threadgroups, so the last threadgroup along an axis may run only the
+    /// threads left.
+    DispatchThreads { grid: [u32; 3], threads: [u32; 3] },
 }
 
 impl ComputeStep {
@@ -247,6 +251,7 @@ impl ComputeStep {
             ComputeStep::DispatchThreadgroupsIndirect { .. } => {
                 "dispatchThreadgroupsWithIndirectBuffer"
             }
+            ComputeStep::DispatchThreads { .. } => "dispatchThreads",
         }
     }
 
@@ -382,6 +387,11 @@ impl ComputeStep {
                     words.extend(axis.to_le_bytes());
                 }
             }
+            ComputeStep::DispatchThreads { grid, threads } => {
+                for axis in grid.iter().chain(threads) {
+                    words.extend(axis.to_le_bytes());
+                }
+            }
         }
         words
     }
@@ -392,6 +402,7 @@ impl ComputeStep {
             self,
             ComputeStep::DispatchThreadgroups { .. }
                 | ComputeStep::DispatchThreadgroupsIndirect { .. }
+                | ComputeStep::DispatchThreads { .. }
         )
     }
 }
@@ -627,7 +638,11 @@ mod tests {
                 offset: 0,
                 threads: [8, 1, 1],
             },
-            ComputeStep::DispatchThreadgroupsIndirect { .. } => return None,
+            ComputeStep::DispatchThreadgroupsIndirect { .. } => ComputeStep::DispatchThreads {
+                grid: [9, 1, 1],
+                threads: [8, 1, 1],
+            },
+            ComputeStep::DispatchThreads { .. } => return None,
         })
     }
 
@@ -717,7 +732,7 @@ mod tests {
         );
     }
 
-    /// Both dispatch steps say they dispatch and no other step does, so a guard that bounds a
+    /// The three dispatch steps say they dispatch and no other step does, so a guard that bounds a
     /// case's grids reads every dispatch and nothing else.
     #[test]
     fn only_the_dispatch_steps_dispatch() {
@@ -730,7 +745,8 @@ mod tests {
             dispatching,
             [
                 "dispatchThreadgroups",
-                "dispatchThreadgroupsWithIndirectBuffer"
+                "dispatchThreadgroupsWithIndirectBuffer",
+                "dispatchThreads"
             ]
         );
     }

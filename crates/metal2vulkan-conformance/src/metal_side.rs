@@ -10808,6 +10808,9 @@ impl MetalSide {
                         );
                 }
             }
+            ComputeStep::DispatchThreads { grid, threads } => {
+                encoder.dispatchThreads_threadsPerThreadgroup(size(*grid), size(*threads));
+            }
         }
         Ok(())
     }

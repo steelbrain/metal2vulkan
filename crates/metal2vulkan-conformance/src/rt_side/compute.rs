@@ -173,6 +173,9 @@ impl RtSide<'_> {
                 *threads,
             ))
             .map_err(of_rt),
+            ComputeStep::DispatchThreads { grid, threads } => {
+                (encoder.dispatch_threads(*grid, *threads)).map_err(of_rt)
+            }
             // The attribute-stride setters, the stage-in region and heaps: the runtime has no
             // counterpart yet.
             ComputeStep::BufferWithStride { .. }
