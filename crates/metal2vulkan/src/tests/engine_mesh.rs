@@ -373,6 +373,38 @@ fn an_object_function_reads_its_group_counts_at_an_address() {
     }
 }
 
+/// A mesh render pipeline without an object function draws through a launcher: its first stage is
+/// a task stage (`TASK_EXT`) the pipeline adds, which reads the draw's three group counts at the
+/// address its draw pushes (`PushField::GroupCountsAddress`, placed as the object stage's) and
+/// launches that mesh grid, so one form serves a direct draw and an indirect one, whose counts
+/// are the guest's buffer. On every committed profile with the mesh stages, mesh_draws' pipeline
+/// without its object function has the launcher, the mesh stage and the fragment stage, in that
+/// order; the identity-domains test checks each stage.
+#[test]
+fn a_mesh_pipeline_without_an_object_function_draws_through_a_launcher() {
+    use crate::vk::ShaderStage;
+    let Some(pipelines) = mesh_draws_pipelines() else {
+        return;
+    };
+    for (stem, object, _, p) in &pipelines {
+        if object.is_some() {
+            continue;
+        }
+        let stages: Vec<ShaderStage> = p.stages.iter().map(|m| m.stage).collect();
+        assert_eq!(
+            stages,
+            [
+                ShaderStage::TASK_EXT,
+                ShaderStage::MESH_EXT,
+                ShaderStage::FRAGMENT
+            ],
+            "{stem}"
+        );
+        let fields = pushed(p, crate::pipeline::sym::Stage::Object);
+        assert_eq!(fields, ["GroupCountsAddress"], "{stem}");
+    }
+}
+
 /// The opcodes of module `words`, after its header.
 fn opcodes(words: &[u32]) -> Vec<u32> {
     let mut ops = Vec::new();
