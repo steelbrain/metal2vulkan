@@ -46,9 +46,9 @@ pub fn selected(names: &[String]) -> Result<Vec<Box<dyn Case>>, String> {
 /// case whose dispatches and draws pushed a storage texture's level fields prints how many
 /// (`Metrics::level_field_commands`), and a case that drew mesh draws prints how many of each form
 /// (`Metrics::mesh_draws_launched`, `Metrics::mesh_object_grids_whole`,
-/// `Metrics::mesh_object_grids_in_pieces`), and each pass prints its dispatches by the form their kernels
-/// reached their buffers in (`Metrics::bound_dispatches`, `Metrics::address_dispatches`): nothing
-/// in a verdict reads any of them.
+/// `Metrics::mesh_object_grids_in_pieces`), and each pass prints its dispatches by the form their
+/// kernels reached their buffers in (`Metrics::bound_dispatches`, `Metrics::address_dispatches`):
+/// nothing in a verdict reads any of them.
 pub fn replay_rt_on_under(
     venues: Venues,
     cases: &[Box<dyn Case>],

@@ -5,8 +5,8 @@
 //!
 //! The runtime takes Metal's pipeline descriptors as the translator's
 //! ([`RenderPipelineDescriptor`], [`ComputePipelineDescriptor`], [`MeshPipelineDescriptor`]), so
-//! the stating and the reading are one walk. What neither descriptor holds, its `label` and its `binaryArchives`, the side
-//! answers itself as a [`Field`].
+//! the stating and the reading are one walk. What neither descriptor holds, its `label` and its
+//! `binaryArchives`, the side answers itself as a [`Field`].
 
 use crate::case::Field;
 use crate::compute_descriptors::{

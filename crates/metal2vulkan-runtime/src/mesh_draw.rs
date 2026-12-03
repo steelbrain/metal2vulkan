@@ -23,8 +23,8 @@
 //! An indirect draw (`drawMeshThreadgroupsWithIndirectBuffer`) pushes its arguments' address as
 //! the counts' address: the launcher reads the GPU's counts there and emits the mesh grid where
 //! Metal draws it, as for a direct draw. With an object function it is refused at the draw
-//! (`DrawKind::IndirectObjectGrid`): an object grid past the task limits runs in pieces whose number
-//! only its counts decide. Nothing here reads a GPU word, and no draw splits its pass.
+//! (`DrawKind::IndirectObjectGrid`): an object grid past the task limits runs in pieces whose
+//! number only its counts decide. Nothing here reads a GPU word, and no draw splits its pass.
 
 use crate::error::{DrawKind, Error, Gap, Limit, Refusal};
 use crate::render::MeshThreads;

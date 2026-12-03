@@ -176,8 +176,10 @@ pub const BARYCENTRIC_EXTENSIONS: &[&CStr] = &[ash::khr::fragment_shader_barycen
 
 /// The device extension of Metal's object and mesh functions (`VK_EXT_mesh_shader`): device
 /// creation enables it, with three features (`taskShader`, `meshShader` and `multiDrawIndirect`),
-/// where the device lists it and reports all three, and none of them otherwise, so [`Device::extensions`](crate::Device::extensions) names it only with its stages. A device without them refuses every mesh render pipeline state
-/// (the translator's `Unsupported{MeshShading}`, naming what the device lacks).
+/// where the device lists it and reports all three, and none of them otherwise, so
+/// [`Device::extensions`](crate::Device::extensions) names it only with its stages. A device
+/// without them refuses every mesh render pipeline state (the translator's
+/// `Unsupported{MeshShading}`, naming what the device lacks).
 pub const MESH_EXTENSIONS: &[&CStr] = &[ash::ext::mesh_shader::NAME];
 
 /// The device extensions of Metal's indirect command buffers of draws
