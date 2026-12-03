@@ -24,9 +24,9 @@ use crate::tests::command::on_device::each_device;
 use crate::tests::draw::on_device::{run, Buffers};
 use crate::{
     BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
-    DispatchType, FunctionDescriptor, Library, LoadAction, PixelFormat, RenderPassDescriptor,
-    StageSource, StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType,
-    TextureUsage,
+    DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat,
+    RenderPassDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
+    TextureType, TextureUsage,
 };
 use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
@@ -293,6 +293,8 @@ fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_t
         return;
     };
     each_device("multisample_bytes", |name, _, device| {
+        let _textures = (device.grant_indices(IndexClass::Texture, 4096, ROWS.len() as u32))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
         let mut ran = Vec::new();
         for (at, row) in ROWS.iter().enumerate() {
             if !device.supports_texture_sample_count(row.samples) {
