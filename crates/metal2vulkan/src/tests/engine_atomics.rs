@@ -818,9 +818,10 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
 }
 
 /// Under the identity domains, in the address form and the bound form alike, on every committed
-/// profile, the kernel whose load may reach a typed atomic's device-address slot or another slot
-/// compiles and links: every push field its strategies read is placed
-/// (`lower::access::table_field` refuses a read of one that is not).
+/// profile with 64-bit buffer atomics, the kernel whose load may reach a typed atomic's
+/// device-address slot or another slot compiles and links: every push field its strategies read
+/// is placed (`lower::access::table_field` refuses a read of one that is not). A profile without
+/// them refuses the typed atomic.
 #[test]
 fn every_push_field_a_mixed_load_reads_is_placed() {
     let Some(bc) = assemble("addressed_and_viewed", ADDRESSED_AND_VIEWED) else {
@@ -840,17 +841,18 @@ fn every_push_field_a_mixed_load_reads_is_placed() {
     let mut failed = Vec::new();
     let mut ran = 0;
     for (what, prof) in forms {
-        ran += 1;
         match compile(&bc, entry, &prof) {
             Ok(a) => {
+                ran += 1;
                 if let Err(e) = link_and_validate(&a, &prof) {
                     failed.push(format!("{what}: L3: {e}"));
                 }
             }
+            Err(Error::Unsupported(u)) if matches!(u.feature, Feature::Int64Atomics) => {}
             Err(e) => failed.push(format!("{what}: {e}")),
         }
     }
-    assert!(ran > 0, "no identity profile");
+    assert!(ran > 0, "no identity profile with 64-bit buffer atomics");
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
