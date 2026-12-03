@@ -1268,6 +1268,52 @@ fn opencl_mad_decodes_in_its_measured_types_alone() {
     }
 }
 
+/// `mul24` and `mad24` decode in the sixteen names Apple's compiler spells (both signs, `i32` and
+/// 2 to 4 of its lanes) as `Mul24` and `Mad24`; a width other than 32 bits, a float, or a
+/// spelling without a sign stays unknown.
+#[test]
+fn mul24_and_mad24_decode_on_32_bit_lanes_alone() {
+    for (stem, sign) in [
+        ("mul24.s", Sign::Signed),
+        ("mul24.u", Sign::Unsigned),
+        ("mad24.s", Sign::Signed),
+        ("mad24.u", Sign::Unsigned),
+    ] {
+        for (ty, lanes) in [("i32", 1), ("v2i32", 2), ("v3i32", 3), ("v4i32", 4)] {
+            let name = format!("air.{stem}.{ty}");
+            let AirIntrinsic::Math(m) = air(&name) else {
+                panic!("{name}");
+            };
+            let f = match stem.starts_with("mul") {
+                true => MathFn::Mul24(sign),
+                false => MathFn::Mad24(sign),
+            };
+            assert_eq!(
+                (m.f, m.precision, m.ty),
+                (
+                    f,
+                    Precision::Precise,
+                    NumTy {
+                        elem: Elem::I32,
+                        lanes
+                    }
+                ),
+                "{name}"
+            );
+        }
+    }
+    for name in [
+        "air.mul24.u.i16",      // 32-bit lanes only
+        "air.mad24.s.i64",      // 32-bit lanes only
+        "air.mul24.s.v2i8",     // 32-bit lanes only
+        "air.mul24.f32",        // integer types only
+        "air.mul24.i32",        // a sign token is required
+        "air.fast_mul24.u.i32", // no prefix
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+    }
+}
+
 #[test]
 fn opencl_vector_data_functions_decode_with_their_strides() {
     use AddrSpace::{Constant as C, Device as G, Thread as P, Threadgroup as L};

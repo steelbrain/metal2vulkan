@@ -24,6 +24,18 @@
 //! and on each lane of `float4`, and of `half` at `a = b = 1 + 2^-6`, `c = -(1 + 2^-5)` 0 where
 //! `fma` answers `2^-12`. It reads as [`MathFn::Mad`], that multiply and addition.
 //!
+//! MSL's and OpenCL C's `mul24` and `mad24` of a 32-bit `int` or `uint` (MSL section 6.4,
+//! Table 6.2) are `air.mul24.<s|u>.<T>(T, T)` and `air.mad24.<s|u>.<T>(T, T, T)`, `T` `i32` or a
+//! vector of it; Apple's compiler spells MSL's at 1 to 4 lanes (MSL on macOS reserves the 8- and
+//! 16-lane types). The specification multiplies "only the low 24 bits" of the two 32-bit operands
+//! and returns "the 32-bit integer result", and calls the product implementation-defined for
+//! operands outside `[0, 2^24 - 1]` unsigned and `[-2^23, 2^23 - 1]` signed. The M3 Max (macOS
+//! 27.0.1) answers outside that range too as the product of the operands' low 24 bits, zero-extended
+//! for `u` and sign-extended for `s`, the 32-bit sum with `z` for `mad24` (validation cases
+//! `int24-products-in-range` and `int24-products-outside-24-bits`). They read as [`MathFn::Mul24`]
+//! and [`MathFn::Mad24`], which canonicalization replaces by that product in plain AIR. A width
+//! other than 32 bits stays undecoded.
+//!
 //! Two functions reach AIR as calls to Metal runtime routines instead, declarations Apple's
 //! compiler emits and its backend defines at pipeline creation: `frexp` as
 //! `___metal_frexp_<T>_pthread<I>(T, thread I*)` (AIR 2.9 spells the same operation
@@ -206,6 +218,11 @@ pub enum MathFn {
     MadHi(Sign),
     /// `air.mad_sat.<s|u>`: `a * b + c`, saturated.
     MadSat(Sign),
+    /// `air.mul24.<s|u>` of `i32` lanes: the 32-bit product of the operands' low 24 bits,
+    /// zero-extended (`u`) or sign-extended (`s`) (module doc).
+    Mul24(Sign),
+    /// `air.mad24.<s|u>` of `i32` lanes: `mul24(a, b) + c` in 32 bits (module doc).
+    Mad24(Sign),
     /// `air.add_sat.<s|u>`: `x + y`, saturated.
     AddSat(Sign),
     /// `air.sub_sat.<s|u>`: `x - y`, saturated.
@@ -357,6 +374,8 @@ pub(super) const TABLE: &[(&str, Domain, Shape)] = {
         ("mul_hi", S(M::MulHi), Same(2)),
         ("mad_hi", S(M::MadHi), Same(3)),
         ("mad_sat", S(M::MadSat), Same(3)),
+        ("mul24", S(M::Mul24), Same(2)),
+        ("mad24", S(M::Mad24), Same(3)),
         ("add_sat", S(M::AddSat), Same(2)),
         ("sub_sat", S(M::SubSat), Same(2)),
         ("hadd", S(M::HAdd), Same(2)),
@@ -431,6 +450,9 @@ impl Math {
                     _ => None,
                 })?;
         if f == MathFn::Dot && !ty.is_vector() {
+            return None;
+        }
+        if matches!(f, MathFn::Mul24(_) | MathFn::Mad24(_)) && ty.elem != Elem::I32 {
             return None;
         }
         Some(Math { f, precision, ty })

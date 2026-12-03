@@ -1598,12 +1598,12 @@ fn air_math(f: MathFn) -> Result<Fun, Error> {
         M::Clz { .. } => Fun::Int(IntFn::Clz),
         M::Ctz { .. } => Fun::Int(IntFn::Ctz),
         M::SinCos => Fun::SinCos,
-        // Canonicalization replaces every runtime routine's call and every `mad` call
-        // (`air::canon::routine`).
-        M::Frexp | M::Ilogb | M::Mad => {
+        // Canonicalization replaces every runtime routine's call and every `mad`, `mul24` and
+        // `mad24` call (`air::canon::routine`).
+        M::Frexp | M::Ilogb | M::Mad | M::Mul24(_) | M::Mad24(_) => {
             return Err(Error::Internal(crate::error::InternalError::new(
                 crate::error::InternalKind::Invariant,
-                "a runtime routine's or mad's call survived canonicalization",
+                "a runtime routine's, mad's, mul24's or mad24's call survived canonicalization",
             )))
         }
     })
