@@ -893,11 +893,8 @@ fn level_zero_test(
     let word = sampler_word(cx, fb, Pixel::Spec(n))?;
     let mask = k(fb, SamplerWord::UNNORMALIZED_FILTERS)?;
     let filters = fb.binary(BinOp::BitwiseAnd, word, mask)?;
-    let nearest = k(fb, SamplerWord::UNNORMALIZED_NEAREST)?;
     let linear = k(fb, SamplerWord::UNNORMALIZED_LINEAR)?;
-    let is_nearest = fb.binary(BinOp::IEqual, filters, nearest)?;
-    let is_linear = fb.binary(BinOp::IEqual, filters, linear)?;
-    let mut at = fb.binary(BinOp::LogicalOr, is_nearest, is_linear)?;
+    let mut at = fb.binary(BinOp::IEqual, filters, linear)?;
     // The `s` and `t` axes' address fields.
     let axes = SamplerWord::ADDRESS
         .into_iter()

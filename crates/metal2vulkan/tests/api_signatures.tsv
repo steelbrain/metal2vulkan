@@ -119,7 +119,6 @@ assoc-const	metal2vulkan::metal::sampler::SamplerWord::REDUCTION_SHIFT	pub const
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_FILTERS	pub const UNNORMALIZED_FILTERS: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_LINEAR	pub const UNNORMALIZED_LINEAR: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_MODES	pub const UNNORMALIZED_MODES: [u32; 3]
-assoc-const	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_NEAREST	pub const UNNORMALIZED_NEAREST: u32
 assoc-const	metal2vulkan::pipeline::AccessSet::READ	pub const READ: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::READ_WRITE	pub const READ_WRITE: AccessSet
 assoc-const	metal2vulkan::pipeline::AccessSet::UNUSED	pub const UNUSED: AccessSet
@@ -291,7 +290,6 @@ assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::REDUCTION_SHIFT	19
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_FILTERS	Self::PIXEL_COORDINATES | Self::MIN_LINEAR | Self::MAG_LINEAR | Self::MIP_FILTER | Self::ANISOTROPIC
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_LINEAR	Self::PIXEL_COORDINATES | Self::LINEAR
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_MODES	[0, 4, 5]
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::UNNORMALIZED_NEAREST	Self::PIXEL_COORDINATES
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::READ_WRITE	AccessSet
 assoc-const-value	metal2vulkan::pipeline::AccessSet::UNUSED	AccessSet

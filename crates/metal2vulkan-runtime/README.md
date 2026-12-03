@@ -1803,8 +1803,8 @@ once, as it is made, with no lock, and never rewritten for layouts.
   count, these and those of a function that asks `get_num_mip_levels` of a storage texture.
 - Binding 0's elements 131,072 to 196,607 are level-0 elements, and binding 2's elements 8,000 to
   15,999 unnormalized twins. A sample or gather through a sampler slot whose state reads pixel
-  coordinates (`SamplerWord::reads_unnormalized`: nearest or linear filters alike for min and
-  mag, no mip filter, no anisotropy, and s and t clamped to the edge, to zero or to the border)
+  coordinates (`SamplerWord::reads_unnormalized`: linear filters for min and mag, no mip
+  filter, no anisotropy, and s and t clamped to the edge, to zero or to the border)
   of a 1D or 2D texture slot, with no compare (`TextureSlot::level_zero_samplers`), samples at
   the coordinate Metal gives, at level 0, through the state's twin at element `s + 8,000`, the
   same sampler with Vulkan's unnormalized coordinates, and the texture's level-0 element at

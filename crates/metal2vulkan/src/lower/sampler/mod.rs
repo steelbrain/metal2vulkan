@@ -84,7 +84,14 @@
 //! - Every other access is handed `x / N`, from which the device reads its texels and weights in
 //!   its own arithmetic ([`PixelPosition::Scaled`], `PrecisionNote::PixelSamplerScaling`,
 //!   `PrecisionNote::ArgumentPixelSamplerScaling`): a linear filter's sample or a gather through
-//!   any pixel sampler; a comparison's linear filter; and a level query.
+//!   any pixel sampler; a comparison's linear filter; and a level query. The exception is a
+//!   sample or gather through a runtime sampler slot of a float 1D or 2D texture that is no array
+//!   ([`Sampling::level_zero`]): where the bound state's word reads unnormalized (pixel
+//!   coordinates and linear filters, `SamplerWord::reads_unnormalized`) it hands `x` itself to
+//!   the state's unnormalized twin at the texture's level-0 element, and the device's own filter
+//!   reads Metal's coordinate (`PrecisionNote::DeviceSampling`). A nearest word keeps its texel's
+//!   centre above, which reads Metal's texel at a texel's edge and at a subnormal coordinate
+//!   where a device's unnormalized sampler handed `x` may read another.
 //!
 //! A constexpr pixel sampler with nearest filtering and clamp-to-edge addressing instead fetches
 //! its texel, `OpImageFetch(clamp(floor(coord) + offset))` ([`SampleOp::PixelFetch`]), which also

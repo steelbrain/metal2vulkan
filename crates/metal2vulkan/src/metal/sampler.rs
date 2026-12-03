@@ -981,18 +981,14 @@ impl SamplerWord {
         mask
     }
 
-    /// The bits of a sampler's filters that decide whether the device's unnormalized sampler reads
-    /// it ([`reads_unnormalized`](Self::reads_unnormalized)): the word masked by them is
-    /// [`UNNORMALIZED_NEAREST`](Self::UNNORMALIZED_NEAREST) or
-    /// [`UNNORMALIZED_LINEAR`](Self::UNNORMALIZED_LINEAR) exactly for one.
+    /// The bits of a sampler's filters that decide whether a runtime sampler slot reads it through
+    /// the device's unnormalized sampler ([`reads_unnormalized`](Self::reads_unnormalized)): the
+    /// word masked by them is [`UNNORMALIZED_LINEAR`](Self::UNNORMALIZED_LINEAR) exactly for one.
     pub const UNNORMALIZED_FILTERS: u32 = Self::PIXEL_COORDINATES
         | Self::MIN_LINEAR
         | Self::MAG_LINEAR
         | Self::MIP_FILTER
         | Self::ANISOTROPIC;
-    /// [`UNNORMALIZED_FILTERS`](Self::UNNORMALIZED_FILTERS) of a pixel sampler of nearest filters,
-    /// no mip filter, isotropic.
-    pub const UNNORMALIZED_NEAREST: u32 = Self::PIXEL_COORDINATES;
     /// [`UNNORMALIZED_FILTERS`](Self::UNNORMALIZED_FILTERS) of a pixel sampler of linear filters,
     /// no mip filter, isotropic.
     pub const UNNORMALIZED_LINEAR: u32 = Self::PIXEL_COORDINATES | Self::LINEAR;
@@ -1001,21 +997,22 @@ impl SamplerWord {
     /// device's `CLAMP_TO_EDGE` and `CLAMP_TO_BORDER` are.
     pub const UNNORMALIZED_MODES: [u32; 3] = [0, 4, 5];
 
-    /// Whether the device's unnormalized sampler (`VkSamplerCreateInfo::unnormalizedCoordinates`)
-    /// reads the sampler of this word as it is, the word's form of a descriptor's
-    /// `metal::sampler::unnormalized_reads`: pixel coordinates, one minification and
-    /// magnification filter (nearest or linear), no mip filter, no anisotropy, and on the `s` and
-    /// `t` axes one of [`UNNORMALIZED_MODES`](Self::UNNORMALIZED_MODES). A sample or gather
+    /// Whether a runtime sampler slot reads the sampler of this word through the device's
+    /// unnormalized sampler (`VkSamplerCreateInfo::unnormalizedCoordinates`): pixel coordinates,
+    /// linear minification and magnification filters, no mip filter, no anisotropy, and on the `s`
+    /// and `t` axes one of [`UNNORMALIZED_MODES`](Self::UNNORMALIZED_MODES), the word's form of a
+    /// descriptor's `metal::sampler::unnormalized_reads` of linear filters. A sample or gather
     /// through a runtime sampler slot whose word this holds for reads the texture's level-0
     /// element through the state's unnormalized twin at the coordinate itself (docs/RESOURCE-ID.md,
     /// [`TextureSlot::level_zero_samplers`](crate::pipeline::TextureSlot::level_zero_samplers)).
+    /// A pixel sampler of nearest filters is handed its texel's centre over the size instead,
+    /// which reads Metal's texel at a texel's edge and at a subnormal coordinate, where a device's
+    /// unnormalized sampler handed the coordinate itself may read another.
     pub fn reads_unnormalized(self) -> bool {
         let filters = self.0 & Self::UNNORMALIZED_FILTERS;
         let mode = |axis: usize| (self.0 & Self::ADDRESS[axis]) >> Self::ADDRESS_SHIFT[axis];
-        matches!(
-            filters,
-            Self::UNNORMALIZED_NEAREST | Self::UNNORMALIZED_LINEAR
-        ) && (0..2).all(|axis| Self::UNNORMALIZED_MODES.contains(&mode(axis)))
+        filters == Self::UNNORMALIZED_LINEAR
+            && (0..2).all(|axis| Self::UNNORMALIZED_MODES.contains(&mode(axis)))
     }
 }
 
@@ -1048,9 +1045,10 @@ mod tests {
         }
     }
 
-    /// A word's `reads_unnormalized` is its descriptor's `unnormalized_reads`, over every
-    /// coordinate kind, pair of filters, mip filter, anisotropy and pair of `s` and `t` address
-    /// modes, with the `r` axis's mode, the border, the comparison and the reduction moved too.
+    /// A word's `reads_unnormalized` is its descriptor's `unnormalized_reads` of linear filters,
+    /// over every coordinate kind, pair of filters, mip filter, anisotropy and pair of `s` and `t`
+    /// address modes, with the `r` axis's mode, the border, the comparison and the reduction moved
+    /// too.
     #[test]
     fn a_words_unnormalized_reads_are_its_descriptors() {
         let mut seen = [0usize; 2];
@@ -1075,7 +1073,9 @@ mod tests {
                                         reduction_mode: SamplerReductionMode::Minimum,
                                         ..metal_default()
                                     };
-                                    let reads = unnormalized_reads(&desc);
+                                    let reads = unnormalized_reads(&desc)
+                                        && min_filter == SamplerMinMagFilter::Linear
+                                        && mag_filter == SamplerMinMagFilter::Linear;
                                     assert_eq!(
                                         SamplerWord::of(&desc).reads_unnormalized(),
                                         reads,
@@ -1089,10 +1089,8 @@ mod tests {
                 }
             }
         }
-        // Each answer is met: the five pairs of filters that read as one (nearest with nearest or
-        // Metal's raw value 2, which filters as nearest, in either place, and linear with linear),
-        // three modes on each axis.
-        assert_eq!(seen[1], 5 * 3 * 3);
+        // Each answer is met: linear with linear, three modes on each axis.
+        assert_eq!(seen[1], 3 * 3);
     }
 
     /// Of the pixel samplers the device's unnormalized sampler reads, a runtime sampler slot reads

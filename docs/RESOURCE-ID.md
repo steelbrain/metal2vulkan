@@ -119,8 +119,8 @@ sample depends on them (pixel coordinates, a nearest pixel sampler).
 
 A runtime sampler slot's sample or gather of a 1D or 2D texture slot, not an array, with no
 compare, takes Metal's pixel coordinate itself where the bound sampler's word reads unnormalized
-(`SamplerWord::reads_unnormalized`: pixel coordinates, nearest or linear filters alike for min and
-mag, no mip filter, no anisotropy, and `s` and `t` clamped to the edge, to zero or to the border)
+(`SamplerWord::reads_unnormalized`: pixel coordinates, linear filters for min and mag, no mip
+filter, no anisotropy, and `s` and `t` clamped to the edge, to zero or to the border)
 and the texture's index is below 65,536. It samples at that coordinate, moved by its offset, at
 level 0, through element `s + 8,000` of binding 2 (`pipeline::UNNORMALIZED_TWIN_ELEMENT`), the
 device sampler of sampler `s`'s descriptor made with `unnormalizedCoordinates`, and element
