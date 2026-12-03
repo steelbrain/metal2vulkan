@@ -278,6 +278,8 @@ fn run_levels(
             push_bytes.extend((FACTORS + u64::from(push.0)).to_le_bytes());
             push_bytes.extend(push.1.to_le_bytes());
             push_bytes.extend(push.2.to_bits().to_le_bytes());
+            // No patch index buffer.
+            push_bytes.extend(0u64.to_le_bytes());
             (None, Some(FACTORS))
         }
     };
@@ -693,47 +695,78 @@ fn the_address_form_reads_what_the_bound_form_reads() {
     }
 }
 
-/// The address form's push fields: the address at the stage's offset, a `u64`, and the stride and
-/// the scale where the stage reads them; its push range ends at the last.
+/// The address form's push fields: the factors' address at the stage's offset, a `u64`; the
+/// stride and the scale where the stage reads them, or the control-point indices' address under
+/// a control-point index type; and the patch indices' address. Its push range is
+/// [`PUSH_BYTES`], and a control-point index type goes with neither a per-instance step nor a
+/// scale there.
 #[test]
-fn the_address_form_pushes_the_address_and_what_it_reads() {
+fn the_address_form_pushes_the_addresses_and_what_it_reads() {
     use crate::pipeline::sym::PushField as F;
-    for (step, scale, fields, bytes) in [
+    let (factors, patches) = (
+        (F::TessellationFactorAddress, 0),
+        (F::PatchIndexAddress, 16),
+    );
+    for (step, scale, index_type, fields) in [
         (
             Step::PerPatch,
             false,
-            vec![(F::TessellationFactorAddress, 0)],
-            8,
+            IndexType::None,
+            vec![factors, patches],
         ),
         (
             Step::Constant,
             true,
-            vec![
-                (F::TessellationFactorAddress, 0),
-                (F::TessellationFactorScale, 12),
-            ],
-            16,
+            IndexType::None,
+            vec![factors, (F::TessellationFactorScale, 12), patches],
         ),
         (
             Step::PerInstance,
             false,
-            vec![
-                (F::TessellationFactorAddress, 0),
-                (F::TessellationFactorInstanceStride, 8),
-            ],
-            12,
+            IndexType::None,
+            vec![factors, (F::TessellationFactorInstanceStride, 8), patches],
+        ),
+        (
+            Step::PerPatch,
+            false,
+            IndexType::UInt16,
+            vec![factors, (F::ControlPointIndexAddress, 8), patches],
+        ),
+        (
+            Step::Constant,
+            false,
+            IndexType::UInt32,
+            vec![factors, (F::ControlPointIndexAddress, 8), patches],
         ),
     ] {
-        assert_eq!(address_fields(step, scale), fields, "{step:?} {scale}");
-        assert_eq!(Control::push_bytes(true, step, scale), (bytes, 8));
-        assert_eq!(Control::push_bytes(false, step, scale), (PUSH_BYTES, 4));
+        let what = format!("{step:?} {scale} {index_type:?}");
+        assert!(address_fits(step, scale, index_type), "{what}");
+        assert_eq!(address_fields(step, scale, index_type), fields, "{what}");
+        assert_eq!(
+            Control::push_bytes(true, step, scale, index_type),
+            (PUSH_BYTES, 8)
+        );
+        assert_eq!(
+            Control::push_bytes(false, step, scale, index_type),
+            (PUSH_BYTES, 4)
+        );
+    }
+    for (step, scale) in [
+        (Step::PerInstance, false),
+        (Step::PerPatchAndPerInstance, false),
+        (Step::PerPatch, true),
+    ] {
+        assert!(!address_fits(step, scale, IndexType::UInt16));
+        assert!(address_fits(step, scale, IndexType::None));
     }
 }
 
-/// In the address form the patch index is the patch's position: the form binds no patch index
-/// buffer.
-#[test]
-fn the_address_form_s_patch_index_is_the_position() {
+/// Where the address form's patch index buffer lies: past 2^32.
+const PATCH_INDICES: u64 = 0x0000_0023_4560_0000;
+
+/// The address form's patch index of each position `0..positions`, `indices` at
+/// [`PATCH_INDICES`] and `address` pushed as the patch indices' address (0: no buffer).
+fn run_addressed_patch_index(indices: &[u32], address: u64, positions: u32) -> Vec<u32> {
     let mut c = control(PatchDomain::Triangle, Partition::Integer, 64);
     c.addressed = true;
     let m = kernel(move |mb| {
@@ -748,22 +781,48 @@ fn the_address_form_s_patch_index_is_the_position() {
             store(fb, out, position, as_float)
         }))
     });
+    let mut push = vec![0u8; 16];
+    push.extend(address.to_le_bytes());
     let res = Resources {
-        buffers: vec![Buffer {
-            slot: Some(out_slot()),
-            address: None,
-            bytes: vec![0; 16],
-        }],
-        push: vec![0; 8],
+        buffers: vec![
+            Buffer {
+                slot: Some(out_slot()),
+                address: None,
+                bytes: vec![0; (positions * 4) as usize],
+            },
+            Buffer {
+                slot: None,
+                address: Some(PATCH_INDICES),
+                bytes: le_words(indices),
+            },
+        ],
+        push,
         ..Resources::default()
     };
     let cfg = Config {
-        workgroups: [4, 1, 1],
+        workgroups: [positions, 1, 1],
         step_limit: u64::MAX,
         ..Config::default()
     };
     let o = run(&m, &cfg, res).expect("run");
-    assert_eq!(words_of(&o.buffers[0]), [0, 1, 2, 3]);
+    words_of(&o.buffers[0])
+}
+
+/// In the address form the patch index is the patch's position where the pushed address is 0
+/// (no patch index buffer), and the word at the address plus `4 · position` where it is not, as
+/// Metal reads it (an Apple M3 Max, job m3-max-80366): the same words the bound form reads.
+#[test]
+fn the_address_form_s_patch_index_is_the_word_at_the_position() {
+    let indices = [7, 7, 1, 3, 0, 2];
+    assert_eq!(run_addressed_patch_index(&indices, 0, 4), [0, 1, 2, 3]);
+    assert_eq!(
+        run_addressed_patch_index(&indices, PATCH_INDICES + 8, 4),
+        [1, 3, 0, 2]
+    );
+    assert_eq!(
+        run_addressed_patch_index(&indices, PATCH_INDICES, 6),
+        indices
+    );
 }
 
 /// The patch index of each position `0..positions` with `indices` bound as the patch index
@@ -949,6 +1008,100 @@ fn control_points_are_the_indices_at_the_patch_positions() {
     assert_eq!(
         run_elements(IndexType::UInt16, 3, &halves, 6u32.wrapping_neg(), 2),
         [[0, 0, 0], [0x710, 0x610, 0x510]]
+    );
+}
+
+/// Where the address form's control-point index buffer lies: past 2^32.
+const CONTROL_POINT_INDICES: u64 = 0x0000_0034_5670_0000;
+
+/// The elements the address form's [`elements`] computes for patch indices `0..patches` of `n`
+/// control points under `index_type`, `indices` (bytes) at [`CONTROL_POINT_INDICES`] and that
+/// address plus `offset` pushed as the control-point indices' address: per patch, its `n`
+/// elements.
+fn run_addressed_elements(
+    index_type: IndexType,
+    n: u32,
+    indices: &[u8],
+    offset: u64,
+    patches: u32,
+) -> Vec<Vec<u32>> {
+    let mut c = control(PatchDomain::Triangle, Partition::Integer, 64);
+    c.control_points = n;
+    c.index_type = index_type;
+    c.addressed = true;
+    let m = kernel(move |mb| {
+        let src = declare_sources(mb, &c)?;
+        assert!(src.control_point_indices.is_none());
+        let out = out_buffer(mb)?;
+        Ok(Box::new(move |fb: &mut FunctionBuilder<'_>| {
+            let patch = global_id(fb, 0)?;
+            let count = ku(fb, n)?;
+            let first = fb.binary(BinOp::IMul, patch, count)?;
+            let base = fb.module().global_value(out)?;
+            let zero = ku(fb, 0)?;
+            for (k, v) in elements(fb, &c, &src, patch)?.into_iter().enumerate() {
+                let k = ku(fb, k as u32)?;
+                let at = fb.binary(BinOp::IAdd, first, k)?;
+                let ptr = fb.access_chain(base, &[zero, at])?;
+                fb.store(ptr, v, MemAccess::default())?;
+            }
+            Ok(())
+        }))
+    });
+    let mut push = vec![0u8; 8];
+    push.extend((CONTROL_POINT_INDICES + offset).to_le_bytes());
+    push.extend([0; 8]);
+    let res = Resources {
+        buffers: vec![
+            Buffer {
+                slot: Some(out_slot()),
+                address: None,
+                bytes: vec![0; (patches * n * 4) as usize],
+            },
+            Buffer {
+                slot: None,
+                address: Some(CONTROL_POINT_INDICES),
+                bytes: indices.to_vec(),
+            },
+        ],
+        push,
+        ..Resources::default()
+    };
+    let cfg = Config {
+        workgroups: [patches, 1, 1],
+        step_limit: u64::MAX,
+        ..Config::default()
+    };
+    let o = run(&m, &cfg, res).expect("run");
+    words_of(&o.buffers[0])
+        .chunks(n as usize)
+        .map(<[u32]>::to_vec)
+        .collect()
+}
+
+/// The address form's control points are the indices the bound form reads, through the pushed
+/// address plus the element times the index size: a `uint`, or a `ushort` in either half of the
+/// word that holds it (Metal's, an Apple M3 Max, job m3-max-80366).
+#[test]
+fn the_address_form_s_control_points_are_the_indices_at_the_address() {
+    let words: Vec<u32> = (0..8).rev().collect();
+    let bytes = le_words(&words);
+    assert_eq!(
+        run_addressed_elements(IndexType::UInt32, 3, &bytes, 4, 2),
+        [[6, 5, 4], [3, 2, 1]]
+    );
+    let halves: Vec<u8> = (0..8u16)
+        .rev()
+        .map(|i| 0x100 * i + 0x10)
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_eq!(
+        run_addressed_elements(IndexType::UInt16, 3, &halves, 0, 2),
+        [[0x710, 0x610, 0x510], [0x410, 0x310, 0x210]]
+    );
+    assert_eq!(
+        run_addressed_elements(IndexType::UInt16, 3, &halves, 2, 2),
+        [[0x610, 0x510, 0x410], [0x310, 0x210, 0x110]]
     );
 }
 
@@ -1143,9 +1296,9 @@ fn the_synthesized_stages_pass_l3() {
                     crate::spirv::testing::check_valid(control_module(&c).expect("control"), p)
                         .unwrap_or_else(|e| panic!("{stem} {c:?}: {e}"));
                     // The address form, on a profile with device addresses and 64-bit integers,
-                    // without a control-point index type, which it does not implement.
+                    // where its fields fit.
                     let enabled = &p.fields().enabled.features;
-                    if index_type == IndexType::None
+                    if address_fits(c.step, c.scale_enabled, index_type)
                         && enabled.contains(&VkFeature::BufferDeviceAddress)
                         && enabled.contains(&VkFeature::ShaderInt64)
                     {

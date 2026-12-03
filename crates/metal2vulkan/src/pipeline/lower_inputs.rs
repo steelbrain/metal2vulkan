@@ -247,9 +247,9 @@ pub struct LoweringInputs {
     /// `n · i` of a list's primitive `i` and `i` of a strip's, so every fragment reads its
     /// primitive's index in its instance, Metal's
     /// `[[primitive_id]]` (Metal probes on the M3 Max, macOS 27.0.1). A post-tessellation vertex
-    /// function writes Metal's patch index there (`lower::tessellation`): without a patch index
-    /// buffer the patch's position in its draw, patch start included, in every instance, where
-    /// Vulkan's `PrimitiveId` counts the draw's patches from 0 in each instance.
+    /// function writes the patch's position in its draw there (`lower::tessellation`), patch
+    /// start included, in every instance, with or without a patch index buffer, where Vulkan's
+    /// `PrimitiveId` counts the draw's patches from 0 in each instance.
     ///
     /// A fragment function reads `[[primitive_id]]` from the varying under this field, as it does
     /// without it on a device that cannot declare a fragment `PrimitiveId`.

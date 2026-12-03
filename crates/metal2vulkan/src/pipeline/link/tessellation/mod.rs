@@ -25,9 +25,11 @@
 //!   `maxTessellationGenerationLevel` (`Unsupported{Tessellation; Limit}`);
 //! - a pipeline of vertex amplification above 1 (multiview) with tessellation stages needs
 //!   `multiviewTessellationShader` (`Unsupported{VertexAmplification; Feature}` without it);
-//! - under the identity domains, whose control stage reads the factors through their address
-//!   ([`control`]'s address form), a control-point index type is not implemented
-//!   (`Unsupported{Tessellation; NotImplemented}`).
+//! - under the identity domains, whose control stage reads the factors and the indices through
+//!   their addresses ([`control`]'s address form), a control-point index type with a per-instance
+//!   factor step or an enabled factor scale is not implemented
+//!   (`Unsupported{Tessellation; NotImplemented}`): the indices' address takes the place of the
+//!   step's stride and the scale in the stage's push range ([`control::address_fits`]).
 //!
 //! Link numbers the factor buffer (`SyntheticBinding::TessellationFactors`), the patch index
 //! buffer (`SyntheticBinding::PatchIndices`), and, for a pipeline with a control-point index
@@ -38,10 +40,10 @@
 //! otherwise): 0, as the post-tessellation vertex function's window starts past those bytes
 //! (`push::TESSELLATION_BASE`) and its fragment function's behind it, so the range fits beside
 //! theirs on every device the floor admits. A fragment function that reads `[[primitive_id]]`
-//! behind the evaluation stage reads the varying the evaluation stage writes, Metal's patch index
-//! (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the draw's patches from 0 and
-//! restarts in each instance, where Metal's, without a patch index buffer, is the patch's
-//! position, patch start included, in every instance. One compiled to read Vulkan's is
+//! behind the evaluation stage reads the varying the evaluation stage writes, the patch's
+//! position (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the draw's patches from
+//! 0 and restarts in each instance, where Metal's is the patch's position, patch start included,
+//! in every instance, with or without a patch index buffer. One compiled to read Vulkan's is
 //! `NeedsInput(PrimitiveId)` ([`check_fragment`]).
 //!
 //! In the address form the control stage binds no buffer: link numbers none for it, places its
@@ -202,6 +204,7 @@ impl ControlPlan {
             self.addressed,
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
+            self.desc.control_point_index_type,
         )
     }
 
@@ -215,6 +218,7 @@ impl ControlPlan {
         let fields = control::address_fields(
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
+            self.desc.control_point_index_type,
         );
         Some(PushPlacement {
             stage: Stage::Vertex,
@@ -270,7 +274,12 @@ pub fn control_plan(
 ) -> Result<ControlPlan, Error> {
     let desc = checked(desc)?;
     let addressed = crate::lower::access::identity(p);
-    if addressed && desc.control_point_index_type != TessellationControlPointIndexType::None {
+    let fits = control::address_fits(
+        desc.factor_step_function,
+        desc.factor_scale_enabled,
+        desc.control_point_index_type,
+    );
+    if addressed && !fits {
         return Err(Unsupported::not_implemented(Feature::Tessellation).into());
     }
     let max = desc.max_tessellation_factor;

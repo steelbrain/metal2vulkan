@@ -897,6 +897,8 @@ codec_enum! {
         IndirectBase,
         TextureLevelBase(f0),
         StencilBit,
+        PatchIndexAddress,
+        ControlPointIndexAddress,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }

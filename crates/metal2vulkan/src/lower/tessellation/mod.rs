@@ -51,14 +51,13 @@
 //!   tessellation stages also needs `multiviewTessellationShader`, the pipeline's to require.
 //!
 //! A fragment function's `[[primitive_id]]` behind the function is the flat varying it writes at
-//! each return under `LoweringInputs::primitive_id_varying`: Metal's patch index, its patch input
-//! (`stage_io::PrimitiveIdStore::Patch`). Without a patch index buffer, Metal's value there is the
-//! patch's position in its draw, patch start included, the same in every instance and at every
-//! triangle the tessellator makes of the patch (measured on an Apple M3 Max); Vulkan's
-//! `PrimitiveId` counts the draw's patches from 0 and restarts in each instance. With a patch
-//! index buffer the varying would carry the buffer's index for the patch, Metal's patch index
-//! there, where Metal's `[[primitive_id]]` stays the patch's position (measured on an Apple M3
-//! Max); the runtime draws no patches through a patch index buffer.
+//! each return under `LoweringInputs::primitive_id_varying`: the patch's position in its draw, a
+//! `uint` patch input at the fixed location `TessellationStage::PATCH_POSITION_LOCATION`, which
+//! the control stage writes (`stage_io::PrimitiveIdStore::Patch`). Metal's value there is that
+//! position, patch start included, the same in every instance and at every triangle the
+//! tessellator makes of the patch, with or without a patch index buffer, whose word at the
+//! position is the patch index (measured on an Apple M3 Max); Vulkan's `PrimitiveId` counts the
+//! draw's patches from 0 and restarts in each instance.
 //!
 //! # Without `tessellationShader`
 //!
@@ -224,10 +223,12 @@ pub struct EvalPlan {
     pub domain: PatchDomain,
     /// `[[patch(_, N)]]` (0 when unstated).
     pub control_points: u32,
-    /// Whether the module declares `TessCoord`, the patch-index input, the instance input, the
-    /// base-instance input, `ViewIndex`, and the control points' elements.
+    /// Whether the module declares `TessCoord`, the patch-index input, the patch-position
+    /// input, the instance input, the base-instance input, `ViewIndex`, and the control points'
+    /// elements.
     pub coord: bool,
     pub patch: bool,
+    pub position: bool,
     pub instance: bool,
     pub base_instance: bool,
     pub view: bool,
@@ -466,6 +467,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         control_points,
         coord: false,
         patch: false,
+        position: false,
         instance: false,
         base_instance: false,
         view: false,
@@ -476,10 +478,10 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Declare the patch-index input, which the function's primitive ID varying is
+/// Declare the patch-position input, which the function's primitive ID varying is
 /// (`stage_io::PrimitiveIdStore::Patch`).
-pub fn read_patch_index(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    eval(cx)?.patch = true;
+pub fn read_patch_position(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    eval(cx)?.position = true;
     Ok(())
 }
 
@@ -804,6 +806,7 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
 pub struct Declared {
     pub coord: Option<GlobalId>,
     pub patch: Option<GlobalId>,
+    pub position: Option<GlobalId>,
     pub instance: Option<GlobalId>,
     pub base_instance: Option<GlobalId>,
     pub view: Option<GlobalId>,
@@ -836,6 +839,10 @@ pub fn declare(
     if e.patch {
         let at = TessellationStage::PATCH_INDEX_LOCATION;
         d.patch = Some(mb.fixed_io(at, IoDir::Input, u32_, true)?);
+    }
+    if e.position {
+        let at = TessellationStage::PATCH_POSITION_LOCATION;
+        d.position = Some(mb.fixed_io(at, IoDir::Input, u32_, true)?);
     }
     if e.instance {
         let at = TessellationStage::INSTANCE_LOCATION;
@@ -939,10 +946,11 @@ pub fn emit_entry(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     Ok(())
 }
 
-/// Metal's patch index, the patch-index input ([`read_patch_index`]), loaded here.
-pub fn patch_index(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
-    let patch = cx.decl.families.tessellation.patch;
-    load(cx, fb, patch)
+/// The patch's position in its draw, the patch-position input ([`read_patch_position`]),
+/// loaded here.
+pub fn patch_position(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let position = cx.decl.families.tessellation.position;
+    load(cx, fb, position)
 }
 
 /// The value of builtin `b` of the evaluation entry in its lowered representation, loaded at

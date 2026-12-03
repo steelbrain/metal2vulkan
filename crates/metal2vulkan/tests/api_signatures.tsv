@@ -10004,6 +10004,7 @@ variant	metal2vulkan::pipeline::PushField::CaptureIndexAddress	CaptureIndexAddre
 variant	metal2vulkan::pipeline::PushField::CaptureLayout	CaptureLayout
 variant	metal2vulkan::pipeline::PushField::CommandRecordsAddress	CommandRecordsAddress
 variant	metal2vulkan::pipeline::PushField::ConstexprSampler	ConstexprSampler(CombinedSampler)
+variant	metal2vulkan::pipeline::PushField::ControlPointIndexAddress	ControlPointIndexAddress
 variant	metal2vulkan::pipeline::PushField::ControlPointIndexOffset	ControlPointIndexOffset
 variant	metal2vulkan::pipeline::PushField::DepthClampRange	DepthClampRange
 variant	metal2vulkan::pipeline::PushField::DispatchRegion	DispatchRegion
@@ -10017,6 +10018,7 @@ variant	metal2vulkan::pipeline::PushField::IndirectSequence	IndirectSequence
 variant	metal2vulkan::pipeline::PushField::InstanceCount	InstanceCount(SlotRef)
 variant	metal2vulkan::pipeline::PushField::LineBand	LineBand
 variant	metal2vulkan::pipeline::PushField::MergedDrawAddress	MergedDrawAddress
+variant	metal2vulkan::pipeline::PushField::PatchIndexAddress	PatchIndexAddress
 variant	metal2vulkan::pipeline::PushField::PatchIndexBound	PatchIndexBound
 variant	metal2vulkan::pipeline::PushField::PatchIndexOffset	PatchIndexOffset
 variant	metal2vulkan::pipeline::PushField::PrivateArenaAddress	PrivateArenaAddress

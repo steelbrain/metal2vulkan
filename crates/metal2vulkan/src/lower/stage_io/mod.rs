@@ -505,9 +505,9 @@ pub enum PrimitiveIdStore {
         first: FirstVertex,
         object: usize,
     },
-    /// A post-tessellation vertex function, on every device: Metal's patch index, the patch input
-    /// the control stage writes (`lower::tessellation`), the same at every vertex the tessellator
-    /// makes of the patch, so each fragment of each of its triangles reads it.
+    /// A post-tessellation vertex function, on every device: the patch's position in its draw,
+    /// the patch input the control stage writes (`lower::tessellation`), the same at every vertex
+    /// the tessellator makes of the patch, so each fragment of each of its triangles reads it.
     Patch { object: usize },
 }
 
@@ -1997,7 +1997,7 @@ pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BR
 
 /// Store the primitive ID of the primitive the vertex provokes to its varying
 /// ([`PrimitiveIdStore`]): `(VertexIndex - first) / n`, `n` from
-/// `PushField::VerticesPerPrimitive`, or a post-tessellation function's patch index.
+/// `PushField::VerticesPerPrimitive`, or a post-tessellation function's patch position.
 fn store_primitive_id(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -2021,7 +2021,7 @@ fn store_primitive_id(
             object,
         } => (vertex, first, object),
         PrimitiveIdStore::Patch { object } => {
-            let id = crate::lower::tessellation::patch_index(cx, fb)?;
+            let id = crate::lower::tessellation::patch_position(cx, fb)?;
             return store(cx, fb, &link(object), id);
         }
     };

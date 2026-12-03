@@ -991,6 +991,18 @@ pub enum PushField {
     /// pipeline's interface states it in a vertex-stage placement of its own, at the
     /// `TessellationState::push_offset`.
     TessellationFactorAddress,
+    /// Under the identity domains, the device address of the patch index buffer's words a
+    /// tessellation pipeline's synthesized control stage reads (`u64`): the buffer's address plus
+    /// the draw's `patchIndexBufferOffset` (`drawPatches:` and `drawIndexedPatches:`'s), a
+    /// multiple of 4; 0 for a draw without a patch index buffer, whose patch indices are the
+    /// patches' positions. Placed as [`PushField::TessellationFactorAddress`] is.
+    PatchIndexAddress,
+    /// Under the identity domains, the device address of the control-point indices a
+    /// tessellation pipeline with a control-point index type reads (`u64`): the
+    /// `drawIndexedPatches:` call's control-point index buffer's address plus its
+    /// `controlPointIndexBufferOffset`, a multiple of the index size. Placed as
+    /// [`PushField::TessellationFactorAddress`] is.
+    ControlPointIndexAddress,
     /// The device address (`u64`, a multiple of 16) of the runtime's memory that holds a kernel's
     /// private arena past the floor (`RuntimeFact::PrivateArena`): one slot of the fact's
     /// `slot_bytes` for each invocation of the dispatch, the invocation's slot its index in its

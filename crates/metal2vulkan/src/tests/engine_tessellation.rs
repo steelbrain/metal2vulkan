@@ -1104,12 +1104,13 @@ fn what_the_control_stage_cannot_do_is_refused_typed() {
 }
 
 /// A fragment function's `[[primitive_id]]` behind a post-tessellation function is the flat
-/// varying the evaluation stage writes from its patch-index input, Metal's patch index, on
-/// MoltenVK's profile and RADV's, which both declare a fragment `PrimitiveId`: the evaluation
-/// stage reads the patch input at `TessellationStage::PATCH_INDEX_LOCATION`, the fragment stage
-/// reads one flat input and no `PrimitiveId`, and every module passes L3.
+/// varying the evaluation stage writes from its patch-position input, the patch's position, which
+/// Metal's is with or without a patch index buffer, on MoltenVK's profile and RADV's, which both
+/// declare a fragment `PrimitiveId`: the evaluation stage reads the patch input at
+/// `TessellationStage::PATCH_POSITION_LOCATION`, the fragment stage reads one flat input and no
+/// `PrimitiveId`, and every module passes L3.
 #[test]
-fn a_fragment_primitive_id_behind_tessellation_is_the_patch_index_varying() {
+fn a_fragment_primitive_id_behind_tessellation_is_the_patch_position_varying() {
     let Some(bc) = fixture() else { return };
     let Some(fragments) = assemble_text("fragments", FRAGMENTS) else {
         return;
@@ -1151,7 +1152,7 @@ fn a_fragment_primitive_id_behind_tessellation_is_the_patch_index_varying() {
         assert_evaluation(
             evaluation,
             crate::spv::ExecutionMode::Quads,
-            &[TessellationStage::PATCH_INDEX_LOCATION],
+            &[TessellationStage::PATCH_POSITION_LOCATION],
         );
         let fragment = &module(vk::ShaderStage::FRAGMENT).spirv;
         assert_eq!(
@@ -1197,14 +1198,18 @@ fn the_tessellation_state_keys_no_vertex_function() {
 }
 
 /// Under the identity domains (`Device::from_queries`' profile), a tessellation pipeline's control
-/// stage reads the factors through their address: the layout binds nothing, the interface states
-/// `PushField::TessellationFactorAddress` as a vertex-stage placement at the tessellation state's
-/// push offset (0, below the post-tessellation function's window, which starts at
-/// `push::TESSELLATION_BASE`), the evaluation stage reaches its
-/// pulled buffers through their pushed addresses with their strides, and every module passes L3,
-/// on each committed profile with `tessellationShader`, `bufferDeviceAddress` and `shaderInt64`.
-/// The stream's state (`fractionalOdd`, maximum 64, per patch, counter-clockwise) and Metal's
-/// defaults compile; a control-point index type is not implemented in this form.
+/// stage reads the factors and the indices through their addresses: the layout binds nothing, the
+/// interface states `PushField::TessellationFactorAddress`, `PushField::PatchIndexAddress` 16
+/// bytes past it and, under a control-point index type, `PushField::ControlPointIndexAddress` 8
+/// bytes past it, as a vertex-stage placement at the tessellation state's push offset (0, below
+/// the post-tessellation function's window, which starts at `push::TESSELLATION_BASE`), the
+/// evaluation stage reaches its pulled buffers through their pushed addresses with their strides,
+/// and every module passes L3, on each committed profile with `tessellationShader`,
+/// `bufferDeviceAddress` and `shaderInt64`. The stream's state (`fractionalOdd`, maximum 64, per
+/// patch, counter-clockwise), Metal's defaults and the stream's state under a `UInt16` or a
+/// `UInt32` control-point index type compile; a control-point index type beside a per-instance
+/// factor step or an enabled factor scale, whose fields the indices' address displaces, is
+/// `NotImplemented(Tessellation)`.
 #[test]
 fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
     use crate::device::{HandleDomain, PointerDomain};
@@ -1226,6 +1231,14 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
         output_winding_order: Winding::CounterClockwise,
         ..Default::default()
     };
+    let indexed = TessellationDescriptor {
+        control_point_index_type: TessellationControlPointIndexType::UInt16,
+        ..streamed
+    };
+    let wide = TessellationDescriptor {
+        control_point_index_type: TessellationControlPointIndexType::UInt32,
+        ..streamed
+    };
     let mut tried = 0;
     for (stem, p) in committed_profiles().expect("committed profiles") {
         let enabled = &p.fields().enabled.features;
@@ -1238,7 +1251,7 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
         let desc = crate::pipeline::testing::description(&stem).unwrap_or_else(|e| panic!("{e}"));
         let dev = Device::from_queries(desc, policy).unwrap_or_else(|e| panic!("{stem}: {e}"));
         tried += 1;
-        for t in [streamed, TessellationDescriptor::default()] {
+        for t in [streamed, TessellationDescriptor::default(), indexed, wide] {
             let d = tessellation_pipeline(
                 &bc,
                 &fragments,
@@ -1263,18 +1276,17 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
                 panic!("{stem}: one placement of the factors' address: {control:?}");
             };
             assert_eq!(control.stage, Stage::Vertex, "{stem}");
-            assert_eq!(control.push_range, Some((ts.push_offset, 8)), "{stem}");
+            assert_eq!(control.push_range, Some((ts.push_offset, 24)), "{stem}");
             let fields: Vec<_> = control.fields.iter().map(|f| (f.field, f.loc)).collect();
-            assert_eq!(
-                fields,
-                [(
-                    PushField::TessellationFactorAddress,
-                    PushLoc::Push {
-                        offset: ts.push_offset
-                    }
-                )],
-                "{stem}"
-            );
+            let at = |offset| PushLoc::Push {
+                offset: ts.push_offset + offset,
+            };
+            let mut want = vec![(PushField::TessellationFactorAddress, at(0))];
+            if t.control_point_index_type != TessellationControlPointIndexType::None {
+                want.push((PushField::ControlPointIndexAddress, at(8)));
+            }
+            want.push((PushField::PatchIndexAddress, at(16)));
+            assert_eq!(fields, want, "{stem} {t:?}");
             let vertex = &p.interface.push[0];
             assert_eq!(ts.push_offset, 0, "{stem}: below the functions' fields");
             let base = crate::lower::push::TESSELLATION_BASE;
@@ -1306,23 +1318,29 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
                     .unwrap_or_else(|e| panic!("{stem} {:?}: L3: {e}", m.stage));
             }
         }
-        let indexed = TessellationDescriptor {
-            control_point_index_type: TessellationControlPointIndexType::UInt32,
-            ..streamed
+        let stepped = TessellationDescriptor {
+            factor_step_function: TessellationFactorStepFunction::PerInstance,
+            ..wide
         };
-        let d = tessellation_pipeline(
-            &bc,
-            &fragments,
-            "tess_triangle_points",
-            Some("tess_fragment"),
-            Some(indexed),
-        );
-        match dev.compile_render_pipeline(&d, &Budget::standard()) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::Tessellation, "{stem}");
-                assert_eq!(u.needs, Needs::NotImplemented, "{stem}");
+        let scaled = TessellationDescriptor {
+            factor_scale_enabled: true,
+            ..wide
+        };
+        for t in [stepped, scaled] {
+            let d = tessellation_pipeline(
+                &bc,
+                &fragments,
+                "tess_triangle_points",
+                Some("tess_fragment"),
+                Some(t),
+            );
+            match dev.compile_render_pipeline(&d, &Budget::standard()) {
+                Err(Error::Unsupported(u)) => {
+                    assert_eq!(u.feature, Feature::Tessellation, "{stem} {t:?}");
+                    assert_eq!(u.needs, Needs::NotImplemented, "{stem} {t:?}");
+                }
+                other => panic!("{stem} {t:?}: {:?}", other.map(|_| ())),
             }
-            other => panic!("{stem}: {:?}", other.map(|_| ())),
         }
     }
     assert!(
