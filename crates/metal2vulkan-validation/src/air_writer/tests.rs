@@ -570,18 +570,12 @@ struct Tally {
 }
 
 impl Tally {
-    /// A step on the input at `path` failed with `error`: skipped where it is the toolchain's own
-    /// refusal of the version the input states, above the newest version the toolchain says it
-    /// takes ([`air_ceiling`], [`std_ceiling`]); else a failure.
+    /// A step on the input at `path` failed with `error`: skipped where the toolchain refused a
+    /// version the input states that is newer than it takes ([`above_the_toolchain`]); else a
+    /// failure.
     fn refused(&mut self, path: &Path, error: &str) {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        let above = (air_version_of(&text).and_then(|input| air_ceiling(error, input)))
-            .or_else(|| metal_std_of(&text).and_then(|std| std_ceiling(error, std)));
-        match above {
-            Some((input, newest)) => self.above.push(format!(
-                "{}: the input's {input}, the toolchain's newest {newest}",
-                path.display()
-            )),
+        match above_the_toolchain(path, error) {
+            Some(why) => self.above.push(format!("{}: {why}", path.display())),
             None => self.failures.push(format!("{}: {error}", path.display())),
         }
     }
@@ -605,6 +599,37 @@ impl Tally {
         assert!(self.written > 0, "{what}: nothing round-tripped");
         eprintln!("{what}: {} of {inputs} inputs round-trip", self.written);
     }
+}
+
+/// Why the toolchain refused the input at `path` with `error`, where `error` is its own refusal of
+/// a version the input states that is newer than the toolchain takes: the input's AIR version
+/// ([`air_ceiling`]), its Metal standard ([`std_ceiling`]) or its target architecture
+/// ([`arch_ceiling`]). `None` for any other error, which is a failure.
+pub(crate) fn above_the_toolchain(path: &Path, error: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let ceiling = (air_version_of(&text).and_then(|input| air_ceiling(error, input)))
+        .or_else(|| metal_std_of(&text).and_then(|std| std_ceiling(error, std)))
+        .map(|(input, newest)| format!("the input's {input}, the toolchain's newest {newest}"));
+    ceiling.or_else(|| target_arch_of(&text).and_then(|arch| arch_ceiling(error, arch)))
+}
+
+/// The architecture of the `target triple` typed AIR text states: the triple's first part.
+fn target_arch_of(text: &str) -> Option<&str> {
+    let triple = (text.lines())
+        .find_map(|l| l.strip_prefix("target triple = \""))?
+        .strip_suffix('"')?;
+    triple.split('-').next()
+}
+
+/// `metal-opt`'s refusal of the input's own AIR architecture `arch` in `error`: "unrecognized
+/// architecture 'A' provided", A an AIR architecture of a version (`air64_v29`), which an older
+/// toolchain does not know. The reason as text; `None` for any other error.
+fn arch_ceiling(error: &str, arch: &str) -> Option<String> {
+    let versioned = (arch.strip_prefix("air64_v"))
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    let refused = error.contains(&format!("unrecognized architecture '{arch}' provided"));
+    (versioned && refused)
+        .then(|| format!("the input's architecture {arch}, which the toolchain does not know"))
 }
 
 /// The dotted numbers of `version` (`2.9.0`, `2.8`), as major, minor and patch, a missing one 0.
