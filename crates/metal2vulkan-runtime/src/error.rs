@@ -896,6 +896,20 @@ pub enum Refusal {
         /// Why `new_texture` would copy it.
         cause: OverCause,
     },
+    /// A texture in place over host memory's import whose make the caller's
+    /// [`RestoreFence`](crate::RestoreFence) refused: its `before` answered `reason`, on the make's
+    /// thread, before anything of the restore was recorded. Nothing is saved, moved or written
+    /// back, no texture is made, and the fence's `after` does not run. Only
+    /// [`Buffer::new_texture_fenced`](crate::Buffer::new_texture_fenced) and
+    /// [`Buffer::new_texture_in_place_fenced`](crate::Buffer::new_texture_in_place_fenced) give a
+    /// fence, and only a make that restores the bytes calls it. Metal's make touches no bytes and
+    /// has no such span, so it has no such refusal.
+    ///
+    /// Basis: ours (the caller's own fence refuses its own make; Metal has no span to fence).
+    RestoreFenceRefused {
+        /// The fence's reason, as its `before` answered it.
+        reason: &'static str,
+    },
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) over a buffer
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) whose offset is not a multiple of the
     /// device's minimum texture-buffer alignment for its pixel format
@@ -3064,6 +3078,11 @@ impl fmt::Display for Refusal {
             Refusal::TextureNotInPlace { cause } => write!(
                 f,
                 "a texture over a buffer asked in place would be a counted copy here, for {cause:?}"
+            ),
+            Refusal::RestoreFenceRefused { reason } => write!(
+                f,
+                "the caller's restore fence refused the make of a texture in place over host \
+                 memory: {reason}"
             ),
             Refusal::TextureBufferNotOverBuffer => f.write_str(
                 "a texture buffer is made over a buffer the consumer places (Buffer::new_texture)",

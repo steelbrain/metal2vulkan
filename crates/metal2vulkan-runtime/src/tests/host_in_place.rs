@@ -34,10 +34,12 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Error, IndexClass, MemoryClass, Metrics, OverCause,
-        PixelFormat, Refusal, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        PixelFormat, Refusal, RestoreFence, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
     use std::time::{Duration, Instant};
 
     const WIDTH: u32 = 16;
@@ -629,6 +631,432 @@ mod on_device {
             });
             free(mapping);
             free(frame_mapping);
+        });
+    }
+
+    /// The bytes apart of the words a writer stamps in a frame, one each.
+    const STRIDE: u64 = 64;
+
+    /// The stamp of the frame's word `slot`.
+    fn stamp_of(slot: u64) -> u32 {
+        0x8000_0000 | slot as u32
+    }
+
+    /// The word `slot` of the frame at `base`.
+    fn word(base: usize, slot: u64) -> *mut u32 {
+        (base as *mut u8)
+            .wrapping_add((slot * STRIDE) as usize)
+            .cast::<u32>()
+    }
+
+    /// Writes byte `(at * 7 + round)` at each byte `at` of the `len` bytes at `base`.
+    fn fill_pattern(base: usize, len: u64, round: u8) {
+        for at in 0..len as usize {
+            // SAFETY: `at` lies inside the test's allocation, which no command uses now.
+            unsafe { (base as *mut u8).add(at).write((at * 7) as u8 ^ round) };
+        }
+    }
+
+    /// A host writer of the frame at `base`, `len` bytes: it stamps its words in order, one a
+    /// microsecond, each through `gate`, until `stop` is set or every word is stamped, and sets
+    /// `started` first. Answers how many it stamped and how many of those found the gate held.
+    fn stamp(
+        base: usize,
+        len: u64,
+        gate: &Mutex<()>,
+        (started, stop): (&AtomicBool, &AtomicBool),
+    ) -> (u64, u64) {
+        let begun = Instant::now();
+        let (mut stamped, mut held) = (0, 0);
+        started.store(true, Ordering::SeqCst);
+        while stamped < len / STRIDE && !stop.load(Ordering::SeqCst) {
+            if begun.elapsed() < Duration::from_micros(stamped) {
+                std::hint::spin_loop();
+                continue;
+            }
+            let _open = match gate.try_lock() {
+                Ok(open) => open,
+                Err(TryLockError::WouldBlock) => {
+                    held += 1;
+                    gate.lock().unwrap_or_else(PoisonError::into_inner)
+                }
+                Err(TryLockError::Poisoned(open)) => open.into_inner(),
+            };
+            // SAFETY: the word lies inside the test's allocation, which outlives the writer.
+            unsafe { word(base, stamped).write_volatile(stamp_of(stamped)) };
+            stamped += 1;
+        }
+        (stamped, held)
+    }
+
+    /// Of the frame's first `stamped` words, those that do not hold their stamp: the writer's
+    /// writes lost.
+    fn lost(base: usize, stamped: u64) -> u64 {
+        // SAFETY: each word lies inside the test's allocation, which no command or writer uses
+        // now.
+        (0..stamped)
+            .filter(|&slot| unsafe { word(base, slot).read_volatile() } != stamp_of(slot))
+            .count() as u64
+    }
+
+    /// Whether every byte of the frame's words from `stamped` on, which no writer stamped, holds
+    /// `fill_pattern`'s byte of `round`.
+    fn unstamped_hold(base: usize, len: u64, stamped: u64, round: u8) -> bool {
+        (stamped * STRIDE..len).all(|at| {
+            // SAFETY: `at` lies inside the test's allocation, which nothing writes now.
+            let byte = unsafe { (base as *const u8).add(at as usize).read() };
+            byte == (at as usize * 7) as u8 ^ round
+        })
+    }
+
+    /// A caller's fence over a host writer's `gate` ([`RestoreFence`]): `before` takes the gate,
+    /// or refuses with `refuse` where set, and `after` gives it back. Each call counts, and each
+    /// span between the two is timed.
+    struct Gate<'g> {
+        gate: &'g Mutex<()>,
+        held: Option<MutexGuard<'g, ()>>,
+        refuse: Option<&'static str>,
+        befores: u32,
+        afters: u32,
+        opened: Option<Instant>,
+        spans: Vec<u128>,
+    }
+
+    impl<'g> Gate<'g> {
+        fn new(gate: &'g Mutex<()>, refuse: Option<&'static str>) -> Gate<'g> {
+            Gate {
+                gate,
+                held: None,
+                refuse,
+                befores: 0,
+                afters: 0,
+                opened: None,
+                spans: Vec::new(),
+            }
+        }
+    }
+
+    impl RestoreFence for Gate<'_> {
+        fn before(&mut self) -> Result<(), &'static str> {
+            self.befores += 1;
+            if let Some(reason) = self.refuse {
+                return Err(reason);
+            }
+            self.held = Some(self.gate.lock().unwrap_or_else(PoisonError::into_inner));
+            self.opened = Some(Instant::now());
+            Ok(())
+        }
+
+        fn after(&mut self) {
+            self.afters += 1;
+            if let Some(opened) = self.opened {
+                self.spans.push(opened.elapsed().as_micros());
+            }
+            self.opened = None;
+            self.held = None;
+        }
+    }
+
+    /// The caller's seam on the one make that restores ([`RestoreFence`]): a texture in place over
+    /// host memory's import, of 1920 by 1080 BGRA8Unorm over an import of its own. A host writer
+    /// stamps the frame's words, one each 64 bytes, one a microsecond, from before the make to
+    /// after it returns. Made with no fence ([`Buffer::new_texture`]), the make loses writes: a
+    /// word stamped between its save and its write-back holds its old bytes (up to four makes, so
+    /// that the writer lands in the span). Made with a fence whose `before` takes the writer's
+    /// gate and whose `after` gives it back ([`Buffer::new_texture_fenced`]), the writer finds the
+    /// gate held at least once and loses none, and the fence runs once each way. Both makes
+    /// count the same restore pair ([`OverCause::HostMemoryRestore`]), and every word not stamped
+    /// holds the bytes written before the make. A `before` that refuses makes no texture, counts
+    /// no copy and no texture, and is not followed by `after`; the in-place-alone call
+    /// ([`Buffer::new_texture_in_place_fenced`]) runs the fence the same way. Then sixteen
+    /// fenced makes of the frame, and sixteen of 16 by 4 RGBA8Unorm texels, are timed: the span
+    /// between `before` and `after`, and the make, each set's median and largest printed. On a
+    /// discrete or virtual device, or through the two-copy view, the texture is the counted copy:
+    /// neither of the fence's methods runs, and the in-place-alone call is refused as not in
+    /// place, with no call either.
+    #[test]
+    fn each_device_fences_a_host_writer_around_the_restore_alone() {
+        each_device_in_both_forms("host_fence", |name, _, device| {
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                println!("host_fence: {name}: imports no host memory; skipped");
+                return;
+            };
+            let unified = device.has_unified_memory();
+            let counters = device.counters();
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 48)).expect("a grant");
+            let mut index = first;
+            let (width, height) = (1920, 1080);
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::BGRA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = (u64::from(width) * 4).next_multiple_of(answer);
+            let len = (pitch * u64::from(height)).next_multiple_of(alignment);
+            let (pointer, mapping) = host_memory(len, alignment);
+            let base = pointer.as_ptr() as usize;
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let mut frame =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::BGRA8Unorm, width, height);
+            frame.usage = TextureUsage::SHADER_READ;
+            let gate = Mutex::new(());
+
+            // A make under the host writer, which the fence `fence` may hold: the make's answer,
+            // the words stamped, those that found the gate held, those lost, and whether the
+            // rest hold the bytes written before it.
+            let mut round = 0u8;
+            let mut under_writer = |index: u32, fence: Option<&mut Gate>| {
+                round = round.wrapping_add(1);
+                fill_pattern(base, len, round);
+                let (started, stop) = (AtomicBool::new(false), AtomicBool::new(false));
+                let (made, (stamped, held)) = std::thread::scope(|scope| {
+                    let writer = scope.spawn(|| stamp(base, len, &gate, (&started, &stop)));
+                    while !started.load(Ordering::SeqCst) {
+                        std::hint::spin_loop();
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                    let made = match fence {
+                        Some(fence) => {
+                            buffer.new_texture_fenced(&frame, Some(index), 0, pitch, fence)
+                        }
+                        None => buffer.new_texture(&frame, Some(index), 0, pitch),
+                    };
+                    std::thread::sleep(Duration::from_millis(2));
+                    stop.store(true, Ordering::SeqCst);
+                    (made, writer.join().expect("the writer"))
+                });
+                let kept = unstamped_hold(base, len, stamped, round);
+                (made, stamped, held, lost(base, stamped), kept)
+            };
+
+            if !unified {
+                let mut fence = Gate::new(&gate, None);
+                let (made, stamped, _, lost, kept) = under_writer(index, Some(&mut fence));
+                index += 1;
+                let texture = made.unwrap_or_else(|error| panic!("{name}: a fenced make: {error}"));
+                assert!(
+                    texture.copied_over().is_some(),
+                    "{name}: off unified memory, the counted copy"
+                );
+                assert_eq!(
+                    (fence.befores, fence.afters, lost),
+                    (0, 0, 0),
+                    "{name}: the counted copy calls no fence and loses no write"
+                );
+                assert!(
+                    kept,
+                    "{name}: the bytes past the {stamped} stamped words hold"
+                );
+                drop(texture);
+                let mut fence = Gate::new(&gate, None);
+                let refused = buffer
+                    .new_texture_in_place_fenced(&frame, Some(index), 0, pitch, &mut fence)
+                    .err();
+                assert!(
+                    matches!(
+                        refused,
+                        Some(Error::Refused(Refusal::TextureNotInPlace {
+                            cause: OverCause::HostMemory
+                        }))
+                    ),
+                    "{name}: in place alone off unified memory: {refused:?}"
+                );
+                assert_eq!(
+                    (fence.befores, fence.afters),
+                    (0, 0),
+                    "{name}: a refusal as not in place calls no fence"
+                );
+                println!("host_fence: {name}: unified memory false: the counted copy, no fence");
+                drop(buffer);
+                drop(import);
+                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+                free(mapping);
+                return;
+            }
+
+            // With no fence, the writer loses words stamped inside the span.
+            let mut unfenced = None;
+            for attempt in 0..4 {
+                let before = counters.metrics();
+                let (made, stamped, held, lost, kept) = under_writer(index + attempt, None);
+                let texture = made.unwrap_or_else(|error| panic!("{name}: a make: {error}"));
+                assert!(texture.copied_over().is_none(), "{name}: in place");
+                let pair = restore_pair(&before, &counters.metrics());
+                drop(texture);
+                assert_eq!(held, 0, "{name}: no fence holds the gate");
+                println!(
+                    "host_fence: {name}: no fence, make {}: {lost} of {stamped} stamped \
+                     words lost; restore copies {pair:?}",
+                    attempt + 1
+                );
+                if lost > 0 {
+                    unfenced = Some(pair);
+                    break;
+                }
+                assert!(
+                    kept,
+                    "{name}: the bytes past the {stamped} stamped words hold"
+                );
+            }
+            index += 4;
+            let Some(unfenced) = unfenced else {
+                panic!("{name}: four makes with no fence lost no write: the writer missed the span")
+            };
+
+            // With the fence, the writer waits at the gate and loses none.
+            let mut fence = Gate::new(&gate, None);
+            let before = counters.metrics();
+            let (made, stamped, held, lost, kept) = under_writer(index, Some(&mut fence));
+            index += 1;
+            let texture = made.unwrap_or_else(|error| panic!("{name}: a fenced make: {error}"));
+            let made = counters.metrics();
+            let fenced = restore_pair(&before, &made);
+            println!(
+                "host_fence: {name}: fenced: {lost} of {stamped} stamped words lost, {held} found \
+                 the gate held; restore copies {fenced:?}; before {}, after {}",
+                fence.befores, fence.afters
+            );
+            assert_eq!(lost, 0, "{name}: the fenced make loses no write");
+            assert!(
+                kept,
+                "{name}: the bytes past the {stamped} stamped words hold"
+            );
+            assert!(held > 0, "{name}: the writer met the fence inside the span");
+            assert_eq!(
+                (fence.befores, fence.afters),
+                (1, 1),
+                "{name}: before and after once each"
+            );
+            assert!(fence.held.is_none(), "{name}: after gave the gate back");
+            assert_eq!(
+                fenced, unfenced,
+                "{name}: the fence leaves the restore pair as it was"
+            );
+            assert_eq!(
+                made.textures_in_place_over_imports - before.textures_in_place_over_imports,
+                1,
+                "{name}: the fenced texture counts in place"
+            );
+            drop(texture);
+
+            // A `before` that refuses: no texture, no copy, no `after`.
+            let mut refusing = Gate::new(&gate, Some("unsettled"));
+            let before = counters.metrics();
+            let refused =
+                (buffer.new_texture_fenced(&frame, Some(index), 0, pitch, &mut refusing)).err();
+            index += 1;
+            let after = counters.metrics();
+            assert!(
+                matches!(
+                    refused,
+                    Some(Error::Refused(Refusal::RestoreFenceRefused {
+                        reason: "unsettled"
+                    }))
+                ),
+                "{name}: the fence's refusal: {refused:?}"
+            );
+            assert_eq!(
+                (refusing.befores, refusing.afters),
+                (1, 0),
+                "{name}: a refusing before is not followed by after"
+            );
+            assert_eq!(
+                (
+                    restore_pair(&before, &after),
+                    after.over_copies - before.over_copies,
+                    after.textures_in_place_over_imports - before.textures_in_place_over_imports
+                ),
+                ((0, 0), 0, 0),
+                "{name}: a refused make saves and writes back nothing"
+            );
+
+            // In place alone, the same calls.
+            let mut alone = Gate::new(&gate, None);
+            let before = counters.metrics();
+            let texture =
+                (buffer.new_texture_in_place_fenced(&frame, Some(index), 0, pitch, &mut alone))
+                    .unwrap_or_else(|error| panic!("{name}: in place alone: {error}"));
+            index += 1;
+            assert_eq!(
+                (
+                    alone.befores,
+                    alone.afters,
+                    restore_pair(&before, &counters.metrics())
+                ),
+                (1, 1, unfenced),
+                "{name}: in place alone, the fence once each way around the same pair"
+            );
+            drop(texture);
+
+            // Sixteen fenced makes of the frame, and sixteen of 16 by 4 texels over an import of
+            // their own, timed: the span between before and after, and the make.
+            let small_answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let small_pitch = ROW.next_multiple_of(small_answer);
+            let small_len = (small_pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
+            let (small_pointer, small_mapping) = host_memory(small_len, alignment);
+            let (small_release, small_released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (small_import, _) =
+                unsafe { device.import_host_memory(small_pointer, small_len, small_release) }
+                    .unwrap_or_else(|error| panic!("{name}: the small import: {error}"));
+            let small_buffer =
+                (device.new_buffer(small_import.id, 0, small_len, None)).expect("a buffer");
+            let mut small =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            small.usage = TextureUsage::SHADER_READ;
+            let sizes = [
+                (
+                    &buffer,
+                    &frame,
+                    pitch,
+                    format!("{width}x{height} BGRA8Unorm"),
+                ),
+                (
+                    &small_buffer,
+                    &small,
+                    small_pitch,
+                    format!("{WIDTH}x{HEIGHT} RGBA8Unorm"),
+                ),
+            ];
+            for (over, descriptor, rows, shape) in sizes {
+                let mut timed = Gate::new(&gate, None);
+                let mut makes = Vec::new();
+                let before = counters.metrics();
+                for at in index..index + 16 {
+                    let start = Instant::now();
+                    let texture =
+                        (over.new_texture_fenced(descriptor, Some(at), 0, rows, &mut timed))
+                            .unwrap_or_else(|error| panic!("{name}: a timed make: {error}"));
+                    makes.push(start.elapsed().as_micros());
+                    drop(texture);
+                }
+                index += 16;
+                let (pairs, _) = restore_pair(&before, &counters.metrics());
+                assert_eq!(
+                    (timed.befores, timed.afters, pairs),
+                    (16, 16, 32),
+                    "{name}: {shape}: sixteen fenced makes, each one restore pair"
+                );
+                let mut spans = timed.spans;
+                spans.sort_unstable();
+                makes.sort_unstable();
+                println!(
+                    "host_fence: {name}: a fenced make of {shape} over host memory, 16 times: \
+                     span median {} us, largest {} us; make median {} us, largest {} us",
+                    spans[8], spans[15], makes[8], makes[15]
+                );
+            }
+            drop((small_buffer, small_import, buffer, import));
+            wait_until(&device, "the releases", || {
+                released.load(Ordering::SeqCst) && small_released.load(Ordering::SeqCst)
+            });
+            free(mapping);
+            free(small_mapping);
         });
     }
 }

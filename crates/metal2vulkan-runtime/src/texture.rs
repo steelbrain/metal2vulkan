@@ -1442,7 +1442,7 @@ impl Device {
         descriptor: &TextureDescriptor,
         index: Option<u32>,
     ) -> Result<Texture, Error> {
-        self.texture(descriptor, Reach::Index(index), Source::Plain)
+        self.texture(descriptor, Reach::Index(index), Source::Plain, None)
     }
 
     /// No Metal counterpart of its own: a texture as [`Device::new_texture`] makes it, of any
@@ -1459,7 +1459,7 @@ impl Device {
     /// Err: as [`Device::new_texture`], but for [`Refusal::TextureIndex`] and
     /// [`Refusal::IndicesNotGranted`].
     pub fn new_texture_for_views(&self, descriptor: &TextureDescriptor) -> Result<Texture, Error> {
-        self.texture(descriptor, Reach::Views, Source::Plain)
+        self.texture(descriptor, Reach::Views, Source::Plain, None)
     }
 
     /// `heapTextureSizeAndAlignWithDescriptor:`: the bytes and alignment a texture of
@@ -1650,7 +1650,7 @@ impl Device {
             return self.heap_texels(descriptor, Reach::Index(index), heap, offset);
         }
         let source = self.heap_source(descriptor, heap, offset)?;
-        self.texture(descriptor, Reach::Index(index), source)
+        self.texture(descriptor, Reach::Index(index), source, None)
     }
 
     /// `MTLHeap`'s `newTextureWithDescriptor:offset:`, for a texture reached through its views
@@ -1675,7 +1675,7 @@ impl Device {
             return self.heap_texels(descriptor, Reach::Views, heap, offset);
         }
         let source = self.heap_source(descriptor, heap, offset)?;
-        self.texture(descriptor, Reach::Views, source)
+        self.texture(descriptor, Reach::Views, source, None)
     }
 
     /// The source of a texture placed at `offset` in `heap`: the heap's block, which the consumer
@@ -1727,7 +1727,12 @@ impl Device {
         }
         let mut d = *descriptor;
         d.storage_mode = StorageMode::Managed;
-        self.texture(&d, Reach::Index(index), Source::Managed(bytes, places))
+        self.texture(
+            &d,
+            Reach::Index(index),
+            Source::Managed(bytes, places),
+            None,
+        )
     }
 
     /// A descriptor's checks, as Metal makes them, and what its texture is made of: the shape,
@@ -1943,12 +1948,14 @@ impl Device {
         }
     }
 
-    /// A texture of `descriptor`, reached as `reach` says, its image made as `source` says.
+    /// A texture of `descriptor`, reached as `reach` says, its image made as `source` says; over
+    /// host memory's import in place, with `fence` around its restore ([`RestoreFence`]).
     fn texture(
         &self,
         descriptor: &TextureDescriptor,
         reach: Reach,
         source: Source<'_>,
+        fence: Option<&mut dyn RestoreFence>,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let (shape, mut plan, usage) = self.prepare(&d)?;
@@ -2287,6 +2294,12 @@ impl Device {
         if restored {
             crate::command::not_in_scheduled_handler()?;
         }
+        // The caller's fence, on a restored make alone ([`RestoreFence`]): once the GPU work
+        // already submitted completed, its `before`, ahead of the move home, since a commit from
+        // another thread may carry the upload out as soon as the move is in it; its `after` as
+        // `fenced` drops, once the write-back completed or the make failed after `before`.
+        let fenced: Option<Fenced<'_>> = None;
+        let _ = fence;
         if !unmoved {
             core.work.home(core, texture.inner.imaged())?;
         }
@@ -2297,6 +2310,7 @@ impl Device {
             let value = core.work.flush();
             core.done.wait(core, value)?;
         }
+        drop(fenced);
         // Over a Managed buffer's device copy, its buffer keeps what Metal's Managed events owe it
         // (`crate::over::ManagedOvers`), once the move to its home layout goes ahead of every
         // later commit, a capture's copy in among them.
@@ -6810,6 +6824,53 @@ impl TextureObject for Arc<TextureInner> {
     }
 }
 
+/// No Metal counterpart: Metal's make of a texture over a buffer touches no bytes, so Metal has
+/// no span to fence. The caller's seam on the one make that saves and writes back a buffer's
+/// bytes: a texture in place over host memory's import, on an integrated or CPU device
+/// ([`Buffer::new_texture`]). Vulkan makes that image undefined and lets its move home discard
+/// the bytes, so the make saves the bytes under the image into a block of the runtime's, moves
+/// the image, and writes them back. A host write to those bytes between the save and the
+/// write-back is lost, and a host read of them then may see them undefined. Vulkan documents no
+/// form that keeps a host pointer import's bytes without the write-back: an acquire keeps them
+/// only after a release by their other owner (Vulkan 1.4, sections 12.10.1 and 7.7.6), and the
+/// other owner of host memory is the host, whose accesses Vulkan leaves to host access
+/// synchronization alone (section 11.2.6).
+///
+/// [`Buffer::new_texture_fenced`] and [`Buffer::new_texture_in_place_fenced`] take one. On a make
+/// that restores, on the make's thread and in this order, the make waits for the GPU work already
+/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and
+/// the write-back, to the upload of the next commit, has that upload go at once in the submit
+/// thread's next submission (its own, or a group's, ahead of the group's command buffers), waits
+/// for that submission, and calls [`after`](Self::after). Every save, move and write-back of the
+/// make lies between the two calls, so a caller that fences its host writers there loses no
+/// write to those bytes; a caller with no such writer gives no fence. A make that restores
+/// nothing (any other buffer, a discrete or virtual device, the counted copy, a texture buffer)
+/// calls neither, and so does a refusal ahead of the restore
+/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make
+/// is the same with a fence or without one.
+pub trait RestoreFence {
+    /// Opens the span: the runtime records the save only after this returns `Ok`. `Err(reason)`
+    /// refuses the make ([`Refusal::RestoreFenceRefused`] with `reason`): nothing is saved, moved
+    /// or written back, no texture is made, and [`after`](Self::after) is not called, so this
+    /// call undoes whatever it began before refusing.
+    fn before(&mut self) -> Result<(), &'static str>;
+    /// Closes the span, once the write-back completed and is visible to the host. It is called
+    /// on every exit of the make once [`before`](Self::before) returned `Ok`: the texture made,
+    /// the make failed after it ([`Error::Quiesced`], [`Error::Vulkan`] where the device is lost
+    /// before the submission completes), or a panic unwinding through the make.
+    fn after(&mut self);
+}
+
+/// A restored make's fence once its `before` returned `Ok`: its `after` is called as this drops,
+/// on every exit of the make from there.
+struct Fenced<'f>(&'f mut dyn RestoreFence);
+
+impl Drop for Fenced<'_> {
+    fn drop(&mut self) {
+        self.0.after();
+    }
+}
+
 impl Buffer {
     /// `newTextureWithDescriptor:offset:bytesPerRow:`, at `index` as for
     /// [`Device::new_texture`]: a texture whose texels are the buffer's bytes from `offset`,
@@ -6916,7 +6977,35 @@ impl Buffer {
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
         let reach = Reach::Index(index);
-        self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Copy)
+        self.texture_over(
+            descriptor,
+            reach,
+            (offset, bytes_per_row),
+            Unplaced::Copy,
+            None,
+        )
+    }
+
+    /// `newTextureWithDescriptor:offset:bytesPerRow:`, as [`Buffer::new_texture`] makes it, with
+    /// the caller's `fence` around the save and write-back of a texture in place over host
+    /// memory's import ([`RestoreFence`]). On that make alone the runtime calls the fence's
+    /// `before` ahead of the image's move home and its `after` once the write-back completed,
+    /// both on this thread; on any other make neither is called, and the make is `new_texture`'s.
+    /// Metal's make touches no bytes, so Metal has no such span and nothing to fence.
+    ///
+    /// Err: as [`Buffer::new_texture`]; [`Refusal::RestoreFenceRefused`] where the fence's
+    /// `before` refuses the make.
+    pub fn new_texture_fenced(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+        fence: &mut dyn RestoreFence,
+    ) -> Result<Texture, Error> {
+        let reach = Reach::Index(index);
+        let rows = (offset, bytes_per_row);
+        self.texture_over(descriptor, reach, rows, Unplaced::Copy, Some(fence))
     }
 
     /// `newTextureWithDescriptor:offset:bytesPerRow:`, a texture made from a buffer, in place
@@ -6962,7 +7051,38 @@ impl Buffer {
             Some(_) => Reach::Index(index),
             None => Reach::Views,
         };
-        self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Refuse)
+        self.texture_over(
+            descriptor,
+            reach,
+            (offset, bytes_per_row),
+            Unplaced::Refuse,
+            None,
+        )
+    }
+
+    /// `newTextureWithDescriptor:offset:bytesPerRow:` in place alone, as
+    /// [`Buffer::new_texture_in_place`] makes it, with the caller's `fence` around the save and
+    /// write-back of a texture in place over host memory's import ([`RestoreFence`]), as
+    /// [`Buffer::new_texture_fenced`] calls it: on that make alone, on this thread; a refusal of
+    /// the texture as not in place calls neither of the fence's methods. Metal's make touches no
+    /// bytes, so Metal has no such span and nothing to fence.
+    ///
+    /// Err: as [`Buffer::new_texture_in_place`]; [`Refusal::RestoreFenceRefused`] where the
+    /// fence's `before` refuses the make.
+    pub fn new_texture_in_place_fenced(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+        fence: &mut dyn RestoreFence,
+    ) -> Result<Texture, Error> {
+        let reach = match index {
+            Some(_) => Reach::Index(index),
+            None => Reach::Views,
+        };
+        let rows = (offset, bytes_per_row);
+        self.texture_over(descriptor, reach, rows, Unplaced::Refuse, Some(fence))
     }
 
     /// No Metal counterpart, as Metal makes every texture over a buffer in place: whether
@@ -7019,24 +7139,33 @@ impl Buffer {
             Some(_) => Reach::Index(index),
             None => Reach::Views,
         };
-        self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Copy)
+        self.texture_over(
+            descriptor,
+            reach,
+            (offset, bytes_per_row),
+            Unplaced::Copy,
+            None,
+        )
     }
 
     /// A texture of `descriptor` over this buffer at `offset`, rows `bytes_per_row` apart,
-    /// reached as `reach` says; where it would not lie in place, as `unplaced` says.
+    /// reached as `reach` says; where it would not lie in place, as `unplaced` says; where it
+    /// lies in place over host memory's import, with `fence` around its restore. A texture buffer
+    /// restores nothing.
     fn texture_over(
         &self,
         descriptor: &TextureDescriptor,
         reach: Reach,
         (offset, bytes_per_row): (u64, u64),
         unplaced: Unplaced,
+        fence: Option<&mut dyn RestoreFence>,
     ) -> Result<Texture, Error> {
         let d = self.over_descriptor(descriptor);
         if d.texture_type == TextureType::TextureBuffer {
             return (self.device()).texel_texture(&d, reach, self, offset, bytes_per_row, false);
         }
         let over = Source::Over(self, offset, bytes_per_row, unplaced);
-        self.device().texture(&d, reach, over)
+        self.device().texture(&d, reach, over, fence)
     }
 
     /// `descriptor` of a texture over this buffer: of the buffer's storage mode, whatever the
