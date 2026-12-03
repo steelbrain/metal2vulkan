@@ -33,7 +33,7 @@ Columns:
 | Devices below the runtime's floor | 8 | 8 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 96 | 96 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Limit` | 21 | 21 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Gap` | 31 | 30 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
 
@@ -46,7 +46,7 @@ Columns:
 | Devices below the runtime's floor | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 30 | 28 | 0 | 0 | 38 | 0 | 0 | 0 |
 | The runtime's `Limit` | 0 | 0 | 0 | 15 | 6 | 0 | 0 | 0 |
-| The runtime's `Gap` | 0 | 0 | 0 | 2 | 29 | 0 | 0 | 0 |
+| The runtime's `Gap` | 0 | 0 | 0 | 2 | 28 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
 
@@ -358,7 +358,6 @@ Columns:
 | `TextureBufferSwizzle` | A texture buffer (`MTLTextureTypeTextureBuffer`) with a swizzle other than each channel's own (`Buffer::new_texture`), which Metal applies to its... | every device (a public call's own check of its arguments) | `ours`: a texel buffer view has no component mapping, and a texture's resource ID carries no swizzle to the shader; no recorded stream makes one | 1: `crates/metal2vulkan-runtime/src/texture.rs (texel_shape)` | `-` |
 | `TextureFormat` | A texture of a pixel format the runtime makes no image of on this device for the descriptor's usage | every device (a public call's own check of its arguments) | `ours`: the device's format query, or the identity domains' shaders read every texture through its view alone | 5: `crates/metal2vulkan-runtime/src/texture.rs (attachment_view)`, `crates/metal2vulkan-runtime/src/texture.rs (form)` (+3) | `-` |
 | `MipmapFilter` | `BlitCommandEncoder::generate_mipmaps` of a texture whose image the device's blits do not filter | every device (a public call's own check of its arguments) | `ours`: the device's format query; the levels are the device's blit chain alone | 1: `crates/metal2vulkan-runtime/src/blit.rs (generate_mipmaps)` | `-` |
-| `CubicSampler` | A sampler state whose minification or magnification filter is cubic | every device (a public call's own check of its arguments) | `ours`: the runtime's choice of nearest for a value Metal does not document | 0 | `-` |
 | `TextureBytes` | `Texture::replace_region`, `Texture::get_bytes`, a Managed texture's places or a blit copy between a buffer and a texture... | every device (a public call's own check of its arguments) | `ours`: no copy between such an image and bytes is built | 6: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/blit.rs (with_option)` (+4) | `-` |
 | `TextureCopy` | `BlitCommandEncoder::copy_from_texture` that the floor's `vkCmdCopyImage` does not make | every device (a public call's own check of its arguments) | `ours`: Vulkan 1.3 copies none of these with one command; each is built when a replay stream makes one | 1: `crates/metal2vulkan-runtime/src/blit.rs (texture_copy)` | `-` |
 | `OverlappingCopy` | A blit copy whose source and destination share memory where no copy command orders it as from the source before the copy, which Metal leaves... | every device (a public call's own check of its arguments) | `ours`: no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124` and its twins, and the device's layout of two heap textures leaves no cut; rows of two pitches that cross are built, in an order of rows from where they cross, when a replay stream or a walk counts one; the whole level between two heap textures is built through an image of the runtime's, counted, when a guest's run counts one | 2: `crates/metal2vulkan-runtime/src/blit.rs (buffer_copy)`, `crates/metal2vulkan-runtime/src/blit.rs (copy_from_texture)` | `-` |

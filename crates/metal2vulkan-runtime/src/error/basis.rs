@@ -155,7 +155,6 @@ impl Gap {
             Gap::TextureBufferSwizzle { .. } => RefusalBasis::Ours,
             Gap::TextureFormat { .. } => RefusalBasis::Ours,
             Gap::MipmapFilter { .. } => RefusalBasis::Ours,
-            Gap::CubicSampler => RefusalBasis::Ours,
             Gap::TextureBytes { .. } => RefusalBasis::Ours,
             Gap::TextureCopy { .. } => RefusalBasis::Ours,
             Gap::OverlappingCopy { .. } => RefusalBasis::Ours,

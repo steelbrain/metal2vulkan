@@ -1446,13 +1446,6 @@ pub enum Gap {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
     },
-    /// A sampler state whose minification or magnification filter is cubic. Not raised:
-    /// [`Device::new_sampler_state`](crate::Device::new_sampler_state) makes a `Cubic` filter
-    /// (`MTLSamplerMinMagFilterCubic`, Metal's undeclared raw value 2) and filters it as nearest.
-    /// The variant stays because a consumer names it.
-    ///
-    /// Basis: ours (the runtime's choice of nearest for a value Metal does not document).
-    CubicSampler,
     /// [`Texture::replace_region`](crate::Texture::replace_region),
     /// [`Texture::get_bytes`](crate::Texture::get_bytes), a Managed texture's places or a blit
     /// copy between a buffer and a texture
@@ -3317,9 +3310,6 @@ impl fmt::Display for Gap {
                 "a grid of {threads_per_grid:?} threads in threadgroups of {threads_per_threadgroup:?} ends in partial threadgroups, which this kernel's variant does not run"
             ),
             Gap::MemorylessTexture => f.write_str("Memoryless textures are not built"),
-            Gap::CubicSampler => {
-                f.write_str("a cubic sampler filter, which the runtime makes as nearest")
-            }
             Gap::TextureBufferSwizzle { pixel_format } => write!(
                 f,
                 "a swizzled texture buffer of {pixel_format:?} is not built"
