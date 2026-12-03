@@ -6957,6 +6957,17 @@ impl Buffer {
     /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied: `None`, its
     /// descriptor unchecked.
     ///
+    /// Most causes come from the device's queries of the descriptor alone (its pixel format, usage
+    /// and size) and the kind of memory the buffer's bytes lie in (an import's or export's kind,
+    /// or a block of the runtime's own), never from the buffer or its place: [`OverCause::HostMemory`], [`OverCause::DmaBuf`],
+    /// [`OverCause::DmaBufs`], [`OverCause::Dedicated`], [`OverCause::Surface`],
+    /// [`OverCause::Linear`] and [`OverCause::LinearFeatures`]. Where one of them is the answer, a
+    /// texture of that descriptor over any buffer of that kind of memory is copied, so a caller may
+    /// keep the answer per descriptor and kind of memory and import no further buffer to ask it
+    /// again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
+    /// [`OverCause::RenderReach`] and [`OverCause::ImageMemory`] depend on the buffer and its
+    /// place.
+    ///
     /// Err: as [`Buffer::new_texture`], but for its index's refusals.
     pub fn texture_copy_cause(
         &self,

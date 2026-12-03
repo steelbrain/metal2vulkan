@@ -2102,7 +2102,12 @@ made, with no lock, and never rewritten for layouts.
   `None` where it does, else the `OverCause` its copies count under. It takes `new_texture`'s own
   checks and makes the linear image `new_texture` would bind, reads its layout and memory
   requirements and destroys it, never bound, so the answer is the form `new_texture` makes, for the
-  life of the buffer's block. A texture at offset 32 with rows 3648 bytes apart (`R8Unorm` 3648
+  life of the buffer's block. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`
+  and `LinearFeatures` come from the device's queries of the descriptor alone (pixel format, usage
+  and size) and the kind of memory the buffer's bytes lie in: each holds for every buffer of that
+  kind of memory at every place, so a caller may keep it per descriptor and kind of memory and
+  import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach` and
+  `ImageMemory` depend on the buffer and its place. A texture at offset 32 with rows 3648 bytes apart (`R8Unorm` 3648
   wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on the Iris Xe (ANV, Mesa
   26.2.6), which lays those rows at 3648 and aligns their memory to the texel. The RTX 3090
   (NVIDIA 620.70.06) and the RX 7900 XTX (RADV, Mesa 26.2.6) lay them at 3712 and 3840, the row
