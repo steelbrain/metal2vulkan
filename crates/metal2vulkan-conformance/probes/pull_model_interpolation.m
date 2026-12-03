@@ -114,7 +114,11 @@ static float *draw(NSString *fragment, MTLPixelFormat format, int targets, int s
                                                                                height:side
                                                                             mipmapped:NO];
   td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-  td.storageMode = samples > 1 ? MTLStorageModePrivate : MTLStorageModeShared;
+  // A discrete GPU's Mac takes no Shared texture: there a single-sample attachment is Managed,
+  // and a blit synchronizes it before the CPU reads it.
+  td.storageMode = samples > 1                   ? MTLStorageModePrivate
+                   : gDevice.hasUnifiedMemory ? MTLStorageModeShared
+                                              : MTLStorageModeManaged;
   td.textureType = samples > 1 ? MTLTextureType2DMultisample : MTLTextureType2D;
   td.sampleCount = samples;
   id<MTLTexture> textures[8];
@@ -157,6 +161,11 @@ static float *draw(NSString *fragment, MTLPixelFormat format, int targets, int s
           threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
       [ce endEncoding];
     }
+  }
+  if (samples == 1 && !gDevice.hasUnifiedMemory) {
+    id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
+    for (int i = 0; i < targets; i++) [b synchronizeResource:textures[i]];
+    [b endEncoding];
   }
   [cb commit];
   [cb waitUntilCompleted];

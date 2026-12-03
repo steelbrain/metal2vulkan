@@ -113,7 +113,9 @@ int main(void) {
                                                             height:kSide
                                                          mipmapped:NO];
       t.usage = MTLTextureUsageRenderTarget;
-      t.storageMode = MTLStorageModeShared;
+      // A discrete GPU's Mac takes no Shared texture: there the read texture is Managed, and a
+      // blit synchronizes it before the CPU reads it.
+      t.storageMode = device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
       id<MTLTexture> read = [device newTextureWithDescriptor:t];
       MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
       if (n > 1) {
@@ -146,6 +148,11 @@ int main(void) {
         [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
       }
       [e endEncoding];
+      if (!device.hasUnifiedMemory) {
+        id<MTLBlitCommandEncoder> b = [cb blitCommandEncoder];
+        [b synchronizeResource:read];
+        [b endEncoding];
+      }
       [cb commit];
       [cb waitUntilCompleted];
       if (cb.error) {
