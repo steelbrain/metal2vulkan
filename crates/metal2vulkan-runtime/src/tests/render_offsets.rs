@@ -229,7 +229,7 @@ mod on_device {
                 encoder.set_vertex_buffer_offset(64, 0)?;
                 encoder.set_render_pipeline_state(&fixed)?;
                 assert!(!encoder.facts.held && !encoder.push_filled);
-                assert_eq!(encoder.dirty_offsets, [0; 2]);
+                assert_eq!(encoder.dirty_offsets, [0; crate::render::RENDER_STAGES]);
                 draw(&mut encoder, 3)?;
                 assert_eq!(encoder.facts.vertex.len(), 1);
                 let old = encoder.facts.vertex[0].2;

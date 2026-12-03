@@ -197,7 +197,7 @@ mod on_device {
                 mesh: None,
                 pipeline: core.translator.compute_pipeline_key(descriptor),
                 required: descriptor.required_threads_per_threadgroup,
-                srgb: [0; 2],
+                srgb: [0; crate::render::RENDER_STAGES],
                 words: 0,
                 arrays: 0,
             };
