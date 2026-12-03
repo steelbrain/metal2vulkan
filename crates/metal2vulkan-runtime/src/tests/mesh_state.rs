@@ -15,9 +15,9 @@
 //! the fixture's comments state: the grid and its threadgroups without an object function, through
 //! the launcher, a draw of threads rounding the mesh grid down, an indirect draw's grid read on the
 //! GPU and drawing nothing past Metal's limits; under the object function, each object threadgroup's mesh grid, a
-//! draw of threads running its last object threadgroup with the threads left. A grid with an
-//! empty axis draws nothing; a threadgroup of no threads or past Metal's maximum, and a mesh draw
-//! of a vertex function's state, are refused.
+//! draw of threads running its last object threadgroup with the threads left, and an object grid
+//! past the task total drawn in pieces. A grid with an empty axis draws nothing; a threadgroup of
+//! no threads or past Metal's maximum, and a mesh draw of a vertex function's state, are refused.
 //!
 //! `llvm-as` assembles the functions; without it the test skips visibly.
 
@@ -495,6 +495,71 @@ mod on_device {
             );
             encoder.end_encoding();
             run(name, &command_buffer);
+        });
+    }
+
+    /// An object grid past every committed device's task total (4,194,305 object threadgroups;
+    /// `maxTaskWorkGroupTotalCount` is 4,194,304 on each) is drawn in pieces of one multi-draw,
+    /// counted as such (`Metrics::mesh_object_grids_in_pieces`), and its command buffer completes.
+    /// Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh threadgroups, and `ctl` is
+    /// zero, so nothing is drawn and the attachments stay clear; the descriptor states one thread
+    /// for the object stage, so a CPU device runs the grid in seconds.
+    #[test]
+    fn an_object_grid_past_the_task_total_draws_in_pieces() {
+        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
+            return;
+        };
+        const GROUPS: u32 = 4_194_305;
+        each_device("mesh_pieces", |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_mesh"));
+            d.object = Some(function(&draws, "mesh_draws_object"));
+            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            d.max_total_threads_per_object_threadgroup = Some(1);
+            for color in d.color_attachments.iter_mut().take(2) {
+                *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+            }
+            let Some(mesh_state) = made(name, &device, &d, listed) else {
+                println!("mesh_pieces: {name}: no mesh set; the state is refused");
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let colors = [0, 1].map(|_| {
+                target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&two_colors(&colors)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            ok(encoder.set_render_pipeline_state(&mesh_state));
+            ok(encoder.set_object_bytes(&[0; 16], 0));
+            let before = device.counters().metrics();
+            ok(encoder.draw_mesh_threadgroups([GROUPS, 1, 1], [1; 3], [1; 3]));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = device.counters().metrics();
+            assert_eq!(
+                [
+                    after.mesh_object_grids_in_pieces - before.mesh_object_grids_in_pieces,
+                    after.mesh_object_grids_whole - before.mesh_object_grids_whole,
+                ],
+                [1, 0],
+                "{name}: the grid of {GROUPS} object threadgroups is drawn in pieces"
+            );
+            for color in &colors {
+                assert!(
+                    read(color, 16).iter().all(|&byte| byte == 0),
+                    "{name}: nothing is drawn"
+                );
+            }
+            println!("mesh_pieces: {name}: {GROUPS} object threadgroups drawn in pieces");
         });
     }
 
