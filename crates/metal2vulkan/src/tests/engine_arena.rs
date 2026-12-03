@@ -903,6 +903,56 @@ fn a_select_of_threadgroup_globals_selects_their_offsets() {
     }
 }
 
+/// A `select` between two constant globals' addresses, then a dynamic byte load through it: both
+/// arms are blob addresses, which the select takes as their offsets.
+#[test]
+fn a_select_of_constant_globals_selects_their_blob_offsets() {
+    let globals = "@std = internal unnamed_addr addrspace(2) constant [4 x i8] c\"\\00\\03\\05\\08\", align 1\n\
+                   @pun = internal unnamed_addr addrspace(2) constant [4 x i8] c\"\\00\\04\\84\\08\", align 1";
+    let body = r#"  %odd = trunc i32 %t to i1
+  %tab = select i1 %odd, ptr addrspace(2) @std, ptr addrspace(2) @pun
+  %i = and i32 %t, 3
+  %q = getelementptr inbounds i8, ptr addrspace(2) %tab, i32 %i
+  %b = load i8, ptr addrspace(2) %q, align 1
+  %v0 = zext i8 %b to i32
+  %v1 = add i32 %t, 1"#;
+    let Some(bc) = assemble("blob_select", &two_word_kernel("blob_select", globals, body)) else {
+        return;
+    };
+    let std_t = [0u32, 3, 5, 8];
+    let pun_t = [0u32, 4, 0x84, 8];
+    let want: Vec<u32> = (0..16u32)
+        .flat_map(|t| {
+            let v = if t % 2 == 1 { std_t } else { pun_t }[(t & 3) as usize];
+            [v, t + 1]
+        })
+        .collect();
+    for stem in PROFILES {
+        let prof = p(stem);
+        l3(&bc, "blob_select", &prof, stem);
+        let (plan, m) = typed_module(&bc, "blob_select", &prof).expect("module");
+        let b = plan
+            .families
+            .access
+            .blob
+            .as_ref()
+            .expect("the tables are in the blob");
+        let mut res = resources(&plan, 0, 32, 16, &[]);
+        let mut bytes = b.bytes.to_vec();
+        bytes.resize(bytes.len().next_multiple_of(16), 0);
+        res.buffers.push(Buffer {
+            slot: Some(ResourceSlot {
+                stage: Stage::Kernel,
+                kind: ResourceKind::Synthetic(SyntheticBinding::ConstantBlob),
+                index: 0,
+            }),
+            address: None,
+            bytes,
+        });
+        assert_eq!(run_both(&m, &res).expect("run"), want, "{stem}");
+    }
+}
+
 /// Constant `getelementptr`s address their exact displacement from their global: into a threadgroup
 /// global placed before a second one (in the arena, where a byte read of its words keeps it),
 /// through a nested aggregate, with a negative index, and into a closed constant global in its
