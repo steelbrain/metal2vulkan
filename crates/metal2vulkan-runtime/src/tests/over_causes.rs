@@ -21,7 +21,7 @@ use crate::counters::{Counters, OverCause, OverCopyKind, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
 /// Every cause.
-const CAUSES: [OverCause; 13] = [
+const CAUSES: [OverCause; 14] = [
     OverCause::HostMemory,
     OverCause::HostMemoryRestore,
     OverCause::DmaBuf,
@@ -31,6 +31,7 @@ const CAUSES: [OverCause; 13] = [
     OverCause::Spilled,
     OverCause::Linear,
     OverCause::LinearFeatures,
+    OverCause::ViewStorage,
     OverCause::Pitch,
     OverCause::RenderReach,
     OverCause::Alignment,
@@ -56,6 +57,7 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
             m.over_copies_linear_features,
             m.over_copy_bytes_linear_features,
         ),
+        OverCause::ViewStorage => (m.over_copies_view_storage, m.over_copy_bytes_view_storage),
         OverCause::Pitch => (m.over_copies_pitch, m.over_copy_bytes_pitch),
         OverCause::RenderReach => (m.over_copies_render_reach, m.over_copy_bytes_render_reach),
         OverCause::Alignment => (m.over_copies_alignment, m.over_copy_bytes_alignment),

@@ -2937,6 +2937,11 @@ fn linear_extent(
     plan: &Plan,
     handle: Option<vk::ExternalMemoryHandleTypeFlags>,
 ) -> Option<vk::Extent3D> {
+    // The device tests' stand-in for a device whose linear query makes the plain image alone.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if plan.extended && (core.extended_linear_refused).load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     let mut list = plan.format_list();
     let mut linear = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(plan.format)

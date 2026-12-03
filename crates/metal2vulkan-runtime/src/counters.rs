@@ -687,6 +687,10 @@ pub enum OverCause {
     Linear,
     /// A format feature the linear tiling lacks ([`Metrics::over_copies_linear_features`]).
     LinearFeatures,
+    /// No linear image with the storage usage for the texture's views of another format, which
+    /// Metal lets it write through (`PixelFormatView` with `ShaderWrite` usage), where the device
+    /// makes the plain linear image ([`Metrics::over_copies_view_storage`]).
+    ViewStorage,
     /// The linear image's rows at another pitch ([`Metrics::over_copies_pitch`]).
     Pitch,
     /// A render target's subresource past its reach ([`Metrics::over_copies_render_reach`]).
@@ -2268,6 +2272,8 @@ impl Counters {
             over_copy_bytes_linear: over(OverCause::Linear)[1],
             over_copies_linear_features: over(OverCause::LinearFeatures)[0],
             over_copy_bytes_linear_features: over(OverCause::LinearFeatures)[1],
+            over_copies_view_storage: over(OverCause::ViewStorage)[0],
+            over_copy_bytes_view_storage: over(OverCause::ViewStorage)[1],
             over_copies_pitch: over(OverCause::Pitch)[0],
             over_copy_bytes_pitch: over(OverCause::Pitch)[1],
             over_copies_render_reach: over(OverCause::RenderReach)[0],
@@ -3329,6 +3335,16 @@ pub struct Metrics {
     pub over_copies_linear_features: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_linear_features: u64,
+    /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer of `PixelFormatView`
+    /// and `ShaderWrite` usage, whose own format the device does not store and which lists a format
+    /// for its views that the device does, where the device makes its linear image plain but not
+    /// with the storage usage for those views (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`): its linear
+    /// image query, for the buffer's import handle where it has one, refuses that image, or a
+    /// listed format's linear tiling lacks the storage features its optimal tiling has. The
+    /// texture's own image is made with that usage, so a write through such a view lands.
+    pub over_copies_view_storage: u64,
+    /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
+    pub over_copy_bytes_view_storage: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture over a buffer whose linear image the device lays at another row pitch than
     /// the texture's `bytes_per_row`, or with its subresource past its memory's start
     /// (`vkGetImageSubresourceLayout`).
