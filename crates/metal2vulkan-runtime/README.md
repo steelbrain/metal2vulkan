@@ -2399,9 +2399,18 @@ made, with no lock, and never rewritten for layouts.
   buffer, a storage texel buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, the
   three uses `metal::format::texel_buffer_form` asks. They lack
   `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the read without a format on the format's
-  own view, so there a draw or dispatch whose function reads a texture buffer of one of them
-  through `access::read_write` at a slot is `Gap::StorageElement` (case `ReadWithoutFormat`; job
-  m3-max-81883).
+  own view, so there a draw or dispatch whose function reads a texture buffer of one of them through
+  `access::read_write` at a slot is `Gap::StorageElement` (case `ReadWithoutFormat`; jobs
+  m3-max-81883 and m3-max-82116). Its committed profile (`intel-irisxe-rplp-anv`) answers the same
+  for `RG11B10Float`, `RGB10A2Unorm` and `RGB10A2Uint`, and so do `intel-irisxe-anv` and
+  `intel-uhd770-rpls-anv` for all seven (job m3-max-82025). Holding those formats as words would
+  serve that read and slows every other: on that Iris Xe (ANV, Mesa 26.2.6) the harness rows
+  `texel_buffer_bgra8_read` and `texel_buffer_b5g6r5_read` take a GPU p50 of 11857.1 us and 12133.8
+  us as words against 9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median
+  of 8 rounds of 500 runs each, the two forms' builds alternating, the own views' build against
+  itself within 0.1%; job m3-max-82136), and a read through a sampler, which the own view serves,
+  would be `Gap::TexelBufferOwnView`. No further form is built for this; that changes on a guest's
+  run or stream that meets this refusal.
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`
