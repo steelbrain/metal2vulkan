@@ -273,7 +273,7 @@ pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<T
     })?;
     let heap = mb.resource(
         ResourceSlot {
-            stage: Stage::Compute,
+            stage: Stage::Kernel,
             kind: heap_kind(aspect, arrayed),
             index: 0,
         },
@@ -389,7 +389,7 @@ fn triangle() -> BResult<TypedModule> {
     let high = fb.binary(BinOp::ShiftRightLogical, vertex, one)?;
     let four = f32_value(&mut fb, t.f32_, 4.0)?;
     let minus_one = f32_value(&mut fb, t.f32_, -1.0)?;
-    let mut axis = |fb: &mut FunctionBuilder<'_>, bit: Value| -> BResult<Value> {
+    let axis = |fb: &mut FunctionBuilder<'_>, bit: Value| -> BResult<Value> {
         let bit = fb.convert(ConvOp::ConvertUToF, bit, t.f32_)?;
         let far = fb.binary(BinOp::FMul, bit, four)?;
         fb.binary(BinOp::FAdd, far, minus_one)

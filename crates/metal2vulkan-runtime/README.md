@@ -2525,8 +2525,12 @@ made, with no lock, and never rewritten for layouts.
   an Iris Xe) clamp it to `[0, 1]`, store a NaN of either sign, a denormal and `-0.0` as `+0.0`,
   and compare what they stored, so a shadow map uploaded outside `[0, 1]` compares otherwise
   there.
-- Their bytes are not copied for a format of depth and stencil both or a multisample texture
-  (`Gap::TextureBytes`).
+- Their bytes are not copied (`Gap::TextureBytes`, its `TextureBytesCause` naming why) for a
+  format of depth and stencil both in a copy of both (`replace_region`, `get_bytes`, a Managed
+  texture's places, a blit's copy without a plane option), for the depth of
+  `Depth24Unorm_Stencil8` held in a 24-bit depth, and for a multisample texture by
+  `replace_region`, `get_bytes` or a Managed texture's places; what a blit's copy of a
+  multisample texture refuses is in the known gaps of blit encoders.
 - `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, which describes
   none of the values from 630 to 645 (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms,
   `R10UintX6`, `RG10UintX12` and the rest); an Apple M4 under that release describes them.
@@ -3547,6 +3551,26 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `copy_from_texture` does, each way: plain Metal copies the block of a level of 4 x 2 texels at
   4 x 4 from a buffer too, where Metal's validation layer stops it (`(destinationOrigin.y +
   sourceSize.height)(4) must be <= height(2)`), and the runtime does what plain Metal does.
+- A copy between a buffer and a multisample texture's stencil or 16-bit depth, which no Vulkan
+  copy command takes (a buffer copy's image is single-sample), is the runtime's own work, in
+  Metal's layout: copy unit `i` of a row of the region (a stencil's byte, a 16-bit depth's two)
+  is texel `i / n` of the row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart; the
+  samples outside the region keep theirs; and the copy back out returns the bytes bit for bit.
+  Apple's pages for the two calls say nothing of a multisample texture; the layout is as measured
+  on an Apple M3 Max under macOS 27.0.1, and on a Radeon Pro 5300M and an Intel UHD Graphics 630
+  under macOS 26.7.1, each plainly and under Metal's API validation layer, which reported nothing.
+  Into the texture: one rendering of its attachment view over the region, loaded and stored, of
+  the runtime's own draw, each sample shaded once, each fragment reading its unit at the buffer's
+  device address and writing it, a 16-bit depth as `FragDepth` under the static note
+  `PrecisionNote::RoundedSampleDepthCopy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), a stencil as
+  `FragStencilRefEXT`, and on a device without `VK_EXT_shader_stencil_export` by bits (the known
+  gaps of render encoders). Out of it: one dispatch of the runtime's own kernel, an invocation a
+  sample, which reads it through the texture's element of set 1's sampled-image array, its image
+  at home, and stores its unit at the buffer's device address, a 16-bit depth as the code nearest
+  its value. No image or buffer of the runtime's lies between. Each copy counts in
+  `Metrics::sample_copies`, and its pipelines, each made once a device at its first use, in
+  `Metrics::pipelines_created`. What of a multisample texture's bytes is not copied is in the
+  known gaps of blit encoders.
   `MTLBlitOptionRowLinearPVRTC` is not offered, as no PVRTC texture is made. Each records
   `vkCmdCopyBufferToImage` or `vkCmdCopyImageToBuffer` against the bytes shaders reach (a Managed
   buffer's device copy, where the device keeps one), one region an image of the region, each at its
@@ -3644,6 +3668,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### Known gaps of blit encoders
 
+- A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
+  its cause each): of a colour format (`Multisample`); of a 32-bit float depth's depth
+  (`Depth32Float`, `Depth32Float_Stencil8`; `MultisampleFloatDepth`), as the draw that would write
+  it takes no value outside `[0, 1]` through `FragDepth`, and Metal's copy of `-0.0`, values
+  outside `[0, 1]`, NaNs and infinities into one is to be read on a Mac first; into a texture made
+  without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no depth and stencil
+  attachment usage for the draw to write through; out of one made without `ShaderRead` usage
+  (`MultisampleUnread`), which has no element of set 1's sampled-image array for the kernel to
+  read through; and out of the stencil of a format of depth and stencil both
+  (`MultisampleStencilBesideDepth`), whose element reads its depth.
 - A copy whose source and destination share memory in no order a copy command keeps is not
   built (`Gap::OverlappingCopy`), and each refusal counts in
   `Metrics::overlapping_copies_refused`: no Vulkan copy command reads bytes it writes
@@ -5019,8 +5053,12 @@ cache is answered compile-required on both.
   every other operation `Keep`, and no depth write; where the state writes the depth under a compare
   other than `Always` and `Never`, the first draw writes none and a last draw writes it. That is up
   to 10 draws where Metal draws once (`Metrics::stencil_bit_draws`), and a draw whose state replaces
-  no bit, or tests no stencil, is drawn once. Two fragments of one draw on one sample store the OR
-  of their outputs where Metal stores the later one, and under a depth test that writes, each
+  no bit, or tests no stencil, is drawn once. A blit's copy of bytes into a multisample texture's
+  stencil takes the same form there: its draw is drawn 9 times, once under the reference 0 and the
+  whole write mask, which clears the region's samples, then once for each of the 8 bits, keeping
+  the samples whose unit holds it (`Metrics::stencil_bit_draws` counts the 8 beyond the first);
+  each sample is one fragment, so the copy stores Metal's values. Two fragments of one draw on one
+  sample store the OR of their outputs where Metal stores the later one, and under a depth test that writes, each
   fragment's stencil operation is chosen against the depth from before the draw: the static note
   `PrecisionNote::StencilOutputOverlap` on the fragment stage of every such function. Refused at
   creation there, an `Error::Translation` naming `StencilExport`: a function that also writes a
@@ -6337,7 +6375,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |
 | `VK_EXT_fragment_shader_interlock` | device, where listed | a fragment function's raster order groups on memory it reads and writes, through the pixel-interlock feature below |
-| `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
+| `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output, and a blit's copy into a multisample texture's stencil, by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
 | `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout, with the colour flag the pipelines of a state whose functions can read a texture take (Render encoders) |

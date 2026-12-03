@@ -16,7 +16,14 @@
 //! 0x5a) by a pass that draws nothing; the copy in; every sample read by the owned `rt6_samples`
 //! kernels (`rt6_read_stencil`, `rt6_read_depth`, one threadgroup a sample); the copy out into a
 //! buffer holding 0xee. The rows: an 8 x 8 texture whole at 4 and at 2 samples, and a 4 x 3 region
-//! at (2, 1) of one at 4, each where the device makes a texture of that sample count.
+//! at (2, 1) of one at 4, each where the device makes a texture of that sample count; and a
+//! 128 x 128 `Depth16Unorm` texture at 4 samples whole, whose 65,536 units are every code once
+//! (`(i * 7919 + 13) mod 65536`, 7919 odd): each code goes in and back out bit for bit
+//! (`Texture::SAMPLE_DEPTH_COPY_NOTE`).
+//!
+//! Each row's two copies count 2 in `Metrics::sample_copies`, and a stencil row's copy in counts
+//! 8 in `Metrics::stencil_bit_draws` on a device without `VK_EXT_shader_stencil_export` (the
+//! stencil drawn by bits) and none on one with it; the test prints the form each device took.
 //!
 //! `llvm-as` assembles the fixture; without it the test skips visibly.
 
@@ -30,37 +37,42 @@ use crate::{
 };
 use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 
-/// The texture's side.
+/// The texture's side, but the all-codes row's.
 const SIDE: u32 = 8;
+/// The all-codes row's side: 128 x 128 texels of 4 samples hold 65,536 units.
+const ALL_CODES: u32 = 128;
 /// What the pass clears to.
 const CLEAR_DEPTH: f64 = 0.25;
 const CLEAR_STENCIL: u8 = 0x5a;
 /// The byte the copy-back buffer holds before the copy.
 const UNWRITTEN: u8 = 0xee;
 
-/// One row: the format, its plane option, the samples, and the region's origin and size.
+/// One row: the format, the samples, the texture's side, and the region's origin and size.
 struct Row {
     format: PixelFormat,
     samples: u32,
+    side: u32,
     origin: [u32; 2],
     size: [u32; 2],
 }
 
-const ROWS: [Row; 6] = [
-    whole(PixelFormat::Stencil8, 4),
-    whole(PixelFormat::Stencil8, 2),
+const ROWS: [Row; 7] = [
+    whole(PixelFormat::Stencil8, 4, SIDE),
+    whole(PixelFormat::Stencil8, 2, SIDE),
     part(PixelFormat::Stencil8),
-    whole(PixelFormat::Depth16Unorm, 4),
-    whole(PixelFormat::Depth16Unorm, 2),
+    whole(PixelFormat::Depth16Unorm, 4, SIDE),
+    whole(PixelFormat::Depth16Unorm, 2, SIDE),
     part(PixelFormat::Depth16Unorm),
+    whole(PixelFormat::Depth16Unorm, 4, ALL_CODES),
 ];
 
-const fn whole(format: PixelFormat, samples: u32) -> Row {
+const fn whole(format: PixelFormat, samples: u32, side: u32) -> Row {
     Row {
         format,
         samples,
+        side,
         origin: [0, 0],
-        size: [SIDE, SIDE],
+        size: [side, side],
     }
 }
 
@@ -68,6 +80,7 @@ const fn part(format: PixelFormat) -> Row {
     Row {
         format,
         samples: 4,
+        side: SIDE,
         origin: [2, 1],
         size: [4, 3],
     }
@@ -125,8 +138,14 @@ impl Row {
 
     fn name(&self) -> String {
         format!(
-            "{:?} at {} samples, {} x {} at ({}, {})",
-            self.format, self.samples, self.size[0], self.size[1], self.origin[0], self.origin[1]
+            "{:?} at {} samples, {} x {} at ({}, {}) of {side} x {side}",
+            self.format,
+            self.samples,
+            self.size[0],
+            self.size[1],
+            self.origin[0],
+            self.origin[1],
+            side = self.side
         )
     }
 }
@@ -170,14 +189,15 @@ fn holds(stencil: bool, word: u32, value: u32) -> bool {
 /// Runs `row` on `device`, its texture at index `index`, and checks Metal's answer.
 fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u32) {
     let what = format!("{name}: {}", row.name());
-    let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, row.format, SIDE, SIDE);
+    let side = row.side;
+    let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, row.format, side, side);
     d.sample_count = row.samples;
     d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
     d.storage_mode = StorageMode::Private;
     let texture =
         (device.new_texture(&d, Some(index))).unwrap_or_else(|error| panic!("{what}: {error}"));
     let input = row.input();
-    let samples = (SIDE * SIDE * row.samples) as usize;
+    let samples = (side * side * row.samples) as usize;
     let mut buffers = Buffers::new(device);
     let source = buffers.of(device, &input);
     let back = buffers.of(device, &vec![UNWRITTEN; input.len()]);
@@ -230,13 +250,13 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
     ok(encoder.set_compute_pipeline_state(&state), "the kernel");
     ok(encoder.set_texture(Some(&texture), 0), "the texture");
     ok(encoder.set_buffer(Some(&words), 0, 0), "the words");
-    let shape: Vec<u8> = [SIDE, row.samples]
+    let shape: Vec<u8> = [side, row.samples]
         .iter()
         .flat_map(|word| word.to_le_bytes())
         .collect();
     ok(encoder.set_bytes(&shape, 1), "the shape");
     ok(
-        encoder.dispatch_threadgroups([SIDE, SIDE, row.samples], [1, 1, 1]),
+        encoder.dispatch_threadgroups([side, side, row.samples], [1, 1, 1]),
         "the reads",
     );
     encoder.end_encoding();
@@ -252,9 +272,36 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
     ))
     .unwrap_or_else(|error| panic!("{what}: the copy out: {error}"));
     blit.end_encoding();
+    let before = device.counters().metrics();
     run(&what, &command_buffer);
+    let after = device.counters().metrics();
 
-    assert_eq!(read(&back), input, "{what}: the copy back out");
+    let back = read(&back);
+    let moved: Vec<usize> = (0..row.units())
+        .filter(|&i| back[i * row.unit()..][..row.unit()] != input[i * row.unit()..][..row.unit()])
+        .collect();
+    assert!(
+        moved.is_empty(),
+        "{what}: the copy back out: {} of {} units differ, the first (unit, in, out) {:?}",
+        moved.len(),
+        row.units(),
+        moved.first().map(|&i| {
+            let unit = |bytes: &[u8]| bytes[i * row.unit()..][..row.unit()].to_vec();
+            (i, unit(&input), unit(&back))
+        })
+    );
+    let copies = after.sample_copies - before.sample_copies;
+    assert_eq!(copies, 2, "{what}: the copies' count");
+    let bits = after.stencil_bit_draws - before.stencil_bit_draws;
+    let exports = device.translator().profile().fragment().stencil_export;
+    let want_bits = match row.stencil() && !exports {
+        true => 8,
+        false => 0,
+    };
+    assert_eq!(bits, want_bits, "{what}: the stencil's draws by bits");
+    if row.stencil() {
+        println!("M2V-FORM {what}: the stencil copied in with {bits} draws by bits (stencil export {exports})");
+    }
     let words: Vec<u32> = (read(&words).as_chunks::<4>().0.iter())
         .map(|word| u32::from_le_bytes(*word))
         .collect();
@@ -264,15 +311,15 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
     };
     let n = row.samples;
     let mut wrong = Vec::new();
-    for y in 0..SIDE {
-        for x in 0..SIDE {
+    for y in 0..side {
+        for x in 0..side {
             for s in 0..n {
                 let (rx, ry) = (x.wrapping_sub(row.origin[0]), y.wrapping_sub(row.origin[1]));
                 let want = match rx < row.size[0] && ry < row.size[1] {
                     true => row.value(((ry * row.size[0] + rx) * n + s) as usize),
                     false => clear,
                 };
-                let word = words[((y * SIDE + x) * n + s) as usize];
+                let word = words[((y * side + x) * n + s) as usize];
                 if !holds(row.stencil(), word, want) {
                     wrong.push((x, y, s, word, want));
                 }
