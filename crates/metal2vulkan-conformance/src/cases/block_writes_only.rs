@@ -5,8 +5,8 @@
 //! macOS 27.0.1 (job m3-max-83917), a kernel's write to an `RGBA8Unorm` texture of `ShaderRead |
 //! RenderTarget | BlockWritesOnly` (`0x10005`) lands, in Shared and Private storage, plain and
 //! under Metal's validation layer, which passes it, where it stops the same write to a texture of
-//! `ShaderRead | RenderTarget` (`0x5`): "writes texture (t[1]) whose usage (0x05) doesn't specify
-//! MTLTextureUsageShaderWrite (0x02)". This case records the write's texels for that usage and for
+//! `ShaderRead | RenderTarget` (`0x5`): `writes texture (t[1]) whose usage (0x05) doesn't specify
+//! MTLTextureUsageShaderWrite (0x02)`. This case records the write's texels for that usage and for
 //! the bit alone (`0x10000`).
 //!
 //! The kernel is the owned fixture `fpv_srgb_storage`'s `fpv_srgb_write`, which writes buffer 0's
