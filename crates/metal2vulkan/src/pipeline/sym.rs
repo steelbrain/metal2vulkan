@@ -501,6 +501,13 @@ pub enum PushField {
     /// Metal's `threads_per_grid`; an indirect dispatch states a zero grid, and its kernel takes
     /// `NumWorkgroups` times its workgroup size.
     DispatchRegion,
+    /// Device address (`u64`) of a draw's three threadgroup counts, Metal's
+    /// `MTLDispatchThreadgroupsIndirectArguments` (three `u32`s at a multiple of 4): a folded
+    /// object function's grid in threadgroups (`lower::dispatch`'s folded groups), which it reads
+    /// there, its threadgroup size, its threads per grid where the draw states them, and its
+    /// partial flag in its [`PushField::DispatchRegion`]. An indirect buffer holds counts in this
+    /// layout. Placed after the region, so the push window always holds it.
+    GroupCountsAddress,
     /// Device address (`u64`) of the region record a device-replay variant's dispatch reads its
     /// `DispatchRegion` value from: the replay's preprocess writes one record per replayed command
     /// and region, so a ragged or split command's regions take the base, nominal size, and grid of
@@ -742,6 +749,7 @@ mod tests {
             PushField::RootTableAddress,
             PushField::CaptureIndexAddress,
             PushField::DispatchRegion,
+            PushField::GroupCountsAddress,
             PushField::ReplayRegionAddress,
             PushField::BaseVertexInstance,
             PushField::VerticesPerPrimitive,

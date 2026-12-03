@@ -364,8 +364,10 @@ pub struct LoweringInputs {
     /// threadgroup partition runs any group counts on one variant of the call's threadgroup size.
     /// It needs device addresses, and refuses a stage-input region, a tile function, `flat_grid`
     /// and `replay_bindings` (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`). An object
-    /// function is folded whatever this says: its draws run its grid in pieces
-    /// (`bind::mesh_arguments`), its one grid form. Any other function compiles as without it.
+    /// function is folded whatever this says, its one grid form: it reads its draw's group counts
+    /// at its `PushField::GroupCountsAddress` and the rest of its region from its own
+    /// `PushField::DispatchRegion`, and its draws run its grid in pieces within the task stage's
+    /// limits. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub folded_groups: bool,
     /// The kernel runs a `dispatchThreads` grid that is not a whole number of threadgroups in the

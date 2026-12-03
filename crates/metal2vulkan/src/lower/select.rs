@@ -1764,6 +1764,7 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::SlotBounds(_)
         | PushField::ZeroAddress
         | PushField::DispatchRegion
+        | PushField::GroupCountsAddress
         | PushField::TextureIntegerChannels(_)
         | PushField::TextureLevels(_)
         | PushField::TextureLevelBase(_)
@@ -1814,13 +1815,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     // A kernel on a device that binds its buffer arguments reaches each storage view at its
     // pushed bind offset (`AccessPlan::robust_views`).
     let views = plan.families.access.robust_views;
-    let field = (plan.push.fields.iter()).find(|f| {
-        // An object function's grid is folded: its region is the record its draw's pieces read
-        // (`lower::mesh`'s object grid, `bind::mesh_arguments`).
-        let object_region =
-            matches!(f.field, PushField::ReplayRegionAddress) && plan.stage == Stage::Object;
-        !object_region && !identity_pushes(f.field, f.loc, views)
-    });
+    let field = (plan.push.fields.iter()).find(|f| !identity_pushes(f.field, f.loc, views));
     if let Some(f) = field {
         return Some((
             IdentityCause::EncoderValue,

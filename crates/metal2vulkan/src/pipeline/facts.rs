@@ -199,7 +199,9 @@ pub enum RuntimeFact {
     /// (`LoweringInputs::folded_groups`): it runs a threadgroup dispatch of its own threadgroup
     /// size whose group counts it reads from the 32-byte region record at its
     /// `PushField::ReplayRegionAddress`, which a preprocess writes beside the dispatch's group
-    /// counts, folded within the device's limits. Its plans state the variant.
+    /// counts, folded within the device's limits. Its plans state the variant. An object function,
+    /// always folded, reads its draw's group counts at its `PushField::GroupCountsAddress` instead,
+    /// and the rest of its region from its own `PushField::DispatchRegion`.
     FoldedGroups,
     /// The vertex or fragment function was compiled under `VariantKey::replay_bindings`
     /// (`LoweringInputs::replay_bindings`): every buffer it reads is in the slot table at its

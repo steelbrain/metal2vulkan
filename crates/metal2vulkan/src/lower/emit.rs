@@ -723,10 +723,26 @@ impl<'a> EmitCx<'a> {
                     self.fail("a merged draw's fragment slot table read before its entry")
                 }),
                 PushField::SlotGuestBase(slot) => access::replay_guest_base(self, fb, slot),
+                // A folded object function's counts are at their address, its region its own.
+                PushField::DispatchRegion
+                    if self.plan.dispatch.as_ref().is_some_and(|d| d.draw_pieces) =>
+                {
+                    access::object_region(self, fb)
+                }
                 PushField::DispatchRegion => access::replay_region(self, fb),
                 _ => Err(self.fail("a derived push field without its source")),
             };
         }
+        self.held_push_field(fb, field)
+    }
+
+    /// Push field `field` as the push block or the stage's `ArgumentTable` holds it, whatever the
+    /// function derives it from ([`EmitCx::derives`]).
+    pub(crate) fn held_push_field(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        field: PushField,
+    ) -> BResult<SValue> {
         let member = self.decl.push.iter().find(|m| m.field == field).copied();
         let (Some(member), Some(g)) = (member, self.decl.push_global) else {
             // A field the push block does not hold is in the stage's `ArgumentTable`, which the

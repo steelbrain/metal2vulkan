@@ -1204,10 +1204,13 @@ measured on the M3 Max) draws nothing: an object function's wrapper launches not
 grid.
 
 An object grid runs at any count Metal runs, past the task stage's limits too: an object function
-is always compiled folded, its one grid form, its object stage reading the
-threadgroups Metal runs and its grid from a 32-byte region record at its
-`PushField::ReplayRegionAddress`, so a draw runs its grid in pieces within the task limits. Metal's
-threads per grid wrap to 32 bits along each axis, as its builtins report them. The lowering takes
+is always compiled folded, its one grid form, so a draw runs its grid in pieces within the task
+limits. Its object stage reads the draw's three group counts at its `PushField::GroupCountsAddress`
+(Metal's `MTLDispatchThreadgroupsIndirectArguments` layout, three `u32`s at a multiple of 4) and
+its threadgroup size, and its threads per grid and partial flag where the draw states them, from
+its own `PushField::DispatchRegion`: its threadgroups per grid are the counts, and its threads per
+grid the counts times its threadgroup size, wrapping to 32 bits along each axis as Metal's
+builtins report them, or the region's grid for a draw of threads. The lowering takes
 a grid of up to 2^29 threadgroups on every device, the most Metal's GPU ran within its watchdog's
 5 seconds; Metal's GPU discards a larger one and fails its command buffer with Metal's error.
 

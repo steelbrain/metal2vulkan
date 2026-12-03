@@ -182,7 +182,12 @@
 //! / (sx, sy, sz)` `x` fastest, in 64 bits ([`KernelDecl::folded`]); a workgroup past the last
 //! returns before the body as a whole ([`emit_entry`]). Its threadgroup and thread positions in the
 //! grid come from that count; its other grid builtins read the region record at
-//! `ReplayRegionAddress` (base 0, `MultiRegion` 1).
+//! `ReplayRegionAddress` (base 0, `MultiRegion` 1). An object function, always folded
+//! ([`DispatchPlan::draw_pieces`]), reads its draw's group counts at `GroupCountsAddress` (Metal's
+//! `MTLDispatchThreadgroupsIndirectArguments`) and the rest of its region from its own
+//! `DispatchRegion` (`access::object_region`): its threadgroups per grid are the counts, and its
+//! threads per grid the counts times `L`, wrapping as Metal's do, or the region's grid where its
+//! draw states one (a draw of threads). So the counts need nothing beside them.
 //!
 //! **Facts.** Every kernel depends on `ThreadsPerThreadgroup` and `LocalSizeLimits`, and on
 //! `IndirectGroupCount` (any kernel may be dispatched indirectly, and the planner clamps
@@ -2137,9 +2142,9 @@ impl KernelDecl {
     /// over the dispatch (plus `DrawIndex · nx · ny · nz` for a folded object function, whose
     /// draw's pieces each run that many), counted over Metal's group counts `x` fastest, all in 64
     /// bits. A kernel's counts are `threads_per_grid / (sx, sy, sz)` (`region[1].xyz`); a folded
-    /// object function's are the record's base words (`region[0].xyz`, which no folded variant
-    /// reads as a base), since its threads per grid are Metal's, wrapped to 32 bits
-    /// (`bind::mesh_arguments`). Every value it reads is the workgroup's, so the whole workgroup
+    /// object function's are its draw's counts, read at `GroupCountsAddress` into `region[0].xyz`,
+    /// which no folded variant reads as a base (`access::object_region`), since its threads per
+    /// grid are Metal's, wrapped to 32 bits. Every value it reads is the workgroup's, so the whole workgroup
     /// is inside or past. Inside the grid each axis's position is below its
     /// count, so it fits its `u32`; past it the position is unused. A count of zero runs no
     /// workgroup (the preprocess writes a zero dispatch), so no running invocation divides by it.
@@ -2209,6 +2214,18 @@ impl KernelDecl {
         Ok((pos, inside))
     }
 
+    /// A folded object function's group counts: its region's first `xyz`
+    /// (`access::object_region`, which reads them at the draw's `GroupCountsAddress`).
+    fn object_counts(
+        &self,
+        fb: &mut FunctionBuilder<'_>,
+        region: &mut RegionFn<'_>,
+    ) -> BResult<SValue> {
+        let r = region(fb)?;
+        let first = fb.composite_extract(r, &[0])?;
+        fb.vector_shuffle(first, first, &[0, 1, 2])
+    }
+
     /// The threadgroup position in the Metal grid: `base + WorkgroupId`.
     fn group_pos(&self, fb: &mut FunctionBuilder<'_>, base: Option<SValue>) -> BResult<SValue> {
         let wg = self.load(fb, self.workgroup_id)?;
@@ -2267,6 +2284,22 @@ impl KernelDecl {
                     let first = fb.binary(BinOp::IMul, g, s)?;
                     let pos = self.local_pos(fb, region)?;
                     return fb.binary(BinOp::IAdd, first, pos);
+                }
+                // A folded object function's grid is its draw's group counts (`region[0].xyz`,
+                // read at their address), and its threads per grid the counts times `L`, wrapping
+                // as Metal's do, or the region's grid where its draw states one (a draw of
+                // threads).
+                K::ThreadgroupsPerGrid if self.draw_index.is_some() => {
+                    return self.object_counts(fb, region);
+                }
+                K::ThreadsPerGrid if self.draw_index.is_some() => {
+                    let counts = self.object_counts(fb, region)?;
+                    let l = self.nominal(fb, region)?;
+                    let whole = fb.binary(BinOp::IMul, counts, l)?;
+                    return match self.region_threads(fb, region)? {
+                        Some((mr, t)) => fb.select(mr, t, whole),
+                        None => Ok(whole),
+                    };
                 }
                 _ => {}
             }

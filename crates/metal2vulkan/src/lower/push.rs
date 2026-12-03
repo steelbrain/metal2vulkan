@@ -173,6 +173,7 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::CaptureIndexAddress
         | PushField::MergedDrawAddress
         | PushField::ReplayRegionAddress
+        | PushField::GroupCountsAddress
         | PushField::TessellationFactorAddress
         | PushField::PatchIndexAddress
         | PushField::ControlPointIndexAddress

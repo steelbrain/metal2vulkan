@@ -1373,8 +1373,10 @@ fn unwritten_slots(
 /// record a preprocess writes for its dispatch beside the group counts; and it runs no emulated
 /// simdgroups: its threads return early past the grid, which no workgroup barrier may follow. A
 /// folded variant reads its group counts and every grid builtin's region from the record a
-/// preprocess writes for its dispatch, whatever builtins it reads; its workgroups past Metal's last
-/// threadgroup return early as wholes, so it runs emulated simdgroups too.
+/// preprocess writes for its dispatch, whatever builtins it reads, and a folded object function
+/// its draw's counts at `GroupCountsAddress` and the rest of its region from its own
+/// `DispatchRegion` ([`object_region`]); its workgroups past Metal's last threadgroup return early
+/// as wholes, so it runs emulated simdgroups too.
 fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
     // A replayed command is a compute dispatch with no stage-in region and no tile pass, or a
     // draw whose vertex function fetches no attribute in fixed function: its buffers are the
@@ -1409,8 +1411,15 @@ fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> 
     if cx.inputs.flat_grid && cx.inputs.emulated_simdgroups {
         return Err(Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into());
     }
-    // A folded variant reads its group counts from the record whatever builtins it reads.
-    if cx.push.remove(&PushField::DispatchRegion) || cx.inputs.flat_grid || cx.inputs.folded_groups
+    // A folded object function reads its draw's group counts at their address and the rest of
+    // its region from its own field, whatever builtins it reads ([`object_region`]); a folded
+    // kernel, a flat variant and a replay variant read their region from a record.
+    if pieces {
+        cx.push.insert(PushField::DispatchRegion);
+        cx.push.insert(PushField::GroupCountsAddress);
+    } else if cx.push.remove(&PushField::DispatchRegion)
+        || cx.inputs.flat_grid
+        || cx.inputs.folded_groups
     {
         cx.push.insert(PushField::ReplayRegionAddress);
     }
@@ -1465,6 +1474,52 @@ pub fn replay_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResu
             ..crate::spirv::ir::MemAccess::default()
         },
     )
+}
+
+/// The `DispatchRegion` value (`array<uvec4, 2>`) of a folded object function's draw: its own
+/// field, as the draw pushed it (its threadgroup size `L`, and its threads per grid and partial
+/// flag where the draw states them), whose first `xyz`, a region base no folded function reads,
+/// holds the draw's three group counts, read at `GroupCountsAddress` (Metal's
+/// `MTLDispatchThreadgroupsIndirectArguments`, three `u32`s at a multiple of 4). Routed here by
+/// `EmitCx::push_field` for a folded object function's `DispatchRegion`.
+pub fn object_region(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let pushed = cx.held_push_field(fb, PushField::DispatchRegion)?;
+    let address = cx.push_field(fb, PushField::GroupCountsAddress)?;
+    let u32_ = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let mut words = Vec::with_capacity(4);
+    for at in 0..3u64 {
+        let at = match at {
+            0 => address,
+            at => {
+                let offset = crate::memory::roots::k64(fb, 4 * at)?;
+                fb.binary(crate::spirv::ir::BinOp::IAdd, address, offset)?
+            }
+        };
+        let place = fb.device_place(at, u32_)?;
+        let access = crate::spirv::ir::MemAccess {
+            aligned: Some(4),
+            ..crate::spirv::ir::MemAccess::default()
+        };
+        words.push(fb.load(place, access)?);
+    }
+    let first = fb.composite_extract(pushed, &[0])?;
+    words.push(fb.composite_extract(first, &[3])?);
+    let uvec4 = fb.module().ty(SType::Vector { elem: u32_, len: 4 })?;
+    let first = fb.composite_construct(uvec4, &words)?;
+    let second = fb.composite_extract(pushed, &[1])?;
+    let two = fb.module().constant(Constant::Scalar {
+        ty: u32_,
+        bits: ConstBits(2),
+    })?;
+    let region = fb.module().ty(SType::Array {
+        elem: uvec4,
+        len: two,
+        stride: Some(16),
+    })?;
+    fb.composite_construct(region, &[first, second])
 }
 
 /// The Metal address of `slot` in a device-replay variant, in `SlotGuestBase`'s shape (a `uvec2`,
