@@ -502,6 +502,8 @@ pub enum RefusalBasis {
     /// validation message, a header, or Apple's documentation.
     MetalDocumented,
     /// Metal itself refuses the input, and a run of ours on a named device or release says so.
+    /// Metal's API validation stopping the call counts: documented Metal then defines no answer
+    /// to it, whatever plain Metal does without the validation.
     MetalMeasured,
     /// The translator's or the runtime's own gap, cap or deadline, or the misuse of a runtime
     /// extension Metal has no counterpart for.

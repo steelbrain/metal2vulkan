@@ -100,7 +100,9 @@ BASIS = OrderedDict(
     [
         (
             "metal-measured",
-            "Metal itself refuses the input, and a run of ours on a named device or release says so",
+            "Metal itself refuses the input, and a run of ours on a named device or release says "
+            "so. Metal's API validation stopping the call counts: documented Metal then defines no "
+            "answer to it, whatever plain Metal does without the validation",
         ),
         (
             "metal-documented",
