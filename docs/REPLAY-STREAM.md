@@ -593,34 +593,41 @@ contract (below) where the surface is made, and each check matches where the sta
   report loses it.
 - It moves address arguments (section 5) and plays the host's plumbing as the plain calls it
   stands for (section 4).
-- **Managed buffers** play in the form the recording device kept them: its
-  `m2v.deviceIdentity` record's `hasUnifiedMemory`, or where the stream has none, `--managed`
-  (`one-copy` for unified memory, `two-copy` for a GPU copy). With neither, a Managed buffer stops
-  the play with an error that says so. One copy: every Managed buffer plays as a Shared buffer, on
-  every device. Two copies: it plays as the runtime's Managed buffer, whose GPU copy starts from
-  the bytes it was made with: a copied buffer's bytes, or a no-copy one's bytes at its making
-  (section 5), which the backend's making takes from the call (a descriptor's `contents`, the
-  pages `newBufferWithBytesNoCopy:length:options:deallocator:` holds) and the player writes again
-  once the buffer is made. A stream with no identity record gives a no-copy buffer none, so its GPU copy takes
-  the writes recorded before its first use (a commit of a command buffer one of whose encoders
-  names it), the nearest record the stream has of its bytes at its making. Where the device keeps
-  a GPU copy, the player places it as it places a Private buffer of the buffer's length (below), a
+- **Managed buffers** play in the form the recording device kept them: its `m2v.deviceIdentity`
+  record's `hasUnifiedMemory`, or where the stream has none, `--managed` (`one-copy` for unified
+  memory, `two-copy` for a GPU copy). With neither, a Managed buffer stops the play with an error
+  that says so. One copy: every Managed buffer plays as a Shared buffer, on every device. Two
+  copies: it plays as the runtime's Managed buffer, whose GPU copy starts from the bytes it was made
+  with: a copied buffer's bytes, or a no-copy one's bytes at its making (section 5), which the
+  backend's making takes from the call (a descriptor's `contents`, the pages
+  `newBufferWithBytesNoCopy:length:options:deallocator:` holds) and the player writes again once the
+  buffer is made. A stream with no identity record gives a no-copy buffer none, so its GPU copy
+  takes the writes recorded before its first use (a commit of a command buffer one of whose encoders
+  names it), the nearest record the stream has of its bytes at its making. Where the device keeps a
+  GPU copy, the player places it as it places a Private buffer of the buffer's length (below), a
   buffer made in a stream's block or heap included, and frees that range as it frees the buffer's.
-  On a device with unified memory the runtime keeps one copy anyway. The report's `managed` line says which form
-  played and from what, counts the Managed buffers and the no-copy ones whose contents came from
-  first use, not from create, and says where a two-copy recording played as one copy.
-- **Which copy a read takes.** A check or dump of a buffer the play keeps two copies of (a
-  two-copy stream's Managed buffer: the runtime's device copy beside the consumer's bytes, or on a
-  device with unified memory, the player's own CPU copy beside the device's one copy) reads its
-  CPU copy, as Metal's `contents` answers, and says so: its `check` line ends `(CPU copy)` and its
-  dump holds a `.copy` file (below). With `--read-device-copies yes` it reads the device copy instead, back through a blit into a Shared buffer of the play's own
-  where the runtime keeps one (that blit's commit takes the ranges named and not yet taken, as the
-  program's next commit would), and its line ends `(device copy, read back)`. On a device that
-  keeps a device copy of each Managed buffer, the line after `device` says which the play reads:
-  `managed digests: this device keeps a device copy of each Managed buffer; a check or dump of one
-  reads its CPU copy only, as Metal's contents answers (--read-device-copies yes reads the device
-  copy back)`, or `... reads the device copy back`. Two plays' CPU copies agreeing says nothing of
-  their device copies, which commands read.
+  On a device with unified memory the runtime keeps one copy anyway, and the player keeps the
+  buffer's CPU copy itself beside it. Either way a range a `didModifyRange:` names reaches the GPU
+  copy at the first commit, on any queue, of a command buffer whose encoders name the buffer (a
+  binding, a residency declaration, a blit, an index, indirect or visibility result buffer, a pass's
+  attachment, a texture over the buffer or a view of one), with the bytes written there by then, as
+  Metal on a discrete Mac GPU takes it; a commit that does not name the buffer takes nothing of it,
+  and a buffer no encoder names keeps the GPU copy's last bytes. The report's `managed` line says
+  which form played and from what, counts the Managed buffers and the no-copy ones whose contents
+  came from first use, not from create, and says where a two-copy recording played as one copy.
+- **Which copy a read takes.** A check or dump of a buffer the play keeps two copies of (a two-copy
+  stream's Managed buffer: the runtime's device copy beside the consumer's bytes, or on a device
+  with unified memory, the player's own CPU copy beside the device's one copy) reads its CPU copy,
+  as Metal's `contents` answers, and says so: its `check` line ends `(CPU copy)` and its dump holds
+  a `.copy` file (below). With `--read-device-copies yes` it reads the device copy instead, back
+  through a blit into a Shared buffer of the play's own where the runtime keeps one (that blit's
+  commit takes the buffer's ranges named and not yet taken, as the program's next commit that names
+  the buffer would), and its line ends `(device copy, read back)`. On a device that keeps a device
+  copy of each Managed buffer, the line after `device` says which the play reads: `managed digests:
+  this device keeps a device copy of each Managed buffer; a check or dump of one reads its CPU copy
+  only, as Metal's contents answers (--read-device-copies yes reads the device copy back)`, or `...
+  reads the device copy back`. Two plays' CPU copies agreeing says nothing of their device copies,
+  which commands read.
 - **No-copy buffers** play as the product makes them, by creator:
   - A `newBufferWithDescriptor:` with `noCopy` is a pool buffer in the product: a guest buffer's
     storage in one of the host's blocks. Where its recorded address and length lie inside a live
@@ -711,26 +718,28 @@ contract (below) where the surface is made, and each check matches where the sta
   write (0, 1, 2, 3 or more), names the first eight (position, texture, user, presents) and counts
   the writes into textures whose storage the backend does not tell. It stops nothing.
 - **Reads of Managed bytes on two copies:** the report's `managed reads on two copies: made-with
-  CLASS, served; stale CLASS, played as recorded` line (`CLASS` `N objects, U uses, first at
-  frame F`, or `none`) counts, from the stream's calls alone and so alike on every commit and
-  device, the GPU's reads of a Managed object's bytes that no announcement took to its GPU copy,
-  as a play that keeps two copies holds them. A Managed object is a buffer of any maker whose
-  options say Managed, a Managed block and its buffers, and a texture over such a buffer or a view
-  of it. A GPU use is a command that names the object, judged at its command buffer's commit: a
-  blit's source range and a copy to the guest's RAM read; a blit's, a fill's and a guest-RAM
-  copy's destination bytes are a GPU write; every other naming reads the whole object, as the
-  stream carries no buffer access. Made-with reads are of the bytes a buffer was made with (a
-  descriptor's `contents`, a no-copy buffer's pages, `newBufferWithBytes:length:options:`'s bytes;
-  bytes that are all zero left out) before a `didModifyRange:` or a GPU write covered them. The
-  player serves them (section 5: the GPU copy starts from them), so the count
-  says how many reads depend on that, not that any is wrong. Stale reads are of bytes an
-  `m2v.write` put in that no `didModifyRange:` announced and no GPU write covered: what the GPU
-  reads there Metal leaves undefined, and the play takes one rule, the GPU copy's bytes
-  as the making and the announcements left them. Where the stream has no identity record, a
-  no-copy buffer's writes before its first use reach its GPU copy (section 5) and are not counted;
-  the line ends `; writes before first use served (no identity record)`. Where the guest device's
-  identity record keeps one copy, the line is `managed reads on two copies: none counted: the
-  stream's identity record keeps one copy`. It stops nothing.
+  CLASS, served; stale CLASS, played as recorded` line (`CLASS` `N objects, U uses, first at frame
+  F`, or `none`) counts, from the stream's calls alone and so alike on every commit and device, the
+  GPU's reads of a Managed object's bytes that no announcement took to its GPU copy, as a play that
+  keeps two copies holds them. A Managed object is a buffer of any maker whose options say Managed,
+  a Managed block and its buffers, and a texture over such a buffer or a view of it. A GPU use is a
+  command that names the object, judged at its command buffer's commit: a blit's source range and a
+  copy to the guest's RAM read; a blit's, a fill's and a guest-RAM copy's destination bytes are a
+  GPU write; every other naming reads the whole object, as the stream carries no buffer access.
+  Made-with reads are of the bytes a buffer was made with (a descriptor's `contents`, a no-copy
+  buffer's pages, `newBufferWithBytes:length:options:`'s bytes; bytes that are all zero left out)
+  before an announcement took them or a GPU write covered them. The player serves them (section 5:
+  the GPU copy starts from them), so the count says how many reads depend on that, not that any is
+  wrong. Stale reads are of bytes an `m2v.write` put in that no announcement took and no GPU write
+  covered: a `didModifyRange:` announces a range, and the first commit of a command buffer whose
+  encoders name the object takes it with the bytes written there by then (an indirect command
+  buffer's command takes it where it is encoded), as the play's two copies take it (the Managed
+  buffers item above); what the GPU reads there Metal leaves undefined, and the play takes one rule,
+  the GPU copy's bytes as the making and the announcements left them. Where the stream has no
+  identity record, a no-copy buffer's writes before its first use reach its GPU copy (section 5) and
+  are not counted; the line ends `; writes before first use served (no identity record)`. Where the
+  guest device's identity record keeps one copy, the line is `managed reads on two copies: none
+  counted: the stream's identity record keeps one copy`. It stops nothing.
 - After each commit, before each write, check and present, and where the program waited, it waits
   for every committed command buffer that can complete: one whose event waits are met by values the
   CPU set or by signals of command buffers that can complete. It never waits on a command buffer
@@ -1164,7 +1173,8 @@ below carry, for at most 2 seconds, a wait of the player's own that no frame's t
 with them the play's own objects of each of those kinds, `buffers_held`, `textures_held`,
 `samplers_held` and `events_held`: the stream's live ones the backend made, and the backend's own
 that stand for them, the CPU copies of Managed buffers played with two (and both copies of a
-released one whose named ranges the next commit still copies), the asides, the guest RAM copies'
+released one whose named ranges a command buffer not yet committed that named it, or a texture
+over it, may still take), the asides, the guest RAM copies'
 scratches, the planes' shapes (one texture a plane and shape, which the plane's surface textures
 and their views are views of, kept while one views it, while dirty or while one of its buffer's
 four most recently used that none views, until its buffer's release), the video and exported

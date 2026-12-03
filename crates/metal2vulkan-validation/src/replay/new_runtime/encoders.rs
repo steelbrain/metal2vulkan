@@ -204,30 +204,30 @@ impl NewRuntime {
         }
     }
 
-    /// The ranges of second copies named since the last commit (`second`), copied from the CPU's
-    /// copies into the GPU's in a command buffer of the backend's own on the queue of `call`'s
-    /// command buffer, committed just before it, so that it and every command buffer the queue
-    /// runs after it read them.
+    /// The ranges named and not yet taken of the second copies whose buffers an encoder of
+    /// `call`'s command buffer named (`second`), copied from the CPU's copies into the GPU's in a
+    /// command buffer of the backend's own on the queue of `call`'s command buffer, committed just
+    /// before it, so that it and every command buffer the queue runs after it read them; and the
+    /// places of the released buffers nothing can take ranges of any more given back.
     fn copy_named(&mut self, call: &Call) -> Result<(), PlayError> {
-        if !self.seconds.named() {
-            return Ok(());
-        }
-        let queue = self.queue_for(call)?;
-        let command_buffer = queue.command_buffer().map_err(failed(call))?;
-        let mut blit = command_buffer
-            .blit_command_encoder()
-            .map_err(failed(call))?;
-        let (named, places) = self.seconds.take();
-        for named in named {
-            for (start, end) in named.ranges {
-                let size = end - start;
-                (blit.copy_from_buffer_to_buffer(&named.cpu, start, &named.gpu, start, size))
-                    .map_err(failed(call))?;
+        let (named, places) = self.seconds.take(call.receiver);
+        if !named.is_empty() {
+            let queue = self.queue_for(call)?;
+            let command_buffer = queue.command_buffer().map_err(failed(call))?;
+            let mut blit = command_buffer
+                .blit_command_encoder()
+                .map_err(failed(call))?;
+            for named in named {
+                for (start, end) in named.ranges {
+                    let size = end - start;
+                    (blit.copy_from_buffer_to_buffer(&named.cpu, start, &named.gpu, start, size))
+                        .map_err(failed(call))?;
+                }
             }
+            blit.end_encoding();
+            self.commit(&queue, command_buffer, 0)
+                .map_err(failed(call))?;
         }
-        blit.end_encoding();
-        self.commit(&queue, command_buffer, 0)
-            .map_err(failed(call))?;
         for place in places {
             self.places.give(place, self.commits, Vec::new());
         }

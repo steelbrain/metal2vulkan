@@ -2529,7 +2529,9 @@ impl NewRuntime {
                 // (`tiled`); one of one level is the texture over the buffer the first form
                 // makes.
                 if call.selector.starts_with("newTiled") && descriptor.mipmap_level_count > 1 {
-                    return self.tiled_texture(call, buffer, &descriptor);
+                    let made = self.tiled_texture(call, buffer, &descriptor)?;
+                    self.seconds.over(call.receiver, call.result);
+                    return Ok(made);
                 }
                 // The linear form of a 2D texture is the public one; Metal lays out the slices
                 // of the array it also makes itself, which the runtime takes no form of.
@@ -2542,6 +2544,8 @@ impl NewRuntime {
                 let (gaps, copied) = (self.substitutes.gaps, self.copied_over());
                 let made = self.texture_or_substitute(call, descriptor.usage, &descriptor, make)?;
                 if self.substitutes.gaps == gaps {
+                    // An encoder that names it names the buffer's second copy (`second`).
+                    self.seconds.over(call.receiver, call.result);
                     let in_image = self.copied_over() > copied;
                     self.textures_over[usize::from(in_image)] += 1;
                     if in_image {
@@ -2725,7 +2729,7 @@ impl Backend for NewRuntime {
             self.outside.remove(&call.receiver);
             self.queue_of.remove(&call.receiver);
             // A second copy's CPU copy: the commits so far copied from it.
-            if let Some(place) = self.seconds.remove(call.receiver) {
+            for place in self.seconds.remove(call.receiver) {
                 self.places.give(place, self.commits, Vec::new());
             }
             // An aside: the commits so far and the command buffers that named its buffer copied
@@ -2772,6 +2776,9 @@ impl Backend for NewRuntime {
                 Some(Object::CommandBuffer(_)) => {
                     self.guest_ram_released(call.receiver);
                     self.indices.ended(call.receiver);
+                    for place in self.seconds.ended(call.receiver) {
+                        self.places.give(place, self.commits, Vec::new());
+                    }
                     if self.users.remove(&call.receiver).is_some() {
                         self.places.ended(call.receiver, self.commits);
                     }
@@ -2817,6 +2824,8 @@ impl Backend for NewRuntime {
             let mut named = Vec::new();
             objects_named(&call.args, &mut named);
             self.indices.named(command_buffer, &named);
+            // The second copies it names, for its commit to take their ranges (`second`).
+            self.seconds.used(command_buffer, &named);
             // The buffers with a place, or a device copy's or an aside's (two copies).
             named.retain(|id| match self.objects.get(id) {
                 Some(Object::Buffer(_, place)) => place.is_some() || self.asides.has_two(*id),
@@ -2825,6 +2834,18 @@ impl Backend for NewRuntime {
             if !named.is_empty() {
                 self.users.entry(command_buffer).or_default().extend(named);
             }
+        }
+        if &*call.selector == "renderCommandEncoderWithDescriptor:" {
+            // A pass's encoder names its attachments' and resolve textures and its visibility
+            // result buffer (`second`).
+            let pass = call.args.first().and_then(Value::as_object);
+            if let Some(Object::Pass(pass)) = pass.and_then(|id| self.objects.get(&id)) {
+                let named: Vec<u64> = pass.named().collect();
+                self.seconds.used(call.receiver, &named);
+            }
+        } else if call.selector.starts_with("newTextureView") {
+            // A view of a texture over a second copy's buffer names that buffer (`second`).
+            self.seconds.over(call.receiver, call.result);
         }
         if call.receiver != 0 && self.skipped(call.receiver) {
             // A call on a skipped object; what it makes is skipped too, not attempted.

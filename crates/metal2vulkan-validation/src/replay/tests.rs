@@ -4169,6 +4169,43 @@ fn a_two_copy_stream_s_managed_reads_are_counted_by_kind() {
     );
 }
 
+/// An announcement is taken at the first commit of a command buffer whose encoders name the
+/// buffer, with the bytes written by then: under a two-copy identity record, a Managed buffer's
+/// zeros announced, a commit that names another buffer, a write with no announcement, then a
+/// commit that binds the buffer reads no stale byte; a second write with no announcement, read
+/// by a second such commit, is stale.
+#[test]
+fn an_announcement_is_taken_at_the_first_commit_that_names_its_buffer() {
+    let mut kept = Kept::default();
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        let identity = [("hasUnifiedMemory", Value::Bool(false))];
+        w.call("m2v.deviceIdentity", 1, 0, &[], &identity)?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        // #3 Managed (MTLResourceStorageModeManaged, 1 << 4), #4 Shared, 4 bytes each.
+        let made = "newBufferWithLength:options:";
+        for (id, options) in [(3, 16), (4, 0)] {
+            w.call(made, 1, id, &[Value::Uint(4), Value::Uint(options)], &[])?;
+        }
+        let write = |w: &mut StreamWriter<File>, byte: u8| {
+            let pairs = [Value::Uint(0), Value::Bytes(vec![byte; 4])];
+            w.call("m2v.write", 3, 0, &pairs, &[])
+        };
+        write(w, 0)?;
+        let whole = map(&[("location", Value::Uint(0)), ("length", Value::Uint(4))]);
+        w.call("didModifyRange:", 3, 0, &[whole], &[])?;
+        bound(w, 10, 11, &[4])?;
+        write(w, 7)?;
+        bound(w, 12, 13, &[3])?;
+        write(w, 8)?;
+        bound(w, 14, 15, &[3])
+    });
+    ended.unwrap();
+    let reads = report.managed_reads;
+    assert_eq!((reads.stale.objects, reads.stale.uses), (1, 1));
+    assert_eq!(reads.stale.first_frame, Some(0));
+}
+
 /// With no identity record, a no-copy Managed buffer's writes before the command buffer that
 /// first names it commits are served, not stale; a write after that commit is stale. With a
 /// one-copy identity record nothing is counted.

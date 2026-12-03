@@ -61,7 +61,9 @@
 //! - A Managed buffer of a stream recorded with two copies keeps both on any device (the player's
 //!   own second copy where the device has one): a blit's fill reaches the GPU's copy and not the
 //!   CPU's, an announcement with no write puts the CPU's bytes back into the GPU's copy at the next
-//!   commit, and a synchronize brings the GPU's bytes into the CPU's copy.
+//!   commit that names the buffer, and a synchronize brings the GPU's bytes into the CPU's copy.
+//!   An announcement is taken at the first commit whose encoders name the buffer, with the bytes
+//!   written by then: a commit of another buffer between them takes nothing of it.
 //! - A check of a two-copy stream's Managed buffer names the copy it read: its CPU copy, which a
 //!   blit's fill does not reach, or where the play reads device copies, its device copy, read
 //!   back, which holds the fill; a Shared buffer's check names none. On a device that keeps a
@@ -2826,6 +2828,58 @@ fn a_two_copy_stream_s_managed_buffer_keeps_both_copies() {
         let object = check.object;
         assert_eq!(Some(check.sha256), check.recorded, "#{object}: {lines:?}");
     }
+}
+
+/// A two-copy stream's Managed buffer #3 of 4 bytes, written with zeros and announced; a command
+/// buffer that fills Shared #5 alone commits; 7s are written into #3 with no announcement; a
+/// command buffer that copies #3 into Shared #4 commits, and a check of #4 reads the 7s: the
+/// announcement is taken at the first commit whose encoders name the buffer, with the bytes
+/// written by then, as Metal on a discrete Mac GPU takes it, by the runtime's device copy or the
+/// player's own second copy.
+#[test]
+fn a_two_copy_stream_s_announcement_is_taken_at_the_first_commit_that_names_the_buffer() {
+    let dir = ScratchDir::new("rt-replay-first-naming-commit").unwrap();
+    let sum = |bytes: &[u8]| Value::List(vec![Value::Bytes(Sha256::digest(bytes).to_vec())]);
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        let identity = [("hasUnifiedMemory", Value::Bool(false))];
+        w.call("m2v.deviceIdentity", 1, 0, &[], &identity)?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        // #3 Managed (MTLResourceStorageModeManaged, 1 << 4), #4 and #5 Shared, 4 bytes each.
+        let made = "newBufferWithLength:options:";
+        for (id, options) in [(3, 16), (4, 0), (5, 0)] {
+            w.call(made, 1, id, &[Value::Uint(4), Value::Uint(options)], &[])?;
+        }
+        let range = uints(&[("location", 0), ("length", 4)]);
+        let write = |w: &mut StreamWriter<File>, byte: u8| {
+            let pairs = [Value::Uint(0), Value::Bytes(vec![byte; 4])];
+            w.call("m2v.write", 3, 0, &pairs, &[])
+        };
+        // One blit command in an encoder of command buffer `cb`.
+        let blit = |w: &mut StreamWriter<File>, cb, selector: &str, args: Vec<Value>| {
+            w.call("commandBuffer", 2, cb, &[], &[])?;
+            w.call("blitCommandEncoder", cb, cb + 1, &[], &[])?;
+            w.call(selector, cb + 1, 0, &args, &[])?;
+            w.call("endEncoding", cb + 1, 0, &[], &[])?;
+            w.call("commit", cb, 0, &[], &[])?;
+            w.call(WAIT_COMPLETED, cb, 0, &[], &[])
+        };
+        write(w, 0)?;
+        w.call("didModifyRange:", 3, 0, std::slice::from_ref(&range), &[])?;
+        let fill = vec![Value::Object(5), range.clone(), Value::Uint(1)];
+        blit(w, 10, "fillBuffer:range:value:", fill)?;
+        write(w, 7)?;
+        let (zero, four) = (Value::Uint(0), Value::Uint(4));
+        let copy = vec![Value::Object(3), zero.clone(), Value::Object(4), zero, four];
+        let copy_from = "copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:";
+        blit(w, 20, copy_from, copy)?;
+        let answer = [("sha256", sum(&[7; 4]))];
+        w.call("m2v.check", 0, 0, &[Value::Object(4)], &answer)
+    });
+    let (report, lines) = play("first-naming-commit", &path);
+    assert_eq!(report.checks.len(), 1, "{lines:?}");
+    let check = &report.checks[0];
+    assert_eq!(Some(check.sha256), check.recorded, "#4: {lines:?}");
 }
 
 #[test]

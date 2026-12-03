@@ -90,18 +90,29 @@ const OWN: usize = usize::MAX;
 /// each by its attachment (the colors' indices, then the depth and stencil attachments') or
 /// [`OWN`], and its key. The runtime makes an encoder of it only where there are none. Each
 /// attachment's texture as the stream names it, by attachment, for the surfaces' shapes a pass
-/// writes (`surfaces`).
+/// writes (`surfaces`); and its resolve textures and visibility result buffer as the stream names
+/// them, which an encoder of it names with the attachments' textures (`second`).
 #[derive(Default)]
 pub(super) struct Pass {
     descriptor: rt::RenderPassDescriptor,
     unheld: HashSet<(usize, &'static str)>,
     textures: HashMap<usize, u64>,
+    resolves: HashMap<usize, u64>,
+    visibility: Option<u64>,
 }
 
 impl Pass {
     /// Its attachments' textures, as the stream names them.
     pub(super) fn textures(&self) -> impl Iterator<Item = u64> + '_ {
         self.textures.values().copied()
+    }
+
+    /// Every object an encoder of it names, as the stream names them: its attachments' and
+    /// resolve textures and its visibility result buffer.
+    pub(super) fn named(&self) -> impl Iterator<Item = u64> + '_ {
+        (self.textures.values().chain(self.resolves.values()))
+            .copied()
+            .chain(self.visibility)
     }
 
     /// Records that property `key` of attachment `at` is set to a value the runtime's descriptor
@@ -444,7 +455,8 @@ impl NewRuntime {
         };
         // A skipped resolve texture is held as none, and the pass marked as one the runtime does
         // not build while the attachment names it.
-        let (resolve_texture, resolve_skipped) = match f.set_object("resolveTexture")? {
+        let recorded_resolve = f.set_object("resolveTexture")?;
+        let (resolve_texture, resolve_skipped) = match recorded_resolve {
             Some(Some(id)) if self.skipped(id) => (Some(None), Some(true)),
             Some(Some(id)) => (Some(Some(self.texture_of(call, id)?)), Some(false)),
             Some(None) => (Some(None), Some(false)),
@@ -476,6 +488,11 @@ impl NewRuntime {
         match recorded {
             Some(Some(id)) => pass.textures.insert(at, id),
             Some(None) => pass.textures.remove(&at),
+            None => None,
+        };
+        match recorded_resolve {
+            Some(Some(id)) => pass.resolves.insert(at, id),
+            Some(None) => pass.resolves.remove(&at),
             None => None,
         };
         if let Some(skipped) = skipped {
@@ -510,7 +527,8 @@ impl NewRuntime {
                     .transpose()?;
                 // A skipped buffer is held as none, and the pass marked as one the runtime does
                 // not build while the descriptor names it.
-                let (visibility, skipped) = match f.set_object("visibilityResultBuffer")? {
+                let recorded_visibility = f.set_object("visibilityResultBuffer")?;
+                let (visibility, skipped) = match recorded_visibility {
                     Some(Some(id)) if self.skipped(id) => (Some(None), true),
                     Some(Some(id)) => (Some(Some(self.buffer_of(call, id)?)), false),
                     Some(None) => (Some(None), false),
@@ -527,6 +545,9 @@ impl NewRuntime {
                 let width = f.count("renderTargetWidth")?;
                 let height = f.count("renderTargetHeight")?;
                 let pass = self.pass(call.receiver);
+                if let Some(recorded) = recorded_visibility {
+                    pass.visibility = recorded;
+                }
                 if let Some(visibility) = visibility {
                     pass.hold(OWN, "visibilityResultBuffer", !skipped);
                     pass.descriptor.visibility_result_buffer = visibility;
