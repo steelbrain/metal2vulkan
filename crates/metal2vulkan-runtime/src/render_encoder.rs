@@ -2774,7 +2774,7 @@ impl RenderCommandEncoder {
             | Call::Indirect {
                 patches: Some(_), ..
             } => true,
-            Call::Commands { buffer, .. } => buffer.draw() == CommandDraw::Patches,
+            Call::Commands { buffer, .. } => buffer.draw().patches(),
             _ => false,
         };
         if patches != patch_call {
@@ -2786,20 +2786,28 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoTessellationFactorBuffer));
         }
         // A patch draw's patch index buffer and control-point index buffer, each with its offset.
-        // An execution's commands carry their patch indices' addresses, and a state of a
-        // control-point index type is refused them as a direct patch draw is.
+        // An execution's commands carry their indices' addresses, and its state's control-point
+        // index type is checked against the buffer's kind as a direct draw's against the call.
         let patch_reads = match call {
             Call::Patches { reads, .. }
             | Call::Indirect {
                 patches: Some(reads),
                 ..
             } => patch_reads(&self.core, reads, draws.control_point_index_type)?,
-            Call::Commands { .. } if patches => {
-                let reads = PatchReads {
-                    patches: None,
-                    control_points: None,
-                };
-                patch_reads(&self.core, reads, draws.control_point_index_type)?
+            Call::Commands { buffer, .. } if patches => {
+                let index_type = draws.control_point_index_type;
+                let none = index_type == TessellationControlPointIndexType::None;
+                match (buffer.draw(), none) {
+                    (CommandDraw::IndexedPatches, true) => {
+                        return Err(Error::Refused(Refusal::IndexedPatchDrawWithoutIndexType));
+                    }
+                    (CommandDraw::Patches, false) => {
+                        return Err(Error::Refused(Refusal::PatchDrawWithIndexType {
+                            index_type,
+                        }));
+                    }
+                    _ => [None; 2],
+                }
             }
             _ => [None; 2],
         };
@@ -3390,7 +3398,8 @@ impl RenderCommandEncoder {
     /// range past the buffer's commands; [`Refusal::PatchDraw`] for a state whose vertex function
     /// is post-tessellation with a buffer of other draws, or is not with a buffer of patch draws;
     /// [`Refusal::PatchDrawWithIndexType`] for patch draws with a state of a control-point index
-    /// type; [`Gap::IndirectCommandBuffers`] of
+    /// type, [`Refusal::IndexedPatchDrawWithoutIndexType`] for indexed patch draws with a state of
+    /// none; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::UnflaggedState`] for a state made without
     /// `supportIndirectCommandBuffers`, of [`IndirectCommandsKind::Tokens`] for one whose slots
     /// take more tokens than the device does, of [`IndirectCommandsKind::DrawInput`] for one that
@@ -3481,7 +3490,7 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
-        if compiled.draws.patches != (buffer.draw() == CommandDraw::Patches) {
+        if compiled.draws.patches != buffer.draw().patches() {
             return Err(Error::Refused(Refusal::PatchDraw));
         }
         let Some(indirect) = &self.core.indirect else {
@@ -4377,12 +4386,12 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
 }
 
-/// The topology an execution of `buffer`'s commands draws: a patch list for patch draws, each
-/// patch one vertex, else triangles.
+/// The topology an execution of `buffer`'s commands draws: a patch list for patch draws of
+/// either kind, each patch one vertex, else triangles.
 fn executed_topology(buffer: &IndirectCommandBuffer) -> (vk::PrimitiveTopology, bool) {
-    match buffer.draw() {
-        CommandDraw::Patches => (vk::PrimitiveTopology::PATCH_LIST, false),
-        CommandDraw::Plain | CommandDraw::Indexed => primitives(PrimitiveType::Triangle),
+    match buffer.draw().patches() {
+        true => (vk::PrimitiveTopology::PATCH_LIST, false),
+        false => primitives(PrimitiveType::Triangle),
     }
 }
 

@@ -294,7 +294,8 @@ and so do the command line, the compile worker and every validation tool. It hol
   command's `set_vertex_buffer` and `set_fragment_buffer`, its `draw_primitives` and
   `draw_indexed_primitives` of triangles (a plain draw's arguments where an indexed draw's go),
   its `draw_patches` (a plain draw's arguments of patches, and the factors' and the patch
-  indices' addresses in the index token's place) and its `reset` write them, each only where the
+  indices' addresses in the index token's place), its `draw_indexed_patches` (the same, and the
+  control-point indices' address past that place) and its `reset` write them, each only where the
   command's index is below the
   buffer's capacity; any other indirect-command operation is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with

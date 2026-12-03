@@ -199,7 +199,8 @@ pub struct IndirectCommandLimits {
     /// `maxIndirectCommandsIndirectStride`.
     pub stride: u32,
     /// `supportedIndirectCommandsShaderStages` holds the tessellation control and evaluation
-    /// stages, which an execution of patch draws runs: a buffer of them is refused without
+    /// stages, which an execution of patch draws of either kind runs: a buffer of them is refused
+    /// without
     /// (`IndirectCommandsKind::TessellationStages`).
     pub tessellation_stages: bool,
 }
@@ -1552,7 +1553,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
 /// The indirect commands' limits ([`INDIRECT_COMMANDS`]), their features set in `features`, where
 /// the device offers them: both extensions and their features, the Vulkan index buffer token's
 /// input mode, the vertex and fragment stages, and a command of the runtime's largest layout
-/// (`IndirectDrawLayout`'s stride of 536 bytes, and a token at most that far in).
+/// (`IndirectDrawLayout`'s stride of 544 bytes, and a token at most that far in).
 fn indirect_commands(device: &Queried, features: &mut Features) -> Option<IndirectCommandLimits> {
     let listed = |name: &CStr| (device.extensions.iter()).any(|listed| listed.as_c_str() == name);
     let reported = &device.features;

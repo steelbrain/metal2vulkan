@@ -1,5 +1,5 @@
-//! Metal's indirect command buffers of plain, indexed or patch draws (`MTLIndirectCommandBuffer`),
-//! on `VK_EXT_device_generated_commands` ([`crate::dgc`]).
+//! Metal's indirect command buffers of plain, indexed, patch or indexed patch draws
+//! (`MTLIndirectCommandBuffer`), on `VK_EXT_device_generated_commands` ([`crate::dgc`]).
 //!
 //! A buffer is its records, in a Private block the runtime takes, laid out as `metal2vulkan`'s
 //! [`IndirectDrawLayout`] names: a header, then one command a stride. A kernel's encoding writes
@@ -91,7 +91,7 @@ impl IndirectCommandType {
     pub const DRAW_INDEXED: IndirectCommandType = IndirectCommandType(1 << 1);
     /// `MTLIndirectCommandTypeDrawPatches`: built alone.
     pub const DRAW_PATCHES: IndirectCommandType = IndirectCommandType(1 << 2);
-    /// `MTLIndirectCommandTypeDrawIndexedPatches`.
+    /// `MTLIndirectCommandTypeDrawIndexedPatches`: built alone.
     pub const DRAW_INDEXED_PATCHES: IndirectCommandType = IndirectCommandType(1 << 3);
     /// `MTLIndirectCommandTypeConcurrentDispatch`.
     pub const CONCURRENT_DISPATCH: IndirectCommandType = IndirectCommandType(1 << 5);
@@ -122,9 +122,9 @@ impl std::ops::BitOr for IndirectCommandType {
 }
 
 /// `MTLIndirectCommandBufferDescriptor`, of the properties the runtime reads. Built: commands of
-/// [`IndirectCommandType::DRAW`] alone, of [`IndirectCommandType::DRAW_INDEXED`] alone or of
-/// [`IndirectCommandType::DRAW_PATCHES`] alone that inherit the executing encoder's pipeline state
-/// and bind their own buffers; every other answer is [`Gap::IndirectCommandBuffers`] at
+/// [`IndirectCommandType::DRAW`] alone, of [`IndirectCommandType::DRAW_INDEXED`] alone, of
+/// [`IndirectCommandType::DRAW_PATCHES`] alone or of [`IndirectCommandType::DRAW_INDEXED_PATCHES`]
+/// alone that inherit the executing encoder's pipeline state and bind their own buffers; every other answer is [`Gap::IndirectCommandBuffers`] at
 /// [`Device::new_indirect_command_buffer`], two draw kinds together included. The render states
 /// the commands draw with are the executing encoder's,
 /// whatever Metal's `inherit*` properties say, as an M4's commands draw with them.
@@ -155,8 +155,8 @@ impl IndirectCommandBufferDescriptor {
     }
 }
 
-/// `MTLIndirectCommandBuffer`: a buffer of plain, indexed or patch draw commands, the handle of
-/// its records. Clones are the same buffer. Its records live while a handle, or a command buffer that
+/// `MTLIndirectCommandBuffer`: a buffer of plain, indexed, patch or indexed patch draw commands,
+/// the handle of its records. Clones are the same buffer. Its records live while a handle, or a command buffer that
 /// uses it, holds them.
 #[derive(Clone)]
 pub struct IndirectCommandBuffer {
@@ -182,16 +182,24 @@ pub(crate) enum CommandDraw {
     /// `MTLIndirectCommandTypeDrawPatches`: the factors' and the patch indices' addresses pushed,
     /// then `VkDrawIndirectCommand` of patches, with no index buffer token.
     Patches,
+    /// `MTLIndirectCommandTypeDrawIndexedPatches`: as [`CommandDraw::Patches`], the control-point
+    /// indices' address pushed too.
+    IndexedPatches,
 }
 
 impl CommandDraw {
     /// The stages an execution of the kind runs, its command layout's
     /// ([`dgc::STAGES`] or, for patches, [`dgc::PATCH_STAGES`]).
     pub(crate) fn stages(self) -> vk::ShaderStageFlags {
-        match self {
-            CommandDraw::Plain | CommandDraw::Indexed => dgc::STAGES,
-            CommandDraw::Patches => dgc::PATCH_STAGES,
+        match self.patches() {
+            false => dgc::STAGES,
+            true => dgc::PATCH_STAGES,
         }
+    }
+
+    /// Whether the kind draws patches: a post-tessellation state's alone.
+    pub(crate) fn patches(self) -> bool {
+        matches!(self, CommandDraw::Patches | CommandDraw::IndexedPatches)
     }
 }
 
@@ -255,8 +263,8 @@ pub(crate) struct Indirect {
 }
 
 /// The tokens of an execution of a content's commands of one record layout and kind of draw: each
-/// slot word the content pushes, and for patch draws the factors' and patch indices' addresses,
-/// a token of its own (its offset in a command and its push
+/// slot word the content pushes, and for patch draws the factors' and patch indices' addresses
+/// (and an indexed patch draw's control-point indices'), a token of its own (its offset in a command and its push
 /// offset), then, for indexed draws, the index buffer, then the sequence index at its push offset,
 /// and the draw at the layout's offsets; and the push offset of the part's first command, which an
 /// execution pushes before each part.
@@ -278,7 +286,7 @@ impl Tokens {
     /// The tokens a command takes.
     pub(crate) fn count(&self) -> u32 {
         let index = match self.draw {
-            CommandDraw::Plain | CommandDraw::Patches => 0,
+            CommandDraw::Plain | CommandDraw::Patches | CommandDraw::IndexedPatches => 0,
             CommandDraw::Indexed => 1,
         };
         self.pushes.len() as u32 + index + 2
@@ -545,7 +553,9 @@ impl Indirect {
         // A layout whose draw is not indexed holds no index buffer token
         // (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`).
         let draw = match tokens.draw {
-            CommandDraw::Plain | CommandDraw::Patches => dgc::TOKEN_DRAW,
+            CommandDraw::Plain | CommandDraw::Patches | CommandDraw::IndexedPatches => {
+                dgc::TOKEN_DRAW
+            }
             CommandDraw::Indexed => {
                 list.push(dgc::LayoutToken::new(
                     dgc::TOKEN_INDEX_BUFFER,
@@ -767,8 +777,8 @@ impl Indirect {
 
 /// The tokens of an execution of `draws`' content's commands of `layout` drawing `draw`
 /// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
-/// command holds, and for each of a patch draw's addresses the content pushes (its factors' and
-/// its patch indices'), then, for indexed draws, the index buffer, then the sequence index at the
+/// command holds, and for each of a patch draw's addresses the content pushes (its factors', its
+/// patch indices' and an indexed patch draw's control-point indices'), then, for indexed draws, the index buffer, then the sequence index at the
 /// content's `IndirectSequence` field and the draw; the part's first command goes at its
 /// `IndirectBase` field.
 ///
@@ -799,10 +809,13 @@ pub(crate) fn tokens(
                 }
             }
             // A patch draw's addresses, which only a patch draw's content reads.
-            FieldValue::TessellationFactors | FieldValue::PatchIndices => {
+            FieldValue::TessellationFactors
+            | FieldValue::PatchIndices
+            | FieldValue::ControlPointIndices => {
                 let at = match value {
                     FieldValue::TessellationFactors => layout.factors(),
-                    _ => layout.patch_indices(),
+                    FieldValue::PatchIndices => layout.patch_indices(),
+                    _ => layout.control_point_indices(),
                 };
                 match place {
                     DrawPlace::Push(push) => words.push((at, push)),
@@ -946,8 +959,8 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
 
 impl Device {
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`: a buffer of
-    /// `max_command_count` plain, indexed or patch draw commands, as the descriptor's one type
-    /// says, its
+    /// `max_command_count` plain, indexed, patch or indexed patch draw commands, as the
+    /// descriptor's one type says, its
     /// records in a Private block the runtime takes (the options' storage mode is not read: the
     /// CPU encodes no command). Its commands are
     /// reset, each drawing nothing, by copies from the device's template of its layout in the
@@ -956,8 +969,9 @@ impl Device {
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device
     /// without the extension, [`IndirectCommandsKind::CommandTypes`] for types other than plain
-    /// draws alone, indexed draws alone or patch draws alone,
-    /// [`IndirectCommandsKind::TessellationStages`] for patch draws on a device whose executions
+    /// draws alone, indexed draws alone, patch draws alone or indexed patch draws alone,
+    /// [`IndirectCommandsKind::TessellationStages`] for patch draws of either kind on a device
+    /// whose executions
     /// do not run the tessellation stages, [`IndirectCommandsKind::CommandPipelines`] for commands
     /// that set their own
     /// pipeline state, [`IndirectCommandsKind::InheritedBuffers`] for commands that draw with the
@@ -983,12 +997,13 @@ impl Device {
         let draw = match descriptor.command_types {
             IndirectCommandType::DRAW => CommandDraw::Plain,
             IndirectCommandType::DRAW_INDEXED => CommandDraw::Indexed,
-            IndirectCommandType::DRAW_PATCHES if !indirect.limits.tessellation_stages => {
-                return refuse(IndirectCommandsKind::TessellationStages);
-            }
             IndirectCommandType::DRAW_PATCHES => CommandDraw::Patches,
+            IndirectCommandType::DRAW_INDEXED_PATCHES => CommandDraw::IndexedPatches,
             _ => return refuse(IndirectCommandsKind::CommandTypes),
         };
+        if draw.patches() && !indirect.limits.tessellation_stages {
+            return refuse(IndirectCommandsKind::TessellationStages);
+        }
         if !descriptor.inherit_pipeline_state {
             return refuse(IndirectCommandsKind::CommandPipelines);
         }

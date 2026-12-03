@@ -1754,15 +1754,17 @@ pub enum IndirectCommandsKind {
     /// the UHD 630 on Windows, and Mesa's Mac Vulkan driver among the venues.
     Extension,
     /// Command types other than plain draws alone (`MTLIndirectCommandTypeDraw`), indexed draws
-    /// alone (`MTLIndirectCommandTypeDrawIndexed`) or patch draws alone
-    /// (`MTLIndirectCommandTypeDrawPatches`): indexed patch or mesh draws, or dispatches, which
-    /// take other command layouts; or two draw kinds in one buffer, as a command layout takes
+    /// alone (`MTLIndirectCommandTypeDrawIndexed`), patch draws alone
+    /// (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws alone
+    /// (`MTLIndirectCommandTypeDrawIndexedPatches`): mesh draws, or dispatches, which take other
+    /// command layouts; or two draw kinds in one buffer, as a command layout takes
     /// one draw token (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`) and no form
     /// found draws both kinds in command order at a bounded cost: two executions over the same
     /// records reorder the commands, an execution of each command costs two a command, and indices
     /// counting up from 0 hold only as many vertices as a bound buffer of them.
     CommandTypes,
-    /// Patch draws (`MTLIndirectCommandTypeDrawPatches`) on a device whose
+    /// Patch draws (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws
+    /// (`MTLIndirectCommandTypeDrawIndexedPatches`) on a device whose
     /// `supportedIndirectCommandsShaderStages` lacks the tessellation control or evaluation stage,
     /// which their execution runs (`VUID-vkCmdExecuteGeneratedCommandsEXT-supportedIndirectCommandsShaderStages-11060`).
     TessellationStages,

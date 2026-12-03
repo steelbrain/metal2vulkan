@@ -8,7 +8,9 @@
 //!   or a fixed-function vertex binding is refused. Fourteen slots apart take 17 tokens; plain
 //!   draws take one fewer, no index buffer token. A patch draw's factors' and patch indices'
 //!   addresses take a token each from the index token's place, and patch draws no index buffer
-//!   token; a factors' address outside the push bytes is refused.
+//!   token; an indexed patch draw's control-point indices' address takes one more, past the index
+//!   token's place and before the sequence index's; a factors' address outside the push bytes is
+//!   refused.
 //! - Under a device cfg, on every device of the cfg's kind that enables
 //!   `VK_EXT_device_generated_commands`, with the owned fixtures `engine/icb_merged_indexed.ll`
 //!   and `engine/icb_indexed_extras.ll`; a device without the extension refuses a buffer
@@ -185,6 +187,23 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
     assert_eq!((factors, indices), (layout.index(), layout.index() + 8));
     assert_eq!(patches.pushes, [(0, 0), (factors, 16), (indices, 24)]);
     assert_eq!(patches.count(), 5);
+    // An indexed patch draw's control-point indices' address too, past the index token's place
+    // and before the sequence index's, so every token's offset is at or past the one before it.
+    let fields = ranged(vec![
+        (DrawPlace::Push(0), VERTEX, slot(0)),
+        (DrawPlace::Push(16), VERTEX, FieldValue::TessellationFactors),
+        (DrawPlace::Push(24), VERTEX, FieldValue::PatchIndices),
+        (DrawPlace::Push(32), VERTEX, FieldValue::ControlPointIndices),
+    ]);
+    let indexed = tokens(&draws(fields), layout, CommandDraw::IndexedPatches).expect("tokens");
+    let points = layout.control_point_indices();
+    assert_eq!(points, layout.index() + 16);
+    assert!(points + 8 <= layout.sequence() && layout.sequence() < layout.draw());
+    assert_eq!(
+        indexed.pushes,
+        [(0, 0), (factors, 16), (indices, 24), (points, 32)]
+    );
+    assert_eq!(indexed.count(), 6);
     let spilled = ranged(vec![(
         DrawPlace::Block(VERTEX, 0),
         VERTEX,

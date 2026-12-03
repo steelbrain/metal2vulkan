@@ -184,7 +184,7 @@ fn with_indirect_commands() -> Queried {
 
 /// Indirect command buffers come with both extensions and both features, enabled together, and
 /// the device's limits, the tessellation stages among them where the device's stages hold them; a
-/// device short of either feature, of the Vulkan index buffer input mode or of a command's 536
+/// device short of either feature, of the Vulkan index buffer input mode or of a command's 544
 /// bytes gets neither extension and neither feature, and stays above the floor.
 #[test]
 fn indirect_commands_take_both_extensions_or_neither() {
