@@ -19,7 +19,14 @@
 //!   quad patch of one control point from patch `i`, with no patch index buffer, its factors a
 //!   record of level 1, one instance for an even command and two drawn over each other for an odd
 //!   one, from base instance `i`, the patch a rectangle over the command's rows, each texel its
-//!   mark, the patch index, its `iid` and the base instance.
+//!   mark, the patch index, its `iid` and the base instance;
+//! - indexed patch draws (`MTLIndirectCommandTypeDrawIndexedPatches`) of `icb_merged_ipatches`,
+//!   each command one quad patch of four control points from patch `i`, read through a
+//!   `PerPatchControlPoint` layout under the `UInt16` control-point index type: the points are
+//!   stored out of order and the indices name each corner, so a patch drawn over its rectangle
+//!   read its indices; with no patch index buffer, its factors a record of level 1, instances and
+//!   base instances as the patch draws', each texel its mark, the patch index, its `iid` and the
+//!   base instance.
 //!
 //! | Row | The draws | The range, and what writes it |
 //! |---|---|---|
@@ -28,6 +35,7 @@
 //! | [`DRAWN`] | indexed | commands 2 to 5, an earlier draw of the same pass, behind a memory barrier |
 //! | [`PLAIN`] | plain | commands 1 to 5, a blit's copy before the pass |
 //! | [`PATCHES`] | patches | commands 1 to 5, a blit's copy before the pass |
+//! | [`INDEXED_PATCHES`] | indexed patches | commands 1 to 5, a blit's copy before the pass |
 //!
 //! Every row is bounded by construction: eight commands of two triangles each (an odd plain or
 //! patch command's two instances, four; a quad patch of level 1 is two triangles), one target of
@@ -40,8 +48,13 @@ use crate::case::{Side, TARGET_TEXEL};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
+use crate::render::VertexStride;
+use crate::render::{TessellationState, VertexAttribute, VertexBufferLayout, VertexLayout};
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
-use metal2vulkan::metal::{IndirectCommandType, PixelFormat};
+use metal2vulkan::metal::{
+    IndirectCommandType, PixelFormat, TessellationControlPointIndexType, VertexFormat,
+    VertexStepFunction,
+};
 
 /// The owned fixture whose rasterization-disabled vertex function writes
 /// `params[0] * (vid + 1) + params[1]` to `out[vid]` (instance 0): the earlier draw that writes
@@ -72,6 +85,22 @@ pub const PAST_ZERO: &str = "indirect-range-gpu-written-past-zero";
 pub const DRAWN: &str = "indirect-range-written-by-an-earlier-draw";
 pub const PLAIN: &str = "indirect-range-gpu-written-plain-draws";
 pub const PATCHES: &str = "indirect-range-gpu-written-patch-draws";
+pub const INDEXED_PATCHES: &str = "indirect-range-gpu-written-indexed-patch-draws";
+
+/// The indexed patches' control point: a `float2` at attribute 0 of vertex buffer 2.
+const CORNER: [VertexAttribute; 1] = [VertexAttribute::new(0, VertexFormat::Float2, 0, 2)];
+
+/// Vertex buffer 2 steps per patch control point, 8 bytes a point.
+const CORNERS: [VertexBufferLayout; 1] = [VertexBufferLayout {
+    index: 2,
+    stride: VertexStride::Bytes(8),
+    step: VertexStepFunction::PerPatchControlPoint,
+    rate: 1,
+}];
+
+/// Where the indexed patches store corner `j` of a patch among its four points: the indices
+/// put them back in order (point `4i + PLACES[j]` is corner `j` of patch `i`).
+const PLACES: [u32; 4] = [2, 0, 3, 1];
 
 /// The draws a row's commands make.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,6 +111,8 @@ enum Draws {
     Plain,
     /// `icb_merged_patches`'s patch draws.
     Patches,
+    /// `icb_merged_ipatches`'s indexed patch draws of 16-bit control-point indices.
+    IndexedPatches,
 }
 
 impl Draws {
@@ -91,6 +122,7 @@ impl Draws {
             Draws::Indexed => "icb_merged_indexed",
             Draws::Plain => "icb_merged_draws",
             Draws::Patches => "icb_merged_patches",
+            Draws::IndexedPatches => "icb_merged_ipatches",
         }
     }
 
@@ -112,6 +144,11 @@ impl Draws {
                 "icb_merged_patch_vertex",
                 "icb_merged_patch_fragment",
             ],
+            Draws::IndexedPatches => [
+                "icb_merged_ipatches",
+                "icb_merged_ipatch_vertex",
+                "icb_merged_ipatch_fragment",
+            ],
         }
     }
 
@@ -121,6 +158,7 @@ impl Draws {
             Draws::Indexed => IndirectCommandType::DRAW_INDEXED,
             Draws::Plain => IndirectCommandType::DRAW,
             Draws::Patches => IndirectCommandType::DRAW_PATCHES,
+            Draws::IndexedPatches => IndirectCommandType::DRAW_INDEXED_PATCHES,
         }
     }
 
@@ -129,7 +167,7 @@ impl Draws {
     fn bind_counts(self) -> [u32; 2] {
         match self {
             Draws::Indexed => [3, 1],
-            Draws::Plain | Draws::Patches => [3, 0],
+            Draws::Plain | Draws::Patches | Draws::IndexedPatches => [3, 0],
         }
     }
 
@@ -144,7 +182,9 @@ impl Draws {
     /// command's six vertices, two triangles over its rows. Patches: each command's draw (patch
     /// start, patch count, instances, base instance), the marks, the frame, the pixel corners of
     /// each patch's rectangle (top left, bottom right), and the factors: a quad factor record of
-    /// `half` 1.0 (four edges and two inside factors) for each patch position.
+    /// `half` 1.0 (four edges and two inside factors) for each patch position. Indexed patches:
+    /// the patch draws, the marks, the frame, each patch's four corners in pixels stored at their
+    /// [`PLACES`], the 16-bit control-point indices that name them in order, and the factors.
     fn kernel_buffers(self) -> Vec<(&'static str, Vec<u8>)> {
         let marks: Vec<u32> = (0..COMMANDS).map(|i| MARK + i).collect();
         let frame = floats(&[SIZE[0] as f32, SIZE[1] as f32, 0.0, 0.0]);
@@ -216,6 +256,34 @@ impl Draws {
                     ("buffer:factors", factors),
                 ]
             }
+            Draws::IndexedPatches => {
+                let draws: Vec<u32> = (0..COMMANDS).flat_map(|i| [i, 1, 1 + i % 2, i]).collect();
+                let mut corners = vec![0f32; 8 * COMMANDS as usize];
+                let mut points = Vec::new();
+                for i in 0..COMMANDS {
+                    let (top, bottom) = rows(i);
+                    let corner = [[0.0, top], [8.0, top], [0.0, bottom], [8.0, bottom]];
+                    for (j, xy) in corner.into_iter().enumerate() {
+                        let at = 4 * i + PLACES[j];
+                        corners[2 * at as usize..][..2].copy_from_slice(&xy);
+                        points.extend((at as u16).to_le_bytes());
+                    }
+                }
+                // `half` 1.0 is 0x3c00.
+                let factors: Vec<u8> = [0x3c00u16; 6]
+                    .repeat(COMMANDS as usize)
+                    .iter()
+                    .flat_map(|f| f.to_le_bytes())
+                    .collect();
+                vec![
+                    ("buffer:draws", words(&draws)),
+                    ("buffer:marks", words(&marks)),
+                    ("buffer:frame", frame),
+                    ("buffer:corners", floats(&corners)),
+                    ("buffer:points", points),
+                    ("buffer:factors", factors),
+                ]
+            }
         }
     }
 
@@ -225,6 +293,25 @@ impl Draws {
             Draws::Indexed => "DrawIndexed, inherited state, 3 vertex and 1 fragment buffers",
             Draws::Plain => "Draw, inherited state, 3 vertex and 0 fragment buffers",
             Draws::Patches => "DrawPatches, inherited state, 3 vertex and 0 fragment buffers",
+            Draws::IndexedPatches => {
+                "DrawIndexedPatches, inherited state, 3 vertex and 0 fragment buffers, control \
+                 points a float2 at attribute 0 of buffer 2 stepped per patch control point at 8 \
+                 bytes, UInt16 control-point indices"
+            }
+        }
+    }
+
+    /// The pipeline's vertex descriptor and tessellation state: the indexed patches' control
+    /// points and index type; Metal's defaults for the rest.
+    fn control_points(self) -> (Option<VertexLayout<'static>>, Option<TessellationState>) {
+        match self {
+            Draws::IndexedPatches => (
+                Some(VertexLayout::new(&CORNER, &CORNERS)),
+                Some(
+                    TessellationState::new().indexed_by(TessellationControlPointIndexType::UInt16),
+                ),
+            ),
+            Draws::Indexed | Draws::Plain | Draws::Patches => (None, None),
         }
     }
 }
@@ -322,14 +409,17 @@ impl Case for GpuRange {
         // is below Metal's, whatever primitive it draws; that notice is declared. The indexed
         // draws' vertex function writes none. The patch draws' tessellating pipeline announces the
         // tessellation notices every row that draws a patch declares
-        // (`tessellation_sweeps::tessellation_notices`): none moves a texel of a quad patch of
-        // level 1, whose two triangles cover its rectangle in any order and winding.
+        // (`tessellation_sweeps::tessellation_notices`), as do the indexed patch draws': none
+        // moves a texel of a quad patch of level 1, whose two triangles cover its rectangle in
+        // any order and winding.
         match self.draws {
             Draws::Indexed => Vec::new(),
             Draws::Plain => vec![crate::replay::notice_allowance(
                 Degradation::DevicePointSize.code(),
             )],
-            Draws::Patches => super::tessellation_sweeps::tessellation_notices(),
+            Draws::Patches | Draws::IndexedPatches => {
+                super::tessellation_sweeps::tessellation_notices()
+            }
         }
     }
 
@@ -398,6 +488,7 @@ impl Case for GpuRange {
         // The commands read every buffer after the draws through their bindings; the draws only
         // the kernel reads.
         let [kernel, vertex, fragment] = self.draws.functions();
+        let (vertex_layout, tessellation) = self.draws.control_points();
         let run = EncodedRange {
             library: library_handle,
             kernel,
@@ -408,6 +499,8 @@ impl Case for GpuRange {
             vertex,
             fragment,
             format: PixelFormat::RGBA32Uint,
+            vertex_layout,
+            tessellation,
             size: SIZE,
             row_pitch: SIZE[0] * TARGET_TEXEL,
             used: &buffers[1..],
@@ -434,6 +527,7 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         (DRAWN, Draws::Indexed, [2, 4], true),
         (PLAIN, Draws::Plain, [1, 5], false),
         (PATCHES, Draws::Patches, [1, 5], false),
+        (INDEXED_PATCHES, Draws::IndexedPatches, [1, 5], false),
     ]
     .into_iter()
     .map(|(name, draws, range, drawn)| {

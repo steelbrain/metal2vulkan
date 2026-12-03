@@ -199,6 +199,13 @@ impl RtSide<'_> {
             descriptor.rasterization_enabled = rasterizes;
             descriptor.support_indirect_command_buffers = rasterizes;
             descriptor.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(run.format));
+            // The commands' state takes the run's vertex descriptor and tessellation state.
+            if rasterizes {
+                descriptor.vertex_descriptor =
+                    (run.vertex_layout.as_ref()).map(super::fields::vertex_descriptor);
+                descriptor.tessellation =
+                    (run.tessellation.as_ref()).map(super::fields::tessellation_descriptor);
+            }
             (on.device)
                 .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
                 .map_err(|error| on.failure(&error))

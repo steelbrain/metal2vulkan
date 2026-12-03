@@ -3171,8 +3171,8 @@ pub struct FragmentFilled {
 
 /// One execution of a kernel-encoded indirect command buffer over a range a buffer holds, which
 /// the GPU writes first: the one shape of indirect command buffer both sides build, plain or
-/// indexed triangle draws that inherit the pipeline state and bind their own buffers, encoded by a
-/// kernel through the buffer's `gpuResourceID`.
+/// indexed triangle draws or plain or indexed patch draws that inherit the pipeline state and bind
+/// their own buffers, encoded by a kernel through the buffer's `gpuResourceID`.
 #[derive(Clone, Copy, Debug)]
 pub struct EncodedRange<'a> {
     /// The library of the kernel and of the drawing functions.
@@ -3185,7 +3185,7 @@ pub struct EncodedRange<'a> {
     pub buffers: &'a [Handle],
     /// The commands the indirect command buffer holds, which the kernel's threads encode.
     pub commands: u32,
-    /// The buffer's `commandTypes`: `DRAW_INDEXED` or `DRAW` alone, the kind the kernel encodes.
+    /// The buffer's `commandTypes`: one kind alone, the kind the kernel encodes.
     pub command_types: IndirectCommandType,
     /// `maxVertexBufferBindCount` and `maxFragmentBufferBindCount`.
     pub bind_counts: [u32; 2],
@@ -3194,6 +3194,11 @@ pub struct EncodedRange<'a> {
     pub vertex: &'a str,
     pub fragment: &'a str,
     pub format: PixelFormat,
+    /// That pipeline's `vertexDescriptor` and tessellation state, where the case states them (a
+    /// post-tessellation vertex function that reads control points under a control-point index
+    /// type); `None` leaves Metal's defaults.
+    pub vertex_layout: Option<crate::render::VertexLayout<'a>>,
+    pub tessellation: Option<crate::render::TessellationState>,
     /// The target's extent in texels, cleared to zero, and the row pitch of its read-back.
     pub size: [u32; 2],
     pub row_pitch: u32,
