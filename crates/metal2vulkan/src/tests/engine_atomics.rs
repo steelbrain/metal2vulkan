@@ -1794,6 +1794,98 @@ fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
     assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
 }
 
+/// A texture of Metal's `memory_coherence_device` (MSL 3.2) is read and written through the
+/// `.device_coherent` members of the read and write families, as Metal's compiler names them
+/// (`air.read_texture_2d.device_coherent.u.v4i32`; the argument's metadata and type are those of a
+/// texture of the default threadgroup coherence). Each such access is coherent at device scope, as
+/// a buffer's `*_coherent` access is: where the profile has `vulkanMemoryModel` and its device
+/// scope, a read carries `NonPrivateTexel` with `MakeTexelVisible` and a write with
+/// `MakeTexelAvailable`, at `Device`; elsewhere the function keeps `GLSL450` and its storage image
+/// is `Coherent`. The kernel compiles on every profile and passes L3.
+#[test]
+fn a_device_coherent_textures_texels_are_made_available_and_visible_at_device_scope() {
+    use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
+    use crate::spirv::ir::{Inst, Scope, TexelMemory};
+    let text = coherent_image_kernel("store i32 %e, ptr addrspace(1) %p, align 4")
+        .replace(
+            "@air.read_texture_2d.u.v4i32",
+            "@air.read_texture_2d.device_coherent.u.v4i32",
+        )
+        .replace(
+            "@air.write_texture_2d.u.v4i32",
+            "@air.write_texture_2d.device_coherent.u.v4i32",
+        );
+    let Some(bc) = assemble("device_coherent_image", &text) else {
+        return;
+    };
+    let mut inputs = LowerInputs::new();
+    inputs.storage_images.insert(
+        SlotRef {
+            stage: Stage::Kernel,
+            class: SlotClass::Texture,
+            index: 0,
+        },
+        StorageImageChoice::new(crate::vk::Format::R32_UINT, StorageImageClass::Identity),
+    );
+    let mut profiles: Vec<(String, DeviceProfile)> =
+        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
+    let model = [
+        VkFeature::VulkanMemoryModel,
+        VkFeature::VulkanMemoryModelDeviceScope,
+    ];
+    profiles.push((
+        "lavapipe without the memory model".into(),
+        without("lavapipe", &model),
+    ));
+    let mut forms = [0; 2];
+    for (stem, prof) in &profiles {
+        let fields = prof.fields();
+        let vulkan = fields.vulkan_memory_model
+            && fields
+                .enabled
+                .features
+                .contains(&VkFeature::VulkanMemoryModelDeviceScope);
+        forms[usize::from(vulkan)] += 1;
+        let a = compile_bitcode(
+            &bc,
+            EntryRef::Name("coherent_image"),
+            &FunctionConstantValues::defaults(),
+            prof,
+            &inputs,
+            &mut meter(),
+            SPIRV_WORDS,
+        )
+        .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let (_, words) = link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let (_, m) = typed_module_with(&bc, "coherent_image", prof, &inputs);
+        let (mut reads, mut writes) = (Vec::new(), Vec::new());
+        for n in m.blocks().iter().flat_map(|b| b.insts.iter()) {
+            match &n.inst {
+                Inst::ImageRead { mem, .. } => reads.push(*mem),
+                Inst::ImageWrite { mem, .. } => writes.push(*mem),
+                _ => {}
+            }
+        }
+        assert!(!reads.is_empty() && !writes.is_empty(), "{stem}");
+        let device = |m: &TexelMemory| m.made_scope().map(|s| s.scope) == Some(Scope::Device);
+        if vulkan {
+            assert!(
+                reads.iter().chain(&writes).all(device),
+                "{stem}: {reads:?} {writes:?}"
+            );
+        } else {
+            assert!(
+                reads.iter().chain(&writes).all(|m| !m.non_private()),
+                "{stem}: {reads:?} {writes:?}"
+            );
+            let held = crate::pipeline::testing::interlocked_coherence(&words)
+                .unwrap_or_else(|e| panic!("{stem}: {e}"));
+            assert!(!held.vulkan && held.storage_image >= 2, "{stem}: {held:?}");
+        }
+    }
+    assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
+}
+
 const SPINS: &str = r#"@flag = internal addrspace(3) global i32 undef, align 4
 
 define void @spins(ptr addrspace(1) %buf, i32 %t) {
