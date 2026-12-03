@@ -1469,10 +1469,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   host write to those bytes from another thread while the make runs may be lost, and a host read
   of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
   GPU work already submitted, as well as for its own. The pair copies the texture's bytes out and
-  back, so the make's time grows with its size: on the Apple M3 Max (KosmicKrisp 26.3.1, job
-  m3-max-81753) a make of a 1920 by 1080 BGRA8Unorm texture in place takes 848 microseconds (the
-  median of 16 makes, the largest 1149), one of 16 by 4 texels 436, where a make that is the
-  counted copy takes 25. In place, every read of the texture is a read of a linear image, as of
+  back, so the make's time grows with its size. A make of a 1920 by 1080 BGRA8Unorm texture in
+  place takes, in microseconds (the median of 16 makes, then the largest), 848 and 1149 on the
+  Apple M3 Max (KosmicKrisp 26.3.1, job m3-max-81753), 720 and 1426 on the Radeon 780M (RADV,
+  Mesa 26.2.6, job m3-max-81798) and 3499 and 3927 on the Iris Xe (ANV, Mesa 26.2.6, job
+  m3-max-81801); one of 16 by 4 texels takes 436, 278 and 420, and a make that is the counted
+  copy 25 to 60. In place, every read of the texture is a read of a linear image, as of
   any texture over a Shared buffer in place, where the copy's image is optimal. The device type
   chooses because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture
   over host memory that the CPU writes whole each frame and a 1080p pass of 1 or 4 draws that read
