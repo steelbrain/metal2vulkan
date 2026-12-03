@@ -25,7 +25,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
     use crate::tests::draw::on_device::run;
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
@@ -282,6 +282,100 @@ mod on_device {
                 buffer,
                 import,
             ));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            free(mapping);
+        });
+    }
+
+    /// Rule 2's unified-memory query chooses the form ([`crate::Device::has_unified_memory`],
+    /// Vulkan's device type): on an integrated or CPU device the texture is in place (every device
+    /// the tests run on offers the linear image of RGBA8Unorm read for host memory's handle), and
+    /// on any other, as through the two-copy view of an integrated or CPU device, it is the counted
+    /// copy at each use. Two reads by a blit, each in a command buffer of its own: in place, the
+    /// first carries the pair, two copies, and the second copies nothing; copied, each copies the
+    /// texels' bytes in once and nothing back. The texture counts in
+    /// `Metrics::textures_in_place_over_imports` where it is in place alone.
+    #[test]
+    fn each_device_takes_a_texture_over_host_memory_in_place_by_its_device_type() {
+        each_device_in_both_forms("host_by_type", |name, _, device| {
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                println!("host_by_type: {name}: imports no host memory; skipped");
+                return;
+            };
+            let unified = device.has_unified_memory();
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = ROW.next_multiple_of(answer);
+            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
+            let (pointer, mapping) = host_memory(len, alignment);
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let out_len = ROW * u64::from(HEIGHT);
+            let out_block = (device.take_block(MemoryClass::Shared, out_len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let out = (device.new_buffer(out_block.id, 0, out_len, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let start = counters.metrics();
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture = (buffer.new_texture(&d, Some(first), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: a texture over host memory: {error}"));
+            let in_place = texture.copied_over().is_none();
+            let made = counters.metrics();
+            let counted =
+                made.textures_in_place_over_imports - start.textures_in_place_over_imports;
+            let mut reads = Vec::new();
+            for round in 0..2u64 {
+                write_row(pointer, pitch, round, 0x40 + round as u8);
+                let before = counters.metrics();
+                let bytes = read(name, &queue, &texture, &out);
+                assert!(
+                    bytes == texels(pointer, pitch),
+                    "{name}: read {round} holds the CPU's writes"
+                );
+                let after = counters.metrics();
+                reads.push((
+                    host_pair(&before, &after),
+                    after.over_copies - before.over_copies,
+                ));
+            }
+            println!(
+                "host_by_type: {name}: unified memory {unified}: in place {in_place}; \
+                 textures_in_place_over_imports +{counted}; per read, host-memory copies \
+                 (count, bytes) and all copies: {reads:?}"
+            );
+            assert_eq!(
+                (in_place, counted),
+                (unified, u64::from(unified)),
+                "{name}: unified memory {unified}: in place and counted so"
+            );
+            let want = match unified {
+                // The pair at the first use, nothing after.
+                true => [(2, 2), (0, 0)],
+                // The copy in at each use, its texels' bytes, and none back.
+                false => [(1, 1), (1, 1)],
+            };
+            for (round, (((count, bytes), all), (pair, copies))) in
+                reads.iter().zip(want).enumerate()
+            {
+                assert_eq!(
+                    (*count, *all),
+                    (pair, copies),
+                    "{name}: unified memory {unified}: read {round}'s copies"
+                );
+                if !unified {
+                    assert_eq!(*bytes, out_len, "{name}: read {round} copies its texels");
+                }
+            }
+            drop((queue, texture, out, out_block, buffer, import));
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
             free(mapping);
         });
