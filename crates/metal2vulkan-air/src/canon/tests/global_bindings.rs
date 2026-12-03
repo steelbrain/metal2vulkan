@@ -20,6 +20,7 @@ fn bound_global(m: &mut ModuleBuilder, name: &str) -> GlobalId {
         constant: true,
         init: Some(undef),
         externally_initialized: true,
+        thread_local: false,
         visibility: Default::default(),
         unnamed_addr: Default::default(),
         linkage: Linkage::Internal,

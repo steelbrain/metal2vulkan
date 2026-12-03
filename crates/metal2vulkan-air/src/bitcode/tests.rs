@@ -555,7 +555,12 @@ fn unknown_and_unsupported_records_are_typed() {
         Some(&Feature::ModuleRecord { code: 7 })
     );
     // A thread-local global of the thread address space is read: each thread's own object.
-    assert!(with_body(|w| w.unabbrev(7, &[0, 1, 0, 2, 0, 0, 0, 0, 0, 1])).is_ok());
+    let t = with_body(|w| w.unabbrev(7, &[0, 1, 0, 2, 0, 0, 0, 0, 0, 1])).unwrap();
+    let thread_locals = t.parts.globals.values().filter(|g| g.thread_local);
+    assert_eq!(
+        thread_locals.map(|g| g.space).collect::<Vec<_>>(),
+        [crate::ir::AddrSpace::Thread]
+    );
     // A calling convention other than C or fast.
     let e = with_body(|w| w.unabbrev(8, &[1, 1, 4, 9, 1, 0, 0, 0, 0])).unwrap_err();
     assert_eq!(

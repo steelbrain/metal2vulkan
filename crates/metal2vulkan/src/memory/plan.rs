@@ -284,10 +284,12 @@ pub struct SharedPlan {
     pub bytes: u64,
 }
 
-/// Where a program-scope constant lives.
+/// Where a program-scope constant, or a thread-local global, lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ConstGlobalForm {
-    /// A `Private` variable with its constant initializer, accessed by typed access chains.
+    /// A `Private` variable with its initializer, accessed by typed access chains: a constant's,
+    /// which nothing writes, or a thread-local global's (`Global::thread_local`), which each
+    /// thread holds and writes as its own, from the initializer, as Metal runs it.
     Private,
     /// At `offset` in the constant blob.
     Blob { offset: u64 },
@@ -1215,44 +1217,54 @@ impl Planner<'_> {
                     AddrSpace::Threadgroup => continue,
                     AddrSpace::Constant if self.is_static_sampler(g) => continue,
                     AddrSpace::Constant => {}
-                    // No corpus row has device or thread-space globals; memory has no model.
+                    // A thread-local global is each thread's own object (the reader reads one only
+                    // in the thread space).
+                    AddrSpace::Thread if global.thread_local => {}
+                    // No corpus row has device or other thread-space globals; memory has no model.
                     _ => return Err(not_lowered(AccessCause::GlobalVariable)),
                 }
                 let Some(init) = global.init else {
                     return Err(not_lowered(AccessCause::GlobalVariable));
                 };
                 // A pointer stored into a pointer cell is read back without its definitions,
-                // which the typed form's access chains are read from.
-                let closed = !u.merged && !u.escapes && !u.stored && !u.cross_compare && !u.write;
+                // which the typed form's access chains are read from. A thread-local global's
+                // writes are its thread's own, which its `Private` variable holds.
+                let shared = !global.thread_local && u.write;
+                let closed = !u.merged && !u.escapes && !u.stored && !u.cross_compare && !shared;
                 // A type no typed object holds stays `Private`: selection refuses it, as before,
                 // which only sends a typed object past the room to the blob.
-                let form =
-                    if closed && u.typed && self.fit(global.value_ty, room, m)? != Fit::OverRoom {
-                        ConstGlobalForm::Private
-                    } else {
-                        let align = self.global_align(g, global.value_ty)?;
-                        let size = self
-                            .layouts
-                            .alloc_size(global.value_ty)
-                            .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
-                        let offset = round_up(*len as u64, align)
-                            .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
-                        let end = offset
-                            .checked_add(size)
-                            .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
-                        let end = usize::try_from(end)
-                            .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
-                        // The initializer's refusals; its bytes and its writing's work are charged
-                        // once every initializer is checked.
-                        let nodes = self.blob_nodes(init, global.value_ty, m)?;
-                        let at = usize::try_from(offset)
-                            .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
-                        grow(placed, 1, m)?;
-                        placed.push((init, global.value_ty, at));
-                        provenance::push_working(&mut costs, (end, nodes), &mut working, m)?;
-                        *len = end;
-                        ConstGlobalForm::Blob { offset }
-                    };
+                let private =
+                    closed && u.typed && self.fit(global.value_ty, room, m)? != Fit::OverRoom;
+                let form = if private {
+                    ConstGlobalForm::Private
+                } else if global.thread_local {
+                    // The blob is read-only and shared by every thread: no form for a thread's own
+                    // object.
+                    return Err(not_lowered(AccessCause::GlobalVariable));
+                } else {
+                    let align = self.global_align(g, global.value_ty)?;
+                    let size = self
+                        .layouts
+                        .alloc_size(global.value_ty)
+                        .ok_or_else(|| not_lowered(AccessCause::GlobalVariable))?;
+                    let offset = round_up(*len as u64, align)
+                        .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
+                    let end = offset
+                        .checked_add(size)
+                        .ok_or_else(|| not_lowered(AccessCause::OffsetWidth))?;
+                    let end =
+                        usize::try_from(end).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
+                    // The initializer's refusals; its bytes and its writing's work are charged
+                    // once every initializer is checked.
+                    let nodes = self.blob_nodes(init, global.value_ty, m)?;
+                    let at = usize::try_from(offset)
+                        .map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
+                    grow(placed, 1, m)?;
+                    placed.push((init, global.value_ty, at));
+                    provenance::push_working(&mut costs, (end, nodes), &mut working, m)?;
+                    *len = end;
+                    ConstGlobalForm::Blob { offset }
+                };
                 grow(out, 1, m)?;
                 out.push(ConstGlobalPlan { global: g, form });
             }
@@ -2321,6 +2333,12 @@ impl Planner<'_> {
                 (_, AddrSpace::Thread) => match roots {
                     [Root::Alloca(a)] => match typed.get(a) {
                         Some(&i) => Repr::PrivPtr(PrivForm::Typed(i)),
+                        None => Repr::PrivPtr(PrivForm::Arena),
+                    },
+                    // A thread-local global, the one thread-space global placed: its `Private`
+                    // variable (`ConstGlobalForm::Private`).
+                    [Root::Global(g)] => match private.get(g) {
+                        Some(&i) => Repr::ConstPtr(ConstForm::Private(i)),
                         None => Repr::PrivPtr(PrivForm::Arena),
                     },
                     _ => Repr::PrivPtr(PrivForm::Arena),

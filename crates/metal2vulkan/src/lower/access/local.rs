@@ -207,8 +207,8 @@ impl TypedAccess {
     /// A contained access of a thread's own typed object (an alloca) is checked: a load past a
     /// level reads zero and a store past one is dropped, so a store never changes an element it
     /// does not address, as Metal's store past the array changes none of the array's. A threadgroup
-    /// or constant object's contained access clamps each index to its level's last element
-    /// (`memory::alloca`).
+    /// or constant object's contained access, and a thread-local global's, clamps each index to
+    /// its level's last element (`memory::alloca`).
     pub fn checked(&self) -> bool {
         self.clamped && matches!(self.home, Home::Alloca(_))
     }
@@ -1872,16 +1872,14 @@ pub fn select(
                 Home::Arena(arena) => {
                     LocalStrategy::Store(access(cx, arena, *ptr, Some(*val), ty, *align)?)
                 }
-                // A constant global in `Private` form is never written.
-                Home::Constant(_) => return Err(refuse(AccessCause::ReadOnlyStore)),
-                Home::Alloca(_) | Home::Shared(_) => LocalStrategy::TypedStore(typed_access(
-                    cx,
-                    home,
-                    (*ptr, Some(at)),
-                    Some(*val),
-                    ty,
-                    m,
-                )?),
+                // A constant global in `Private` form is never written; a thread-local global's
+                // is its thread's own.
+                Home::Constant(i) if !const_global(cx, i)?.thread_local => {
+                    return Err(refuse(AccessCause::ReadOnlyStore))
+                }
+                Home::Alloca(_) | Home::Constant(_) | Home::Shared(_) => LocalStrategy::TypedStore(
+                    typed_access(cx, home, (*ptr, Some(at)), Some(*val), ty, m)?,
+                ),
             }
         }
         _ => return Ok(None),

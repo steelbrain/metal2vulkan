@@ -623,8 +623,10 @@ impl<'a> ModuleDecoder<'a> {
         let align = align(op(4)?).ok_or_else(|| s.malformed(MODULE_BLOCK, C))?;
         let section = self.section(s, C, op(5)?)?;
         let opt = |i: usize| s.ops().get(base + i).copied().unwrap_or(0);
-        // Thread-local storage and comdats are rejected at decode.
-        if opt(7) != 0 || opt(11) != 0 {
+        // Thread-local storage is read only in the thread space, where Metal gives each thread
+        // an object of its own; elsewhere, and comdats, are rejected at decode.
+        let thread_local = opt(7) != 0;
+        if (thread_local && space != AddrSpace::Thread) || opt(11) != 0 {
             return Err(s.unsupported(Feature::ModuleRecord { code: C }));
         }
         let global = Global {
@@ -634,6 +636,7 @@ impl<'a> ModuleDecoder<'a> {
             constant: flags & 1 != 0,
             init: None,
             externally_initialized: opt(9) != 0,
+            thread_local,
             linkage,
             visibility: visibility(linkage, opt(6)),
             unnamed_addr: unnamed_addr(opt(8)),

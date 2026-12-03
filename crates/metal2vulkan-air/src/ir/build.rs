@@ -167,6 +167,7 @@ impl ModuleBuilder {
             constant: false,
             init,
             externally_initialized: false,
+            thread_local: false,
             linkage: if init.is_some() {
                 Linkage::Internal
             } else {

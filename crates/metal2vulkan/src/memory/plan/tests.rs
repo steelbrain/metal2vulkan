@@ -1031,6 +1031,7 @@ fn closed_constants_are_private_and_escaping_ones_go_to_the_blob() {
         constant: true,
         init: Some(init),
         externally_initialized: false,
+        thread_local: false,
         visibility: Default::default(),
         unnamed_addr: Default::default(),
         linkage: Linkage::Internal,

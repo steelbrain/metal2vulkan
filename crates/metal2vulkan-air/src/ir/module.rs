@@ -150,6 +150,10 @@ pub struct Global {
     /// `externally_initialized`: the object may be given its value from outside the module
     /// before execution starts.
     pub externally_initialized: bool,
+    /// `thread_local`: each thread has an object of its own, which starts at the initializer, as
+    /// Metal runs a thread-local global of the thread space (the reader refuses one of any other
+    /// space).
+    pub thread_local: bool,
     /// The linkage.
     pub linkage: Linkage,
     /// The visibility.

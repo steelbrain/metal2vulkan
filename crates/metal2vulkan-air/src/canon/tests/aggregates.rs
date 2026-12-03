@@ -69,6 +69,7 @@ fn moved(how: Move) -> Entry {
         constant: false,
         init: Some(tg_undef),
         externally_initialized: false,
+        thread_local: false,
         visibility: Default::default(),
         unnamed_addr: Default::default(),
         linkage: Linkage::Internal,
