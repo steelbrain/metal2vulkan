@@ -64,7 +64,9 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// `VK_EXT_pipeline_robustness`, with its `pipelineRobustness` feature where the device reports it,
 /// through which a kernel's pipeline contains its buffer arguments' storage buffers by robust
 /// buffer access 2, `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
-/// optional feature of its own, and `VK_EXT_sample_locations`, which has no feature, through which
+/// optional feature of its own, `VK_EXT_extended_dynamic_state`, with its `extendedDynamicState`
+/// feature where the device reports it, which adds no form ([`EXTENDED_DYNAMIC_STATE`]), and
+/// `VK_EXT_sample_locations`, which has no feature, through which
 /// a render pass rasterizes at the sample positions its descriptor sets, where its properties
 /// hold them ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
 pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
@@ -86,6 +88,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::device_fault::NAME,
     ash::ext::pipeline_robustness::NAME,
     MAINTENANCE8,
+    ash::ext::extended_dynamic_state::NAME,
     ash::ext::sample_locations::NAME,
 ];
 
@@ -245,6 +248,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::ExtExternalMemoryHost)
     } else if name == ash::ext::pipeline_robustness::NAME {
         Some(VkExtension::ExtPipelineRobustness)
+    } else if name == ash::ext::extended_dynamic_state::NAME {
+        Some(VkExtension::ExtExtendedDynamicState)
     } else if name == ash::ext::sample_locations::NAME {
         Some(VkExtension::ExtSampleLocations)
     } else {
@@ -854,6 +859,18 @@ pub(crate) const FAULT_REPORTS: &[Feature] = &[feature!(fault.device_fault)];
 pub(crate) const PIPELINE_ROBUSTNESS: &[Feature] =
     &[feature!(pipeline_robustness.pipeline_robustness => PipelineRobustness)];
 
+/// The feature of `VK_EXT_extended_dynamic_state` (one of [`OPTIONAL_EXTENSIONS`]): enabled where
+/// the device lists the extension and reports it. It adds no form and no state: the dynamic state
+/// every render pipeline takes is Vulkan 1.3's, which needs no feature, and the translator, told of
+/// both, answers at Vulkan 1.3 as it does untold. A driver may key work of its own on it: RADV in
+/// Mesa 26.3.1 creates its cache of fragment epilogs only on a device that enables this feature,
+/// graphics pipeline libraries, shader objects or one of five extended dynamic state 3 features,
+/// and draws a fragment function's depth or stencil output through such an epilog under the
+/// dynamic depth or stencil test enable every render pipeline takes; with no cache, that draw's
+/// epilog lookup calls through a null pointer.
+pub(crate) const EXTENDED_DYNAMIC_STATE: &[Feature] =
+    &[feature!(extended_dynamic_state.extended_dynamic_state => ExtendedDynamicState)];
+
 /// The features of [`INDIRECT_COMMANDS`]: enabled together where the device offers indirect
 /// command buffers ([`IndirectCommandLimits`]), and neither otherwise. The translator is told of
 /// neither `maintenance5` nor `VK_KHR_maintenance5`: told, it would hold `A8Unorm` in `A8_UNORM`
@@ -885,6 +902,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     LINEAR_ATTACHMENTS,
     FAULT_REPORTS,
     PIPELINE_ROBUSTNESS,
+    EXTENDED_DYNAMIC_STATE,
     INDIRECT_COMMAND_FEATURES,
 ];
 
@@ -1522,6 +1540,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     }
     if listed(ash::ext::pipeline_robustness::NAME) && kernel_buffers_fit(device, attachment_reads) {
         for feature in PIPELINE_ROBUSTNESS {
+            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
+        }
+    }
+    if listed(ash::ext::extended_dynamic_state::NAME) {
+        for feature in EXTENDED_DYNAMIC_STATE {
             *(feature.field)(&mut features) = *(feature.field)(&mut reported);
         }
     }

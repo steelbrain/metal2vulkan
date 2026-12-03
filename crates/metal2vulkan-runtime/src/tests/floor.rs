@@ -8,11 +8,11 @@ use crate::floor::{
     choose, decide, flag_names, limits, vulkan_name, BelowFloor, Features, IndirectCommandLimits,
     MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS,
     BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS,
-    DEVICE_EXTENSIONS, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS,
-    LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS,
-    OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY,
-    PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY,
-    STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
+    DEVICE_EXTENSIONS, EXTENDED_DYNAMIC_STATE, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS,
+    INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL,
+    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK,
+    PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY,
+    SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -2194,6 +2194,10 @@ fn the_readme_states_the_floor() {
             ["Pipeline-robustness feature", "Structure", "Used for"],
             PIPELINE_ROBUSTNESS,
         ),
+        (
+            ["Extended-dynamic-state feature", "Structure", "Used for"],
+            EXTENDED_DYNAMIC_STATE,
+        ),
     ] {
         let stated: BTreeSet<(String, String)> = table(&section, &header)
             .into_iter()
@@ -2541,6 +2545,11 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         println!(
             "floor: {name}: attachment reads {}, through the feedback loop {}",
             capabilities.attachment_reads, capabilities.feedback_loop
+        );
+        println!(
+            "floor: {name}: created with VK_EXT_extended_dynamic_state {}, extendedDynamicState {}",
+            (capabilities.extensions).contains(&ash::ext::extended_dynamic_state::NAME),
+            (capabilities.features.extended_dynamic_state).extended_dynamic_state == vk::TRUE
         );
     }
     drop(runtime);

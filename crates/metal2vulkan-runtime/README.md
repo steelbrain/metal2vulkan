@@ -6428,6 +6428,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
+| `VK_EXT_extended_dynamic_state` | device, where listed | no state and no form of the runtime's: every render pipeline's dynamic state is Vulkan 1.3's. Enabled, with the extended-dynamic-state feature below, for a driver that keys work of its own on it (Extended dynamic state, below) |
 | `VK_EXT_sample_locations` | device, where listed | a render pass's sample positions (`RenderPassDescriptor::sample_positions`), as the dynamic sample locations of pipelines made for them, where its properties hold what `Device::programmable_sample_positions_supported` asks; it has no feature |
 | `VK_EXT_custom_border_color` | device, where reported from the image | Vulkan requires it of a device that enables the border swizzle below; none of its features is enabled |
 | `VK_EXT_border_color_swizzle` | device, where reported from the image | an opaque-black border sampled through a view whose component mapping is not the identity, defined and read through that mapping (Border swizzle, below) |
@@ -6908,6 +6909,28 @@ zero source and staging memory, which only copies reach, are not placed.
 | Fault-report feature | Structure | Used for |
 |---|---|---|
 | `deviceFault` | `VkPhysicalDeviceFaultFeaturesEXT` | the fault report of a lost device |
+
+### Extended dynamic state
+
+Where the device lists `VK_EXT_extended_dynamic_state`, device creation enables it, and its feature
+below where the device reports it, and the translator's description states both. It adds no form
+and changes no state: the depth and stencil test enables and the other dynamic state every render
+pipeline takes are Vulkan 1.3's, which need no feature, and at Vulkan 1.3 the translator answers
+as it does without them. The profile's fingerprint covers what the description states, so on a
+device that lists the extension the fingerprint differs from a build that did not enable it.
+
+A driver may key work of its own on the feature. RADV in Mesa 26.3.1 creates its cache of fragment
+epilogs only on a device that enables this feature, graphics pipeline libraries, shader objects or
+one of five extended dynamic state 3 features. It draws a fragment function's `[[depth]]` or
+`[[stencil]]` output into a pass with a depth or stencil attachment through such an epilog when
+the pipeline takes the depth or stencil test enable as dynamic, as every render pipeline here
+does. With no cache, that draw's epilog lookup calls through a null pointer inside `vkCmdDraw*`
+and ends the process. Every other epilog of RADV's goes through the same cache, so the feature
+covers them all. This was read in the release's source, not reproduced in the lab.
+
+| Extended-dynamic-state feature | Structure | Used for |
+|---|---|---|
+| `extendedDynamicState` | `VkPhysicalDeviceExtendedDynamicStateFeaturesEXT` | no state of the runtime's; RADV 26.3.1's cache of fragment epilogs, which a depth or stencil output under a dynamic test enable draws through |
 
 ### Not enabled
 
