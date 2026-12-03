@@ -6,14 +6,16 @@
 //! runtime sampler at slot 0 at lane `i`'s normalized coordinate (buffer 1) and writes one
 //! `float4` (buffer 0): the sample, the gather of green (`component::y`) or of alpha
 //! (`component::w`), the `depth2d` sample in red, or the `depth2d` comparison against 0.5 in red.
-//! The texture is 6 by 5, columns 0 to 2 holding 0.25 and columns 3 to 5 holding 0.75, and the
-//! five lanes sit on row 2's centre at texel-space `x` 1.5, 2.71875, 3.28125, 4.5 and -3: two
-//! texel centres, a step each side of the edge between the values, and one past the left edge.
-//! Every coordinate is exact in `float`, and so is every linear weight they make.
+//! The texture is 8 by 5, columns 0 to 3 holding 0.25 and columns 4 to 7 holding 0.75, and the
+//! five lanes sit on row 2's centre at texel-space `x` 1.5, 3.75, 4.25, 6.5 and -3: two texel
+//! centres, a quarter texel each side of the edge between the values, and one past the left edge.
+//! Every coordinate is exact in `float`, and so is every weight they make. The M3 Max filters a
+//! comparison at a quarter exactly; at 7/32 its sum is 0.2188725 (a recording at other lanes),
+//! where a device of exact weights answers 0.21875.
 //!
 //! **Metal's GPU families answer the colour channels three ways.** Metal states no channels for a
-//! depth texture read as a colour texture. Probed with the same kernels and texture at `x` 1.5,
-//! 2.75, 3.25, 4.5 and -3 (`d` is the texel's depth):
+//! depth texture read as a colour texture. Probed with the same kernels on a 6 by 5 texture of the
+//! same halves at `x` 1.5, 2.75, 3.25, 4.5 and -3 (`d` is the texel's depth):
 //!
 //! | Read | Apple M3 Max | AMD Radeon Pro 5300M | Intel UHD Graphics 630 |
 //! |---|---|---|---|
@@ -58,17 +60,17 @@ const FIXTURE: &str = "dvw_depth_views";
 const DEPTH_AS_COLOUR: &str = "a-depth-texture-read-through-a-colour-texture-slot-reads-d-0-0-1";
 
 /// The texture's width and height.
-const SIZE: [u32; 2] = [6, 5];
+const SIZE: [u32; 2] = [8, 5];
 
 /// Each lane's texel-space `x` on row 2's centre.
-const LANES: [f32; 5] = [1.5, 2.71875, 3.28125, 4.5, -3.0];
+const LANES: [f32; 5] = [1.5, 3.75, 4.25, 6.5, -3.0];
 
 /// The byte every output word holds before the pass.
 const BLANK: u8 = 0xab;
 
 /// The depth of column `x`.
 fn depth(x: u32) -> f32 {
-    if x >= 3 {
+    if x >= 4 {
         0.75
     } else {
         0.25
