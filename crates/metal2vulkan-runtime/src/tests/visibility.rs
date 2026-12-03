@@ -485,8 +485,7 @@ mod on_device {
     /// While a mode's query counts the draws, a draw that reads its pass's attachment through a
     /// texture, which ends the rendering first (a move to the feedback layout, or a copy into the
     /// attachment's shadow), is refused and counted; after the next mode set it draws, ending the
-    /// rendering before its query begins. A device without the attachment reads refuses the read
-    /// as `DrawKind::AttachmentRead` in either place.
+    /// rendering before its query begins.
     #[test]
     fn every_device_refuses_an_attachment_read_while_a_mode_counts() {
         let Some(library) = examples() else {
@@ -497,7 +496,6 @@ mod on_device {
         each_device("visibility_attachment_read", |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let plain = state(name, &device, &plain);
             let own = state(name, &device, &own);
             let mut buffers = Buffers::new(&device);
@@ -524,24 +522,18 @@ mod on_device {
             let read = |e: &mut RenderCommandEncoder| {
                 text(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0))
             };
-            let want = match reads {
-                true => gap(DrawKind::VisibilityResultInterrupt),
-                false => gap(DrawKind::AttachmentRead),
-            };
+            let want = gap(DrawKind::VisibilityResultInterrupt);
             assert_eq!(read(&mut e), want, "{name}: a read while the query counts");
             ok(e.set_visibility_result_mode(counting, 8));
-            let want = match reads {
-                true => text(Ok(())),
-                false => gap(DrawKind::AttachmentRead),
-            };
-            assert_eq!(read(&mut e), want, "{name}: a read before the query begins");
+            assert_eq!(
+                read(&mut e),
+                text(Ok(())),
+                "{name}: a read before the query begins"
+            );
             e.end_encoding();
             run(name, &command_buffer);
             let refusals = counters.metrics().visibility_interrupts_refused - before;
-            let (count, words_want) = match reads {
-                true => (1, [64, 64]),
-                false => (0, [64, 0]),
-            };
+            let (count, words_want) = (1, [64, 64]);
             assert_eq!(refusals, count, "{name}: the refusals counted");
             assert_eq!(words(&visibility, 2), words_want, "{name}: the words");
             println!("{name}: an attachment read refused while a mode counted, run before one");

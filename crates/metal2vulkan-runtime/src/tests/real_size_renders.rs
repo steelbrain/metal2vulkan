@@ -1303,21 +1303,13 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// centre and writes the complement of what it read (attachment 1's red and green twice).
     /// After each pass attachment 0's texture is copied out, attachment 0 sampled, and the
     /// 256x256 texture downloaded into a Private buffer and read out of it, every texel compared.
-    /// A device without attachment reads, which refuses such a draw typed, says so and runs none.
     #[test]
     fn every_device_samples_both_targets_of_a_two_target_pass_in_it_every_texel() {
         let Some((packed, floats, own)) = libraries() else {
             return;
         };
         each_device("real_size_two_target_loops", |name, _, device| {
-            let (reads, looped) = {
-                let core = device.core();
-                (core.attachment_reads, core.feedback_loop)
-            };
-            if !reads {
-                println!("real-size: {name}: no attachment reads; the two-target cells not run");
-                return;
-            }
+            let looped = device.core().feedback_loop;
             let readers = Readers::new(name, &device, &packed);
             let sample = kernel(name, &device, &floats, "float_sample");
             let first = IndexClass::Texture.range().start;
@@ -1792,22 +1784,14 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// after a memory barrier samples the view, its own attachment, at each pixel's centre over
     /// the whole of it, writing the complement of what it read: every texel then holds the
     /// pattern's complement inside the rectangle and the pattern outside. Copied out by a blit
-    /// and sampled through the view, every texel compared. A device without attachment reads,
-    /// which refuses such a draw typed, says so and runs none.
+    /// and sampled through the view, every texel compared.
     #[test]
     fn every_device_samples_a_screen_through_its_view_in_its_own_pass_every_texel() {
         let Some((packed, _, own)) = libraries() else {
             return;
         };
         each_device("real_size_screens", |name, _, device| {
-            let (reads, looped) = {
-                let core = device.core();
-                (core.attachment_reads, core.feedback_loop)
-            };
-            if !reads {
-                println!("real-size: {name}: no attachment reads; the screen cells not run");
-                return;
-            }
+            let looped = device.core().feedback_loop;
             let readers = Readers::new(name, &device, &packed);
             let first = IndexClass::Texture.range().start;
             let count = 2 * SCREENS.len() as u32;

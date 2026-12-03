@@ -61,13 +61,8 @@ mod on_device {
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device("held_loop_reads", |name, _, device| {
-            let core = device.core();
-            let (reads, looped) = (core.attachment_reads, core.feedback_loop);
-            println!("{name}: attachment reads {reads}, feedback loop {looped}");
-            if !reads {
-                println!("{name}: SKIPPED: the device reads no attachment through a texture");
-                return;
-            }
+            let looped = device.core().feedback_loop;
+            println!("{name}: feedback loop {looped}");
             let _grants = [
                 (IndexClass::Texture, TEXTURE, 2),
                 (IndexClass::Sampler, SAMPLER, 1),
@@ -205,10 +200,6 @@ mod on_device {
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device("held_read_walks", |name, _, device| {
-            if !device.core().attachment_reads {
-                println!("{name}: SKIPPED: the device reads no attachment through a texture");
-                return;
-            }
             let _grants = [
                 (IndexClass::Texture, TEXTURE, 1),
                 (IndexClass::Sampler, SAMPLER, 1),

@@ -32,8 +32,7 @@
 //! face: the translator samples the cube view there at the texel's centre and the read's level
 //! (docs/RESOURCE-ID.md). The device writes every element once at creation ([`Arrays::new`]).
 //!
-//! The sampled-texture array holds 196,608 elements. Where the device reads attachments through
-//! textures (`floor::Capabilities::attachment_reads`), element `i + 65,536` is texture `i`'s second
+//! The sampled-texture array holds 196,608 elements. Element `i + 65,536` is texture `i`'s second
 //! element, which a draw pushes in place of the texture's own while it reads an attachment of its
 //! pass through the texture (`crate::render_encoder`). Through the attachment feedback loop it is
 //! the texture's sampled view in the feedback layout, written with element `i` for a texture whose
@@ -363,9 +362,6 @@ pub(crate) struct Arrays {
     pub(crate) plain: vk::Sampler,
     /// The default sampler of the comparison array.
     pub(crate) compare: vk::Sampler,
-    /// Whether the sampled-texture array's second elements hold views: the device reads
-    /// attachments.
-    seconds: bool,
     pub(crate) grants: Mutex<Grants>,
     /// The sampler each sampler array's element at each index holds, plain, comparison and
     /// integer texture, and its unnormalized twin ([`TWIN`]), as last written: a default, or a
@@ -375,9 +371,8 @@ pub(crate) struct Arrays {
 }
 
 impl Arrays {
-    /// Makes set 1 and writes every element its default; with `seconds`, the sampled-texture
-    /// array's second elements hold views. With `buffers`, set 0's layout holds a kernel's
-    /// storage buffers ([`buffer_bindings`]); without, it is empty.
+    /// Makes set 1 and writes every element its default. With `buffers`, set 0's layout holds a
+    /// kernel's storage buffers ([`buffer_bindings`]); without, it is empty.
     ///
     /// # Safety
     ///
@@ -386,11 +381,11 @@ impl Arrays {
     pub(crate) unsafe fn new(
         device: &ash::Device,
         counters: &Counters,
-        (seconds, buffers): (bool, bool),
+        buffers: bool,
     ) -> Result<Arrays, Error> {
         let mut made = Made::default();
         // SAFETY: the caller's contract; what was made is destroyed where a later step fails.
-        let arrays = unsafe { made.make(device, counters, (seconds, buffers)) };
+        let arrays = unsafe { made.make(device, counters, buffers) };
         if arrays.is_err() {
             // SAFETY: nothing else holds what was made.
             unsafe { made.destroy(device, counters) };
@@ -459,7 +454,7 @@ impl Arrays {
         let storage = storage.or(displaced.then(vk::ImageView::null));
         let second = match looped {
             Some(view) => Some((view, vk::ImageLayout::ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT)),
-            None => (displaced && self.seconds).then(|| {
+            None => displaced.then(|| {
                 (
                     vk::ImageView::null(),
                     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -509,8 +504,7 @@ impl Arrays {
             self.write_texels(device, index, views);
             if displaced {
                 let null = vk::ImageView::null();
-                let second =
-                    (self.seconds).then_some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
+                let second = Some((null, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL));
                 self.write_texture(device, index, None, Some(null), second);
                 self.write_level_zero(device, index, None);
             }
@@ -1094,7 +1088,7 @@ impl Made {
         &mut self,
         device: &ash::Device,
         counters: &Counters,
-        (seconds, buffers): (bool, bool),
+        buffers: bool,
     ) -> Result<Arrays, Error> {
         let bindings = buffer_bindings();
         let first = vk::DescriptorSetLayoutCreateInfo::default().bindings(if buffers {
@@ -1186,7 +1180,6 @@ impl Made {
             set,
             plain,
             compare,
-            seconds,
             grants: Mutex::new(Grants::new()),
             samplers: Mutex::new(
                 vec![[plain, compare, plain, plain]; SAMPLER_ELEMENTS as usize].into_boxed_slice(),

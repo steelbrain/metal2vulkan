@@ -2618,14 +2618,13 @@ impl Plan {
 
     /// Whether a draw may read an attachment of its own pass through a texture of the plan, where
     /// its image takes the feedback usage or a shadow: a colour render target, read by shaders or
-    /// not, with a storage view or not, on a device that reads attachments, as Metal reads any
-    /// render target. Vulkan's feedback layout asks the attachment and sampled usages beside the
-    /// feedback usage (`VUID-VkImageMemoryBarrier2-srcQueueFamilyIndex-07006`) and bars none, the
-    /// storage usage included; in it the image is only rendered and sampled. A target not read
-    /// takes the sampled usage for the reads alone (`plan`).
-    fn reads_attachments(&self, core: &Core) -> bool {
-        core.attachment_reads
-            && self.sampled.is_some()
+    /// not, with a storage view or not, as Metal reads any render target. Vulkan's feedback layout
+    /// asks the attachment and sampled usages beside the feedback usage
+    /// (`VUID-VkImageMemoryBarrier2-srcQueueFamilyIndex-07006`) and bars none, the storage usage
+    /// included; in it the image is only rendered and sampled. A target not read takes the sampled
+    /// usage for the reads alone (`plan`).
+    fn reads_attachments(&self) -> bool {
+        self.sampled.is_some()
             && self.usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
             && self.aspects == vk::ImageAspectFlags::COLOR
     }
@@ -3398,10 +3397,10 @@ fn planned(
         false => vk::ImageCreateFlags::empty(),
     };
     // A draw may read an attachment of its own pass through such a texture
-    // (`crate::render_encoder`), where the device reads attachments: in the feedback layout where
-    // it has the attachment feedback loop, else through a copy into the image's shadow. The image
-    // takes the sampled usage for it where shaders do not read the texture.
-    let mut attachment_reads = plan.reads_attachments(core);
+    // (`crate::render_encoder`): in the feedback layout where the device has the attachment
+    // feedback loop, else through a copy into the image's shadow. The image takes the sampled
+    // usage for it where shaders do not read the texture.
+    let mut attachment_reads = plan.reads_attachments();
     let looped = attachment_reads && core.feedback_loop;
     let mut image_usage = plan.usage;
     if attachment_reads {
@@ -8076,7 +8075,7 @@ impl Device {
         Ok(crate::surface::PlanePlan {
             format: plan.format,
             usage: plan.linear_usage(),
-            looped: plan.reads_attachments(self.core()) && self.core().feedback_loop,
+            looped: plan.reads_attachments() && self.core().feedback_loop,
             view_formats: plan.view_formats.clone(),
             texel,
         })
@@ -8157,15 +8156,13 @@ impl Device {
         let looped = made
             .usage
             .contains(vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT);
-        let shadowing = (!looped
-            && plan.reads_attachments(core)
-            && plan.shadow_offered(core, &shape))
-        .then(|| {
-            Box::new(Shadowing {
-                made: (d, shape, plan.shadow()),
-                shadow: Mutex::new(None),
-            })
-        });
+        let shadowing = (!looped && plan.reads_attachments() && plan.shadow_offered(core, &shape))
+            .then(|| {
+                Box::new(Shadowing {
+                    made: (d, shape, plan.shadow()),
+                    shadow: Mutex::new(None),
+                })
+            });
         let image = Arc::new(Image {
             core: Arc::clone(core),
             image: made.image,

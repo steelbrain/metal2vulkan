@@ -22,9 +22,9 @@
 //! buffer's device copy, `crate::over`), recording the copy between. A memory barrier after no
 //! such draw records nothing: everything before the pass is ordered before it.
 //!
-//! A draw may read an attachment of its own pass through a texture, as Metal reads a render target
-//! (`floor::Capabilities::attachment_reads`): through the attachment feedback loop where the
-//! device has it, else through a copy. Its image is a colour render target not in place over a
+//! A draw may read an attachment of its own pass through a texture, as Metal reads a render target,
+//! on every device: through the attachment feedback loop where the device has it, else through a
+//! copy. Its image is a colour render target not in place over a
 //! buffer, whose home is general where it has a storage view, shader-read-only where shaders read
 //! it, else the attachment layout. An attachment renders at home general or attachment, and a move
 //! to the feedback layout and back is from and to its home.
@@ -3663,7 +3663,6 @@ impl RenderCommandEncoder {
     /// [`DrawKind::FetchedAttachment`] for a colour attachment the fragment function cannot read
     /// through its texture.
     fn attachment_reads(&self, draws: &Draws) -> Result<AttachmentReads, Error> {
-        let core = &*self.core;
         let drawn = self.drawn(draws);
         let tables = &self.tables;
         let mut found = AttachmentReads {
@@ -3699,8 +3698,7 @@ impl RenderCommandEncoder {
             if !reaches && !moved {
                 continue;
             }
-            let readable = core.attachment_reads
-                && texture.attachment_reads()
+            let readable = texture.attachment_reads()
                 && !access.writes()
                 && (table == FRAGMENT || !reaches)
                 && rendered.next().is_none();
@@ -3770,8 +3768,7 @@ impl RenderCommandEncoder {
                 }
                 _ => false,
             };
-            let readable = core.attachment_reads
-                && shaped
+            let readable = shaped
                 && target.stand_in.is_none()
                 && texture.attachment_reads()
                 && texture.base() == [a.level, a.layer]

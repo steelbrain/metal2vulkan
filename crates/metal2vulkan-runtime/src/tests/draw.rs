@@ -3326,9 +3326,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// clear colour, and the one after the memory barrier copies what it reads into the shadow,
     /// each between two barriers of their own, and the memory barrier records nothing. Either way
     /// the rendering ends and begins again twice (`Metrics::rendering_interrupts`); the
-    /// copies, their bytes and the live shadows are printed. A device without the
-    /// attachment reads refuses the draw, `Gap::Draw { AttachmentRead }`, and records nothing for
-    /// it.
+    /// copies, their bytes and the live shadows are printed.
     #[test]
     fn every_device_reads_its_attachment_through_a_texture_after_a_memory_barrier() {
         let Some(library) = examples() else {
@@ -3340,7 +3338,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         each_device("attachment_reads", |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let looped = device.core().feedback_loop;
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
@@ -3376,23 +3373,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 draw(encoder.set_fragment_texture(Some(&color), 0));
                 draw(encoder.set_render_pipeline_state(&reading));
                 // The pass's first read of its attachment: the clear's black, and none added.
-                let moved = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-                if !reads {
-                    assert_eq!(
-                        format!("{moved:?}"),
-                        format!(
-                            "{:?}",
-                            Err::<(), _>(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::AttachmentRead
-                            }))
-                        ),
-                        "{name} {case}: a device without the attachment reads"
-                    );
-                    encoder.end_encoding();
-                    run(name, &command_buffer);
-                    continue;
-                }
-                draw(moved);
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 // Blue over every pixel, then the barrier, then each pixel read plus green.
                 draw(encoder.set_render_pipeline_state(&plain));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
@@ -3490,16 +3471,15 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     "{name} {case}: every pixel blue read plus green"
                 );
             }
-            match (reads, looped) {
-                (true, true) => println!(
+            match looped {
+                true => println!(
                     "{name}: an attachment read after a memory barrier, at its own pixel and at \
                      another, through the feedback loop"
                 ),
-                (true, false) => println!(
+                false => println!(
                     "{name}: an attachment read after a memory barrier, at its own pixel and at \
                      another, through copies into its shadow"
                 ),
-                (false, _) => println!("{name}: no attachment reads; the reading draw refused"),
             }
         });
     }
@@ -3525,10 +3505,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         each_device("loop_flags", |name, _, device| {
-            if !device.core().attachment_reads {
-                println!("{name}: no attachment reads");
-                return;
-            }
             let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -3745,10 +3721,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         each_device("attachment_clear", |name, _, device| {
-            if !device.core().attachment_reads {
-                println!("{name}: no attachment reads");
-                return;
-            }
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().feedback_loop;
@@ -3835,10 +3807,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         };
         let d = descriptor(&library, "first_level_fragment", PixelFormat::RGBA8Unorm);
         each_device("attachment_levels", |name, _, device| {
-            if !device.core().attachment_reads {
-                println!("{name}: no attachment reads");
-                return;
-            }
             let looped = device.core().feedback_loop;
             let counters = device.counters();
             let before = counters.metrics();

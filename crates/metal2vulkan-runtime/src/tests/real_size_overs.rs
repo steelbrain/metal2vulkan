@@ -1094,22 +1094,14 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
     /// every texel then holds the clear's complement. Then a pass that loads it draws the pattern
     /// over it and, after a memory barrier, samples it the same way: every texel then holds the
     /// pattern's complement. After each pass the target is copied out and sampled by a kernel,
-    /// every texel compared. A device without attachment reads, which refuses such a draw typed,
-    /// says so and runs none.
+    /// every texel compared.
     #[test]
     fn every_device_samples_its_attachment_in_its_own_pass_at_icon_size_every_texel() {
         let Some(libraries) = libraries() else {
             return;
         };
         each_device("real_size_attachment_loops", |name, _, device| {
-            let (reads, looped) = {
-                let core = device.core();
-                (core.attachment_reads, core.feedback_loop)
-            };
-            if !reads {
-                println!("real-size: {name}: no attachment reads; the loop cells not run");
-                return;
-            }
+            let looped = device.core().feedback_loop;
             let reading = Reading::new(name, &device, &libraries);
             let own = &libraries.1;
             let first = IndexClass::Texture.range().start;

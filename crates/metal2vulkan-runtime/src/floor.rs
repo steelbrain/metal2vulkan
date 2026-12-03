@@ -146,10 +146,9 @@ const _: () = {
 /// The device extension of the attachment feedback loop (`VK_EXT_attachment_feedback_loop_layout`),
 /// through which a draw reads, through a texture, an attachment its own pass renders (Metal's
 /// texture read of a render target): its layout, its image usage and its pipeline flag, which every
-/// render pipeline takes. Device creation enables it, with its feature, where the device reads
-/// attachments (`Capabilities::attachment_reads`), lists it and reports the feature, and not
-/// otherwise. A device that reads attachments without it reads through a copy of the image
-/// (`Capabilities::feedback_loop`).
+/// render pipeline takes. Device creation enables it, with its feature, where the device lists it
+/// and reports the feature, and not otherwise. A device without it reads attachments through a
+/// copy of the image (`Capabilities::feedback_loop`).
 pub const ATTACHMENT_READ_EXTENSIONS: &[&CStr] = &[ash::ext::attachment_feedback_loop_layout::NAME];
 
 /// The device extension of a sampler's border colour through a view's component mapping
@@ -1140,12 +1139,13 @@ pub struct Capabilities {
     /// takes the offset as its own `Offset` operand. Where it is false, the sample branches over
     /// the offset's values, each branch with its value as `ConstOffset`.
     pub texel_offset_operand: bool,
-    /// The device's descriptor limits hold the sampled-texture array's second elements, which the
-    /// floor's do on every device: a draw may read, through a texture, an attachment its own pass
-    /// renders, as Metal reads a render target. It reads through the attachment feedback loop where
-    /// [`feedback_loop`](Self::feedback_loop) holds, and through a copy of the image otherwise.
+    /// Always true: the floor's descriptor limits hold the sampled-texture array's second
+    /// elements, so a draw may read, through a texture, an attachment its own pass renders on
+    /// every device, as Metal reads a render target. It reads through the attachment feedback loop
+    /// where [`feedback_loop`](Self::feedback_loop) holds, and through a copy of the image
+    /// otherwise. Kept for the consumers that report it; the runtime reads it nowhere.
     pub attachment_reads: bool,
-    /// The attachment reads hold, and so does the attachment-read feature, with
+    /// The attachment-read feature holds, with
     /// [`ATTACHMENT_READ_EXTENSIONS`]: a draw reads an attachment through the attachment feedback
     /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
     /// whose functions can read a texture take.
@@ -1518,8 +1518,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     // level-0 elements (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads
     // attachments.
     let attachment_reads = true;
-    let feedback_loop = attachment_reads
-        && ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))
+    let feedback_loop = ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))
         && (ATTACHMENT_READS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
     if feedback_loop {
         for feature in ATTACHMENT_READS {

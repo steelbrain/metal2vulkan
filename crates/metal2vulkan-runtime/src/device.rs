@@ -282,10 +282,6 @@ pub(crate) struct Core {
     /// caches, where device creation enabled it (`floor::Capabilities::indirect_commands`); an
     /// indirect command buffer is refused without them.
     pub(crate) indirect: Option<crate::indirect::Indirect>,
-    /// A draw may read an attachment of its own pass through a texture
-    /// (`floor::Capabilities::attachment_reads`): through the feedback loop where `feedback_loop`
-    /// holds, else through a copy of the image into its shadow (`crate::shadow`).
-    pub(crate) attachment_reads: bool,
     /// Device creation enabled `linearColorAttachment` (`VK_NV_linear_color_attachment`, where
     /// the device lists it): an opaque handle's surface plane whose format's `LINEAR` tiling
     /// renders through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone lies in place
@@ -928,7 +924,6 @@ impl Device {
             feedback_loop: capabilities.feedback_loop,
             fault,
             indirect,
-            attachment_reads: capabilities.attachment_reads,
             linear_attachments: (capabilities.features.linear_attachment).linear_color_attachment
                 == vk::TRUE,
             resolve_modes,
@@ -1677,9 +1672,7 @@ unsafe fn objects(
     // SAFETY: the device is live.
     let made = unsafe { Done::new(device) }.and_then(|mut done| {
         // SAFETY: the device is live, with the floor's features.
-        let arrays = match unsafe {
-            Arrays::new(device, counters, (capabilities.attachment_reads, buffers))
-        } {
+        let arrays = match unsafe { Arrays::new(device, counters, buffers) } {
             Ok(arrays) => arrays,
             Err(error) => {
                 // SAFETY: the completion objects are unused.

@@ -16,9 +16,9 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers, BLUE};
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, DrawKind, Error, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor,
-        TextureType, TextureUsage,
+        Buffer, Error, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TextureType,
+        TextureUsage,
     };
 
     /// The target's rows.
@@ -44,14 +44,13 @@ mod on_device {
     /// pitch, the rest of the buffer the sentinel: a pass that clears it to black draws, reading
     /// the target at its own pixel and at the first texel, then blue over it, then, after a
     /// memory barrier, each pixel read plus green. Each texel is then blue plus green in the
-    /// buffer at its pitch, and every other byte of the buffer the sentinel. In place on a
-    /// device that reads attachments, both reading draws read it through the feedback loop
+    /// buffer at its pitch, and every other byte of the buffer the sentinel. In place, both
+    /// reading draws read it through the feedback loop
     /// (`Metrics::attachment_loop_reads` grows by 2, nothing copied) or through its shadow (the
     /// first draw clears the shadow, the one after the barrier copies the target into it:
     /// `Metrics::attachment_read_copies` grows by 1); a device without the loop takes the
     /// shadow. Where the device lays the target in a copy, the target reads as any texture of an
-    /// image of its own; a device without the attachment reads refuses the reading draw,
-    /// `Gap::Draw { AttachmentRead }`. Each device prints which.
+    /// image of its own. Each device prints which.
     #[test]
     fn every_device_reads_its_target_over_a_buffer_in_place_through_a_texture() {
         let Some(library) = examples() else {
@@ -61,7 +60,7 @@ mod on_device {
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let first = descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         each_device("over_reads", |name, _, device| {
-            let (reads, looped) = (device.core().attachment_reads, device.core().feedback_loop);
+            let looped = device.core().feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
@@ -129,26 +128,7 @@ mod on_device {
                 draw(encoder.set_fragment_texture(Some(&color), 0));
                 draw(encoder.set_render_pipeline_state(&reading));
                 // The pass's first read of its target: the clear's black, and none added.
-                let moved = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
-                if !reads {
-                    assert_eq!(
-                        format!("{moved:?}"),
-                        format!(
-                            "{:?}",
-                            Err::<(), _>(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::AttachmentRead
-                            }))
-                        ),
-                        "{name} {case}: a device without the attachment reads"
-                    );
-                    encoder.end_encoding();
-                    run(name, &command_buffer);
-                    println!("over_reads: {name} {case}: no attachment reads; the draw refused");
-                    drop((color, command_buffer, buffer));
-                    (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-                    continue;
-                }
-                draw(moved);
+                draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 // Blue over every pixel, then the barrier, then each pixel read plus green.
                 draw(encoder.set_render_pipeline_state(&plain));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));

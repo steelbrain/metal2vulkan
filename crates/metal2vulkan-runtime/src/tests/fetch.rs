@@ -3,8 +3,7 @@
 //! it, which Metal orders draw after draw, so the target holds that function applied N times.
 //! The fetch reads the attachment's texture at the fragment's own pixel: through the attachment
 //! feedback loop, one barrier before each fetching draw after the first, or through the image's
-//! shadow, one copy before each. Both forms are counted, and a device without the attachment
-//! reads refuses the draw.
+//! shadow, one copy before each. Both forms are counted.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
@@ -212,8 +211,7 @@ mod on_device {
     /// `c * 3^N + (k + 1)(3^N - 1) / 2` in channel `k`, exact only where each draw read what the
     /// one before it wrote. Through the loop, a pass of N draws records N - 1 barriers more than
     /// a pass of one and counts N draws through the loop; through the shadow, N - 1 copies of the
-    /// target more, each between two barriers. A device without the attachment reads refuses the
-    /// first draw, `Gap::Draw { FetchedAttachment }`.
+    /// target more, each between two barriers.
     #[test]
     fn every_device_orders_each_fetching_draw_after_the_draws_before_it() {
         let Some(d) = fetching(
@@ -226,7 +224,6 @@ mod on_device {
         each_device("fetch", |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let looped = device.core().feedback_loop;
             let state = state(name, &device, &d);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -241,19 +238,6 @@ mod on_device {
                 let color = readable(&device, PixelFormat::RGBA32Uint, 1, 4096 + at as u32);
                 let (drew, counted) =
                     pass_of((name, &device, &queue), &state, &color, clear, draws);
-                if !reads {
-                    assert_eq!(
-                        format!("{drew:?}"),
-                        format!(
-                            "{:?}",
-                            Err::<(), _>(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::FetchedAttachment
-                            }))
-                        ),
-                        "{name}: a device without the attachment reads"
-                    );
-                    continue;
-                }
                 drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
                 let three = 3u32.pow(draws);
                 let want: Vec<u8> = (0..SIDE * SIDE)
@@ -267,10 +251,6 @@ mod on_device {
                     .collect();
                 assert_eq!(read(&color, 16), want, "{name}: {draws} draws, every texel");
                 counts.push(counted);
-            }
-            if !reads {
-                println!("{name}: no attachment reads; the fetching draw refused");
-                return;
             }
             let draws = DRAWS[1];
             let (want, loop_reads) = more(looped, draws, 16);
@@ -320,8 +300,7 @@ mod on_device {
     /// lowered at the first such pass's `set_render_pipeline_state` and kept in the device's
     /// bounded map of contents: lowered once over the passes, the map at a cap of 1 holding 1. A
     /// pass that renders slice 1 of the array, or both its slices, is
-    /// `Gap::Draw { FetchedAttachment }`, as every array is on a device without the attachment
-    /// reads.
+    /// `Gap::Draw { FetchedAttachment }`.
     #[test]
     fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
         let Some(d) = fetching(
@@ -338,7 +317,6 @@ mod on_device {
             let counters = device.counters();
             let lowered = || counters.metrics().translations;
             let entries = || counters.gauges().kernel_entries;
-            let reads = device.core().attachment_reads;
             let state = state(name, &device, &d);
             assert_eq!(entries(), 1, "{name}: the state's content");
             let queue = device.new_command_queue(4).expect("a queue");
@@ -384,14 +362,6 @@ mod on_device {
                     clear,
                     draws,
                 );
-                if !reads {
-                    assert!(
-                        refused(&drew),
-                        "{name}: a device without the attachment reads: {drew:?}"
-                    );
-                    println!("fetch-array: {name}: no attachment reads; the fetching draw refused");
-                    return;
-                }
                 drew.unwrap_or_else(|error| {
                     panic!("{name}: one slice, layered, {draws} draws: {error}")
                 });
@@ -491,8 +461,7 @@ mod on_device {
     /// buffer at its pitch, through the feedback loop where its linear image took the feedback
     /// usage, else through its shadow, counted as on a texture of its own image. The `RGBA32Uint`
     /// target is `SIDE` a side, its rows the texels rounded up to the device's linear alignment
-    /// answer; each device prints whether it lies in place and its form. A device without the
-    /// attachment reads refuses the first draw, `Gap::Draw { FetchedAttachment }`.
+    /// answer; each device prints whether it lies in place and its form.
     #[test]
     fn every_device_fetches_a_target_over_a_buffer_in_place() {
         const AT: u64 = 65_536;
@@ -506,7 +475,6 @@ mod on_device {
         each_device("fetch_over", |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let state = state(name, &device, &d);
             let queue = device.new_command_queue(4).expect("a queue");
             let clear = ClearColor {
@@ -540,21 +508,6 @@ mod on_device {
                 (looped, in_place) = (color.looped(), color.copied_over().is_none());
                 let (drew, counted) =
                     pass_of((name, &device, &queue), &state, &color, clear, draws);
-                if !reads {
-                    assert_eq!(
-                        format!("{drew:?}"),
-                        format!(
-                            "{:?}",
-                            Err::<(), _>(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::FetchedAttachment
-                            }))
-                        ),
-                        "{name}: a device without the attachment reads"
-                    );
-                    drop((color, buffer));
-                    (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-                    continue;
-                }
                 drew.unwrap_or_else(|error| panic!("{name}: {draws} draws: {error}"));
                 let contents = buffer.contents().expect("a Shared buffer");
                 // SAFETY: the buffer is alive, `rows` bytes long, and no GPU work uses it.
@@ -571,10 +524,6 @@ mod on_device {
                 counts.push(counted);
                 drop((color, buffer));
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-            }
-            if !reads {
-                println!("fetch-over: {name}: no attachment reads; the fetching draw refused");
-                return;
             }
             let draws = DRAWS[1];
             let (want, loop_reads) = more(looped, draws, 16);
@@ -625,7 +574,6 @@ mod on_device {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let state = state(name, &device, &d);
             let queue = device.new_command_queue(4).expect("a queue");
             let clear = ClearColor {
@@ -666,7 +614,7 @@ mod on_device {
                     // the loop; in the copy form the plane is a texture over a buffer.
                     let in_place = export.form == SurfaceForm::InPlace;
                     let looped = plane.looped();
-                    let readable = reads && plane.attachment_reads();
+                    let readable = plane.attachment_reads();
                     println!(
                         "fetch-surface: {label}: form {:?}, pitch {}, the feedback usage in place \
                          {}, read through {}",
@@ -756,8 +704,8 @@ mod on_device {
     /// over N draws, exact, through the feedback loop where the device's image format query
     /// offers the sampled and feedback usages beside the colour usage (printed), its home the
     /// attachment layout, else through the image's shadow, counted as on a shader-read target. A
-    /// device without the attachment reads, or whose query offers no such image, refuses the
-    /// first draw, `Gap::Draw { FetchedAttachment }`.
+    /// device whose query offers no such image refuses the first draw,
+    /// `Gap::Draw { FetchedAttachment }`.
     #[test]
     fn every_device_fetches_a_target_made_for_rendering_alone() {
         use ash::vk;
@@ -771,7 +719,6 @@ mod on_device {
         each_device("fetch_render_target", |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let feedback = device.core().feedback_loop;
             // The feedback usage is the loop's extension's, so only a device with the loop is
             // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
@@ -790,7 +737,7 @@ mod on_device {
                 .usage(usage);
             let offered = device.core().image_format_properties(&info).is_some();
             println!(
-                "fetch-render-target: {name}: attachment reads {reads}, feedback loop {feedback}; \
+                "fetch-render-target: {name}: feedback loop {feedback}; \
                  R32G32B32A32_UINT optimal 2D with transfer, sampled and colour usage{}: {}",
                 if feedback {
                     " and the feedback usage"
@@ -822,8 +769,8 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 assert_eq!(color.gpu_resource_id().index, index, "{name}: its index");
                 looped = color.looped();
-                let readable = reads && color.attachment_reads();
-                if reads && feedback && offered {
+                let readable = color.attachment_reads();
+                if feedback && offered {
                     assert!(looped, "{name}: the image takes the feedback usage");
                 }
                 let (drew, counted) =
@@ -886,8 +833,8 @@ mod on_device {
     /// target is: `exf_fetch_count` over N draws, exact, through the feedback loop where the
     /// device's image format query offers the feedback usage beside the storage, sampled and
     /// colour usages (printed), else through the image's shadow, counted as on a shader-read
-    /// target. A device without the attachment reads, or whose query offers no such image,
-    /// refuses the first draw, `Gap::Draw { FetchedAttachment }`.
+    /// target. A device whose query offers no such image refuses the first draw,
+    /// `Gap::Draw { FetchedAttachment }`.
     #[test]
     fn every_device_fetches_a_target_made_for_shader_writes() {
         use ash::vk;
@@ -911,7 +858,6 @@ mod on_device {
             let count = (usages.len() * DRAWS.len()) as u32;
             (device.grant_indices(IndexClass::Texture, 4096, count))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let feedback = device.core().feedback_loop;
             // The feedback usage is the loop's extension's, so only a device with the loop is
             // asked it (`VUID-VkPhysicalDeviceImageFormatInfo2-usage-parameter`); the answer is
@@ -931,7 +877,7 @@ mod on_device {
                 .usage(usage);
             let offered = device.core().image_format_properties(&info).is_some();
             println!(
-                "fetch-storage: {name}: attachment reads {reads}, feedback loop {feedback}; \
+                "fetch-storage: {name}: feedback loop {feedback}; \
                  R32G32B32A32_UINT optimal 2D with transfer, sampled, storage and colour usage{}: \
                  {}",
                 if feedback {
@@ -972,8 +918,8 @@ mod on_device {
                         "{label}: the image has a storage view, its home general"
                     );
                     looped = color.looped();
-                    readable = reads && color.attachment_reads();
-                    if reads && feedback && offered {
+                    readable = color.attachment_reads();
+                    if feedback && offered {
                         // Through the loop where the query offers the feedback usage beside the
                         // storage usage (an unknown usage's image also lists its view formats).
                         assert!(looped, "{label}: the image takes the feedback usage");
@@ -1052,8 +998,7 @@ mod on_device {
     /// draw covers the target: each texel below the diagonal reads alpha 204/255, each above it
     /// 51/255, one on it either, and red, green and blue 0. A device that holds the format's alpha
     /// in red (no `A8_UNORM` image) reads the attachment through the texture's element, whose view
-    /// presents Metal's channels; the line names how the device holds the format. A device
-    /// without the attachment reads refuses the fetching draw, `Gap::Draw { FetchedAttachment }`.
+    /// presents Metal's channels; the line names how the device holds the format.
     #[test]
     fn every_device_fetches_an_a8unorm_attachment_as_metals_alpha() {
         use crate::ColorAttachmentDescriptor;
@@ -1080,7 +1025,6 @@ mod on_device {
         each_device("fetch_a8", |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let reads = device.core().attachment_reads;
             let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
             let held = formats::vk_format(
                 PixelFormat::A8Unorm,
@@ -1120,20 +1064,6 @@ mod on_device {
             let drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
             encoder.end_encoding();
             run(name, &command_buffer);
-            if !reads {
-                assert_eq!(
-                    format!("{drew:?}"),
-                    format!(
-                        "{:?}",
-                        Err::<(), _>(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::FetchedAttachment
-                        }))
-                    ),
-                    "{name}: a device without the attachment reads"
-                );
-                println!("fetch-a8: {name}: no attachment reads; the fetching draw refused");
-                return;
-            }
             drew.unwrap_or_else(|error| panic!("{name}: the fetching draw: {error}"));
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer is alive, `16 * texels` bytes long, and no GPU work uses it.
