@@ -24,7 +24,7 @@ use crate::memory::blob::{BlobUse, ModuleWords, MODULE_BYTES};
 use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Leaf, WordMem};
 use crate::memory::plan::{ConstGlobalForm, MemoryPlan};
-use crate::memory::provenance::{Repr, RootSetId};
+use crate::memory::provenance::{OffsetRange, Repr, RootSetId};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
@@ -166,21 +166,28 @@ pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// The operand form of blob pointer `v`: a value, or a global's address as its blob offset.
+/// The operand form of blob pointer `v`: a value, or a constant's blob offset: a blob global's
+/// address is the global's offset, and a constant `getelementptr` or same-space cast of one adds
+/// its exact displacement, modulo 2³² as a `getelementptr`'s constant (a load is contained
+/// wherever it lands).
 pub fn blob_ptr(cx: &SelectCx<'_>, v: Value) -> Result<LocalPtr, Error> {
     let Value::Const(c) = v else {
         return Ok(LocalPtr::Value(operand(cx, v)?));
     };
-    match cx.entry.module.consts().get(c).map(|k| &k.value) {
-        Some(Const::GlobalAddr(g)) => {
-            let off =
-                global_offset(cx.memory, *g).ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
-            Ok(LocalPtr::Offset(
-                u32::try_from(off).map_err(|_| refuse(AccessCause::OffsetWidth))?,
-            ))
-        }
-        _ => Err(refuse(AccessCause::ConstantOperand)),
-    }
+    let g = super::local::addressed_global(cx, c)
+        .ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
+    let off = global_offset(cx.memory, g).ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
+    let off = u32::try_from(off).map_err(|_| refuse(AccessCause::OffsetWidth))?;
+    let displacement = match cx.entry.module.consts().get(c).map(|k| &k.value) {
+        Some(Const::GlobalAddr(_)) => 0,
+        _ => cx
+            .memory
+            .offset(v)
+            .and_then(OffsetRange::exact)
+            .ok_or_else(|| refuse(AccessCause::DynamicOffset))?,
+    };
+    // The truncation is the wrap.
+    Ok(LocalPtr::Offset(off.wrapping_add(displacement as u32)))
 }
 
 /// A leaf load of AIR type `ty` with alignment `align` through blob pointer `ptr`.

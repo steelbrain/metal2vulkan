@@ -841,7 +841,7 @@ const CONST_WALK: usize = 64;
 
 /// The global constant pointer `c` addresses: a global's address, or a constant
 /// `getelementptr` or same-space cast of one (a bounded walk of their base operands).
-fn addressed_global(cx: &SelectCx<'_>, c: ConstId) -> Option<AirGlobalId> {
+pub(super) fn addressed_global(cx: &SelectCx<'_>, c: ConstId) -> Option<AirGlobalId> {
     match constant_base(cx, c)? {
         Const::GlobalAddr(g) => Some(*g),
         _ => None,
