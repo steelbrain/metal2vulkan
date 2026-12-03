@@ -59,6 +59,7 @@ use crate::metal::{ORACLE_ABI, REFERENCE_GAP_EXIT};
 use crate::observation::{
     CandidateObservation, CandidateStatus, MetalObservation, MetalStatus, TRANSLATOR_FINGERPRINT,
 };
+use crate::observation_contract::words::{Family, Judgement, Verdict};
 use crate::refusal::RefusalObservation;
 use crate::source::shard_name_for_hash;
 use crate::store::{CorpusStore, CANDIDATE_DIRECTORY, REFUSAL_DIRECTORY};
@@ -1508,6 +1509,18 @@ pub fn family(case: &AuthoredCase) -> String {
 ///   Metal row, and a typed refusal
 ///   `refusal=CLASS` from its recorded refusal (`device`, `product`, `executor`), or
 ///   `refusal=unrecorded` for one before a device opened;
+/// - a mismatch or a noted difference adds `judged=E/B/N/U` from its row's word judgement
+///   ([`CandidateObservation::judgement`]): the words equal to Metal's, excused within a bounded
+///   note, excused only by a note with no bound, and excused by none; `bounded=NOTE:W,...` and
+///   `noted=NOTE:W,...` name the notes, and `fallback=W` counts the differing words every note
+///   reaches because the scan could not follow them;
+/// - `batch-bounded case=ID judged=E/B/N/U bounded=NOTE:W,...` for every run that matched with a
+///   word excused within a bounded note;
+/// - `batch-words noted_cases=N bounded_only_cases=N mismatch_cases=N exact=W bounded=W noted=W
+///   unexcused=W fallback_cases=N fallback_word_cases=N` over the judged rows: a case's
+///   `fallback` when a word of its output is one the scan could not follow, `fallback_word` when
+///   such a word differs; then `batch-note note=NOTE bounded_cases=N bounded_words=W
+///   noted_cases=N noted_words=W` per note that excused a word;
 /// - `batch-slowest case=ID pass=P seconds=S outcome=O` for the slowest run.
 pub fn report(
     selected: &[AuthoredCase],
@@ -1618,6 +1631,34 @@ pub fn report(
             lines.push(line);
         }
         let slot = engine_slot(environment_id, restricted_to);
+        let judged = |case_id: &str| {
+            let row = row_of.get(&(case_id, slot.as_str()))?;
+            let metal = metal_of.get(case_id)?;
+            let decode = |b64: &str| base64::engine::general_purpose::STANDARD.decode(b64).ok();
+            let (golden, output) = (decode(&metal.output_b64)?, decode(&row.output_b64)?);
+            Some((*row, row.judgement(by_id[case_id], &golden, &output)))
+        };
+        let mut words = WordTotals::default();
+        for run in &runs {
+            if !matches!(
+                run.outcome,
+                Outcome::Match | Outcome::Mismatch | Outcome::NotedDifference
+            ) {
+                continue;
+            }
+            let Some((row, judgement)) = judged(run.case_id.as_str()) else {
+                continue;
+            };
+            words.add(row, &judgement);
+            if run.outcome == Outcome::Match && judgement.bounded_words() > 0 {
+                lines.push(format!(
+                    "batch-bounded case={} {}",
+                    run.case_id,
+                    judged_words(&judgement)
+                ));
+            }
+        }
+        lines.extend(words.lines());
         for run in runs.iter().filter(|run| run.outcome != Outcome::Match) {
             let case = by_id[run.case_id.as_str()];
             let mut line = format!(
@@ -1644,6 +1685,9 @@ pub fn report(
                                 " {}",
                                 word_difference(&metal.output_b64, &row.output_b64)
                             ));
+                        }
+                        if let Some((_, judgement)) = judged(run.case_id.as_str()) {
+                            line.push_str(&format!(" {}", judged_words(&judgement)));
                         }
                     }
                     None => line.push_str(" row=missing"),
@@ -1672,6 +1716,110 @@ pub fn report(
         ));
     }
     lines
+}
+
+/// `judged=E/B/N/U`, then `bounded=NOTE:W,...`, `noted=NOTE:W,...` and `fallback=W` where any.
+fn judged_words(judgement: &Judgement) -> String {
+    let by = |notes: &BTreeMap<metal2vulkan::pipeline::PrecisionNote, usize>| {
+        notes
+            .iter()
+            .map(|(note, words)| format!("{note:?}:{words}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let mut line = format!(
+        "judged={}/{}/{}/{}",
+        judgement.exact,
+        judgement.bounded_words(),
+        judgement.noted_words(),
+        judgement.unexcused
+    );
+    if !judgement.bounded.is_empty() {
+        line.push_str(&format!(" bounded={}", by(&judgement.bounded)));
+    }
+    if !judgement.noted.is_empty() {
+        line.push_str(&format!(" noted={}", by(&judgement.noted)));
+    }
+    if judgement.fallback > 0 {
+        line.push_str(&format!(" fallback={}", judgement.fallback));
+    }
+    line
+}
+
+/// The word judgements of a batch's rows, summed ([`report`]'s `batch-words` and `batch-note`).
+#[derive(Default)]
+struct WordTotals {
+    noted_cases: usize,
+    bounded_only_cases: usize,
+    mismatch_cases: usize,
+    exact: usize,
+    bounded: usize,
+    noted: usize,
+    unexcused: usize,
+    fallback_cases: usize,
+    fallback_word_cases: usize,
+    /// Per note: the cases and words it excused within its bound, and without one.
+    notes: BTreeMap<metal2vulkan::pipeline::PrecisionNote, [usize; 4]>,
+}
+
+impl WordTotals {
+    fn add(&mut self, row: &CandidateObservation, judgement: &Judgement) {
+        match judgement.verdict() {
+            Verdict::Noted => self.noted_cases += 1,
+            Verdict::Mismatch => self.mismatch_cases += 1,
+            Verdict::Match if judgement.bounded_words() > 0 => self.bounded_only_cases += 1,
+            Verdict::Match => {}
+        }
+        self.exact += judgement.exact;
+        self.bounded += judgement.bounded_words();
+        self.noted += judgement.noted_words();
+        self.unexcused += judgement.unexcused;
+        let fallback = row
+            .census
+            .as_ref()
+            .and_then(|census| census.output_words.as_ref())
+            .is_none_or(|words| {
+                words
+                    .words
+                    .iter()
+                    .any(|word| word.fed_by.contains(Family::Unknown))
+            });
+        self.fallback_cases += usize::from(fallback);
+        self.fallback_word_cases += usize::from(judgement.fallback > 0);
+        for (note, words) in &judgement.bounded {
+            let entry = self.notes.entry(*note).or_default();
+            entry[0] += 1;
+            entry[1] += words;
+        }
+        for (note, words) in &judgement.noted {
+            let entry = self.notes.entry(*note).or_default();
+            entry[2] += 1;
+            entry[3] += words;
+        }
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let mut lines = vec![format!(
+            "batch-words noted_cases={} bounded_only_cases={} mismatch_cases={} exact={} \
+             bounded={} noted={} unexcused={} fallback_cases={} fallback_word_cases={}",
+            self.noted_cases,
+            self.bounded_only_cases,
+            self.mismatch_cases,
+            self.exact,
+            self.bounded,
+            self.noted,
+            self.unexcused,
+            self.fallback_cases,
+            self.fallback_word_cases
+        )];
+        for (note, [bounded_cases, bounded_words, noted_cases, noted_words]) in &self.notes {
+            lines.push(format!(
+                "batch-note note={note:?} bounded_cases={bounded_cases} \
+                 bounded_words={bounded_words} noted_cases={noted_cases} noted_words={noted_words}"
+            ));
+        }
+        lines
+    }
 }
 
 /// `words=DIFFERING/TOTAL first=I:METAL/CANDIDATE` over the 32-bit little-endian words of two

@@ -1,4 +1,5 @@
 mod comparison;
+pub mod words;
 
 pub use comparison::{
     allowance, census_names, lane_within, reduction_table, reorder_ulps, value_difference,

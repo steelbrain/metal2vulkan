@@ -667,6 +667,7 @@ pub(super) fn ran(
         restricted_to: identity.restricted_to.clone(),
         modules: vec![module],
         artifact: None,
+        output_words: None,
     };
     ComputeRun {
         output,

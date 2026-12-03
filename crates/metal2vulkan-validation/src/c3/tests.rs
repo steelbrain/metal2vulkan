@@ -282,6 +282,7 @@ fn noting(mut row: CandidateObservation, notes: &[PrecisionNote]) -> CandidateOb
         out_of_bounds: None,
         rate_map_pass: None,
         artifact: None,
+        output_words: None,
     });
     row
 }
@@ -1115,6 +1116,7 @@ fn a_device_interpolation_row_stays_a_mismatch() {
                 containment: None,
             }],
             artifact: None,
+            output_words: None,
         });
         row.comparison = ComparisonClass::Unbounded([note].into());
         row.status = noted_if_different(row.status);
@@ -1223,6 +1225,7 @@ fn deferred_and_never_reviewed(note: PrecisionNote, label: &str) {
                 containment: None,
             }],
             artifact: None,
+            output_words: None,
         });
         row.comparison = ComparisonClass::Unbounded([note].into());
         row.status = noted_if_different(row.status);
@@ -3017,6 +3020,7 @@ fn a_deferred_near_equivalent_stays_open_with_its_reason() {
             containment: None,
         }],
         artifact: None,
+        output_words: None,
     });
     row.comparison = ComparisonClass::Unbounded([PrecisionNote::SparseResidency].into());
     row.status = noted_if_different(row.status);

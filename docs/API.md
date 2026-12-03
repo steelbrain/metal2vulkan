@@ -1805,10 +1805,13 @@ category, and says what makes an operation carry the note and what may differ. E
   `float` sum rounded once per lane, a lane-order chain of `half` additions, or a Hillis-Steele
   scan of them.
 - `metal2vulkan-degrade-device-denormals` (precision). `PrecisionNote::DeviceDenormals`: `float`
-  denormals follow the device: Metal reads an `f32` denormal operand of its float arithmetic,
-  comparisons, and functions as the zero of its sign and flushes a denormal result to one, where a
-  Vulkan device keeps or flushes them by its own float controls (this translation declares no
-  `DenormFlushToZero`). Recorded where the module leaves an operation's denormals to the device,
+  denormals follow the device. Metal's answer at the denormal boundary is per operation (an Apple
+  M3 Max): it flushes before rounding on some (a product, a fused multiply-add, `dot` and `mix`
+  whose exact result lies just below `2^-126` answer a zero, where a device that rounds first
+  answers `2^-126`) and keeps a denormal on others (`sin`, `tan`, `asin`, `sinh`, `asinh` and
+  `atanh` of a denormal operand answer a denormal), where a Vulkan device keeps or flushes
+  denormals by its own float controls (this translation declares no `DenormFlushToZero`): the
+  device may answer either. Recorded where the module leaves an operation's denormals to the device,
   on every device: `+ - *`, the comparisons, `fma`, `dot`, `sqrt`, `rsqrt`, `trunc`, `rint` and
   `ldexp` on `float` (by the device's products); `fneg`, `fabs`, `floor` and `ceil` on `float`;
   the divisions and the remainder, the device's maths functions (`fast::fmod`'s fused

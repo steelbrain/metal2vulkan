@@ -17,24 +17,22 @@ fn device(stem: &str, policy: DevicePolicy) -> Device {
     Device::from_queries(description, policy).unwrap()
 }
 
-/// A difference under notes is a noted difference unless the C3 reviewed list holds its case under
-/// an answer gap the case's structure meets: then it stays a mismatch naming the gap. Judged over
-/// the committed list's every answer gap over a public fixture and its committed case, and a
-/// committed public case it does not hold; a difference no note can explain is a mismatch for
-/// either.
+/// A noted verdict is a noted difference unless the C3 reviewed list holds its case under an
+/// answer gap the case's structure meets: then it stays a mismatch naming the gap. Judged over the
+/// committed list's every answer gap over a public fixture and its committed case, and a committed
+/// public case it does not hold; a mismatching verdict is a mismatch for either, and a matching
+/// one a match.
 #[test]
 fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() {
     let root = crate::source::corpus_root();
     let store = CorpusStore::new(&root);
     let list = ReviewedList::load(&ReviewedList::committed_path()).unwrap();
-    let noted = ComparisonClass::Unbounded(
-        [metal2vulkan::pipeline::PrecisionNote::ClippedCoverageSplit].into(),
-    );
-    let status = |case: &AuthoredCase, comparison: &ComparisonClass| {
+    let status = |case: &AuthoredCase, verdict: Verdict| {
         let checked = crate::check::check_case(&root, case.clone())
             .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name));
-        difference_status(&checked, true, comparison, None, || Ok(list.clone())).unwrap()
+        difference_status(&checked, verdict, || Ok(list.clone())).unwrap()
     };
+    let unexplained = (CandidateStatus::Mismatch, None);
     let mut public = 0;
     for entry in &list.answer_gaps {
         let case = store.find_case(&entry.case_id).unwrap().unwrap();
@@ -42,9 +40,12 @@ fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() 
             continue;
         }
         let held = (CandidateStatus::Mismatch, Some(entry.gap));
-        assert_eq!(status(&case, &noted), held, "{}", case.name);
-        let unexplained = (CandidateStatus::Mismatch, None);
-        assert_eq!(status(&case, &ComparisonClass::Exact), unexplained);
+        assert_eq!(status(&case, Verdict::Noted), held, "{}", case.name);
+        assert_eq!(status(&case, Verdict::Mismatch), unexplained);
+        assert_eq!(
+            status(&case, Verdict::Match),
+            (CandidateStatus::Match, None)
+        );
         public += 1;
     }
     assert!(public >= 5, "{public}");
@@ -57,9 +58,8 @@ fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() 
         })
         .unwrap();
     let difference = (CandidateStatus::NotedDifference, None);
-    assert_eq!(status(&unheld, &noted), difference);
-    let unexplained = (CandidateStatus::Mismatch, None);
-    assert_eq!(status(&unheld, &ComparisonClass::Exact), unexplained);
+    assert_eq!(status(&unheld, Verdict::Noted), difference);
+    assert_eq!(status(&unheld, Verdict::Mismatch), unexplained);
 }
 
 /// [`compute_case`] of a case whose entry declares no stage input: every case here but the

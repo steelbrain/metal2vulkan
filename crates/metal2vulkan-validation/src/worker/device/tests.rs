@@ -84,6 +84,7 @@ fn run_restricted_to(restricted_to: Option<String>) -> DeviceRun {
             restricted_to,
             modules: Vec::new(),
             artifact: None,
+            output_words: None,
         },
     }
 }

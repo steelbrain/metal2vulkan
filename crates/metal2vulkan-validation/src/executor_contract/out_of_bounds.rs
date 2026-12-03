@@ -46,12 +46,13 @@
 //!   alone. A thread-local array and a handle array have no guard: what their accesses past them
 //!   reach is the case's own layout, whose output bytes witness it.
 //! - Every other output byte compares with Metal under the run's comparison class, as any case's
-//!   does ([`matches()`]). A form whose out-of-bounds result Metal defines (a texture or a texture
+//!   does ([`judge()`]). A form whose out-of-bounds result Metal defines (a texture or a texture
 //!   buffer) has no read bytes: its whole output compares with Metal.
 
 use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoundsTarget};
 use crate::case::{AuthoredCase, OutputSelection};
-use crate::observation_contract::{ComparisonClass, ObservationLanes};
+use crate::coverage::ExecutedCensus;
+use crate::observation_contract::words::{Judgement, WordFacts};
 use base64::Engine as _;
 use metal2vulkan::device::{DevicePolicy, DeviceProfile, HandleDomain, PointerDomain};
 use metal2vulkan::library::CompiledFunction;
@@ -183,7 +184,7 @@ impl OutOfBoundsRun {
     /// Whether the run's output may differ from Metal's row and still match: a target whose
     /// out-of-bounds read may return a non-zero value ([`read_rule`]) where the row records zero
     /// ([`metal_recorded`]), or, under robust buffer access alone, which a write past an output
-    /// target may change. Which bytes may differ, and to what, [`matches()`] decides over the case.
+    /// target may change. Which bytes may differ, and to what, [`judge()`] decides over the case.
     pub fn tolerates_differences(&self) -> bool {
         self.targets
             .iter()
@@ -192,7 +193,7 @@ impl OutOfBoundsRun {
 
     /// Whether the run changed memory around a target that its containment does not allow: a
     /// guard byte, or a padding byte under anything but robustness 1. Such a run is no match
-    /// ([`matches()`]) even when its output equals Metal's.
+    /// ([`judge()`]) even when its output equals Metal's.
     pub fn escapes(&self) -> bool {
         self.targets.iter().any(|target| {
             target.escaped.is_some_and(|bytes| bytes > 0)
@@ -638,29 +639,40 @@ pub fn containment(
     }
 }
 
-/// Whether a candidate observation `candidate` of `case` matches its Metal observation `golden`
-/// under `class`, with the out-of-bounds facts `run` of the run for a case that declares targets. A
-/// case without targets compares as every case does.
-pub fn matches(
+/// A candidate observation `candidate` of `case` judged against its Metal observation `golden`
+/// word by word ([`ExecutedCensus::judge`]) under the run's census `census` (`None`: byte for
+/// byte), with the out-of-bounds facts `run` of the run for a case that declares targets: a target
+/// that escaped, or a read that took a value its rule forbids, refuses the judgement, and the bytes
+/// a target may change are taken as Metal's. A case without targets is judged as every case is.
+pub fn judge(
     case: &AuthoredCase,
-    class: &ComparisonClass,
+    census: Option<&ExecutedCensus>,
     golden: &[u8],
     candidate: &[u8],
     run: Option<&OutOfBoundsRun>,
-) -> bool {
-    let lanes = ObservationLanes::of(case);
+) -> Judgement {
+    let words = |compared: &[u8]| match census {
+        Some(census) => census.judge(case, golden, compared),
+        None => crate::observation_contract::words::judge(
+            &[],
+            None,
+            &crate::observation_contract::words::OutputWords::uniform(WordFacts::UNWRITTEN),
+            golden,
+            compared,
+        ),
+    };
     let Some(declaration) = &case.out_of_bounds else {
-        return class.matches(lanes, golden, candidate);
+        return words(candidate);
     };
     let Some(run) = run else {
-        return false;
+        return Judgement::refused();
     };
     if run.targets.len() != declaration.targets.len() || golden.len() != candidate.len() {
-        return false;
+        return Judgement::refused();
     }
     for (declared, ran) in declaration.targets.iter().zip(&run.targets) {
         if declared.resource != ran.resource || !contained_in_guard(declared, ran) {
-            return false;
+            return Judgement::refused();
         }
     }
     let mut compared = candidate.to_vec();
@@ -681,14 +693,14 @@ pub fn matches(
             usize::try_from(read.offset),
             usize::try_from(read.offset.saturating_add(read.length)),
         ) else {
-            return false;
+            return Judgement::refused();
         };
         let (Some(target), Some(declared), Some(bytes)) = (
             run.targets.get(read.target as usize),
             declaration.targets.get(read.target as usize),
             candidate.get(start..end),
         ) else {
-            return false;
+            return Judgement::refused();
         };
         let allowed = match target.read_rule() {
             ReadRule::Zero => bytes.iter().all(|&byte| byte == 0),
@@ -711,11 +723,11 @@ pub fn matches(
             }
         };
         if !allowed {
-            return false;
+            return Judgement::refused();
         }
         compared[start..end].copy_from_slice(&golden[start..end]);
     }
-    class.matches(lanes, golden, &compared)
+    words(&compared)
 }
 
 /// Whether the run's guard around `ran` shows nothing escaped: a guarded target ([`guarded`]) is

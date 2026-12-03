@@ -525,10 +525,14 @@ pub enum PrecisionNote {
     /// it matches none of the `float` sum rounded once per lane, a lane-order chain of `half`
     /// additions, or a Hillis-Steele scan of them.
     ReductionOrder,
-    /// `float` denormals follow the device: Metal reads an `f32` denormal operand of its float
-    /// arithmetic, comparisons, and functions as the zero of its sign and flushes a denormal result
-    /// to one, where a Vulkan device keeps or flushes them by its own float controls (this
-    /// translation declares no `DenormFlushToZero`). Recorded where the module leaves an
+    /// `float` denormals follow the device. Metal's answer at the denormal boundary is per
+    /// operation (an Apple M3 Max, the public cases `float-products-flushed-before-rounding` and
+    /// `nan-model-float-denormals-per-operation`): it flushes before rounding on some (a product,
+    /// a fused multiply-add, `dot` and `mix` whose exact result lies just below `2^-126` answer a
+    /// zero, where a device that rounds first answers `2^-126`) and keeps a denormal on others
+    /// (`sin`, `tan`, `asin`, `sinh`, `asinh` and `atanh` of a denormal operand answer a
+    /// denormal), where a Vulkan device keeps or flushes denormals by its own float controls (this
+    /// translation declares no `DenormFlushToZero`): the device may answer either. Recorded where the module leaves an
     /// operation's denormals to the device: `+ - *`, the comparisons, `fma`, `dot`, `sqrt`,
     /// `rsqrt`, `trunc`, `rint` and `ldexp` on `float` (by the device's products), `fneg`, `fabs`,
     /// `floor` and `ceil` on `float`, the divisions and the remainder, the device's maths functions
@@ -553,8 +557,13 @@ pub enum PrecisionNote {
     /// pixel coordinates) and its word states such a mode (`SpecKey::BoundSamplerWord`, which the
     /// runtime reads at each draw or dispatch), never under a normalized state; through an
     /// argument buffer's sampler [`PrecisionNote::ArgumentPixelSamplerScaling`] records it
-    /// instead. A pixel fetch under an offset records it outright. Validation derives no tolerance and no explanation from it: every
-    /// `float` computation is exposed to it.
+    /// instead. A pixel fetch under an offset records it outright.
+    ///
+    /// Validation bounds it at the word: a float lane its operations feed may differ only where
+    /// Metal's answer and the device's both lie at or below the smallest normal of the lane's
+    /// format (a zero, a denormal or `2^-126`; `2^-14` for `half`), of one sign unless one is a
+    /// zero, and matches there. Nothing above that boundary is excused, though a flushed operand
+    /// can carry its difference to any later value.
     DeviceDenormals,
     /// A pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by
     /// the texture's level-0 size in the shader, and the device's sampler reads its texels from
@@ -865,7 +874,9 @@ pub enum PrecisionNote {
     /// slot bound in an 8-bit sRGB format the device holds as its UNORM twin decodes the code
     /// exactly instead, and a bicubic sample sums the codes' steps exactly, under the slot's
     /// `SrgbTexture` variant, and records nothing. What a filtered sample converts is the filter's
-    /// value. Validation derives no tolerance from it.
+    /// value. Validation bounds it at the word by its recorded bound below: a `half` lane a texture
+    /// access feeds matches within one `half` ulp of Metal's, or as `±65504` against the infinity
+    /// of its sign.
     ///
     /// Native device sampling (a texel conversion): every access with a `half` result records this
     /// note, a heap element's and a depth texture's included. The recorded bound: the device's
@@ -1637,7 +1648,8 @@ pub enum PrecisionNote {
     /// module whose entry reaches a `float` constant whose bits are a signalling NaN, the
     /// program's own or one Metal's compiler leaves where a NaN operand decides an operation:
     /// Metal keeps its bits, and the device's move of it as a `float` may quiet it. Validation
-    /// derives no tolerance from it.
+    /// excuses a float lane its operations feed only where Metal's answer and the device's are
+    /// both NaNs of the lane's format, and matches it there.
     NativeNanEncoding,
     /// Native device maths: Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` (its
     /// `clamp(x, +0, 1)`) on `float` or `half` is the device's `GLSL.std.450` `NMin`, `NMax` or

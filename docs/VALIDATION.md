@@ -612,17 +612,28 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   case's facts, and no SPIR-V, status, subgroup shape, module containment or artifact. The comparison bounds `ReductionOrder` by the
   simdgroup float sums and products the case's AIR calls, the operations the translator's census
   names for that note.
-- **The verdict.** A row whose bytes equal Metal's, or differ within its comparison class's
-  bound, is a `Match`. A difference is never a match: under a class unbounded by precision notes
-  it is a `NotedDifference` (the notes can explain a difference; whether they explain this one is
-  not checked), counted in its own `noted_difference` column, and otherwise a `Mismatch`. A
-  difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
+- **The verdict.** A row's output is judged against Metal's one 32-bit little-endian word at a
+  time. An equal word matches. A differing word is excused only by a precision note that reaches
+  it. What reaches a word is read from the case's AIR: the float lanes the word holds, and the
+  operation families whose results feed it (float arithmetic, division, fused multiply-add, `dot`,
+  `mix`, minimum and maximum, other functions, packs, textures, group operations, stage inputs,
+  and a store another thread of the kernel may make there). A note of the module whose entry
+  writes the output reaches the words its operations feed; a note of any other module reaches
+  every word, and so does every note of a word the scan cannot follow (a load of memory the
+  function writes, a call outside the intrinsic families). A note with a bound (a lane table, the
+  reassociation bound, the denormal boundary, two NaNs, a `half` texel's ulp) makes a word within
+  it a match; a note with no bound makes it a noted word. A row whose differing words are all
+  within bounds is a `Match`; one with a noted word and no unexcused word is a `NotedDifference`,
+  counted in its own `noted_difference` column; a word no reaching note excuses makes it a
+  `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
   `Mismatch`, its row and batch line naming the gap (`held_open_by`): the user's decision of
   2026-10-06 keeps answer gaps open until an exact emulation exists.
 - **Batches.** `--batch --out OUT` runs every selected case, one process per case, each killed
   whole after `--run-timeout`, resuming from `OUT/done.tsv`; `--batch-report` and
   `--batch-install STORE` read and install the results. A batch starts no GPU run while the
-  tripwire exists.
+  tripwire exists. The report prints, per case and in total, the words matched exactly, within
+  each note's bound and only noted, by note, the unexcused words, and the cases with a differing
+  word the scan could not follow.
 - **What counts.** An observation is current only for the product, executor and runtime versions
   it was made with: a row records the product fingerprint, the executor ABI and `RUNTIME_VERSION`,
   and a change of any makes it stale until it is rerun. A stored observation, a valid module or a

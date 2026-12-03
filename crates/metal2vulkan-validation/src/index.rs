@@ -3365,6 +3365,7 @@ mod tests {
             out_of_bounds: None,
             rate_map_pass: None,
             artifact: None,
+            output_words: None,
         };
         let mut censused = candidate.clone();
         censused.census = Some(census(crate::observation::TRANSLATOR_FINGERPRINT));
@@ -3455,6 +3456,7 @@ mod tests {
                 out_of_bounds: None,
                 rate_map_pass: None,
                 artifact,
+                output_words: None,
             });
             row
         };

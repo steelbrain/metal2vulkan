@@ -1936,6 +1936,11 @@ entry:
                 "the executors' out-of-bounds containment verdict; classification runs no case",
             ),
             (
+                "src/observation_contract/words.rs",
+                "the word judge of a candidate's output against Metal's; classification judges no \
+                 output",
+            ),
+            (
                 "src/case/sparse.rs",
                 "the authored sparse-texture schema and its checks; classification reads no case \
                  literal",
