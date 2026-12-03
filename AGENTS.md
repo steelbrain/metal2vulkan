@@ -63,7 +63,7 @@ order, and a lower one never overrides a higher one.
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
    device, two elsewhere, and a texture over a host-pointer import in place on an integrated or
-   CPU device, after one counted copy pair at its first use, and through its per-use counted copy
+   CPU device, after one counted copy pair at its making, and through its per-use counted copy
    elsewhere), the attachment feedback loop (a device without it reads a render
    target through a counted copy of that target, recorded as a known gap), run-time texel
    offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
@@ -112,7 +112,7 @@ order, and a lower one never overrides a higher one.
    exceptions. A texture over a Shared buffer: a linear image on that buffer's memory, in the
    device's own layout, created so its first use keeps the bytes, and where that memory is a
    host-pointer import on an integrated or CPU device (rule 2's unified memory), whose images
-   must start undefined, a counted copy pair once at the texture's first use restores the bytes,
+   must start undefined, a counted copy pair at the texture's making restores the bytes,
    with the alignment the guest reads from Metal's minimum linear texture alignment, and where a
    format query offers no linear image for the format and usage, a counted copy at commit. A
    plane texture of an exported

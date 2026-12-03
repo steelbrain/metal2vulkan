@@ -5,16 +5,16 @@
 //! offers its linear image for host memory's handle (on lavapipe, every image: Mesa's
 //! `lvp_formats.c` answers that handle importable), the texture is in place: its image is bound in
 //! the import's own memory, made undefined, as an image for imported memory is
-//! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, in the upload
-//! ahead of the first command buffer submitted after its making, between a save of the bytes under
-//! it and their write-back: one pair of counted copies, the restore pair
-//! (`Metrics::over_copies_host_memory_restore`), no other. Three command buffers, each read exact:
+//! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, inside its
+//! making, in a submission of the runtime's own that the make waits for, between a save of the
+//! bytes under it and their write-back: one pair of counted copies by the make's return, the
+//! restore pair (`Metrics::over_copies_host_memory_restore`), no other. Three command buffers, each
+//! read exact:
 //!
 //! - the CPU wrote the pages before the texture's making and again after it, before the commit, and
 //!   a fill of one row through the buffer, committed before the making and not waited for, wrote
-//!   them too: a blit reads all three writes through the texture (the save runs on the GPU, after
-//!   the commit's submission and after every command submitted before it), and the pair is the
-//!   command buffer's only copies;
+//!   them too: a blit reads all three writes through the texture (the make's save runs on the GPU
+//!   after every command submitted before it), and the read counts no copy;
 //! - the CPU writes the pages again: a blit reads the new bytes, and no copy is counted;
 //! - a blit writes the texture: once the command buffer completed, the pages hold its texels at the
 //!   pitch, every other byte as the CPU wrote it, and no copy is counted.
@@ -96,7 +96,7 @@ mod on_device {
     }
 
     /// The restore pair's move from `before` to `after`, an in-place texture's save and
-    /// write-back at its first use: its copies and their bytes.
+    /// write-back inside its make: its copies and their bytes.
     fn restore_pair(before: &Metrics, after: &Metrics) -> (u64, u64) {
         (
             after.over_copies_host_memory_restore - before.over_copies_host_memory_restore,
@@ -165,6 +165,22 @@ mod on_device {
                 u64::from(in_place),
                 "{name}: {taken}: counted at its making"
             );
+            if in_place {
+                // One save and one write-back of the bytes under the image, which hold at least
+                // its texels' rows and at most the import, counted as the restore pair by the
+                // make's return, and no other copy.
+                let spans = (u64::from(HEIGHT) - 1) * pitch + ROW;
+                let (count, bytes) = restore_pair(&start, &made);
+                assert_eq!(
+                    (count, made.over_copies - start.over_copies),
+                    (2, 2),
+                    "{name}: the make's restore pair alone"
+                );
+                assert!(
+                    bytes % 2 == 0 && bytes / 2 >= spans && bytes / 2 <= len,
+                    "{name}: the pair's bytes {bytes}, of {spans} to {len} each"
+                );
+            }
 
             // The CPU's second bytes, after the making and before the commit.
             write_row(pointer, pitch, 1, 0xa5);
@@ -180,22 +196,11 @@ mod on_device {
                 "{name}: {taken}: the first read holds the fill submitted before the making"
             );
             let after = counters.metrics();
-            let pair = restore_pair(&before, &after);
-            let copies = after.over_copies - before.over_copies;
             if in_place {
-                // One save and one write-back of the bytes under the image, which hold at least
-                // its texels' rows and at most the import, counted as the restore pair, and no
-                // copy at a use.
-                let spans = (u64::from(HEIGHT) - 1) * pitch + ROW;
-                let (count, bytes) = pair;
                 assert_eq!(
-                    (count, copies, host_pair(&before, &after)),
-                    (2, 2, (0, 0)),
-                    "{name}: the first use's restore pair alone"
-                );
-                assert!(
-                    bytes % 2 == 0 && bytes / 2 >= spans && bytes / 2 <= len,
-                    "{name}: the pair's bytes {bytes}, of {spans} to {len} each"
+                    after.over_copies - before.over_copies,
+                    0,
+                    "{name}: the first use copies nothing"
                 );
             }
 
@@ -306,9 +311,9 @@ mod on_device {
     /// Vulkan's device type): on an integrated or CPU device the texture is in place (every device
     /// the tests run on offers the linear image of RGBA8Unorm read for host memory's handle), and
     /// on any other, as through the two-copy view of an integrated or CPU device, it is the counted
-    /// copy at each use. Two reads by a blit, each in a command buffer of its own: in place, the
-    /// first carries the restore pair, two copies under `OverCause::HostMemoryRestore`, and the
-    /// second copies nothing; copied, each copies the texels' bytes in once and nothing back,
+    /// copy at each use. In place, its make counts the restore pair, two copies under
+    /// `OverCause::HostMemoryRestore`. Two reads by a blit, each in a command buffer of its own:
+    /// in place, neither copies; copied, each copies the texels' bytes in once and nothing back,
     /// under `OverCause::HostMemory`. The texture counts in
     /// `Metrics::textures_in_place_over_imports` where it is in place alone.
     #[test]
@@ -348,6 +353,7 @@ mod on_device {
             let made = counters.metrics();
             let counted =
                 made.textures_in_place_over_imports - start.textures_in_place_over_imports;
+            let restored = restore_pair(&start, &made).0;
             let mut reads = Vec::new();
             for round in 0..2u64 {
                 write_row(pointer, pitch, round, 0x40 + round as u8);
@@ -366,18 +372,19 @@ mod on_device {
             }
             println!(
                 "host_by_type: {name}: unified memory {unified}: in place {in_place}; \
-                 textures_in_place_over_imports +{counted}; per read, host-memory copies \
-                 (count, bytes), restore copies and all copies: {reads:?}"
+                 textures_in_place_over_imports +{counted}; restore copies at the make \
+                 {restored}; per read, host-memory copies (count, bytes), restore copies and all \
+                 copies: {reads:?}"
             );
             assert_eq!(
-                (in_place, counted),
-                (unified, u64::from(unified)),
-                "{name}: unified memory {unified}: in place and counted so"
+                (in_place, counted, restored),
+                (unified, u64::from(unified), 2 * u64::from(unified)),
+                "{name}: unified memory {unified}: in place, counted and restored so"
             );
             // Host memory's copies, the restore pair's and all.
             let want = match unified {
-                // The restore pair at the first use, nothing after.
-                true => [(0, 2, 2), (0, 0, 0)],
+                // The restore pair at the make, nothing at a use.
+                true => [(0, 0, 0), (0, 0, 0)],
                 // The copy in at each use, its texels' bytes, and none back.
                 false => [(1, 0, 1), (1, 0, 1)],
             };

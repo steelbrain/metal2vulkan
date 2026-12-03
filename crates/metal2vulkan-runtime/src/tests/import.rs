@@ -698,8 +698,8 @@ pub(crate) mod on_device {
     /// blit's read of it into a Shared buffer finds the host's rows, and a blit's write to it
     /// reaches the host's memory. In place on an integrated or CPU device where its external image
     /// query offers its linear image for host memory's handle (on lavapipe), its move home's save
-    /// and write-back are the two copies counted, both in the first command buffer, and the write
-    /// copies nothing; else it is the counted copy, its copies between the buffer and its image
+    /// and write-back are the two copies counted, both inside its make, and the read and the
+    /// write copy nothing; else it is the counted copy, its copies between the buffer and its image
     /// each its texels' bytes. Either way each copy counts in `Metrics::over_copies` and, being
     /// over an imported block, in `Metrics::over_copies_imported`.
     #[test]
@@ -729,6 +729,9 @@ pub(crate) mod on_device {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
             d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let copies = || device.counters().metrics().over_copies;
+            let start = device.counters().metrics();
+            let before = copies();
             let texture = (buffer.new_texture(&d, Some(first), 0, pitch))
                 .unwrap_or_else(|error| panic!("{name}: a texture over the import: {error}"));
             assert_eq!(
@@ -743,9 +746,6 @@ pub(crate) mod on_device {
                     "{name}: lavapipe offers the linear image: in place"
                 );
             }
-            let copies = || device.counters().metrics().over_copies;
-            let start = device.counters().metrics();
-            let before = copies();
             // The host's rows, as the image's texels.
             let host = |at: u64| {
                 // SAFETY: `at` is inside the imported memory, which the test still maps.

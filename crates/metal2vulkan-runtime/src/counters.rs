@@ -663,7 +663,7 @@ pub enum OverCause {
     HostMemory,
     /// Not a copied texture: one in place over host memory's import, on an integrated or CPU
     /// device, whose move home comes between a save of the bytes under it and their write-back,
-    /// one pair of copies in the texture's life, at its first use
+    /// one pair of copies in the texture's life, inside its make
     /// ([`Metrics::over_copies_host_memory_restore`]).
     HostMemoryRestore,
     /// A dma-buf's one import that takes no image here ([`Metrics::over_copies_dma_buf`]).
@@ -3214,9 +3214,10 @@ pub struct Metrics {
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.
     pub over_copy_bytes_host_memory: u64,
     /// Of [`over_copies`](Self::over_copies), those of a texture in place over a buffer in host
-    /// memory's import, on an integrated or CPU device: two in the texture's life, at its first
-    /// use. An image made for that memory starts undefined, and its move from there may discard
-    /// the bytes, so the move comes between a save of the bytes under it and their write-back
+    /// memory's import, on an integrated or CPU device: two in the texture's life, inside its
+    /// make, which runs them in a submission of the runtime's own and returns once it completed.
+    /// An image made for that memory starts undefined, and its move from there may discard the
+    /// bytes, so the move comes between a save of the bytes under it and their write-back
     /// ([`textures_in_place_over_imports`](Self::textures_in_place_over_imports)).
     pub over_copies_host_memory_restore: u64,
     /// The bytes of those copies, which count in [`over_copy_bytes`](Self::over_copy_bytes) too.

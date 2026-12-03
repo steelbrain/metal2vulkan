@@ -644,7 +644,7 @@ contract (below) where the surface is made, and each check matches where the sta
 
   A texture over an imported buffer is in place where the runtime's linear image takes it, each
   frame's `textures_in_place_over_imports` counting those made, a host-memory import's (on an
-  integrated or CPU device alone) with one save and write-back pair at its first submission in
+  integrated or CPU device alone) with one save and write-back pair inside its making in
   `over_copies_host_memory_restore`; else it is the runtime's counted copy. Each frame's `over_copies` and
   `over_copy_bytes` count every copy of a texture over a buffer, and its `over_copies_imported` and
   `over_copy_bytes_imported` those over an imported one alone; the rest are over the runtime's own

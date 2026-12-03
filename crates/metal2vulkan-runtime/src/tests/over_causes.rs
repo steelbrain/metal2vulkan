@@ -12,8 +12,8 @@
 //! cause's pair and the other class's bytes still; one in place moves nothing. On lavapipe each is
 //! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
 //! host memory's import is in place there, a CPU device whose external image query offers its
-//! linear image: its move home's save and write-back, carried by a command buffer ahead of its
-//! read, move the restore pair (`OverCause::HostMemoryRestore`) by two copies and no other.
+//! linear image: its move home's save and write-back, which its make runs, move the restore pair
+//! (`OverCause::HostMemoryRestore`) by two copies and no other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
@@ -400,20 +400,13 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
                 let imported = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
                 let usage = TextureUsage::SHADER_READ;
+                let counters = device.counters();
+                let before = counters.metrics();
                 let texture = over(name, &imported, (height, usage), first + 3, (0, pitch));
-                // In place, its move home's save and write-back go in the upload ahead of the
-                // next commit: one of its own, so that the read counts none.
+                let after = counters.metrics();
+                // In place, its make runs its move home's save and write-back, so that the read
+                // counts none.
                 if texture.copied_over().is_none() {
-                    let counters = device.counters();
-                    let before = counters.metrics();
-                    let carrier = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = carrier.blit_command_encoder().expect("an encoder");
-                    (encoder.fill_buffer(&target_buffer, 0..4, 7))
-                        .unwrap_or_else(|error| panic!("{name}: a fill: {error}"));
-                    encoder.end_encoding();
-                    carrier.commit().expect("a commit");
-                    finished(name, &carrier);
-                    let after = counters.metrics();
                     for (other, (copies, _)) in moved(&before, &after) {
                         let expected = match other {
                             OverCause::HostMemoryRestore => 2,

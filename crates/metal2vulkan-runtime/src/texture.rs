@@ -1083,8 +1083,9 @@ impl Image {
             // the undefined layout "may" discard the bytes (Vulkan 1.4, section 7.1.1): it comes
             // after a copy of the range under the image into the save block and before the copy
             // of it back (`crate::submit::Upload::home`), so it waits for the save's reads and the
-            // write-back for it. From then on the image stays general, a host-accessible alias of
-            // the buffer (section 12.11).
+            // write-back for it, in the submission the make runs and waits for
+            // (`Device::texture`). From then on the image stays general, a host-accessible alias
+            // of the buffer (section 12.11).
             let Some(scratch) = lock(scratch).take() else {
                 unreachable!(
                     "an image moves home once, and its move home alone takes its save block"
@@ -2264,11 +2265,30 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
+        // In place over host memory's import, its move home, between the save of the bytes under
+        // it and their write-back, runs in a submission of the runtime's own that the make waits
+        // for: Metal's make touches no bytes, and a CPU write to them once the make returns is
+        // the program's, which no later submission, from any queue, may revert. The submit thread
+        // makes that submission, so the make is refused in a scheduled handler, which runs there.
+        let restored = matches!(
+            texture.inner.imaged().imported,
+            Some(Imported {
+                keep: Keep::Restore { .. },
+                ..
+            })
+        );
+        if restored {
+            crate::command::not_in_scheduled_handler()?;
+        }
         if !unmoved {
             core.work.home(core, texture.inner.imaged())?;
         }
         if texture.inner.imaged().imported.is_some() {
             core.counters.count(Metric::TexturesInPlaceOverImports);
+        }
+        if restored {
+            let value = core.work.flush();
+            core.done.wait(core, value)?;
         }
         // Over a Managed buffer's device copy, its buffer keeps what Metal's Managed events owe it
         // (`crate::over::ManagedOvers`), once the move to its home layout goes ahead of every
@@ -2665,13 +2685,12 @@ fn check_over(
     // with the host ("Importing memory from a host pointer shares ownership of the memory between
     // the host and the Vulkan implementation"), whose accesses are host accesses, never a release
     // that an acquire could match, so the move home comes between a save of the bytes and their
-    // write-back, one counted pair in the texture's life (`Image::homing`). On a discrete or
-    // virtual device, the copy at each use: its shaders would read the host's memory across the
-    // device's link at each use, slower than the copy (the crate's README, known gaps of memory
-    // blocks). Over several dma-bufs,
-    // the copy: the block's buffer is sparse, bound to many imports. Over an exported block, the
-    // copy too: its memory is dedicated to its buffer, and no image is bound in it
-    // (VUID-vkBindImageMemory-memory-10926).
+    // write-back, one counted pair in the texture's life, run inside the make (`Image::homing`,
+    // `Device::texture`). On a discrete or virtual device, the copy at each use: its shaders would
+    // read the host's memory across the device's link at each use, slower than the copy (the
+    // crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
+    // buffer is sparse, bound to many imports. Over an exported block, the copy too: its memory is
+    // dedicated to its buffer, and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
     let laid = match (copy, block.memory.own) {
         (Some(_), _) | (None, None) => Laid::Own,
         (
@@ -6801,16 +6820,17 @@ impl Buffer {
     /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
     /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
     /// image query takes a linear image made for host memory's handle (importable, compatible and
-    /// not dedicated-only): made undefined, as Vulkan requires
-    /// of an image for imported memory, and moved home once, in the upload ahead of the first
-    /// command buffer submitted after the making, from any queue, between a copy of the bytes
-    /// under it into a block of the runtime's and a copy of them back, since Vulkan lets a move
-    /// out of the undefined layout discard them: one pair of copies in the texture's life, counted
-    /// in
+    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory,
+    /// and moved home once, inside the make, between a copy of the bytes under it into a block of
+    /// the runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
+    /// discard them. The make runs them in a submission of the runtime's own, after the GPU work
+    /// already submitted, and returns once it completed: one pair of copies in the texture's life,
+    /// counted in
     /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
-    /// ([`OverCause::HostMemoryRestore`]), and none at its later uses. While that upload runs, a host write to those bytes may be lost and a
-    /// host read of them may see them undefined. Metal copies nothing here. A texture in place
-    /// over either import counts in
+    /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
+    /// another thread while the make runs may be lost, and a host read of them then may see them
+    /// undefined; one before the make or after it returns holds. Metal copies nothing here. A
+    /// texture in place over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
     ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off
@@ -6849,7 +6869,10 @@ impl Buffer {
     /// number of texels, or texels past the buffer; [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, or of a format of other than one color texel
     /// an element, or whose first texel in the bytes shaders reach is not a whole number of
-    /// texels in. Of a texture buffer: what Metal refuses of its descriptor
+    /// texels in; [`Refusal::InScheduledHandler`] in a scheduled handler for a texture in place
+    /// over host memory's import, whose make waits for a submission of the submit thread, and
+    /// [`Error::Vulkan`] where the device is lost before that submission completes. Of a texture
+    /// buffer: what Metal refuses of its descriptor
     /// ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`] for a height or depth
     /// other than 1, [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
     /// [`Refusal::TextureLevelCount`], [`Refusal::TextureSwizzleWithWrites`]);
@@ -6891,7 +6914,8 @@ impl Buffer {
     /// passes its rows or the buffer, an import the external query does not take, a dma-buf's on
     /// a device without the foreign queue family, host memory's on a discrete or virtual device,
     /// an import over several dma-bufs, and an exported block. Such a refusal makes no texture
-    /// and counts no copy.
+    /// and counts no copy. In place over host memory's import, the make runs and waits for its
+    /// restore as `new_texture`'s does, refused in a scheduled handler as there.
     pub fn new_texture_in_place(
         &self,
         descriptor: &TextureDescriptor,

@@ -857,22 +857,29 @@ discard the bytes ("If the old layout is VK_IMAGE_LAYOUT_UNDEFINED, the contents
 be discarded", section 7.1.1), and host memory has no other side whose release an acquire could
 match ("Importing memory from a host pointer shares ownership of the memory between the host and the
 Vulkan implementation", section 11.2.6). So the image's one move home goes between a copy of the
-bytes bound under it into a Private block of the runtime's and a copy of them back, all in the
-upload ahead of the first command buffer submitted after the texture's making, from any queue: a
-barrier from every earlier command's writes (earlier submissions on the runtime's one queue among
-them) to the save, the save, the move in a barrier that waits for the save's reads, the write-back,
-and a barrier from it to every later command and the host. Nothing of the consumer's runs between
-the save and the write-back. The bytes the host wrote before the commit, and those the commands
-submitted before it wrote, are what the image holds after it (the save runs on the GPU after the
-submission, section 7.9). The two copies count in `Metrics::over_copies_host_memory_restore`
-(`OverCause::HostMemoryRestore`, a cause of their own, so that `over_copies_host_memory` counts a
-copied texture's copies at its uses alone), each of the bytes bound under the image (and in `over_copies`, `over_copies_imported` and `bytes_copied`), the
-block goes back once the upload retires, and the texture counts in
+bytes bound under it into a Private block of the runtime's and a copy of them back, inside the
+make: the make has the upload that holds them go at once, alone, in a submission of the runtime's
+own, and returns once that submission completed. The upload records a barrier from every earlier
+command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
+the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
+every later command and the host. Nothing of the consumer's runs between the save and the
+write-back. The bytes the host wrote before the make, and those the commands submitted before it
+wrote, are what the image holds after it (the save runs on the GPU after the submission, section
+7.9), and a host write once the make returns is the program's, which no later submission from any
+queue touches. Metal's make touches no bytes, and a CPU write to a Shared buffer that no pending GPU
+command uses is defined; a save and write-back at a later submission would let one thread's commit
+revert another thread's write. The make waits for the GPU work already submitted, so it is refused
+in a scheduled handler, which runs on the submit thread (`Refusal::InScheduledHandler`). The two
+copies count in `Metrics::over_copies_host_memory_restore` (`OverCause::HostMemoryRestore`, a cause
+of their own, so that `over_copies_host_memory` counts a copied texture's copies at its uses alone),
+each of the bytes bound under the image (and in `over_copies`, `over_copies_imported` and
+`bytes_copied`), the block goes back once the upload retires, and the texture counts in
 `Metrics::textures_in_place_over_imports` at its making. From then on the image stays in the general
 layout, a host-accessible alias of the buffer (section 12.11): a later use copies nothing, and the
-host and the device see each other's writes through it as through the buffer. While that upload
-runs, a host write to those bytes may be lost and a host read of them may see them undefined (Known
-gaps of memory blocks). On a discrete or virtual device the texture is the counted copy below, since
+host and the device see each other's writes through it as through the buffer. While the make runs,
+a host write to those bytes from another thread may be lost and a host read of them may see them
+undefined (Known gaps of memory blocks). On a discrete or virtual device the texture is the counted
+copy below, since
 its shaders would read the host's memory across the device's link at each use, slower there than the
 copy (Known gaps of memory blocks).
 
@@ -1457,9 +1464,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
-  discard the bytes. While the upload that carries the pair runs, a host write to those bytes may
-  be lost, which races the guest's own use of the texture, as Metal leaves it; and a host read of
-  them may see them undefined, where Metal would answer the bytes. In place, every read of the
+  discard the bytes. The make runs the pair in a submission of the runtime's own and returns once
+  it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
+  host write to those bytes from another thread while the make runs may be lost, and a host read
+  of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
+  GPU work already submitted, as well as for its own. In place, every read of the
   texture is a read of a linear image, as of any texture over a Shared buffer in place, where the
   copy's image is optimal. The device type chooses because of what a frame costs each way. Measured
   with a 1920 by 1080 RGBA8Unorm texture over host memory that the CPU writes whole each frame
@@ -1471,6 +1480,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     one draw, 4810 against 5381 at four. A full 1080p read of the linear image costs about 360
     more than a read of the copy's optimal image, and the copy it replaces about 480 to 500 a
     frame, so in place costs more from about two full reads a frame.
+  - AMD Radeon 780M (Phoenix), integrated (RADV, Mesa 26.2.6, job m3-max-81673): 696 against 537
+    at one draw, 1025 against 793 at four (in place 0.770 and 0.774 of the copy).
   - AMD Radeon RX 7900 XTX, discrete on OCuLink (RADV, Mesa 26.2.6, job m3-max-81416): 1602
     against 1561 at one draw, 1743 against 1579 at four, within the runs' spread: its shaders read
     host memory in place at the copy's own rate, about 6.7 GB/s.
