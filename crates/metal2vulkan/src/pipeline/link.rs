@@ -276,6 +276,9 @@ pub struct Linked {
     /// The synthesized control and evaluation stages of a render pipeline variant that draws its
     /// lines as bands ([`band`]), with their push range placed: the compile API builds them.
     pub band: Option<band::LineBand>,
+    /// The launcher task stage of a mesh render pipeline without an object function
+    /// ([`mesh::Launcher`]), with its push field placed: the compile API builds it.
+    pub launcher: Option<mesh::Launcher>,
 }
 
 impl SymbolTable for Linked {
@@ -388,12 +391,21 @@ pub fn link(
         }
         None => None,
     };
+    // A mesh render pipeline without an object function draws through the launcher.
+    let launcher = match inputs {
+        LinkInputs::Mesh(_) => mesh::Launcher::plan(&ifaces, &mut layout.push_constants, p)?,
+        _ => None,
+    };
     let specialization = specialize(&ifaces, &mut table)?;
     table.locations = varyings::assign(stages, p)?;
     let mut interface = pipeline_interface(&ifaces);
     // The address form's control stage states its push fields as the vertex stage's.
     if let Some(placement) = control.and_then(|(plan, offset)| plan.placement(offset)) {
         interface.push.push(placement);
+    }
+    // The launcher states its field as the object stage's, first.
+    if let Some(l) = &launcher {
+        interface.push.insert(0, l.placement());
     }
     let mut vertex_notes = Vec::new();
     let (vertex_input, graphics) = match inputs {
@@ -475,6 +487,7 @@ pub fn link(
         specialization,
         control: control.map(|(plan, offset)| plan.control(offset)),
         band,
+        launcher,
     })
 }
 

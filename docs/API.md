@@ -1179,6 +1179,15 @@ an object function (a mesh draw's pieces take the two draw features). A device w
 them (MoltenVK, older ANV) refuses the pipeline and each of its object and mesh functions
 (`Unsupported{MeshShading}`, naming what it lacks).
 
+A pipeline without an object function draws through a launcher, a task stage the compile adds as
+its first stage: one invocation that reads the draw's three group counts at the address its
+draw pushes (`PushField::GroupCountsAddress`, Metal's `MTLDispatchThreadgroupsIndirectArguments`
+layout, placed as the object stage's field) and launches that mesh grid, and nothing for a grid
+past Metal's limits (below) or the device's mesh limits. Every draw of such a pipeline, direct or
+indirect, is `vkCmdDrawMeshTasksEXT(1, 1, 1)`: the counts are the guest's indirect buffer where
+the draw names one, so the draw reads it in its pass, in order, with nothing written before it.
+Where the mesh function reads a payload, the launcher emits an arena of its size, never written.
+
 An object or mesh function's SIMD groups run on its stage's own subgroups, as a kernel's run on
 the compute stage's, read from Vulkan's task and mesh stage facts: the stage in
 `subgroupSupportedStages` with the operations' classes, full subgroups (`computeFullSubgroups`,

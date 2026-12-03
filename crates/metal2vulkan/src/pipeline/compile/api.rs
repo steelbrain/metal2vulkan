@@ -474,7 +474,10 @@ impl Device {
     /// its raw render target slice and viewport indices and the pipeline's attachments, as a
     /// render pipeline's. The
     /// result is a [`RenderPipeline`] whose stages are the object stage (`TASK_EXT`), the mesh
-    /// stage (`MESH_EXT`) and the fragment stage: it has no vertex input and no input assembly (its
+    /// stage (`MESH_EXT`) and the fragment stage, a pipeline without an object function's first
+    /// stage the launcher link adds in its place (a task stage of one invocation that emits the
+    /// grid whose counts its draw's `PushField::GroupCountsAddress` points at, within Metal's and
+    /// the device's mesh limits; `link::mesh::Launcher`): it has no vertex input and no input assembly (its
     /// `GraphicsState::topology` is unused), and Metal's draws of it are `drawMeshThreadgroups` and
     /// `drawMeshThreads`. A device without `VK_EXT_mesh_shader`, `taskShader`, `meshShader`,
     /// `multiDrawIndirect` and `drawIndirectCount`, all enabled together, refuses it, with or
@@ -564,7 +567,7 @@ impl Device {
         }
         let artifacts: Vec<&FunctionArtifact> = compiled.iter().map(|c| c.artifact()).collect();
         let linked = link(&artifacts, &LinkInputs::mesh(d), p)?;
-        let mut stages = Vec::with_capacity(compiled.len());
+        let mut stages = Vec::with_capacity(compiled.len() + 1);
         for (i, c) in compiled.iter().enumerate() {
             stages.push(stage_module(c, &linked, i)?);
         }
@@ -577,6 +580,12 @@ impl Device {
             .filter(|a| a.interface.stage != Stage::Mesh)
         {
             requirements = p.union_requirements(&requirements, &a.requirements);
+        }
+        // A pipeline without an object function draws through its launcher, the first stage.
+        if let Some(launcher) = &linked.launcher {
+            let (module, r) = launcher.stage(&linked, p, m)?;
+            requirements = p.union_requirements(&requirements, &r);
+            stages.insert(0, module);
         }
         let dependencies = dependencies(&artifacts, self);
         let (graphics, requirements) = graphics_requirements(requirements, &linked, &artifacts, p)?;
