@@ -699,6 +699,23 @@ pub struct LoweringInputs {
     /// behind a vertex function that writes none. Any other stage compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub region_viewports: bool,
+    /// The vertex function folds the draw's viewport depth range into its position
+    /// (`VariantKey::depth_range_fold`): the variant a draw that reads the depth (into a depth
+    /// attachment, or of a fragment function that reads `[[position]]`'s z or w) runs through a
+    /// viewport depth range past `[0, 1]`, which Metal takes and Vulkan does not. Under it the
+    /// function stores its position's z as `znear * w + (zfar - znear) * z`, `[znear,
+    /// zfar - znear]` read from `PushField::DepthRangeFold`, and stores `z` and `w - z`, of the z
+    /// it returned, as two clip distances after its own: the consumer draws it with the
+    /// viewport's depths `[0, 1]` and depth clamping enabled, so Metal's clip volume
+    /// `0 <= z <= w` clips it, a fragment function reads Metal's `[[position]].z`, and the depth
+    /// stored and tested is that clamped to `[0, 1]`, as Metal's (an Apple M3 Max). It states
+    /// `RuntimeFact::DepthRangeFold`. The two clip distances count against `maxClipDistances`
+    /// and `maxCombinedClipAndCullDistances` with the function's own (`Unsupported` with
+    /// `Feature::ClipDistance` past them). It reads one range: a consumer runs a function that
+    /// writes `[[viewport_array_index]]` under it only where every viewport set has that range.
+    /// A function that stores no position compiles as without it; so does any other stage.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub depth_range_fold: bool,
     /// Where a fragment function's push fields start on `Device::from_queries`' profile, whose
     /// render pipeline pushes one range `[0, W)` for both stages, `W` the device's push window
     /// ([`DeviceProfile::push_window`](crate::device::DeviceProfile::push_window), 256 or 128):

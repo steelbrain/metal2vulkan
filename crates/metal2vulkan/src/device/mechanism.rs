@@ -130,6 +130,9 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // A separate compile of the fragment function, which a draw in depth clamp mode through
         // a range above 0 asks for.
         RuntimeFact::DepthClampRange => Mechanism::Variant,
+        // A separate compile of the vertex function, which a draw that reads the depth through a
+        // viewport depth range past `[0, 1]` asks for.
+        RuntimeFact::DepthRangeFold => Mechanism::Variant,
         RuntimeFact::RotatedWeights => Mechanism::Variant,
         // A separate link of the mesh pipeline's synthesized vertex stage.
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.

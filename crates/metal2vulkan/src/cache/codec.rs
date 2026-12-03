@@ -888,6 +888,7 @@ codec_enum! {
         StencilBit,
         PatchIndexAddress,
         ControlPointIndexAddress,
+        DepthRangeFold,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1234,6 +1235,7 @@ codec_enum! {
         PrivateArena { slot_bytes },
         StencilBitDraws,
         RobustStorageBuffers,
+        DepthRangeFold,
     }
     Mechanism {
         Specialization, Variant, PushConstant, DynamicState, DynamicStateOrPushConstant,

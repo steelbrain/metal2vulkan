@@ -678,6 +678,11 @@ pub enum PushField {
     /// the bits of two `f32`s, `[low, high]`, which the function clamps the depth it writes to
     /// after Metal's `[0, 1]`.
     DepthClampRange,
+    /// The draw's depth range fold for a vertex function compiled under
+    /// `LoweringInputs::depth_range_fold` (`RuntimeFact::DepthRangeFold`): one `uvec2` holding
+    /// the bits of two `f32`s, `[znear, zfar - znear]` of the draw's viewport 0, the position's z
+    /// the function stores being `znear * w + (zfar - znear) * z`.
+    DepthRangeFold,
     /// The draw's layout for a vertex function compiled in the primitive ID's de-indexed form
     /// (`LoweringInputs::primitive_id_indices`), a `uvec4`, of a draw run from vertex 0: 0, the
     /// index count, the first instance, and the base vertex. Stream position `p = VertexIndex`

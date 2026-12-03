@@ -293,6 +293,12 @@ pub struct VariantKey {
     /// (`LoweringInputs::region_viewports`, `RuntimeFact::RegionViewports`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub region_viewports: bool,
+    /// The vertex function folds the draw's viewport depth range into its position's z and stores
+    /// clip space's z bounds as two clip distances (`LoweringInputs::depth_range_fold`,
+    /// `RuntimeFact::DepthRangeFold`): the variant a draw that reads the depth through a range
+    /// past `[0, 1]` runs.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub depth_range_fold: bool,
 }
 
 impl VariantKey {
@@ -326,6 +332,7 @@ impl VariantKey {
             && !self.private_list
             && self.open_cl_lines.is_empty()
             && !self.region_viewports
+            && !self.depth_range_fold
     }
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
@@ -377,6 +384,8 @@ impl VariantKey {
             .filter(|_| stage != crate::pipeline::sym::Stage::Kernel);
         out.region_viewports =
             self.region_viewports && stage == crate::pipeline::sym::Stage::Vertex;
+        out.depth_range_fold =
+            self.depth_range_fold && stage == crate::pipeline::sym::Stage::Vertex;
         out.open_cl_lines = self
             .open_cl_lines
             .iter()

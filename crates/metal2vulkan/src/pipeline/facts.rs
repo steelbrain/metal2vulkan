@@ -383,6 +383,14 @@ pub enum RuntimeFact {
     /// `max(minStorageBufferOffsetAlignment, 16)` through its last (`docs/API.md` section 5). A
     /// read outside the range then reads zero and a write there changes nothing.
     RobustStorageBuffers,
+    /// The vertex function was compiled under `VariantKey::depth_range_fold`
+    /// (`LoweringInputs::depth_range_fold`) and stores its position: it folds the draw's viewport
+    /// depth range, read from `PushField::DepthRangeFold`, into the position's z, and stores clip
+    /// space's z bounds (`0 <= z <= w`, of the z it was given) as its last two clip distances. The
+    /// consumer draws it with the viewport's depths `[0, 1]` and depth clamping enabled, so a
+    /// range past `[0, 1]` maps clip space as Metal maps it: `[[position]].z` reads
+    /// `znear + z * (zfar - znear)`, and the depth stored and tested is that clamped to `[0, 1]`.
+    DepthRangeFold,
 }
 
 impl RuntimeFact {
@@ -453,6 +461,7 @@ impl RuntimeFact {
             RuntimeFact::PrivateArena { .. } => "PrivateArena",
             RuntimeFact::StencilBitDraws => "StencilBitDraws",
             RuntimeFact::RobustStorageBuffers => "RobustStorageBuffers",
+            RuntimeFact::DepthRangeFold => "DepthRangeFold",
         }
     }
 }
