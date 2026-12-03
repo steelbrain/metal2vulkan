@@ -103,7 +103,8 @@ them over this crate's items:
   the pixel's corner, as an Apple M4 takes them.
 - `Device::default_sample_positions` answers `getDefaultSamplePositions:count:`: the positions a
   pass of that many samples that sets none rasterizes at, Vulkan's standard sample locations,
-  which are Metal's at 1, 2 and 4 samples (plain Metal's answers on an Apple M3 Max). A count
+  which are Metal's at 1, 2, 4 and 8 samples (plain Metal's answers on an Apple M3 Max, and at 8
+  on an AMD Radeon Pro 5300M). A count
   `Device::supports_texture_sample_count` does not answer is `Refusal::DefaultSamplePositions`,
   where plain Metal ends the process.
 - `Device::max_threadgroup_memory_length` answers `maxThreadgroupMemoryLength`: the device's
@@ -5718,7 +5719,7 @@ cache is answered compile-required on both.
   per covered sample) is `Gap::Draw` of `SamplePositions`: Vulkan forbids `InterpolateAtSample` in
   a pipeline drawn at custom sample locations. A pass that sets none rasterizes at Vulkan's
   standard sample locations (`standardSampleLocations`, under Floor), which are Metal's defaults
-  at 1, 2 and 4 samples and what `Device::default_sample_positions` answers.
+  at 1, 2, 4 and 8 samples and what `Device::default_sample_positions` answers.
 - Layered rendering refuses: in a pass of `renderTargetArrayLength` 2 or more, an attachment or a
   resolve texture with fewer slices from its own `slice` than the pass's length
   (`Refusal::AttachmentPlace`, naming the last slice the pass would render), a 3D texture's
@@ -6492,7 +6493,7 @@ below 256 an indirect command reaches fewer vertex slots (Known gaps of indirect
 | `maxComputeWorkGroupSize[1]` | `1024` | a threadgroup's height |
 | `maxComputeWorkGroupSize[2]` | `64` | a threadgroup's depth; a deeper one runs as one row |
 | `timestampComputeAndGraphics` | `1` | GPU times of command buffers |
-| `standardSampleLocations` | `1` | Metal's sample positions: those of 1, 2 and 4 samples are Vulkan's standard locations |
+| `standardSampleLocations` | `1` | Metal's sample positions: those of 1, 2, 4 and 8 samples are Vulkan's standard locations |
 | `timestampValidBits` | `36` | GPU times of command buffers |
 | `maxColorAttachments` | `8` | every color attachment of a render pass descriptor |
 | `maxFragmentOutputAttachments` | `8` | a fragment function's output to every color attachment |

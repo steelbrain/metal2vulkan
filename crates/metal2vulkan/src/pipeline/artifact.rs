@@ -1780,7 +1780,12 @@ pub enum PrecisionNote {
     /// Apple M3 Max under macOS 27.0.1, covers a pixel at one sample where its alpha is above 1/2,
     /// and at two and four samples `ceil(alpha * n - t)` of its `n` samples, `t` a 2x2 ordered
     /// dither of the pixel's window coordinates (1/8 and 5/8 at even and odd `x` of an even row,
-    /// 7/8 and 3/8 of an odd one), either count within an `f32` ulp of a threshold. Vulkan fixes no
+    /// 7/8 and 3/8 of an odd one), either count within an `f32` ulp of a threshold. Metal's rule is
+    /// the GPU's own: an AMD Radeon Pro 5300M under macOS 26.7.1, over the same sweep at one, two,
+    /// four and eight samples (job 82239), covers a pixel at one sample where its alpha is 1/2 or
+    /// above, every pixel alike, and at two, four and eight samples `floor(alpha * n + 1 - t)` of
+    /// its `n` samples, `t` 1/8 and 3/8 at even and odd `x` of an even row, 5/8 and 3/8 of an odd
+    /// one; on both GPUs every pixel covers `floor(alpha * n)` or `ceil(alpha * n)`. Vulkan fixes no
     /// algorithm ("No specific algorithm is specified for converting the alpha value to a temporary
     /// coverage mask. It is intended that the number of 1's in this value be proportional to the
     /// alpha value (clamped to \[0,1\]), with all 1's corresponding to a value of 1.0 and all 0's
@@ -1797,8 +1802,8 @@ pub enum PrecisionNote {
     /// pixel is one sample apart only where `alpha * 4` lies within an `f32` ulp of a threshold
     /// (96 of 10,224). NVIDIA's 615.71.09 on the RTX 5080 Laptop GPU stores the fragment at one
     /// sample at an alpha of 1/2, where Metal drops it (the conformance case `a2c-on-1-alpha-50`);
-    /// beyond that row, and on every other device, the count is unmeasured, and Vulkan bounds it
-    /// by nothing but its intent above.
+    /// beyond that row, and on every other device, the count is unmeasured, eight samples on
+    /// every device included, and Vulkan bounds it by nothing but its intent above.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.

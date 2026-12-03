@@ -2217,14 +2217,17 @@ bound.
   framebuffer coordinates"). Metal, measured over 639 alphas a sample count on an Apple M3 Max under
   macOS 27.0.1, covers a pixel at one sample above an alpha of 1/2, and at two and four samples
   `ceil(alpha * n - t)` samples, `t` a 2x2 ordered dither of the pixel's window coordinates (1/8,
-  5/8; 7/8, 3/8), either count within an `f32` ulp of a threshold. Recorded bound, pixel by pixel
+  5/8; 7/8, 3/8), either count within an `f32` ulp of a threshold. Metal's rule is the GPU's own: an
+  AMD Radeon Pro 5300M under macOS 26.7.1 covers a pixel at one sample at an alpha of 1/2 or above,
+  and at two, four and eight samples `floor(alpha * n + 1 - t)` samples (1/8, 3/8; 5/8, 3/8); on
+  both, every pixel covers `floor(alpha * n)` or `ceil(alpha * n)`. Recorded bound, pixel by pixel
   against Metal's reading: on lavapipe (Mesa 26.0.8, arm64) every pixel covers `floor(alpha * n)` or
   `ceil(alpha * n)` samples, so within one sample of Metal's and Metal's where `alpha * n` is an
   integer; at one sample, where lavapipe dithers too, a whole fragment is stored or dropped where
   its alpha lies between its own threshold and 1/2 (2,560 of the sweep's 10,224 pixels); at four
   samples a pixel is one sample apart only within an `f32` ulp of a threshold (96 of 10,224). An
   NVIDIA RTX 5080 Laptop GPU stores a fragment of alpha 1/2 at one sample, where Metal drops it;
-  every other device and count is unmeasured.
+  every other device and count is unmeasured, eight samples on every device included.
 - `metal2vulkan-degrade-rotated-blend-rounding` (precision). `PrecisionNote::RotatedBlendRounding`:
   A fragment function writes an attachment held with its channels rotated (`ARGB8Unorm`) whose blend
   is not exact by construction (`LoweringInputs::rotated_blends`): every blend but a minimum, a

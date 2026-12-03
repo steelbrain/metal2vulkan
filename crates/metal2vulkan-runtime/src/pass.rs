@@ -440,7 +440,7 @@ pub struct RenderPassDescriptor {
     /// a pixel (a tie up, at most 15/16) and each sample past them at the pixel's corner, as an
     /// Apple M4 took them, through `VK_EXT_sample_locations`
     /// ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
-    /// A set that comes to Metal's default positions at 1, 2 or 4 samples (Vulkan's standard
+    /// A set that comes to Metal's default positions at 1, 2, 4 or 8 samples (Vulkan's standard
     /// locations) rasterizes as an empty one, on every device.
     ///
     /// Refused ([`Refusal::SamplePositions`]), as Metal's validation stops the descriptor: more

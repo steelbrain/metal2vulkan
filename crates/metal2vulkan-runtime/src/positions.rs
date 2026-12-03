@@ -14,7 +14,7 @@
 //! Vulkan is then a sixteenth in `[0, 15/16]`, which every device with the extension represents
 //! exactly: Vulkan requires `sampleLocationSubPixelBits` of 4 and a `sampleLocationCoordinateRange`
 //! of `[0, 0.9375]` at least. A set that comes to Vulkan's standard locations for the pass's
-//! samples (the floor's `standardSampleLocations`, Metal's defaults at 1, 2 and 4 samples) is the
+//! samples (the floor's `standardSampleLocations`, Metal's defaults at 1, 2, 4 and 8 samples) is the
 //! device's own: the pass rasterizes as one that sets none.
 //!
 //! A pass of other positions draws with `VkPipeline`s made with `sampleLocationsEnable` and the
@@ -61,7 +61,7 @@ pub(crate) fn on_grid(coordinate: f32) -> f32 {
 
 /// Vulkan's standard sample locations of `samples` samples (the Vulkan specification's
 /// "Standard Sample Locations" table), sample `i` at `i`, which the floor's
-/// `standardSampleLocations` makes the device's own: Metal's default positions at 1, 2 and 4
+/// `standardSampleLocations` makes the device's own: Metal's default positions at 1, 2, 4 and 8
 /// samples. None for a count the table does not hold.
 pub(crate) fn standard(samples: u32) -> Option<&'static [[f32; 2]]> {
     Some(match samples {

@@ -1804,7 +1804,7 @@ pub(crate) fn limits(device: &Queried) -> [(&'static str, u32, u32); 17] {
             limits.timestamp_compute_and_graphics,
             vk::TRUE,
         ),
-        // Metal's sample positions of 1, 2 and 4 samples are Vulkan's standard locations.
+        // Metal's sample positions of 1, 2, 4 and 8 samples are Vulkan's standard locations.
         (
             "standardSampleLocations",
             limits.standard_sample_locations,

@@ -1042,10 +1042,12 @@ impl Device {
     }
 
     /// `supportsTextureSampleCount:`: whether `count` is a sample count the device renders into a
-    /// colour and a depth attachment (its `framebufferColorSampleCounts` and
-    /// `framebufferDepthSampleCounts`, of which Vulkan requires 1 and 4) that an Apple GPU takes:
-    /// 1, 2 or 4 (Apple9's "Maximum sample count in render passes with MSAA" is 4). A count Vulkan
-    /// has no bit for (0, 3, above 64) is not. A texture's own format may take fewer
+    /// colour, a depth and a stencil attachment (its `framebufferColorSampleCounts`,
+    /// `framebufferDepthSampleCounts` and `framebufferStencilSampleCounts`, of which Vulkan
+    /// requires 1 and 4) that a Mac's Metal renders: 1, 2, 4 or 8. A Mac's AMD GPU answers yes for
+    /// 8 (an AMD Radeon Pro 5300M, macOS 26.7.1), as Apple10 does, where an Apple M3 Max answers
+    /// no; so a device that renders 8 answers yes where the M3 Max does not. A count Vulkan has no
+    /// bit for (0, 3, above 64) is not, nor is 16. A texture's own format may take fewer
     /// ([`Limit::TextureSamples`](crate::Limit::TextureSamples)).
     pub fn supports_texture_sample_count(&self, count: u32) -> bool {
         let counts = self
@@ -1074,11 +1076,13 @@ impl Device {
 
     /// `getDefaultSamplePositions:count:`: where the samples of a pass of `count` samples lie when
     /// it sets no positions, sample `i` at `i`: Vulkan's standard sample locations, which the
-    /// floor's `standardSampleLocations` makes every pass that sets none rasterize at. At 1, 2 and 4
-    /// samples, the counts [`supports_texture_sample_count`](Device::supports_texture_sample_count)
+    /// floor's `standardSampleLocations` makes every pass that sets none rasterize at. At 1, 2, 4
+    /// and 8 samples, the counts [`supports_texture_sample_count`](Device::supports_texture_sample_count)
     /// can answer, they are Metal's own (an Apple M3 Max, macOS 27.0.1: (0.5, 0.5); (0.75, 0.75),
-    /// (0.25, 0.25); (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875)). Metal writes
-    /// the positions into the caller's array; this returns them.
+    /// (0.25, 0.25); (0.375, 0.125), (0.875, 0.375), (0.125, 0.625), (0.625, 0.875); and an AMD
+    /// Radeon Pro 5300M, macOS 26.7.1, at 8: (0.5625, 0.3125), (0.4375, 0.6875), (0.8125, 0.5625),
+    /// (0.3125, 0.1875), (0.1875, 0.8125), (0.0625, 0.4375), (0.6875, 0.9375), (0.9375, 0.0625)).
+    /// Metal writes the positions into the caller's array; this returns them.
     ///
     /// Err: [`Refusal::DefaultSamplePositions`] for a count the device does not render, where plain
     /// Metal ends the process.

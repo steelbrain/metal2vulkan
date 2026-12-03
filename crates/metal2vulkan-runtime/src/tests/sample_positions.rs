@@ -343,7 +343,7 @@ mod placed {
 
     /// Plain Metal's answers to `getDefaultSamplePositions:count:` at each count an Apple M3 Max
     /// renders, macOS 27.0.1 (the conformance crate's `probes/default_sample_positions.m`, job
-    /// m3-max-78953), sample `i` at `i`.
+    /// m3-max-78953), and at 8 an AMD Radeon Pro 5300M's, sample `i` at `i`.
     pub(crate) const METAL_DEFAULTS: [(u32, &[[f32; 2]]); 4] = [
         (1, &[[0.5, 0.5]]),
         (2, &[[0.75, 0.75], [0.25, 0.25]]),

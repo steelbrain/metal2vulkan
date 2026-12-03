@@ -1476,8 +1476,10 @@ pub enum InterpolantAt {
     /// `interpolate_at_sample(index)`: `InterpolateAtSample` at `index & (n - 1)`, `n` the
     /// pipeline's sample count (`SpecKey::SampleCount`, a power of two), the sample Metal reads
     /// for any index (Metal probes on the Apple M3 Max, macOS 27.0.1: at 1, 2 and 4 samples every
-    /// index to 16, 100, `2^31 - 1` and `2^32 - 1` read sample `index mod n`), where Vulkan leaves
-    /// the position of a sample the pipeline lacks undefined.
+    /// index to 16, 100, `2^31 - 1` and `2^32 - 1` read sample `index mod n`; on an AMD Radeon Pro
+    /// 5300M, macOS 26.7.1, at 1, 2, 4 and 8 samples, indices 0 to 9, 15, 16, 100, `2^31 - 1` and
+    /// `2^32 - 1` read sample `index mod n`), where Vulkan leaves the position of a sample the
+    /// pipeline lacks undefined.
     Sample(ValueId),
     /// `interpolate_at_offset(offset)`: `InterpolateAtOffset` at `offset - origin`, Metal's offset
     /// from the pixel's upper-left corner moved to the device's origin, clamped to `[min, max]`,
