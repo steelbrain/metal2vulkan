@@ -867,8 +867,8 @@ fn an_integer_observation_takes_its_sign_from_the_target() {
 }
 
 /// Every companion links with the stage it completes in one engine render pipeline: by user
-/// key, at the types the two sides state. Under the resident-table domains, the executor's own
-/// context's, which compile the mesh and object stages the identity domains refuse.
+/// key, at the types the two sides state. Under the resident-table domains, which compile the
+/// mesh and object stages the identity domains refuse.
 #[test]
 fn generated_companions_link_with_their_cases_in_the_engine() {
     use metal2vulkan::library::Library;

@@ -159,8 +159,8 @@ const ALLOWED: &[(&str, &str)] = &[
         "metal2vulkan/src/device/khronos.rs",
         "desc.device_type = p.enum_value(\"deviceType\", vk::PhysicalDeviceType::from_name)?;",
     ),
-    // The translator's `DevicePolicy`: its default is the runtime's, and its one other value the
-    // validation executor's.
+    // The translator's `DevicePolicy`: its default is the runtime's, and its one other value only
+    // tests build.
     (
         "metal2vulkan/src/device/policy.rs",
         "pub struct DevicePolicy {",

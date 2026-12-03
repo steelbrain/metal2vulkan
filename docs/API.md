@@ -345,9 +345,9 @@ and so do the command line, the compile worker and every validation tool. It hol
   the bind offset to be a multiple of that alignment. Every render stage keeps addresses. Of the
   committed profiles, lavapipe's (a `maxStorageBufferRange` of 128 MiB) answers no.
 - **The resident-table domains** (`DevicePolicy::RESIDENT_TABLES`: `PointerDomain::ResidentTable`
-  with `HandleDomain::Table`) exist for the validation executor alone, which builds the resident
-  root and the handle table itself. Besides it, only the translator's own tests of that lowering
-  compile under them.
+  with `HandleDomain::Table`) are built only by tests: the translator's own tests of that
+  lowering and some validation tests compile under them. The runtime, the command line, the
+  compile worker and the validation executor take the default.
 
 Loops run as written: no execution bound is translated in.
 

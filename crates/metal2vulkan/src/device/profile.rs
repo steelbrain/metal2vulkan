@@ -489,10 +489,10 @@ pub enum BufferAccess {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum PointerDomain {
-    /// The sorted resident set of bound arguments and used resources. It exists for the
-    /// validation executor only
-    /// ([`DevicePolicy::RESIDENT_TABLES`](crate::device::DevicePolicy::RESIDENT_TABLES)), which
-    /// builds the resident root itself.
+    /// The sorted resident set of bound arguments and used resources. Nothing in the tree
+    /// builds it outside tests
+    /// ([`DevicePolicy::RESIDENT_TABLES`](crate::device::DevicePolicy::RESIDENT_TABLES)): the
+    /// runtime, the tools and the validation executor take `Identity`.
     ResidentTable,
     /// Pointers are device addresses used directly: a `device` or `constant` pointer is the
     /// 64-bit Vulkan device address of the byte it names, as Metal's `gpuAddress` is, and a
@@ -511,9 +511,9 @@ pub enum PointerDomain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum HandleDomain {
-    /// The handle table plus the set-1 heap. It exists for the validation executor only
-    /// ([`DevicePolicy::RESIDENT_TABLES`](crate::device::DevicePolicy::RESIDENT_TABLES)), which
-    /// builds the handle table itself.
+    /// The handle table plus the set-1 heap. Nothing in the tree builds it outside tests
+    /// ([`DevicePolicy::RESIDENT_TABLES`](crate::device::DevicePolicy::RESIDENT_TABLES)): the
+    /// runtime, the tools and the validation executor take `Identity`.
     Table,
     /// A texture's or sampler's handle is its `gpuResourceID`: the low 32 bits index the
     /// pipeline's descriptor arrays and the high 32 bits are the word of its Metal descriptor
