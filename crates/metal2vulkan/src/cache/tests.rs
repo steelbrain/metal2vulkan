@@ -732,6 +732,15 @@ fn the_version_596_members_round_trip() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
+/// The member format version 602 appends encodes and decodes as itself:
+/// `PrecisionNote::DeviceHalfDenormals`.
+#[test]
+fn the_version_602_member_round_trips() {
+    use crate::pipeline::artifact::PrecisionNote;
+    let note = PrecisionNote::DeviceHalfDenormals;
+    assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
+}
+
 /// The members format versions 153, 154, 155, 157 and 161 joined from every side encode and
 /// decode together in one render pipeline: `PrecisionNote::CubeGradientFootprint` and
 /// `CombinedSampler`, `RuntimeFact::SrgbTexture` and
@@ -1386,4 +1395,45 @@ fn a_descriptors_answers_and_reflection_round_trip_under_its_key() {
         Err(ArtifactError::Corrupt),
         "a reflection is not answers"
     );
+}
+
+#[test]
+fn mesh_binding_variants_filter_each_stage_and_fetch_only_in_fragment() {
+    use std::collections::BTreeSet;
+    let mut key = super::VariantKey::new();
+    let slot = |stage, class| SlotRef {
+        stage,
+        class,
+        index: 0,
+    };
+    for stage in [Stage::Object, Stage::Mesh, Stage::Fragment] {
+        key.word_bound_buffers
+            .insert(slot(stage, SlotClass::Buffer));
+        key.srgb_storage.insert(slot(stage, SlotClass::Texture));
+    }
+    key.arrayed_fetches.insert(2);
+    assert!(!key.is_empty());
+    for stage in [Stage::Object, Stage::Mesh, Stage::Fragment] {
+        let inputs = key.lowering_inputs(stage);
+        assert_eq!(
+            inputs.word_bound_buffers,
+            BTreeSet::from([slot(stage, SlotClass::Buffer)])
+        );
+        assert_eq!(
+            inputs.srgb_storage,
+            BTreeSet::from([slot(stage, SlotClass::Texture)])
+        );
+        assert_eq!(
+            inputs.arrayed_fetches,
+            if stage == Stage::Fragment {
+                BTreeSet::from([2])
+            } else {
+                BTreeSet::new()
+            }
+        );
+    }
+    assert!(key
+        .lowering_inputs(Stage::Vertex)
+        .word_bound_buffers
+        .is_empty());
 }

@@ -1711,6 +1711,72 @@ fn a_public_fixture_survives_mutation() {
     mutate(stream_of(&bytes));
 }
 
+/// Metal's runtime routines are taken by their symbol only on a declaration, which has no body to
+/// say what it is: a module that declares `___metal_frexp_float_pthreadint32` calls the math
+/// family's `frexp`, and one that defines a function of that name calls its own definition.
+#[test]
+fn a_defined_function_named_as_a_runtime_routine_is_the_modules_own() {
+    let Some(tool) = llvm_as() else {
+        eprintln!("SKIP a_defined_function_named_as_a_runtime_routine_is_the_modules_own: llvm-as not found");
+        return;
+    };
+    let scratch = Scratch::new();
+    let kernel = "define void @k(ptr addrspace(1) %out) {\n  %e = alloca i32\n  %r = call float @___metal_frexp_float_pthreadint32(float 1.0, ptr %e)\n  store float %r, ptr addrspace(1) %out\n  ret void\n}\n";
+    let decoded = |routine: &str, stem: &str| -> ModuleTables {
+        let ll = scratch.0.join(format!("{stem}.ll"));
+        std::fs::write(&ll, format!("{routine}\n{kernel}")).unwrap();
+        let out = scratch.0.join(format!("{stem}.bc"));
+        let bytes = assemble(&tool, &[ll.as_os_str()], &out)
+            .unwrap_or_else(|| panic!("llvm-as rejected the {stem} module"));
+        decode(stream_of(&bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"))
+    };
+    let callee = |t: &ModuleTables| -> crate::ir::Callee {
+        let p = &t.parts;
+        let k = p
+            .funcs
+            .values()
+            .find(|f| p.symbols.get(f.name) == Some(&b"k"[..]))
+            .expect("the kernel");
+        let body = k.body.as_ref().expect("the kernel's body");
+        body.insts
+            .values()
+            .find_map(|i| match &i.kind {
+                crate::ir::InstKind::Call(c) => Some(c.callee.clone()),
+                _ => None,
+            })
+            .expect("the kernel's call")
+    };
+    let declared = decoded(
+        "declare float @___metal_frexp_float_pthreadint32(float, ptr)",
+        "declared",
+    );
+    let c = callee(&declared);
+    assert!(
+        matches!(
+            &c,
+            crate::ir::Callee::Air {
+                op: crate::intrinsics::AirIntrinsic::Math(m),
+                ..
+            } if m.f == crate::intrinsics::MathFn::Frexp
+        ),
+        "{c:?}"
+    );
+    let defined = decoded(
+        "define float @___metal_frexp_float_pthreadint32(float %x, ptr %e) {\n  store i32 9, ptr %e\n  ret float 2.5\n}",
+        "defined",
+    );
+    let c = callee(&defined);
+    let crate::ir::Callee::Direct(f) = c else {
+        panic!("{c:?}");
+    };
+    let f = defined.parts.funcs.get(f).expect("the callee");
+    assert!(f.body.is_some(), "the callee is the module's definition");
+    assert_eq!(
+        defined.parts.symbols.get(f.name),
+        Some(&b"___metal_frexp_float_pthreadint32"[..])
+    );
+}
+
 /// Whether `xcrun metal-as` exists. Tests that need it skip visibly when it does not, and fail
 /// when it exists but rejects a committed fixture.
 fn have_metal_as() -> bool {

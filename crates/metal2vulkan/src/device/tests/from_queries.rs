@@ -5,53 +5,83 @@ use super::*;
 use crate::device::requirements::VkLimit;
 use crate::error::{Capability, Feature, Needs};
 
-/// The identities each committed profile is also read under, each with a device type: MoltenVK
-/// on an Apple GPU, the NVIDIA driver on a GA10x, RADV, Intel's Mesa driver and none.
-fn identities() -> [(Option<vk::DriverId>, u32, u32, vk::PhysicalDeviceType); 5] {
+/// One identity a description is read under: the driver, the vendor and device IDs, the device
+/// type, the device's name and the driver's version.
+struct Identity {
+    driver: Option<vk::DriverId>,
+    vendor: u32,
+    device: u32,
+    kind: vk::PhysicalDeviceType,
+    name: &'static str,
+    version: u32,
+}
+
+/// The identities each committed profile is also read under: MoltenVK on an Apple GPU, the
+/// NVIDIA driver on a GA10x, RADV, Intel's Mesa driver and none.
+fn identities() -> [Identity; 5] {
     use vk::PhysicalDeviceType as T;
+    let identity = |driver, vendor, device, kind, name, version| Identity {
+        driver,
+        vendor,
+        device,
+        kind,
+        name,
+        version,
+    };
     [
-        (
+        identity(
             Some(vk::DriverId::MOLTENVK),
             0x106b,
             0x1_0009,
             T::INTEGRATED_GPU,
+            "Apple M3 Max",
+            0x0001_0002,
         ),
-        (
+        identity(
             Some(vk::DriverId::NVIDIA_PROPRIETARY),
             0x10de,
             0x2204,
             T::DISCRETE_GPU,
+            "NVIDIA GeForce RTX 3090",
+            0x9140_0000,
         ),
-        (
+        identity(
             Some(vk::DriverId::MESA_RADV),
             0x1002,
             0x744c,
             T::DISCRETE_GPU,
+            "AMD Radeon RX 7900 XTX (RADV NAVI31)",
+            0x0060_3001,
         ),
-        (
+        identity(
             Some(vk::DriverId::INTEL_OPEN_SOURCE_MESA),
             0x8086,
             0x9a49,
             T::INTEGRATED_GPU,
+            "Intel(R) Iris(R) Xe Graphics (TGL GT2)",
+            0x0060_2005,
         ),
-        (None, 0, 0, T::CPU),
+        identity(None, 0, 0, T::CPU, "", 0),
     ]
 }
 
 /// On every committed profile, descriptions that differ only in `driver_id`, `vendor_id`,
-/// `device_id` and the device type give one profile, which reads YCbCr planes in place.
+/// `device_id`, the device type, the device's name and the driver's version give one profile,
+/// which reads YCbCr planes in place.
 #[test]
 fn from_queries_derives_one_profile_whatever_the_identity() {
     for (stem, _) in committed_profiles() {
         let desc = profile(&stem);
         let derived: Vec<Option<DeviceProfile>> = identities()
             .into_iter()
-            .map(|(driver, vendor, device, kind)| {
+            .map(|id| {
                 let mut other = desc.clone();
-                other.driver_id = driver;
-                other.vendor_id = vendor;
-                other.device_id = device;
-                other.device_type = Some(kind);
+                other.driver_id = id.driver;
+                other.vendor_id = id.vendor;
+                other.device_id = id.device;
+                other.device_type = Some(id.kind);
+                other.device_name = id.name.to_owned();
+                other.driver_version = id.version;
                 Device::from_queries(other, DevicePolicy::RESIDENT_TABLES)
                     .ok()
                     .map(|d| d.profile().clone())

@@ -55,10 +55,11 @@
 //! staging region ([`crate::staging`]), which the work lock guards with the uploads; they go
 //! without a wait once their copies' spans take half the region.
 //!
-//! A command buffer's commit takes the Managed buffers' ranges named since the last capture
-//! ([`crate::capture`]): its copy-in, GPU copies from the consumers' blocks into the device
-//! copies, waits at that commit's number, and the first submission of a command buffer numbered
-//! at or after it takes it, ahead of that command buffer's first segment and outside its waits.
+//! A command buffer's commit takes the ranges named and not yet taken of the Managed buffers its
+//! encoders name ([`crate::capture`]): its copy-in, GPU copies from the consumers' blocks into the
+//! device copies, waits at that commit's number, and the first submission of a command buffer
+//! numbered at or after it takes it, ahead of that command buffer's first segment and outside its
+//! waits.
 
 use crate::alias;
 use crate::buffer::{BufferInner, BufferObject, DeviceCopy};
@@ -72,12 +73,13 @@ use crate::error::Error;
 use crate::event::EventInner;
 use crate::fault;
 use crate::fill;
+use crate::handed::{self, Hand, Handed, Owed};
 use crate::memory::{Block, BlockId, Internal};
 use crate::over::{self, ExportedOvers, Leans};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::staging::{At, Oldest, Region, Stage, Staging, REGION_LEN};
-use crate::texture::{Homing, Image, OverCopy, TextureInner, TextureObject, Zeroing};
+use crate::texture::{Homing, Image, OverCopy, Restoring, TextureInner, TextureObject, Zeroing};
 use crate::times;
 use ash::vk;
 use std::collections::VecDeque;
@@ -165,7 +167,8 @@ pub(crate) const UPLOAD_ENTRIES: usize = 4096;
 /// one call larger than it goes alone.
 pub(crate) const UPLOAD_BYTES: u64 = 64 << 20;
 
-/// The new textures awaiting their home layout at which the dead among them are first dropped.
+/// The new textures awaiting their home layout, or the resources awaiting their making, at which
+/// the dead among them are first dropped.
 pub(crate) const HOMES_PRUNE: usize = 64;
 
 /// For the device tests: the nanoseconds this thread waited for the work lock
@@ -272,6 +275,10 @@ pub(crate) struct WorkState {
     /// ([`Work::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     lost_at: u64,
+    /// For the device tests: each command buffer of a group as the group went, its place in the
+    /// commit order and the progress value it retires at, in the order given ([`Work::assigned`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    assigned: Vec<(u64, u64)>,
 }
 
 struct Fifo {
@@ -329,9 +336,14 @@ pub(crate) struct Upload {
     /// The staging region's spans its copies use, and their bytes.
     spans: Vec<u64>,
     span_bytes: u64,
-    /// Where a surface waits for the moves this upload records ([`Work::ready_point`]): set to
-    /// the progress value of the submission that takes it, 0 until then.
+    /// Where the consumer waits for the makings this upload owes ([`Work::create`]): set to the
+    /// progress value of the submission that takes it, 0 until then.
     ready: Option<Arc<AtomicU64>>,
+    /// What was made in memory another API shares while it recorded, not held: the submission
+    /// that takes it records the making of each that still lives at its head ([`Work::create`]).
+    created: Vec<Owed>,
+    /// The length of `created` at which the dead are dropped from it.
+    created_prune_at: usize,
     /// The textures made while it recorded, not held: the submission that takes it moves each
     /// that still lives to its home layout ([`Work::home`]).
     homes: Vec<Weak<Image>>,
@@ -396,6 +408,8 @@ impl Upload {
                 spans: Vec::new(),
                 span_bytes: 0,
                 ready: None,
+                created: Vec::new(),
+                created_prune_at: HOMES_PRUNE,
                 homes: Vec::new(),
                 prune_at: HOMES_PRUNE,
                 filled: Vec::new(),
@@ -410,12 +424,17 @@ impl Upload {
     }
 
     /// Records `homes`, images' moves from undefined to their home layouts
-    /// ([`Image::homing`]): in one barrier, with the acquires of the buffers' ranges under images
-    /// over a dma-buf's import (each such image's move counted in
+    /// ([`Image::homing`]): those in place over host memory's import between the saves and
+    /// write-backs of the bytes under them ([`restore`](Self::restore)); the others in one
+    /// barrier, with the acquires of the buffers' ranges under images over a dma-buf's import
+    /// (each such image's move counted in
     /// [`Metrics::external_acquires`](crate::Metrics::external_acquires)), and where any is
     /// zeroed, its zeroing after that barrier and its move home in a second, each counted in
     /// `core`'s counters; the upload holds each image.
-    fn home(&self, core: &Core, homes: &[Homing]) {
+    fn home(&mut self, core: &Core, homes: &[Homing]) {
+        let (restored, homes): (Vec<&Homing>, Vec<&Homing>) =
+            homes.iter().partition(|home| home.restore.is_some());
+        self.restore(core, &restored);
         if homes.is_empty() {
             return;
         }
@@ -437,7 +456,9 @@ impl Upload {
         for _ in &acquires {
             core.counters.count(Metric::ExternalAcquires);
         }
-        let zeroings: Vec<&Zeroing> = homes.iter().filter_map(|home| home.zero.as_ref()).collect();
+        let zeroings: Vec<&Zeroing> = (homes.iter())
+            .filter_map(|home| home.zero.as_ref())
+            .collect();
         if zeroings.is_empty() {
             return;
         }
@@ -454,19 +475,106 @@ impl Upload {
         core.counters.count(Metric::TextureClearBarriers);
     }
 
-    /// A new upload that hands `planes`, Direct3D 11 planes' images, over ([`Image::handed`]) in
-    /// one barrier counted in `core`'s counters, its command buffer ended; with the first failed
-    /// call, which loses the device. An acquire follows a global barrier from and to every stage:
-    /// an acquire's own first synchronization scope does not apply, and the release before it,
-    /// an earlier submission's on the one queue, must happen before it (Vulkan 1.4, section
-    /// 7.7.6: "VK_PIPELINE_STAGE_ALL_COMMANDS_BIT is the only valid stage to wait on or wait for
-    /// these operations").
+    /// Records `restored`, the moves home of images in place over host memory's import
+    /// ([`Restoring`]), which may discard the bytes under them (Vulkan 1.4, section 7.1.1: "If the
+    /// old layout is VK_IMAGE_LAYOUT_UNDEFINED, the contents of that range may be discarded"):
+    /// a barrier from every earlier command's writes, those of earlier submissions on the one
+    /// queue among them, to the saves; each range's save into its block; one barrier with every
+    /// image's move, after the saves' reads, that makes the saves' writes visible to the
+    /// write-backs; each range's write-back, a barrier between each two, as two imports of the
+    /// same pages may meet; and a barrier from the write-backs to every later command and the
+    /// host. Each copy counts as an over-copy of host memory ([`Counters::over_copied`]), and the
+    /// upload holds each block until it retires. Nothing of the consumer's runs between a save and
+    /// its write-back: they are in this one command buffer.
+    fn restore(&mut self, core: &Core, restored: &[&Homing]) {
+        let restores: Vec<&Restoring> = (restored.iter())
+            .filter_map(|home| home.restore.as_ref())
+            .collect();
+        if restores.is_empty() {
+            return;
+        }
+        type Stage = vk::PipelineStageFlags2;
+        type Access = vk::AccessFlags2;
+        let (device, command) = (&core.device, self.command);
+        let barrier = |moves: &[vk::ImageMemoryBarrier2<'static>],
+                       (from, wrote): (Stage, Access),
+                       (to, reach): (Stage, Access)| {
+            let memory = [vk::MemoryBarrier2::default()
+                .src_stage_mask(from)
+                .src_access_mask(wrote)
+                .dst_stage_mask(to)
+                .dst_access_mask(reach)];
+            let dependency = vk::DependencyInfo::default()
+                .memory_barriers(&memory)
+                .image_memory_barriers(moves);
+            // SAFETY: the upload's command buffer is recording, under the work lock, outside any
+            // render pass; each image is the device's and held by the upload.
+            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
+            core.counters.count(Metric::UploadBarriers);
+        };
+        let copy = |from: (vk::Buffer, u64), to: (vk::Buffer, u64), restore: &Restoring| {
+            let region = [vk::BufferCopy {
+                src_offset: from.1,
+                dst_offset: to.1,
+                size: restore.size,
+            }];
+            // SAFETY: as above; the import's buffer spans its memory, which holds the range, and
+            // the block holds `size` bytes, both held by the upload.
+            unsafe { device.cmd_copy_buffer(command, from.0, to.0, &region) };
+            (core.counters).over_copied(restore.size, true, Some(restore.class), restore.kind);
+        };
+        let copy_writes = (Stage::COPY, Access::TRANSFER_WRITE);
+        barrier(
+            &[],
+            (Stage::ALL_COMMANDS, Access::MEMORY_WRITE),
+            (Stage::COPY, Access::TRANSFER_READ),
+        );
+        for restore in &restores {
+            let saved = restore.scratch.memory.range(0);
+            copy((restore.buffer, restore.offset), saved, restore);
+        }
+        let moves: Vec<_> = restored.iter().map(|home| home.first).collect();
+        barrier(
+            &moves,
+            copy_writes,
+            (Stage::COPY, Access::TRANSFER_READ | Access::TRANSFER_WRITE),
+        );
+        for (at, restore) in restores.iter().enumerate() {
+            if at > 0 {
+                barrier(&[], copy_writes, copy_writes);
+            }
+            let saved = restore.scratch.memory.range(0);
+            copy(saved, (restore.buffer, restore.offset), restore);
+        }
+        barrier(
+            &[],
+            copy_writes,
+            (
+                Stage::ALL_COMMANDS | Stage::HOST,
+                Access::MEMORY_READ | Access::MEMORY_WRITE,
+            ),
+        );
+        (self.held).extend(
+            restores
+                .iter()
+                .map(|restore| Held::Block(Arc::clone(&restore.scratch))),
+        );
+    }
+
+    /// A new upload that hands `handed`, resources in memory another API shares, over
+    /// (`crate::handed`) as `hand` says, in one barrier counted in `core`'s counters, its command
+    /// buffer ended; with the first failed call, which loses the device. An acquire follows a
+    /// global barrier from and to every stage: an acquire's own first synchronization scope does
+    /// not apply, and the release before it, an earlier submission's on the one queue or the
+    /// making's at its own submission's head, must happen before it (Vulkan 1.4, section 7.7.6:
+    /// "VK_PIPELINE_STAGE_ALL_COMMANDS_BIT is the only valid stage to wait on or wait for these
+    /// operations"). A release or a making holds what it hands over until it retires.
     fn hand_over(
         core: &Core,
-        planes: &[Arc<Image>],
-        acquire: bool,
+        handed: &[Handed],
+        hand: Hand,
     ) -> (Option<Upload>, Result<(), DeviceLoss>) {
-        let upload = match Upload::begin(core, 0) {
+        let mut upload = match Upload::begin(core, 0) {
             Ok(upload) => upload,
             Err(Error::Vulkan { call, result }) => {
                 return (None, Err(DeviceLoss::of(call)(result)))
@@ -474,29 +582,53 @@ impl Upload {
             Err(error) => unreachable!("an upload's begin fails only in a Vulkan call: {error}"),
         };
         let device = &core.device;
+        let acquire = hand == Hand::Acquire;
         if acquire {
             record::barrier(device, upload.command, Reach::Commands);
             core.counters.count(Metric::UploadBarriers);
         }
-        let barriers: Vec<_> = (planes.iter())
-            .map(|image| image.handed(core.family, acquire))
-            .collect();
+        // A making's images move out of the undefined layout first, within the runtime's queue
+        // family, so that its release names the general layout.
+        let moves = match hand {
+            Hand::Make => handed::moves(handed),
+            _ => Vec::new(),
+        };
+        if !moves.is_empty() {
+            let dependency = vk::DependencyInfo::default().image_memory_barriers(&moves);
+            // SAFETY: the upload's command buffer is recording, and only the submit thread has
+            // it; each image is the device's, held by the submission until it retires, undefined
+            // and not yet used.
+            unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
+            core.counters.count(Metric::UploadBarriers);
+        }
+        let (images, buffers) = handed::barriers(handed, core.family, hand);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if acquire {
-            let recorded = (planes.iter().zip(&barriers))
-                .map(|(image, barrier)| (Arc::as_ptr(image) as usize, barrier.old_layout));
+            let recorded = (handed.iter())
+                .filter_map(|item| match item {
+                    Handed::Image(image) => Some(Arc::as_ptr(image) as usize),
+                    Handed::Block(_) => None,
+                })
+                .zip(&images)
+                .map(|(image, barrier)| (image, barrier.old_layout));
             lock(&core.work.acquired).extend(recorded);
         }
-        let dependency = vk::DependencyInfo::default().image_memory_barriers(&barriers);
+        let dependency = vk::DependencyInfo::default()
+            .image_memory_barriers(&images)
+            .buffer_memory_barriers(&buffers);
         // SAFETY: the upload's command buffer is recording, and only the submit thread has it;
-        // each image is the device's, held by the submission until it retires, and general
-        // between commands.
+        // each image and block is the device's, held by the submission until it retires, each
+        // image general between commands, a making's moved there above, and a dma-buf's foreign
+        // family is enabled.
         unsafe { device.cmd_pipeline_barrier2(upload.command, &dependency) };
         core.counters.count(Metric::UploadBarriers);
         core.counters.count(match acquire {
             true => Metric::ExternalAcquires,
             false => Metric::ExternalReleases,
         });
+        if !acquire {
+            upload.held.extend(handed.iter().map(Handed::held));
+        }
         times::end_own(device, upload.command, upload.stamps);
         // SAFETY: as above.
         let ended = unsafe { device.end_command_buffer(upload.command) }
@@ -563,10 +695,10 @@ struct Batch {
     /// The Managed buffers with textures over their device copies its segments reach, to which
     /// its upload takes the copies back owed by writes submitted before (`crate::over`).
     reached: Vec<Arc<BufferInner>>,
-    /// The images of the Direct3D 11 planes its segments use (`Segment::planes`), by the part
-    /// each segment is in where it goes member by member: the leads before it, 0 for the part
-    /// ahead of the first lead's ([`parts`]). Empty where none uses one.
-    planes: Vec<Vec<Arc<Image>>>,
+    /// What its segments use of memory another API shares (`Segment::handed`), by the part each
+    /// segment is in where it goes member by member: the leads before it, 0 for the part ahead of
+    /// the first lead's ([`parts`]). Empty where none uses any.
+    handed: Vec<Vec<Handed>>,
     /// What it flushes before it is submitted, where the Shared type is not host-coherent and
     /// a command buffer with a segment in it or a copy-in it carries reaches Shared memory
     /// (`crate::coherence`); `None` where none does.
@@ -670,6 +802,8 @@ impl Work {
                 exported: ExportedOvers::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 lost_at: 0,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                assigned: Vec::new(),
             }),
             changed: Condvar::new(),
             spans: Condvar::new(),
@@ -697,9 +831,10 @@ impl Work {
         self.lock().exported.add(texture, copy, addressed);
     }
 
-    /// Work recorded into the upload changed `range` of `block`'s bytes, ahead of every command
-    /// buffer committed from now on: the textures over them owe their copies in
-    /// ([`ExportedOvers`]).
+    /// The bytes `range` of `block` changed ahead of every command buffer committed from now on,
+    /// by work recorded into the upload (a zero fill) or by the other API's writes, which
+    /// [`Block::external_writes_done`](crate::Block::external_writes_done) marks: the textures
+    /// over them owe their copies in ([`ExportedOvers`]).
     pub(crate) fn exported_changed(&self, block: BlockId, range: (u64, u64)) {
         let mut state = self.lock();
         let number = state.next_seq + 1;
@@ -713,6 +848,15 @@ impl Work {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         waits::add(crate::times::host_time().saturating_sub(began));
         state
+    }
+
+    /// For the device tests: each command buffer of a group as the group went, its place in the
+    /// commit order and the progress value it retires at, in the order given: one value for a
+    /// group that goes as one submission, a value of each member's own where it goes member by
+    /// member.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn assigned(&self) -> Vec<(u64, u64)> {
+        self.lock().assigned.clone()
     }
 
     /// For the device tests: what the submit side holds, read at once, for a wait that timed
@@ -880,9 +1024,9 @@ impl Work {
 
     /// `didModifyRange:` of a Managed buffer with a device copy: the consumer's bytes
     /// `start..end` of `buffer` changed. The range is only named, merged with the buffer's others
-    /// where they overlap or touch, holding the buffer weakly; the next commit, of a command
-    /// buffer with commands or none, copies it in ([`capture`](Self::capture)) where the buffer
-    /// still lives. It allocates nothing.
+    /// where they overlap or touch, holding the buffer weakly; the first commit whose encoders name
+    /// the buffer copies it in ([`capture`](Self::capture)) where the buffer still lives. It
+    /// allocates nothing.
     ///
     /// Err: [`Error::Quiesced`].
     pub(crate) fn modify(
@@ -899,23 +1043,40 @@ impl Work {
         Ok(())
     }
 
+    /// A Managed buffer with a device copy made with its first `end` bytes the consumer's: the
+    /// next commit copies them in ([`capture`](Self::capture)), whatever its encoders name, where
+    /// the buffer still lives. It allocates nothing past the entry.
+    ///
+    /// Err: [`Error::Quiesced`].
+    pub(crate) fn made(&self, buffer: &Arc<BufferInner>, end: u64) -> Result<(), Error> {
+        let mut state = self.lock();
+        if state.closed {
+            return Err(Error::Quiesced);
+        }
+        state.changes.made(buffer, end);
+        Ok(())
+    }
+
     /// At every commit, with commands or none, on the committing thread, under the work lock
-    /// `state`, which it keeps: takes every Managed buffer's range named since the last
-    /// capture (`crate::capture`) into one copy-in, GPU copies from the consumers' blocks into the
-    /// device copies, recorded into a command buffer of its own ([`capture::copy_in`]); none
-    /// where every buffer named is gone. It waits at the committing command buffer's number, the
-    /// next in the commit order ([`WorkState::seq`]), for the first command buffer submitted that
-    /// is numbered at or after it ([`capture::Captured`]). A commit that fails after its capture
-    /// leaves it there, for the next.
+    /// `state`, which it keeps: takes the first bytes of the Managed buffers made since the last
+    /// commit ([`made`](Self::made)) and the ranges named and not yet taken of each Managed buffer
+    /// the committing command buffer's encoders name (`names`, `crate::capture`) into one copy-in,
+    /// GPU copies from the consumers' blocks into the device copies, recorded into a command
+    /// buffer of its own ([`capture::copy_in`]); none where there are none. Every other buffer's
+    /// ranges stay named. It waits at the committing command buffer's number, the next in the
+    /// commit order ([`WorkState::seq`]), for the first command buffer submitted that is numbered
+    /// at or after it ([`capture::Captured`]). A commit that fails after its capture leaves it
+    /// there, for the next.
     ///
     /// Err: [`Error::Quiesced`]; what making the copy-in's command buffer returns. The ranges are
-    /// then named again for the next commit.
+    /// then named again, for the next commit that names their buffers.
     pub(crate) fn capture<'a>(
         &'a self,
         core: &Core,
         mut state: MutexGuard<'a, WorkState>,
+        names: &capture::Names<'_>,
     ) -> Result<MutexGuard<'a, WorkState>, Error> {
-        let named = state.changes.take();
+        let named = state.changes.take(names);
         if named.is_empty() {
             return Ok(state);
         }
@@ -933,9 +1094,9 @@ impl Work {
         Ok(state)
     }
 
-    /// A capture that cannot finish: its ranges `named` are named again for the next commit (none
-    /// once the device is closed: its submit thread forgot the ranges at its end), and `error` is
-    /// the commit's.
+    /// A capture that cannot finish: its ranges `named` are named again, for the next commit that
+    /// names their buffers (none once the device is closed: its submit thread forgot the ranges at
+    /// its end), and `error` is the commit's.
     fn unwind(
         &self,
         mut state: MutexGuard<'_, WorkState>,
@@ -1233,6 +1394,13 @@ impl Work {
         (entries, staging + released, homes)
     }
 
+    /// For the device tests: the entries of the Managed buffers' ranges named and of their bytes
+    /// made, not yet taken by a commit ([`Changes::entries`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn changes(&self) -> [usize; 3] {
+        self.lock().changes.entries()
+    }
+
     /// For the device tests: the staging region's live spans, oldest first; none before the
     /// region is made.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1329,10 +1497,11 @@ impl Work {
         value
     }
 
-    /// The point at which every move to a home layout recorded so far has completed, with no
-    /// submission of its own: the last upload's not yet submitted, whose submission sets it, and
-    /// takes every one before it; where none is, the last submission that took one.
-    /// [`ready_value`](Self::ready_value) reads it.
+    /// For the device tests: the point at which everything recorded into uploads so far has
+    /// completed, with no submission of its own: the last upload's not yet submitted, whose
+    /// submission sets it, and takes every one before it; where none is, the last submission that
+    /// took one. [`ready_value`](Self::ready_value) reads it.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn ready_point(&self) -> Arc<AtomicU64> {
         let mut guard = self.lock();
         let state = &mut *guard;
@@ -1347,7 +1516,53 @@ impl Work {
         }
     }
 
-    /// The progress value at which `point` ([`ready_point`](Self::ready_point)) is reached: the
+    /// `made`, just made in memory rt exports to another API (`crate::handed`), owes its making
+    /// to the upload of the next commit ([`WorkState::current`]): the submission that takes that
+    /// upload, which goes ahead of every command buffer committed after this call, records at
+    /// its head, ahead of any acquire, the release of each that still lives to the other API's
+    /// queue family, an image's first move out of the undefined layout in the same barrier
+    /// ([`Upload::hand_over`]). Nothing holds them until then. The point returned is set to
+    /// that submission's progress value ([`ready_value`](Self::ready_value)): the other API's
+    /// first access waits for it.
+    ///
+    /// Err: [`Error::Quiesced`]; [`Error::Vulkan`] where a command pool or buffer cannot be made.
+    pub(crate) fn create(&self, core: &Core, made: &[Handed]) -> Result<Arc<AtomicU64>, Error> {
+        let mut state = (core.counters).time(Part::HomeLock, 0, || self.lock());
+        if state.closed {
+            return Err(Error::Quiesced);
+        }
+        let upload = state.current(core)?;
+        if upload.created.len() >= upload.created_prune_at {
+            upload.created.retain(|owed| owed.lives());
+            upload.created_prune_at = (upload.created.len() * 2).max(HOMES_PRUNE);
+        }
+        upload.created.extend(made.iter().map(Handed::owed));
+        let ready = (upload.ready).get_or_insert_with(|| Arc::new(AtomicU64::new(0)));
+        Ok(Arc::clone(ready))
+    }
+
+    /// Waits on the calling thread until `point` ([`create`](Self::create)) is reached, having
+    /// its submission go at once where it is not yet made ([`ready_value`](Self::ready_value)):
+    /// the nanoseconds waited and the runtime's submissions not yet complete as the wait began,
+    /// through that one (`Metrics::surface_wait_submissions`).
+    ///
+    /// Err: [`Error::Vulkan`] where the device is lost first or the progress semaphore cannot be
+    /// read.
+    pub(crate) fn wait_ready(&self, core: &Core, point: &AtomicU64) -> Result<(u64, u64), Error> {
+        // The progress reached is read before `ready_value` can wake the submit thread: a
+        // submission it then makes, the making's among them, cannot have completed by the read,
+        // so it is counted.
+        let began = times::host_time();
+        // SAFETY: the progress semaphore is the device's, live while the core is.
+        let reached = unsafe { core.device.get_semaphore_counter_value(core.done.progress) }
+            .map_err(Error::vulkan("vkGetSemaphoreCounterValue"))?;
+        let value = self.ready_value(point);
+        core.done.wait(core, value)?;
+        let waited = times::host_time().saturating_sub(began);
+        Ok((waited, value.saturating_sub(reached)))
+    }
+
+    /// The progress value at which `point` ([`create`](Self::create)) is reached: the
     /// value of the submission that took its upload, or where that upload is not yet submitted,
     /// the next submission's, which this call has take it at once ([`flush`](Self::flush)).
     pub(crate) fn ready_value(&self, point: &AtomicU64) -> u64 {
@@ -1938,7 +2153,7 @@ impl WorkState {
             written: Vec::new(),
             wrote: Vec::new(),
             reached: Vec::new(),
-            planes: Vec::new(),
+            handed: Vec::new(),
             flushes: None,
             lost: None,
         });
@@ -1978,13 +2193,13 @@ impl WorkState {
                 group.overs.push(copy);
             }
         }
-        if !segment.planes.is_empty() {
+        if !segment.handed.is_empty() {
             let part = group.starts.len();
-            if group.planes.len() <= part {
-                group.planes.resize_with(part + 1, Vec::new);
+            if group.handed.len() <= part {
+                group.handed.resize_with(part + 1, Vec::new);
             }
-            for image in &segment.planes {
-                image.keep_plane(&mut group.planes[part]);
+            for item in &segment.handed {
+                item.keep(&mut group.handed[part]);
             }
         }
         // The moves its checks find owed lead it, in its submit info (`crate::alias`).
@@ -2146,6 +2361,9 @@ impl WorkState {
                 pending.gpu.fences.submitted(pending.value);
             }
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (self.assigned)
+            .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
         (self.carried)
             .extend((batch.finished.iter()).map(|(_, pending, _)| (pending.seq, pending.value)));
         let uploads = self.take_uploads(core, released, value, through);
@@ -2293,7 +2511,9 @@ fn ready(segment: &Segment) -> bool {
 /// every wait is met by the host's value or by a signal already submitted on the device's one
 /// `VkQueue`, earlier in its submission order, and the barrier ending each segment with commands
 /// (`record::end`) orders every later command after the signaller's, as a semaphore wait would. A
-/// signal not above the highest value submitted or set is left out, so the semaphore only rises.
+/// signal not above the highest value submitted or set is left out; each other signals the
+/// event's semaphore to its next count, so the semaphore only rises, by one a signal
+/// (`crate::event`).
 /// The consumer's binary semaphores of a presenting command buffer's last segment are signalled
 /// with it.
 fn stage(segment: &Segment, watch: &mut Vec<Arc<EventInner>>) -> Staged {
@@ -2308,8 +2528,12 @@ fn stage(segment: &Segment, watch: &mut Vec<Arc<EventInner>>) -> Staged {
         if *value <= state.submitted.max(state.floor) {
             continue;
         }
+        // The semaphore counts the event's signals (`crate::event`): this one signals it to the
+        // next count, which stands for its Metal value.
         state.submitted = *value;
-        state.pending.push_back(*value);
+        state.signals += 1;
+        let count = state.signals;
+        state.pending.push_back((count, *value));
         if !state.watched {
             state.watched = true;
             watch.push(Arc::clone(event));
@@ -2317,7 +2541,7 @@ fn stage(segment: &Segment, watch: &mut Vec<Arc<EventInner>>) -> Staged {
         staged.signals.push(
             vk::SemaphoreSubmitInfo::default()
                 .semaphore(event.semaphore)
-                .value(*value)
+                .value(count)
                 .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
         );
     }
@@ -2539,7 +2763,7 @@ impl Batch {
             written: Vec::new(),
             wrote: Vec::new(),
             reached: Vec::new(),
-            planes: Vec::new(),
+            handed: Vec::new(),
             flushes: None,
             lost: None,
         }
@@ -2577,9 +2801,9 @@ pub(crate) fn put_ahead<S, C>(
 /// the parts left empty, and each part's one above the one before. A segment with no commands
 /// and no signals is left out, and so is a part left empty.
 ///
-/// `planes[p]` holds the Direct3D 11 planes part `p` uses, and `hand` the command buffer that
-/// acquires (`true`) or releases (`false`) such planes ([`Upload::hand_over`]), None where its
-/// make failed: each part that uses planes acquires them at its head, ahead of its uploads
+/// `handed[p]` holds what part `p` uses of memory another API shares, and `hand` the command
+/// buffer that acquires (`true`) or releases (`false`) it ([`Upload::hand_over`]), None where its
+/// make failed: each part that uses any acquires it at its head, ahead of its uploads
 /// where it has them, and releases them at its end, the release taking that part's last
 /// signals, its progress value among them, so it adds no submit info ([`infos`]) and the part's
 /// command buffers are seen complete only after it. A part that uses none takes neither.
@@ -2588,7 +2812,7 @@ pub(crate) fn parts<P>(
     ahead: usize,
     leads: &[usize],
     (progress, value): (vk::Semaphore, u64),
-    planes: &[Vec<P>],
+    handed: &[Vec<P>],
     mut hand: impl FnMut(&[P], bool) -> Option<vk::CommandBuffer>,
 ) -> Vec<(u64, Vec<Staged>)> {
     let staged = |command: vk::CommandBuffer| Staged {
@@ -2605,7 +2829,7 @@ pub(crate) fn parts<P>(
     }
     parts.push((value - count as u64, segments));
     parts.reverse();
-    for ((_, part), used) in parts.iter_mut().zip(planes) {
+    for ((_, part), used) in parts.iter_mut().zip(handed) {
         part.retain(|staged| staged.command.is_some() || !staged.signals.is_empty());
         if used.is_empty() {
             continue;
@@ -2628,7 +2852,7 @@ pub(crate) fn parts<P>(
             part.extend([last, release]);
         }
     }
-    for (_, part) in parts.iter_mut().skip(planes.len()) {
+    for (_, part) in parts.iter_mut().skip(handed.len()) {
         part.retain(|staged| staged.command.is_some() || !staged.signals.is_empty());
     }
     parts.retain(|(_, part)| !part.is_empty());
@@ -2686,7 +2910,7 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// signalling the progress `value`, and where it goes member by member each part before it its
 /// own lower value. Whatever was passed to `vkQueueSubmit2` goes to the completion thread as in
 /// flight; a failed submission is taken as a loss.
-fn submit(core: &Core, value: u64, uploads: Vec<Upload>, batch: Batch) {
+fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
     let Batch {
         mut segments,
         mut finished,
@@ -2699,12 +2923,18 @@ fn submit(core: &Core, value: u64, uploads: Vec<Upload>, batch: Batch) {
         apart,
         held,
         copy_ins,
-        mut planes,
+        mut handed,
         flushes,
         lost,
         ..
     } = batch;
     let device = &core.device;
+    // What the uploads owe their makings to that still lives (`Work::create`), whatever else they
+    // record.
+    let making: Vec<Handed> = (uploads.iter_mut())
+        .flat_map(|upload| upload.created.drain(..))
+        .filter_map(|owed| owed.upgrade())
+        .collect();
     // An upload begun for textures gone before their move records nothing; one is kept, or begun,
     // for the copies into textures over a buffer in an image of their own.
     let sides = !overs.is_empty() || !backs.is_empty();
@@ -2765,28 +2995,57 @@ fn submit(core: &Core, value: u64, uploads: Vec<Upload>, batch: Batch) {
         let ended = unsafe { device.end_command_buffer(last.command) };
         ok = ok.and(ended.map_err(DeviceLoss::of("vkEndCommandBuffer")));
     }
-    // Each Direct3D 11 plane a part's command buffers or uploads use is the runtime's from that
-    // part's start to its end: acquired from `VK_QUEUE_FAMILY_EXTERNAL` in a command buffer of its
-    // own ahead of everything in the part, and released to it in another after everything, which
-    // holds the images (`Metrics::d3d11_plane_submissions`). The uploads' planes go with the first
-    // part, and where the group goes as one part, every segment's go with it.
-    if !apart && planes.len() > 1 {
+    // Everything a part's command buffers or uploads use of memory another API shares is the
+    // runtime's from that part's start to its end: acquired from the other API's queue family in
+    // a command buffer of its own ahead of everything in the part, and released to it in another
+    // after everything, which holds it (`crate::handed`). The uploads' go with the first part, and
+    // where the group goes as one part, every segment's go with it.
+    if !apart && handed.len() > 1 {
         let mut one = Vec::new();
-        for image in planes.iter().flatten() {
-            image.keep_plane(&mut one);
+        for item in handed.iter().flatten() {
+            item.keep(&mut one);
         }
-        planes = vec![one];
+        handed = vec![one];
+    }
+    // Where the group goes member by member, the uploads' copies into textures over a buffer in
+    // a block another API shares read that block in the first part, which hands it over too.
+    let read: Vec<Handed> = (handed.iter().flatten())
+        .filter(|item| match item {
+            Handed::Block(block) => (overs.iter()).any(|copy| copy.memory.block == block.memory.id),
+            Handed::Image(_) => false,
+        })
+        .cloned()
+        .collect();
+    for item in read {
+        item.keep(&mut handed[0]);
     }
     for upload in &uploads {
         for held in &upload.held {
-            if let Held::Texture(image) = held {
-                if planes.is_empty() {
-                    planes.push(Vec::new());
+            let item = match held {
+                Held::Texture(image) if image.surface() => Handed::Image(Arc::clone(image)),
+                Held::Block(block) if block.memory.handed_family().is_some() => {
+                    Handed::Block(Arc::clone(block))
                 }
-                image.keep_plane(&mut planes[0]);
+                _ => continue,
+            };
+            if handed.is_empty() {
+                handed.push(Vec::new());
             }
+            item.keep(&mut handed[0]);
         }
     }
+    // The makings are recorded once, in a command buffer of their own at the submission's head,
+    // ahead of the first part's acquire (`crate::handed`).
+    let made = match making.is_empty() {
+        true => None,
+        false => {
+            let (upload, done) = Upload::hand_over(core, &making, Hand::Make);
+            if let (true, Err(loss)) = (ok.is_ok(), done) {
+                ok = Err(loss);
+            }
+            upload
+        }
+    };
     segments.splice(
         0..0,
         uploads.iter().map(|upload| Staged {
@@ -2798,33 +3057,47 @@ fn submit(core: &Core, value: u64, uploads: Vec<Upload>, batch: Batch) {
         true => &starts[..],
         false => &[][..],
     };
-    let mut handed = Vec::new();
+    let mut hands = Vec::new();
     let mut parts = self::parts(
         segments,
         uploads.len(),
         leads,
         (core.done.progress, value),
-        &planes,
-        |planes, acquire| {
-            let (upload, done) = Upload::hand_over(core, planes, acquire);
+        &handed,
+        |handed, acquire| {
+            let hand = match acquire {
+                true => Hand::Acquire,
+                false => Hand::Release,
+            };
+            let (upload, done) = Upload::hand_over(core, handed, hand);
             if let (true, Err(loss)) = (ok.is_ok(), done) {
                 ok = Err(loss);
             }
-            let mut upload = upload?;
-            match (acquire, apart) {
-                (true, false) => core.counters.count(Metric::D3d11PlaneSubmissions),
-                (true, true) => {
-                    core.counters.count(Metric::D3d11PlaneSubmissions);
+            let upload = upload?;
+            if acquire && handed.iter().any(Handed::d3d11) {
+                core.counters.count(Metric::D3d11PlaneSubmissions);
+                if apart {
                     core.counters.count(Metric::D3d11PlaneParts);
                 }
-                (false, _) => (upload.held).extend(planes.iter().cloned().map(Held::Texture)),
             }
             let command = upload.command;
-            handed.push(upload);
+            hands.push(upload);
             Some(command)
         },
     );
-    uploads.extend(handed);
+    // The making's releases lead the submission, ahead of its first part's acquire.
+    if let (Some(upload), Some((_, first))) = (&made, parts.first_mut()) {
+        let command = vk::CommandBufferSubmitInfo::default().command_buffer(upload.command);
+        first.insert(
+            0,
+            Staged {
+                command: Some(command),
+                ..Staged::default()
+            },
+        );
+    }
+    uploads.extend(hands);
+    uploads.extend(made);
     if ok.is_ok() {
         // The host's writes to the Shared memory its command buffers and copy-ins reach are the
         // GPU's before it runs, where the Shared type is not host-coherent (`crate::coherence`).

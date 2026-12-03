@@ -87,6 +87,13 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
         Fact("the runtime stands for no depth or stencil test by a state every fragment passes"),
     ),
     (
+        "interpolates_at_sample",
+        Refused(
+            "pipeline() refuses a draw of it in a pass of custom sample positions \
+             (VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524)",
+        ),
+    ),
+    (
         "color_outputs",
         Fact("the runtime takes every attachment of a draw's pass as written"),
     ),
@@ -140,7 +147,7 @@ const STAGE_MODULE: &[(&str, Verdict)] = &[
     ),
     (
         "specialized_notes",
-        Fact("the runtime announces every note of precision_notes, these among them"),
+        Fact("the runtime records every note of precision_notes at creation, these among them"),
     ),
     ("own_pixel_textures", Applied),
     (

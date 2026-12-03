@@ -176,6 +176,8 @@ pub const fn shape(f: PushField) -> FieldShape {
         | PushField::CommandRecordsAddress
         | PushField::ReplayRegionAddress
         | PushField::TessellationFactorAddress
+        | PushField::PatchIndexAddress
+        | PushField::ControlPointIndexAddress
         | PushField::PrivateArenaAddress => FieldShape::U64,
         // A Metal address, low word first: the same eight bytes as a `u64`, readable without
         // `shaderInt64`.
@@ -200,7 +202,10 @@ pub const fn shape(f: PushField) -> FieldShape {
         // A constexpr sampler's index in its use's sampler array, and the sampled-texture array's
         // element a fetched color attachment is read through.
         PushField::ConstexprSampler(_) | PushField::FetchedColor { .. } => FieldShape::U32,
-        // The residual is below `min{Storage,Uniform}BufferOffsetAlignment`.
+        // A slot's residual, its bind offset less its descriptor base modulo 2^32: hundreds or
+        // thousands of bytes where several bind offsets share one descriptor range
+        // (`tests::engine_access`'s `a_constant_slot_reads_exactly_far_above_its_descriptor_base`);
+        // and a pulled vertex buffer layout's stride.
         PushField::SlotBindOffset(_) | PushField::VertexBufferStride(_) => FieldShape::U32,
         // The bytes of a slot's buffer before its bind offset, and its length: each at most 2 GiB
         // under the identity domains.
@@ -772,25 +777,34 @@ mod tests {
     }
 
     /// The control stage's push range fits below a post-tessellation vertex function's window in
-    /// either form, with every factor step and scale, so link places it at 0 beside any pair of
-    /// functions; a fragment function behind such a vertex function that pushes nothing starts
-    /// past it too, and behind any other at 0.
+    /// either form, with every factor step, scale and control-point index type the form takes, so
+    /// link places it at 0 beside any pair of functions; a fragment function behind such a vertex
+    /// function that pushes nothing starts past it too, and behind any other at 0.
     #[test]
     fn the_control_stage_fits_below_a_post_tessellation_window() {
+        use crate::metal::TessellationControlPointIndexType as IndexType;
         use crate::metal::TessellationFactorStepFunction as Step;
-        use crate::pipeline::link::tessellation::control::Control;
+        use crate::pipeline::link::tessellation::control::{address_fits, Control};
         let steps = [
             Step::Constant,
             Step::PerPatch,
             Step::PerInstance,
             Step::PerPatchAndPerInstance,
         ];
+        let types = [IndexType::None, IndexType::UInt16, IndexType::UInt32];
         for addressed in [false, true] {
             for step in steps {
                 for scale in [false, true] {
-                    let (bytes, align) = Control::push_bytes(addressed, step, scale);
-                    assert!(bytes <= TESSELLATION_BASE, "{addressed} {step:?} {scale}");
-                    assert_eq!(TESSELLATION_BASE % align, 0);
+                    for index_type in types {
+                        if addressed && !address_fits(step, scale, index_type) {
+                            continue;
+                        }
+                        let (bytes, align) =
+                            Control::push_bytes(addressed, step, scale, index_type);
+                        let case = format!("{addressed} {step:?} {scale} {index_type:?}");
+                        assert!(bytes <= TESSELLATION_BASE, "{case}");
+                        assert_eq!(TESSELLATION_BASE % align, 0);
+                    }
                 }
             }
         }

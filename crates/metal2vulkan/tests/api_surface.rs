@@ -193,6 +193,9 @@ surface! {
         enum Capability N;
         enum Feature N;
         enum LowerFamily N;
+        enum Cause N;
+        enum AccessCause N;
+        enum TessellationCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;
@@ -597,6 +600,17 @@ surface! {
         fn to_rotated_image;
         fn alpha_in_red;
         fn alpha_in_red_format;
+        struct TexelWords E;
+        enum WordLayout E;
+        struct TexelField E;
+        enum FieldKind E;
+        enum TexelBufferForm E;
+        fn required_storage_texel_buffer;
+        fn texel_buffer_words;
+        fn texel_buffer_form;
+        const WORD_FORMATS;
+        fn texel_words;
+        fn word_format;
     }
     "metal::resource_word" => metal2vulkan::metal::resource_word {
         struct TextureWord E;

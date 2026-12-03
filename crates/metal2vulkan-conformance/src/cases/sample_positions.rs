@@ -47,12 +47,23 @@
 //! outside the pixel is a value Metal asserts on and that reaches the sample grid. So they have no
 //! oracle value here. [`crate::render::forbidden_positions`] refuses the two
 //! fatal shapes from the input's own shape, so a case cannot build one by accident.
+//!
+//! **Carried from a discrete Mac** — the `EIGHT` table, the family's pass at 8 samples. The oracle
+//! renders no 8 samples (an Apple M3 Max under macOS 27.0.1 answers `supportsTextureSampleCount:`
+//! no for 8, job 82550), and a Mac with an AMD GPU does: an AMD Radeon Pro 5300M under macOS 26.7.1
+//! ran the family's pass at 8 samples, plain and under Metal's API validation layer, which passed
+//! it (job 82284, the probe `sample_positions_8.m` of the usage-edges probes). Each row carries the
+//! resolved texel the probe read, so the bytes compare as a recorded row's do. Every row's coverage
+//! avoids a resolve that halves a code: where the 5300M's average lies halfway between two codes it
+//! rounds to the even one (4 of 8 samples: red 0, alpha 128), the M3 Max rounds a half up (2 of 4:
+//! red 1), and that rounding is the device's own (`PrecisionNote::DeviceRoundedResolve`), so a row
+//! there would compare two devices' rounding rather than where the samples are.
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{answered, Abort, Case, Failure, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
-use crate::recording::{ShaderRef, APPLE_M4};
+use crate::recording::{ShaderRef, AMD_RADEON_PRO_5300M, APPLE_M4};
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
@@ -222,6 +233,71 @@ const FEWER: &[Shape] = &[
         4,
     ),
 ];
+
+/// Eight positions at `(x, 0.5)`.
+macro_rules! eight {
+    ($x:expr) => {
+        &[
+            at($x, 0.5),
+            at($x, 0.5),
+            at($x, 0.5),
+            at($x, 0.5),
+            at($x, 0.5),
+            at($x, 0.5),
+            at($x, 0.5),
+            at($x, 0.5),
+        ]
+    };
+}
+
+/// One row of the family at 8 samples, and the resolved texel an AMD Radeon Pro 5300M read.
+struct Measured {
+    shape: Shape,
+    texel: [u8; TEXEL as usize],
+}
+
+/// The rows at 8 samples, carried from the 5300M (job 82284).
+///
+/// The device's own positions are Vulkan's standard 8 (each `x` an odd sixteenth, as the 5300M's
+/// `getDefaultSamplePositions:count:` answers too), so an edge at 5/8 of the pixel covers five of
+/// them: alpha 5/8 of 255 and red 5/8 of a code, each to the nearest code.
+const EIGHT: &[Measured] = &[
+    Measured {
+        shape: Shape::new("sample-positions-8x-default", 8, &[], 0.25, 5),
+        texel: [1, 0, 0, 0x9f],
+    },
+    Measured {
+        shape: Shape::new("sample-positions-8x-custom-left", 8, eight!(0.25), 0.0, 8),
+        texel: [1, 0, 0, 0xff],
+    },
+    Measured {
+        shape: Shape::new(
+            "sample-positions-8x-custom-mixed",
+            8,
+            &[
+                at(0.25, 0.5),
+                at(0.75, 0.5),
+                at(0.75, 0.5),
+                at(0.75, 0.5),
+                at(0.75, 0.5),
+                at(0.75, 0.5),
+                at(0.75, 0.5),
+                at(0.75, 0.5),
+            ],
+            0.0,
+            1,
+        ),
+        texel: [0, 0, 0, 0x20],
+    },
+];
+
+/// Where the 8-sample rows' Metal answer was measured, and why record mode must not replace it.
+const EIGHT_FROM: &str =
+    "an AMD Radeon Pro 5300M under macOS 26.7.1 (job 82284): the family's pass \
+                          at 8 samples, plain and under Metal's API validation layer, one run each";
+const EIGHT_NEVER_RE_RECORD: &str = "the oracle renders no 8 samples (an Apple M3 Max answers \
+                                     supportsTextureSampleCount: no for 8), so a record run there \
+                                     must not encode an 8-sample texture";
 
 /// Where the carried rows' Metal answer was measured, and why record mode must not replace it.
 const CARRIED_FROM: &str = "a Metal probe of custom sample positions on an Apple M4";
@@ -535,26 +611,7 @@ impl Case for Fewer {
     }
 
     fn carried_transcript(&self) -> Result<Option<(u32, Transcript)>, String> {
-        let mut sites = Sites::new();
-        sites.push(crate::case::inputs_node(&self.inputs()?));
-        for call in SETUP_SITES {
-            sites.leaf(call, answered());
-        }
-        let mut calls = Node::branch("calls", Vec::new());
-        for (piece, call) in ["renderCommandEncoder", "copyFromTextureToBuffer"]
-            .into_iter()
-            .enumerate()
-        {
-            calls = calls.with(Node::leaf(
-                format!("{piece}-{call}"),
-                Observed::value(Value::ok(Value::Absent)),
-            ));
-        }
-        sites.push(calls);
-        sites.leaf(
-            "status",
-            Observed::value(Value::ok(Value::unit_variant("Completed"))),
-        );
+        let mut sites = carried_sites(self.shape)?;
         sites.leaf(
             "coverage",
             Observed::value(Value::Lines(vec![format!(
@@ -576,6 +633,83 @@ impl Case for Fewer {
     }
 }
 
+/// The sites a carried row's run emits before its answer: the inputs, every set-up call answered,
+/// both pieces of work answered and the command buffer completed.
+fn carried_sites(shape: &Shape) -> Result<Sites, String> {
+    let mut sites = Sites::new();
+    sites.push(crate::case::inputs_node(&inputs(shape)?));
+    for call in SETUP_SITES {
+        sites.leaf(call, answered());
+    }
+    let mut calls = Node::branch("calls", Vec::new());
+    for (piece, call) in ["renderCommandEncoder", "copyFromTextureToBuffer"]
+        .into_iter()
+        .enumerate()
+    {
+        calls = calls.with(Node::leaf(
+            format!("{piece}-{call}"),
+            Observed::value(Value::ok(Value::Absent)),
+        ));
+    }
+    sites.push(calls);
+    sites.leaf(
+        "status",
+        Observed::value(Value::ok(Value::unit_variant("Completed"))),
+    );
+    Ok(sites)
+}
+
+/// One row at 8 samples, whose Metal answer is carried from the 5300M: the resolved texel and the
+/// coverage it comes to, as a recorded row holds them.
+pub struct Eight {
+    row: &'static Measured,
+}
+
+impl Case for Eight {
+    fn name(&self) -> &'static str {
+        self.row.shape.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::carried_only(EIGHT_FROM, EIGHT_NEVER_RE_RECORD)
+            .measured_on(AMD_RADEON_PRO_5300M)
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        allowances()
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        shaders()
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        inputs(&self.row.shape)
+    }
+
+    fn carried_transcript(&self) -> Result<Option<(u32, Transcript)>, String> {
+        let shape = &self.row.shape;
+        let mut sites = carried_sites(shape)?;
+        sites.leaf(
+            "coverage",
+            Observed::value(coverage(&self.row.texel, shape.samples)),
+        );
+        sites.leaf(
+            "resolved",
+            Observed::bytes(self.row.texel.to_vec(), layout()),
+        );
+        sites.notices(NOTICES_SITE, &[] as &[&str]);
+        Ok(Some((MEASURED_RUNS, sites.finish())))
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        Coverage {
+            shape: &self.row.shape,
+        }
+        .run(side, sites)
+    }
+}
+
 /// Every case of the family, in the order the report lists them.
 pub fn all() -> Vec<Box<dyn Case>> {
     let mut cases: Vec<Box<dyn Case>> = Vec::new();
@@ -584,6 +718,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     for shape in FEWER {
         cases.push(Box::new(Fewer { shape }));
+    }
+    for row in EIGHT {
+        cases.push(Box::new(Eight { row }));
     }
     cases
 }
@@ -695,13 +832,56 @@ mod tests {
         }
     }
 
+    /// Every 8-sample row carries the 5300M's texel at the coverage its table states, alpha and red
+    /// each the covered fraction of its full code to the nearest code, never halfway; forbids record mode from
+    /// replacing it; and states the sites a run of the row emits, the resolved texel's included.
+    #[test]
+    fn every_eight_sample_row_carries_the_5300m_texel_at_its_coverage() {
+        for row in EIGHT {
+            let shape = &row.shape;
+            assert_eq!(shape.samples, 8, "{}", shape.name);
+            let nearest = |code: u64| {
+                let eighths = code * shape.covered;
+                assert_ne!(eighths % 8, 4, "{}: halfway between two codes", shape.name);
+                ((code * shape.covered + 4) / 8) as u8
+            };
+            assert_eq!(
+                row.texel,
+                [nearest(1), 0, 0, nearest(255)],
+                "{}",
+                shape.name
+            );
+            let case = Eight { row };
+            assert!(case.metal_source().forbidden().is_some(), "{}", shape.name);
+            let (runs, transcript) = case
+                .carried_transcript()
+                .unwrap()
+                .unwrap_or_else(|| panic!("{}: no carried transcript", shape.name));
+            assert_eq!(runs, MEASURED_RUNS);
+            assert_eq!(
+                site(shape.name, &transcript, "coverage").observed.value,
+                Value::Lines(vec![format!("{} of 8 samples", shape.covered)])
+            );
+            assert_eq!(
+                site(shape.name, &transcript, "resolved").observed.value,
+                Value::Bytes(row.texel.to_vec())
+            );
+            for call in SETUP_SITES {
+                site(shape.name, &transcript, call);
+            }
+            site(shape.name, &transcript, "calls/1-copyFromTextureToBuffer");
+            site(shape.name, &transcript, "status");
+        }
+    }
+
     /// Every row of the family states positions the Metal leg's guard takes, or none at all.
     ///
     /// This is the separation made mechanical: a row whose count passes the pass's samples, or
     /// whose coordinate leaves the pixel, cannot be added to either table without failing here.
     #[test]
     fn no_row_states_a_shape_the_metal_leg_may_not_encode() {
-        for shape in COVERAGE.iter().chain(FEWER) {
+        let eight = EIGHT.iter().map(|row| &row.shape);
+        for shape in COVERAGE.iter().chain(FEWER).chain(eight) {
             assert!(
                 crate::render::forbidden_positions(shape.positions, shape.samples).is_none(),
                 "{}: the guard refuses its positions",
@@ -717,8 +897,11 @@ mod tests {
     /// a near-equivalent. A case that loosened its coverage or its texel would fail here.
     #[test]
     fn every_case_is_tabled_and_loosens_its_notices_alone() {
-        let named: Vec<&str> = COVERAGE.iter().chain(FEWER).map(|row| row.name).collect();
-        assert_eq!(named.len(), COVERAGE.len() + FEWER.len());
+        let eight = EIGHT.iter().map(|row| &row.shape);
+        let named: Vec<&str> = (COVERAGE.iter().chain(FEWER).chain(eight))
+            .map(|row| row.name)
+            .collect();
+        assert_eq!(named.len(), COVERAGE.len() + FEWER.len() + EIGHT.len());
         for case in all() {
             assert!(
                 named.contains(&case.name()),

@@ -292,7 +292,11 @@ impl RenderCommandEncoder {
                 .partial_object
         {
             return Err(Error::Unsupported(Gap::RenderPipeline {
-                kind: crate::RenderPipelineKind::DrawInput,
+                kind: crate::RenderPipelineKind::DrawInput {
+                    cause: crate::DrawInputCause::RuntimeFact {
+                        fact: metal2vulkan::pipeline::RuntimeFact::PartialObjectThreadgroups.name(),
+                    },
+                },
             }));
         }
         let groups = std::array::from_fn(|axis| threads[axis].div_ceil(size[axis]));

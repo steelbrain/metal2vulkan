@@ -791,6 +791,41 @@ fn validate(stem: &str, bc: &[u8], kernel: &str) {
     assert_eq!(a.subgroup, SubgroupRequirement::NONE, "{stem} {kernel}");
 }
 
+/// The emulated tier's `half` simdgroup sums and products are Metal's trees of rounded `half`
+/// operations (`metal2vulkan_devtools::half_simd_reductions`, whose kernels and M3 Max readings
+/// these are), in a block every lane executes and over a mask of lanes, at every subgroup width:
+/// each step the device's 16-bit instruction on lavapipe's profile, which computes `half` under
+/// the 16-bit float controls, and the `f32` operation rounded to `half` on the runtime floor's.
+#[test]
+fn half_simd_sums_and_products_are_metals_trees_emulated() {
+    use crate::lower::arith::narrow::half_controls;
+    use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
+    let Some(bc) = assemble_text("half-reductions", &h::module()) else {
+        return;
+    };
+    let cases: [(&str, u32, fn(u32) -> u32); 2] =
+        [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
+    for stem in PROFILES {
+        let p = profile(stem, DevicePolicy::RESIDENT_TABLES).expect("profile");
+        assert_eq!(half_controls(&p), stem == "lavapipe", "{stem}");
+        for (kernel, n, want) in cases {
+            let (plan, m) = typed_module(&bc, kernel, &p).expect("typed module");
+            check_emulated(stem, kernel, &plan, None);
+            for lanes in WIDTHS {
+                let got = run_all(&plan, &m, [n, 1, 1], lanes, None);
+                for (t, w) in (0u32..).zip(&got) {
+                    assert_eq!(
+                        *w,
+                        want(t),
+                        "{stem} {kernel} thread {t} at {lanes:?}: {w:#010x}, Metal {:#010x}",
+                        want(t)
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The workgroup-uniform kernels of `simd_ops` compute Metal's results on emulated simdgroups at
 /// every subgroup width, in full and partially occupied threadgroups.
 #[test]

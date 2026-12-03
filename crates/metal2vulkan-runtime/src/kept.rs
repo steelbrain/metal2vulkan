@@ -1,7 +1,8 @@
 //! What a command buffer keeps of the objects its encoders use: each buffer, texture, sampler
-//! state and pipeline state once, as Metal's command buffer retains each object once, and each
-//! kernel variant past its kernel's cells that it dispatches (`crate::pipeline::Listed`), until
-//! the command buffer retires. The first use of an object in a recording takes its one
+//! state and pipeline state once, as Metal's command buffer retains each object once, each
+//! kernel variant past its kernel's cells that it dispatches (`crate::pipeline::Listed`), and each
+//! attachment view its passes render through (`crate::texture::AttachmentView`), until the
+//! command buffer retires. The first use of an object in a recording takes its one
 //! reference, of the object alone ([`Handle::Kept`]): nothing a command buffer keeps counts as a
 //! handle of the device, so the consumer's last handle is the device's last whatever work is in
 //! flight.
@@ -16,7 +17,7 @@ use crate::buffer::Buffer;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
 use crate::sampler::SamplerState;
-use crate::texture::Texture;
+use crate::texture::{AttachmentView, Texture};
 use std::collections::HashSet;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::mem::ManuallyDrop;
@@ -139,9 +140,9 @@ impl<T> Deref for Uncounted<T> {
 /// game streams (at most 128, of textures), and a cap on memory, not a fit to them: a smaller
 /// bound for one kind would make every recording that used one more object of it allocate again.
 ///
-/// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) six lists
-/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB): 19.6 KiB,
-/// so 1.2 MiB for a queue of 64 command buffers.
+/// At most, then, a queue keeps for each command buffer it holds at once ([`Objects`]) eight lists
+/// at the bound, each 128 handles (1 KiB) and an address set of 256 buckets (2.3 KiB): 26.1 KiB,
+/// so 1.6 MiB for a queue of 64 command buffers.
 pub(crate) const KEPT_BOUND: usize = 128;
 
 /// The objects of one kind a recording keeps, each once, in the order first used.
@@ -184,6 +185,18 @@ impl<T: Handle> Kept<T> {
         // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
         // no borrow.
         unsafe { Lent::of(object) }
+    }
+
+    /// [`keep`](Self::keep), and whether the list did not keep `object` before.
+    ///
+    /// # Safety
+    ///
+    /// As [`keep`](Self::keep).
+    pub(crate) unsafe fn keep_first(&mut self, object: &T) -> (Lent<T>, bool) {
+        let first = self.hold(object);
+        // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
+        // no borrow.
+        (unsafe { Lent::of(object.object()) }, first)
     }
 
     /// Keeps `object` where it is not kept yet: whether it was not.
@@ -250,12 +263,23 @@ pub(crate) struct ByKind {
     pub(crate) variants: Kept<Arc<Listed>>,
     /// The sRGB variants of kernels the recording dispatched, which no state holds.
     pub(crate) contents: Kept<Arc<Compiled>>,
+    /// The attachment views the recording's passes rendered through: a texture evicts only a
+    /// view no list holds.
+    pub(crate) attachment_views: Kept<Arc<AttachmentView>>,
+    /// The address of each Managed buffer with a device copy the recording's encoders named, as
+    /// [`Handle::address_of`] gives it: one entry at the first keep of each buffer of `buffers`
+    /// that is one, and of each texture of `textures` over one (`crate::command`), so at most
+    /// the buffers and textures kept. What its commit looks up among the ranges named
+    /// (`crate::capture::Names`): only such a buffer can have a range named.
+    pub(crate) managed: Vec<usize>,
 }
 
 impl ByKind {
     /// Releases every object, keeping each list's capacity, within [`KEPT_BOUND`], for the next
     /// recording.
     pub(crate) fn clear(&mut self) {
+        // Before the textures: a texture whose last hold is that list's frees its views as it drops.
+        self.attachment_views.clear();
         self.buffers.clear();
         self.textures.clear();
         self.samplers.clear();
@@ -263,6 +287,11 @@ impl ByKind {
         self.render_pipelines.clear();
         self.variants.clear();
         self.contents.clear();
+        if self.managed.capacity() > KEPT_BOUND {
+            self.managed = Vec::new();
+        } else {
+            self.managed.clear();
+        }
     }
 }
 

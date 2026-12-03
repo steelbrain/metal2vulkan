@@ -7,12 +7,15 @@
 //! Vulkan spec (`RoundingModeRTE`, `DenormPreserve` and `SignedZeroInfNanPreserve` for 16 bits, and
 //! the modes the device's independence ties to them), it is that conversion and its widening, each
 //! decorated `NoContraction`, in an entry declaring those modes ([`QuantizeForm::Controlled`],
-//! [`controlled_modes`], [`quantize_form`]): Metal's rounding by the Vulkan spec, but a driver's
+//! [`controlled_modes`], [`quantize_form`]; on a device without `DenormPreserve` for 16 bits, the
+//! other two, a half denormal then the device's, [`flushes_half_denormals`],
+//! `PrecisionNote::DeviceHalfDenormals`): Metal's rounding by the Vulkan spec, but a driver's
 //! compiler may fold the pair (NVIDIA's does, even under those controls) or fuse the operation
 //! computing the value into the narrowing, so the module records
 //! `PrecisionNote::NativeHalfConversion` on every device, a static note of the rounding. Elsewhere, where the
-//! profile has `shaderFloat16`, it is the device's conversion to 16 bits and its widening
-//! ([`QuantizeForm::Converted`]), recording `PrecisionNote::NativeHalfConversion`; without it, the
+//! profile has `shaderFloat16`, it is the device's conversion to 16 bits and its widening, each
+//! decorated `NoContraction` too ([`QuantizeForm::Converted`]), recording
+//! `PrecisionNote::NativeHalfConversion`; without it, the
 //! device's `OpQuantizeToF16` alone ([`QuantizeForm::Device`]), whose result below the smallest
 //! normal half may be a zero, recording `PrecisionNote::NativeHalfQuantize` on every such profile
 //! ([`quantizes`]); a texel's `half` takes [`round`] and keeps the NaN the device decoded
@@ -167,14 +170,15 @@ pub fn native_rounding(form: QuantizeForm) -> Option<PrecisionNote> {
     }
 }
 
-/// `x` (`f32` lanes of form `wide`) rounded to `half` by the device's conversion to 16 bits,
-/// `OpFConvert`, and widened back ([`QuantizeForm::Converted`]), recorded as
-/// `PrecisionNote::NativeHalfConversion`. The device's compiler may fold the conversion into the
-/// instruction computing `x`: Metal's compiler then rounds toward zero (`a1_half_tanh_regimes`,
-/// case 27353187: 1,204 of its 16,384 halves one ulp toward zero on MoltenVK). NVIDIA's compiler
-/// (RTX 3090) drops the pair, and so does lavapipe's where measured, so there the value is not
-/// rounded at all (the note's stated bound), and the store's conversion to bits rounds it
-/// ([`converted_bits`]).
+/// `x` (`f32` lanes of form `wide`) rounded to `half` by the device's conversion to 16 bits and
+/// its widening, each an `OpFConvert` decorated `NoContraction` as [`controlled`]'s are and for
+/// the same reason ([`QuantizeForm::Converted`]), recorded as `PrecisionNote::NativeHalfConversion`:
+/// undecorated, Mesa's compiler folds the pair and hands `x` on unrounded (KosmicKrisp on an Apple
+/// M3 Max). The device's compiler may fold the conversion into the instruction computing `x`:
+/// Metal's compiler then rounds toward zero (`a1_half_tanh_regimes`, case 27353187: 1,204 of its
+/// 16,384 halves one ulp toward zero on MoltenVK). A driver whose compiler folds the decorated pair
+/// anyway leaves the value not rounded at all (the note's stated bound), and the store's conversion
+/// to bits rounds it ([`converted_bits`]).
 fn converted(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;
     let h = match wide.lanes {
@@ -182,8 +186,8 @@ fn converted(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Valu
         len => fb.module().ty(Type::Vector { elem: e, len })?,
     };
     let w = ty(fb, wide)?;
-    let n = fb.convert(ConvOp::FConvert, x, h)?;
-    fb.convert(ConvOp::FConvert, n, w)
+    let n = fb.convert_no_contraction(x, h)?;
+    fb.convert_no_contraction(n, w)
 }
 
 /// `x` (`f32` lanes of form `wide`) rounded to `half` by the device's conversion to 16 bits and
@@ -191,7 +195,13 @@ fn converted(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Valu
 /// in an entry that declares [`controlled_modes`]: Metal's `half(float)` on every `f32` by the
 /// Vulkan spec. `NoContraction` keeps the pair: on a float operation without it Vulkan assumes
 /// `AllowTransform`, under which Mesa's compiler folds the widening of a narrowing into nothing and
-/// hands `x` on unrounded.
+/// hands `x` on unrounded. This pair and [`converted`]'s rely on Vulkan's environment rule
+/// ("Precision and Operation of SPIR-V Instructions": an operation not decorated `NoContraction` is
+/// assumed `AllowContract`, `AllowReassoc`, `AllowRecip` and `AllowTransform`), which reaches a
+/// conversion, where the SPIR-V specification words `NoContraction` for an arithmetic instruction
+/// only. A driver whose compiler folds a decorated pair (NVIDIA's folds this one) leaves the
+/// device's own answer, within `PrecisionNote::NativeHalfConversion`'s bound, which a module that
+/// rounds through either pair records.
 fn controlled(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;
     let h = match wide.lanes {
@@ -210,9 +220,21 @@ fn controlled(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Val
 /// instructions (`super::f16_arithmetic`, `super::divide`, `super::math`, `super::fma`), the module
 /// holds its `half` values at 16 bits (`spirv::half_hold`), and a widening from bits or a narrowing
 /// to them records no note. Whether its `f32` results round through the conversion and its widening
-/// too is [`quantize_form`]'s.
+/// too is [`quantize_form`]'s. On a profile whose controls lack only `DenormPreserve` for 16 bits
+/// ([`flushes_half_denormals`]) the same holds but for a half denormal, which the device may flush
+/// to a zero.
 pub fn half_controls(p: &DeviceProfile) -> bool {
     p.fields().leaf.float16 && controlled_modes(p).is_some()
+}
+
+/// Whether profile `p` computes `half` under the 16-bit float controls ([`half_controls`]) without
+/// `DenormPreserve` for 16 bits, which the device does not offer ([`controlled_modes`]): a `half`
+/// operation, conversion, widening or narrowing the module runs under those controls is Metal's but
+/// for a half denormal, an operand or a result, which the device may flush to the zero of its sign
+/// (the Vulkan spec leaves a 16-bit denormal to the device in an entry declaring no denormal mode
+/// for 16 bits), where Metal keeps it. Such a module records `PrecisionNote::DeviceHalfDenormals`.
+pub fn flushes_half_denormals(p: &DeviceProfile) -> bool {
+    half_controls(p) && !p.fields().float_controls.f16.denorm_preserve
 }
 
 /// The execution modes an entry declares to compute `half` under the 16-bit float controls on
@@ -230,17 +252,26 @@ pub fn half_controls(p: &DeviceProfile) -> bool {
 /// are independent for 32 bits only. A device whose denormal modes are not independent at all
 /// would have to preserve `float` denormals with them, changing how the module's `float`
 /// arithmetic reads them (`PrecisionNote::DeviceDenormals`), so the form is not taken there.
+///
+/// A device that offers the other two 16-bit controls but not `DenormPreserve` for 16 bits
+/// ([`flushes_half_denormals`]) takes the same form, its entry declaring no denormal mode: neither
+/// `DenormPreserve` for 16 bits, which it does not offer, nor the one for 64 bits that the
+/// independence ties to it (VUID 06289 asks for the same denormal mode at 16 and 64 bits where
+/// denormal modes are independent for 32 bits only, and no mode at either is the same). The
+/// independence decides which devices take it as above. Any other control missing keeps `half` in
+/// `float`.
 pub fn controlled_modes(p: &DeviceProfile) -> Option<Vec<ExecMode>> {
     let fc = p.fields().float_controls;
     let half = fc.f16;
-    if !(half.rounding_rte && half.denorm_preserve && half.signed_zero_inf_nan_preserve) {
+    if !(half.rounding_rte && half.signed_zero_inf_nan_preserve) {
         return None;
     }
-    let mut modes = vec![
-        ExecMode::RoundingModeRte { width: 16 },
-        ExecMode::DenormPreserve { width: 16 },
-        ExecMode::SignedZeroInfNanPreserve { width: 16 },
-    ];
+    let preserve = half.denorm_preserve;
+    let mut modes = vec![ExecMode::RoundingModeRte { width: 16 }];
+    if preserve {
+        modes.push(ExecMode::DenormPreserve { width: 16 });
+    }
+    modes.push(ExecMode::SignedZeroInfNanPreserve { width: 16 });
     match fc.rounding_independence {
         Independence::All => {}
         Independence::Only32Bit if fc.f64.rounding_rte => {
@@ -255,7 +286,9 @@ pub fn controlled_modes(p: &DeviceProfile) -> Option<Vec<ExecMode>> {
     match fc.denorm_independence {
         Independence::All => {}
         Independence::Only32Bit if fc.f64.denorm_preserve => {
-            modes.push(ExecMode::DenormPreserve { width: 64 });
+            if preserve {
+                modes.push(ExecMode::DenormPreserve { width: 64 });
+            }
         }
         Independence::Only32Bit | Independence::None => return None,
     }
@@ -880,9 +913,9 @@ fn encode(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
 /// preserved"), where Metal moves a `half` NaN with its bits, and a denormal, which the device may
 /// flush to the zero of its sign without `DenormPreserve` for 16 bits: kept under the float
 /// controls ([`QuantizeForm::Controlled`], [`controlled_modes`]), and elsewhere within `PrecisionNote::NativeHalfConversion`'s bound; the module records
-/// `PrecisionNote::NativeNanEncoding` ([`encodes_bits`]). A value that is no `half` value (under
-/// native half rounding the device's compiler may fold [`converted`]'s pair and hand `x` on
-/// unrounded, as NVIDIA's and lavapipe's do) takes the device's rounding, within
+/// `PrecisionNote::NativeNanEncoding` ([`encodes_bits`]). A value that is no `half` value (a
+/// driver's compiler may fold a decorated pair of [`converted`]'s or [`controlled`]'s and hand `x`
+/// on unrounded, as NVIDIA's does [`controlled`]'s) takes the device's rounding, within
 /// `PrecisionNote::NativeHalfConversion`'s bound, which that module records.
 fn converted_bits(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;

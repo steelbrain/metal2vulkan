@@ -3,10 +3,12 @@
 //! pooled block takes a block of its own; and what textures released under work in flight leave
 //! waiting stays within what the work in flight accounts for (`releases_under_work`), and a
 //! queue's command buffers beside another queue's backlog complete, each waiter after its
-//! signaller (`two_queues`).
+//! signaller (`two_queues`); and each churn row's gauges hold still from its 100th iteration to its
+//! 200th and read 0 once its device dropped (`churn_all_day`, `churn_rest`).
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
 use metal2vulkan_harness::authored::OwnRow;
+use metal2vulkan_harness::run::OwnReport;
 use metal2vulkan_harness::{rt, Buffer, Device, Storage};
 
 #[test]
@@ -54,4 +56,56 @@ fn two_queues_complete_each_waiter_after_its_signaller() {
         .expect("a row of the runtime's own")
         .unwrap_or_else(|why| panic!("{why}"));
     println!("two_queues: {}", report.lines.join("; "));
+}
+
+/// `row`'s report, its lines printed under `name`, its gauges held as the matrix judges them:
+/// each still from `@100` to `@200`, but the memory pool's `blocks`, which may only fall, and
+/// each 0 at `@drop`.
+fn churned(name: &str, row: OwnRow) {
+    let device = rt::system_default(None).unwrap();
+    let report: OwnReport = (device.own_row(row))
+        .expect("a row of the runtime's own")
+        .unwrap_or_else(|why| panic!("{why}"));
+    for line in &report.lines {
+        println!("{name}: {line}");
+    }
+    let at = |point: &str| {
+        let read = report.gauges.iter().find(|(at, _)| *at == point);
+        read.unwrap_or_else(|| panic!("{name}: no read at {point}"))
+            .1
+            .clone()
+    };
+    let (first, second, dropped) = (at("100"), at("200"), at("drop"));
+    let moved: Vec<String> = (first.iter().zip(&second))
+        .filter(|((gauge, at), (_, then))| {
+            if *gauge == "blocks" {
+                then > at
+            } else {
+                then != at
+            }
+        })
+        .map(|((gauge, at), (_, then))| format!("{gauge} {at} -> {then}"))
+        .collect();
+    let live: Vec<String> = (dropped.iter())
+        .filter(|(_, value)| *value != 0)
+        .map(|(gauge, value)| format!("{gauge} {value}"))
+        .collect();
+    assert!(
+        moved.is_empty() && live.is_empty(),
+        "{name}: from the 100th iteration to the 200th: {moved:?}; live at the device's drop: {live:?}"
+    );
+}
+
+/// The runtime's row `churn_all_day`: the kinds a long-running VM makes and releases all day, made
+/// and released together in each iteration, leave the device's gauges still from the 100th
+/// iteration to the 200th, and none live once its device dropped.
+#[test]
+fn churn_all_day_holds_every_gauge_still_and_frees_all_at_the_drop() {
+    churned("churn_all_day", OwnRow::ChurnAllDay);
+}
+
+/// The runtime's row `churn_rest`: the other kinds, as `churn_all_day`'s are.
+#[test]
+fn churn_rest_holds_every_gauge_still_and_frees_all_at_the_drop() {
+    churned("churn_rest", OwnRow::ChurnRest);
 }

@@ -1141,8 +1141,12 @@ fn half_rounding_operands() -> Vec<f32> {
 /// and its widening alone, which the interpreter rounds to nearest even with half denormals kept,
 /// as the Vulkan spec makes it under the controlled form's float controls: over
 /// [`half_rounding_operands`], `round` gives the exactly rounded half on scalars and vectors, with
-/// no `OpQuantizeToF16` and no `RoundEven` in the module. In `Controlled` each conversion is
-/// decorated `NoContraction`, and none in `Converted`. Metal's readings of A1's
+/// no `OpQuantizeToF16` and no `RoundEven` in the module. In both forms the rounding's conversion
+/// and its widening are each decorated `NoContraction`: without it Vulkan assumes
+/// `AllowTransform`, under which Mesa's NIR (`nir_opt_algebraic`'s `~f2f32(f2f(a))`) folds the
+/// widening of the narrowing into the `f32` it started from, so the value is never rounded. The
+/// store's narrowing to bits, no pair, is decorated under the float controls alone, as
+/// `a_half_encode_is_the_devices_narrowing_in_every_form` holds. Metal's readings of A1's
 /// `half-denormal-results-of-arithmetic-and-conversions` (dd2cb644) and
 /// `half-tanh-under-fast-math-at-every-sixteenth-pattern` (27353187) keep every half denormal a
 /// result rounds to, as this rounding does.
@@ -1178,26 +1182,62 @@ fn converted_half_rounding_is_the_exactly_rounded_half() {
             };
             let m = kernel_with(&[input], form, &body, true, false)
                 .unwrap_or_else(|e| panic!("{name} {q:?}: build: {e:?}"));
-            let conversions: Vec<Contraction> = m
+            // The width of `v`'s float lanes, if it is a float or a vector of floats.
+            let width = |v: Value| -> Option<u8> {
+                let ty = m.value(v).ok()?.ty;
+                let ty = match m.types().get(ty).ok()? {
+                    crate::spirv::ir::Type::Vector { elem, .. } => *elem,
+                    _ => ty,
+                };
+                match m.types().get(ty).ok()? {
+                    crate::spirv::ir::Type::Float { width } => Some(*width),
+                    _ => None,
+                }
+            };
+            // Each `OpFConvert`: its result, its operand and its contraction.
+            let converts: Vec<(Value, Value, Contraction)> = m
                 .blocks()
                 .iter()
                 .flat_map(|b| &b.insts)
-                .filter_map(|n| match n.inst {
-                    Inst::Convert {
-                        op: crate::spirv::ir::ConvOp::FConvert,
-                        contract,
-                        ..
-                    } => Some(contract),
+                .filter_map(|n| match (&n.inst, n.result) {
+                    (
+                        Inst::Convert {
+                            op: crate::spirv::ir::ConvOp::FConvert,
+                            a,
+                            contract,
+                        },
+                        Some(r),
+                    ) => Some((r, *a, *contract)),
                     _ => None,
                 })
                 .collect();
+            let narrowings: std::collections::HashMap<Value, Contraction> = converts
+                .iter()
+                .filter(|(r, a, _)| width(*a) == Some(32) && width(*r) == Some(16))
+                .map(|(r, _, c)| (*r, *c))
+                .collect();
+            // The rounding's pair: a narrowing to 16 bits and the widening of its result.
+            let widenings: Vec<(Value, Value)> = converts
+                .iter()
+                .filter(|(r, a, _)| width(*r) == Some(32) && narrowings.contains_key(a))
+                .map(|(r, a, _)| (*r, *a))
+                .collect();
+            let in_pair = |v: Value| widenings.iter().any(|(r, a)| *r == v || *a == v);
+            let (pair, rest): (Vec<&(Value, Value, Contraction)>, Vec<_>) =
+                converts.iter().partition(|c| in_pair(c.0));
+            assert!(
+                !widenings.is_empty() && pair.iter().all(|c| c.2 == Contraction::Forbidden),
+                "{name} {q:?}: the pair {pair:?}"
+            );
+            // The store's narrowing to bits is no pair: decorated under the float controls alone
+            // (`narrow::to_bits`, `a_half_encode_is_the_devices_narrowing_in_every_form`).
             let held = match q {
                 QuantizeForm::Controlled => Contraction::Forbidden,
                 _ => Contraction::Allowed,
             };
             assert!(
-                conversions.len() >= 2 && conversions.iter().all(|c| *c == held),
-                "{name} {q:?}: {conversions:?}"
+                rest.iter().all(|c| c.2 == held),
+                "{name} {q:?}: the rest {rest:?}"
             );
             let quantizes = crate::lower::arith::narrow::quantizes(&m);
             let rounds_even = m.blocks().iter().flat_map(|b| &b.insts).any(|n| {

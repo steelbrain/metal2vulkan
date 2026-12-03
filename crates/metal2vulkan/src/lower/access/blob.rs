@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use crate::air::ir::{CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
-use crate::error::Error;
+use crate::error::{AccessCause, Error};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::blob::{BlobDecl, BlobHome, BlobUse};
@@ -131,14 +131,14 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
         // implemented.
         return match cx.memory.repr(v) {
             Some(Repr::BufPtr { wide: false, .. }) => Ok(None),
-            _ => Err(refuse()),
+            _ => Err(refuse(AccessCause::PointerJoin)),
         };
     }
     if !is_blob(cx, v)? {
         return Ok(None);
     }
     if super::phis::incoming(cx, v)?.is_some_and(|i| i.constant) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantOperand));
     }
     Ok(Some(DemoteTy::ArenaOffset))
 }
@@ -172,10 +172,13 @@ pub fn blob_ptr(cx: &SelectCx<'_>, v: Value) -> Result<LocalPtr, Error> {
     };
     match cx.entry.module.consts().get(c).map(|k| &k.value) {
         Some(Const::GlobalAddr(g)) => {
-            let off = global_offset(cx.memory, *g).ok_or_else(refuse)?;
-            Ok(LocalPtr::Offset(u32::try_from(off).map_err(|_| refuse())?))
+            let off =
+                global_offset(cx.memory, *g).ok_or_else(|| refuse(AccessCause::ConstantOperand))?;
+            Ok(LocalPtr::Offset(
+                u32::try_from(off).map_err(|_| refuse(AccessCause::OffsetWidth))?,
+            ))
         }
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::ConstantOperand)),
     }
 }
 
@@ -207,7 +210,7 @@ pub fn select(
         if is_blob(cx, v)? {
             Ok(())
         } else {
-            Err(refuse())
+            Err(refuse(AccessCause::PointerJoin))
         }
     };
     Ok(Some(match &inst.kind {
@@ -270,7 +273,7 @@ pub fn select(
         // The blob is constant: a store through it has no Metal meaning here.
         InstKind::Store { ptr, .. } => {
             return match is_blob(cx, *ptr)? {
-                true => Err(refuse()),
+                true => Err(refuse(AccessCause::ReadOnlyStore)),
                 false => Ok(None),
             }
         }

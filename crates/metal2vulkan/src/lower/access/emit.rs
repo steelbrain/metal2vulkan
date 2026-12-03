@@ -112,6 +112,24 @@ impl WordMem for ViewMem {
         fb.store(p, value, access)
     }
 
+    fn sixteen(&mut self, fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<Option<SValue>> {
+        if self.2.vec(4).is_none() {
+            return Ok(None);
+        }
+        super::quad::multiple_of_16(fb, off).map(Some)
+    }
+
+    fn write_sixteen(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        off: SValue,
+        value: SValue,
+    ) -> BResult<()> {
+        let four = k32(fb, 4)?;
+        let index = u32_op(fb, BinOp::ShiftRightLogical, off, four)?;
+        self.write_vec(fb, 4, index, value)
+    }
+
     fn write_bits(
         &mut self,
         fb: &mut FunctionBuilder<'_>,
@@ -237,6 +255,25 @@ impl WordMem for Mem {
         }
     }
 
+    fn sixteen(&mut self, fb: &mut FunctionBuilder<'_>, off: SValue) -> BResult<Option<SValue>> {
+        match self {
+            Mem::View(m) => m.sixteen(fb, off),
+            Mem::Psb(m) => m.sixteen(fb, off),
+        }
+    }
+
+    fn write_sixteen(
+        &mut self,
+        fb: &mut FunctionBuilder<'_>,
+        off: SValue,
+        value: SValue,
+    ) -> BResult<()> {
+        match self {
+            Mem::View(m) => m.write_sixteen(fb, off, value),
+            Mem::Psb(m) => m.write_sixteen(fb, off, value),
+        }
+    }
+
     fn read_whole(
         &mut self,
         fb: &mut FunctionBuilder<'_>,
@@ -346,7 +383,7 @@ fn prepare_access(
         let a = if cx.plan.families.access.identity {
             match aligned {
                 Some(held) => {
-                    let base = super::pointer::biased_slot_address(cx, fb, choice.slot)?;
+                    let base = super::pointer::direct_base(cx, fb, choice.slot)?;
                     psb::prepare_direct(base, m, held)
                 }
                 None => {
@@ -486,7 +523,7 @@ fn fat(fb: &mut FunctionBuilder<'_>, ty: TypeId, root: SValue, off: SValue) -> B
 }
 
 /// The accessed value of a load, or the stored value's store.
-fn access(
+pub(super) fn access(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     a: &Access,
@@ -715,6 +752,8 @@ pub fn emit(
             let v = cx.operand(fb, val)?;
             access(cx, fb, a, Some(v)).map(|_| ())
         }
+        AccessStrategy::Quad(q) => super::quad::emit(cx, fb, q),
+        AccessStrategy::Joined => Ok(()),
         AccessStrategy::Local(l) => super::local::emit(cx, fb, vid, l),
         AccessStrategy::Atomic(a) => super::atomic::emit(cx, fb, vid, a),
         AccessStrategy::Blob(b) => super::blob::emit(cx, fb, vid, b),

@@ -3,16 +3,17 @@
 //! texture whose image an upload held past it (`crate::submit::Work::release`), runs a teardown
 //! that starts in a handler or a listener, writes the lowerings the pipeline states hand it to
 //! the store, and looks at the pipeline cache once creation is quiet, writing its blob or
-//! replacing it past its bound (`crate::cache`). No driver free runs on the completion thread,
-//! so no completion waits behind one. Device memory it does not free: a texture's allocation of
-//! its own, a surface plane's import and a copy's staging buffer go to the block-maker thread,
-//! whose form of every free a submission waits out at most one of (`crate::submit_calls`). A
+//! replacing it past its bound (`crate::cache`), and writes the blob once more as it ends. No
+//! driver free runs on the completion thread, so no completion waits behind one. Device memory it
+//! does not free: a texture's allocation of its own, a surface plane's import and a copy's staging
+//! buffer go to the block-maker thread, whose form of every free a submission waits out at most
+//! one of (`crate::submit_calls`). A
 //! texture's or a sampler state's index, views, image or sampler released while work was in flight
 //! come from the block-maker thread once the command buffers committed before the release retired
 //! (`crate::memory::Pool::release`).
 
 use crate::arrays::Owner;
-use crate::counters::Gauge;
+use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core};
 use crate::memory::Loose;
 use crate::submit::Held;
@@ -21,17 +22,25 @@ use crate::times::host_time;
 use ash::vk;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::time::Instant;
 
 /// The reaper's queue.
 pub(crate) struct Reaper {
     state: Mutex<State>,
     changed: Condvar,
+    /// The device's counters: a free or a released image queued counts in
+    /// [`Gauges::releases_waiting`](crate::Gauges::releases_waiting) until the reaper has done
+    /// it.
+    counters: Counters,
 }
 
 struct State {
     jobs: VecDeque<Job>,
     /// The reaper ends once the queue is empty.
     stop: bool,
+    /// The deadline the stop gives the reaper's last write of the pipeline cache's blob
+    /// ([`Caches::last_write`](crate::cache::Caches::last_write)): a quiesce's; None for none.
+    until: Option<Instant>,
 }
 
 pub(crate) enum Job {
@@ -91,6 +100,14 @@ pub(crate) enum Free {
         backing: Backing,
         bytes: u64,
     },
+    /// A dropped marked plane's stand-in (`crate::texture`'s `StandIn`), its attachment view and
+    /// its memory, of `bytes`: the plane stand-ins gauges fall.
+    StandIn {
+        view: vk::ImageView,
+        image: vk::Image,
+        backing: Backing,
+        bytes: u64,
+    },
     /// A dropped texture's attachment views; the attachment views gauge falls with each.
     AttachmentViews(Vec<vk::ImageView>),
     /// A device sampler no sampler state holds; the device samplers gauge falls with it.
@@ -107,20 +124,32 @@ pub(crate) enum Free {
 }
 
 impl Reaper {
-    pub(crate) fn new() -> Reaper {
+    pub(crate) fn new(counters: Counters) -> Reaper {
         Reaper {
             state: Mutex::new(State {
                 jobs: VecDeque::new(),
                 stop: false,
+                until: None,
             }),
             changed: Condvar::new(),
+            counters,
         }
     }
 
-    /// Queues a job. Once the reaper has ended, a free waits for the core's drop.
+    /// Queues a job. A free or a released image counts as a release waiting until it is done
+    /// ([`Reaper::done`]). Once the reaper has ended, a free waits for the core's drop.
     pub(crate) fn give(&self, job: Job) {
+        if !matches!(job, Job::Teardown(_)) {
+            self.counters.rise(Gauge::ReleasesWaiting);
+        }
         lock(&self.state).jobs.push_back(job);
         self.changed.notify_one();
+    }
+
+    /// A free or a released image [`Reaper::give`] queued is done: its objects' gauges fell
+    /// first.
+    fn done(&self) {
+        self.counters.fall(Gauge::ReleasesWaiting);
     }
 
     /// Wakes the reaper: to see when to look at the pipeline cache, after the first creation since
@@ -130,9 +159,19 @@ impl Reaper {
         self.changed.notify_one();
     }
 
-    /// Tells the reaper to end once its queue is empty.
-    pub(crate) fn stop(&self) {
-        lock(&self.state).stop = true;
+    /// For the device tests: whether the reaper was told to end.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn stopping(&self) -> bool {
+        lock(&self.state).stop
+    }
+
+    /// Tells the reaper to end once its queue is empty, its last write of the pipeline cache's
+    /// blob waiting for a creation until `until` at the latest.
+    pub(crate) fn stop(&self, until: Option<Instant>) {
+        let mut state = lock(&self.state);
+        state.stop = true;
+        state.until = until;
+        drop(state);
         self.changed.notify_one();
     }
 
@@ -142,8 +181,12 @@ impl Reaper {
         let jobs = std::mem::take(&mut lock(&self.state).jobs);
         for job in jobs {
             match job {
-                Job::Free(object) => free(core, object),
-                Job::Released(..) | Job::Teardown(_) => {}
+                Job::Free(object) => {
+                    free(core, object);
+                    self.done();
+                }
+                Job::Released(..) => self.done(),
+                Job::Teardown(_) => {}
             }
         }
     }
@@ -274,6 +317,22 @@ pub(crate) fn free(core: &Core, object: Free) {
             core.counters.fall(Gauge::ResolveImages);
             core.counters.fall_by(Gauge::ResolveImageBytes, bytes);
         }
+        Free::StandIn {
+            view,
+            image,
+            backing,
+            bytes,
+        } => {
+            // SAFETY: no pending work uses them: every command buffer whose pass rendered or
+            // resolved into the stand-in held its plane's texture until it retired.
+            unsafe {
+                device.destroy_image_view(view, None);
+                device.destroy_image(image, None);
+                free_backing(core, backing);
+            }
+            core.counters.fall(Gauge::PlaneStandIns);
+            core.counters.fall_by(Gauge::PlaneStandInBytes, bytes);
+        }
         Free::AttachmentViews(views) => {
             // SAFETY: no pending work uses them: every command buffer whose pass rendered into
             // the texture held it until it retired.
@@ -318,8 +377,9 @@ enum Next {
     Look,
     /// Write a lowering, refusal or record to the store.
     Write(String, Vec<u8>),
-    /// End: the reaper was told to, and its queue is empty.
-    End,
+    /// End: the reaper was told to, and its queue is empty; the pipeline cache's blob is written
+    /// last, by the stop's deadline.
+    End(Option<Instant>),
 }
 
 /// The reaper thread, until it is stopped and its queue is empty: the pipeline cache first.
@@ -339,7 +399,7 @@ pub(crate) fn run(core: Arc<Core>) {
                     break Next::Write(file, bytes);
                 }
                 if state.stop {
-                    break Next::End;
+                    break Next::End(state.until);
                 }
                 // A creation that ends after this read sets its mark and then pokes under the
                 // lock, which this thread holds until it waits.
@@ -354,19 +414,27 @@ pub(crate) fn run(core: Arc<Core>) {
             }
         };
         match next {
-            Next::Job(Job::Free(object)) => free(&core, object),
+            Next::Job(Job::Free(object)) => {
+                free(&core, object);
+                reaper.done();
+            }
             Next::Job(Job::Released(image, bytes)) => {
                 if let Some(image) = image.upgrade() {
                     // Where this is the image's last holder, it goes here, after the work lock.
                     let held = Held::Texture(image);
                     core.work.release(&core, &held, bytes);
                 }
+                reaper.done();
             }
             Next::Job(Job::Teardown(teardown)) => teardown(&core),
             // SAFETY: the caches are the core's device's.
             Next::Look => unsafe { core.caches.look(&core.device, &core.counters) },
             Next::Write(file, bytes) => core.caches.write_kept(&file, &bytes, &core.counters),
-            Next::End => return,
+            Next::End(until) => {
+                // SAFETY: the caches are the core's device's.
+                unsafe { core.caches.last_write(&core.device, &core.counters, until) };
+                return;
+            }
         }
     }
 }

@@ -20,7 +20,11 @@
 //! `draw_full` into a target of 4 samples, which the pass resolves as it ends; `draw_full_rt` is
 //! `draw_full` into a target of `RenderTarget` usage alone, whose texels nothing checks;
 //! `bind_2000` is `draw_2000` with a vertex buffer and a fragment texture set before each draw,
-//! each alternating between two objects.
+//! each alternating between two objects. The `texel_buffer_` workloads write an `R8Unorm` or a
+//! `B5G6R5Unorm` texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
+//! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
+//! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
+//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`).
 //! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
 //! as the consumer's command buffers do, so the times hold what the runtime does to run them.
 //! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored
@@ -160,6 +164,15 @@
 //! the signaller's GPU end the waiter starts (`wait_p50`, `wait_p90`) and the backlog's GPU idle
 //! then (`wait_a_gap_p50`, `wait_a_gap_p90`, `wait_a_per_cb`), judged as `export_submit_cost`'s are; its check is
 //! that every command buffer completes, each waiter after its signaller.
+//! `churn_all_day` and `churn_rest` make and release every object kind of their group together
+//! in each of 200 iterations, and record no time: they print the device's gauges, read once it
+//! settled after the 100th and the 200th iterations and after their device dropped, as
+//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200` and `@drop`, which the matrix
+//! judges as it judges every gauge: still from `@100` to `@200`, and 0 at `@drop`. Their gauges are
+//! the harness's and eleven its workloads' records leave out: imports, exports, surface imports and
+//! buffers, plane stand-ins, shadows, stage entries, resolve images, textures copied over,
+//! occlusion pools and indirect command buffers; and the bytes of the preprocess regions
+//! executions of indirect command buffers hold, 0 once their command buffers completed.
 
 use std::ptr::NonNull;
 
@@ -367,6 +380,15 @@ pub trait ComputeDevice: Device {
     /// `texture`'s texture, made as its [`TextureSource`](plan::TextureSource) says; a runtime
     /// that makes no such texture refuses it ([`Refused`]).
     fn new_texture(&self, texture: &plan::TexturePlan) -> Result<Self::Texture>;
+
+    /// `newTextureWithDescriptor:offset:bytesPerRow:` of `buffer` at offset 0, rows of `texture`'s
+    /// width's bytes: `texture`'s texture buffer
+    /// ([`TextureSource::Buffer`](plan::TextureSource::Buffer)).
+    fn new_texture_buffer(
+        &self,
+        buffer: &Self::Buffer,
+        texture: &plan::TexturePlan,
+    ) -> Result<Self::Texture>;
 
     /// `newTextureViewWithPixelFormat:textureType:levels:slices:` of `parent`: `texture`'s pixel
     /// format and type, its one level and `slices` (its [`TextureSource::View`](plan::TextureSource::View)).

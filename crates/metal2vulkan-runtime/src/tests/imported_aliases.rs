@@ -1,10 +1,11 @@
 //! Two textures over the same bytes of host memory's import, as a drawer and a compositor hold a
 //! shared surface: T1, a render target shaders also read, and T2, a texture shaders read, made
 //! second and first, over one buffer, and apart, each over a buffer of its own over the same bytes
-//! of the import; each in an image of its own (host memory's import takes no image in place, on
-//! every device). Under a device cfg, on every device of the cfg's kind that imports host memory, in
-//! BGRA8Unorm and then in RGBA16Float, 32 by 16 texels at 256-byte rows. Three command buffers, each
-//! read exact:
+//! of the import; each in place on an integrated or CPU device where its external image query
+//! offers its linear image for host memory's handle, its move home between a save of the bytes
+//! under it and their write-back, else in an image of its own, the form printed. Under a device
+//! cfg, on every device of the cfg's kind that imports host memory, in BGRA8Unorm and then in
+//! RGBA16Float, 32 by 16 texels at 256-byte rows. Three command buffers, each read exact:
 //!
 //! - the CPU writes the pages, T1 unused, and a kernel reads T2: the CPU's texels;
 //! - the CPU writes the pages again, and a kernel reads T2: the new texels;
@@ -303,9 +304,14 @@ mod on_device {
         d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
         let t1 = (b1.new_texture(&d, Some(first), 0, pitch))
             .unwrap_or_else(|error| panic!("{name}: T1: {error}"));
-        assert!(
-            t1.copied_over().is_some() && t2.copied_over().is_some(),
-            "{name}: host memory's import takes images of their own"
+        let form = |texture: &Texture| match texture.copied_over() {
+            Some(_) => "an image of its own",
+            None => "in place",
+        };
+        println!(
+            "imported aliases: {name}: T1 {}, T2 {}",
+            form(&t1),
+            form(&t2)
         );
         let texels = u64::from(WIDTH) * u64::from(HEIGHT);
         let out_block = (device.take_block(MemoryClass::Shared, 16 * texels))
@@ -437,16 +443,17 @@ mod on_device {
     }
 
     /// The places one composite's textures held: the texture over the compositor's buffer's,
-    /// and every one's.
+    /// and every one's; and whether either texture over the import took an image of its own.
     struct Held {
         read: Option<Range>,
         all: Vec<Range>,
+        copied: bool,
     }
 
     /// A compositor's composite in `format` on `device`, over host memory it imports holding the
     /// CPU's texels: T75, a texture shaders read over the compositor's buffer, then T11, a
     /// render target shaders also read over the drawer's buffer over the same bytes, never used,
-    /// each in an image of its own;
+    /// each in place or in an image of its own as the device's external image query has it;
     /// two Private targets, a reference in place over a block of its own, and one command buffer
     /// whose two passes, over the backdrop, each draw T75's texel at each pixel into a target,
     /// the first target first. Each target then reads the CPU's texels. Each texture's place is
@@ -487,10 +494,7 @@ mod on_device {
         let drawn = (drawer.new_texture(&d, Some(first + 4), 0, pitch))
             .unwrap_or_else(|error| panic!("{name}: T11: {error}"));
         let drawn_id = live.enter(name, &drawn);
-        assert!(
-            read.copied_over().is_some() && drawn.copied_over().is_some(),
-            "{name}: host memory's import takes images of their own"
-        );
+        let copied = read.copied_over().is_some() || drawn.copied_over().is_some();
         let library = examples().expect("the draw's library, which llvm-as assembled");
         let reading = state(
             name,
@@ -561,6 +565,7 @@ mod on_device {
         let held = Held {
             read: live.range(read_id),
             all: ids.iter().filter_map(|&id| live.range(id)).collect(),
+            copied,
         };
         for id in ids {
             live.leave(id);
@@ -624,7 +629,8 @@ mod on_device {
     /// - each target reads the CPU's texels through T75, in each format;
     /// - in the order the queue runs the command buffers, every image the device made moves home
     ///   once, from the undefined or the preinitialized layout, and no command names it before
-    ///   that move: a copy into an own image among them (`tests::layouts::moves`).
+    ///   that move: a copy into an own image among them, where a texture over the import took one
+    ///   (`tests::layouts::moves`).
     ///
     /// Whether T75's RGBA16Float image takes a place the BGRA8Unorm composite held follows the
     /// driver's sizes and alignments, so it is printed, with the places, and never asserted.
@@ -647,9 +653,10 @@ mod on_device {
             (device.grant_indices(IndexClass::Texture, first, 5)).expect("a grant");
             let live = Live::default();
             let textures = || device.counters().gauges().textures;
+            let mut copied = false;
             for beside in [false, true] {
                 let stop = AtomicBool::new(false);
-                let made = thread::scope(|scope| {
+                let (made, took) = thread::scope(|scope| {
                     let churned =
                         beside.then(|| scope.spawn(|| churn(name, &device, &live, &stop)));
                     let before = textures();
@@ -684,8 +691,10 @@ mod on_device {
                         drop(check);
                     }
                     stop.store(true, Ordering::Relaxed);
-                    churned.map_or(0, |churned| churned.join().expect("the churn"))
+                    let made = churned.map_or(0, |churned| churned.join().expect("the churn"));
+                    (made, freed.copied || held.copied)
                 });
+                copied |= took;
                 println!(
                     "own image moves: {name}: beside a churn {beside}: {made} targets churned"
                 );
@@ -709,7 +718,7 @@ mod on_device {
                 moves.broken.first()
             );
             assert!(
-                moves.homes > 0 && moves.copies_in > 0,
+                moves.homes > 0 && (moves.copies_in > 0 || !copied),
                 "{name}: the queue's order was taken: {moves:?}"
             );
         });

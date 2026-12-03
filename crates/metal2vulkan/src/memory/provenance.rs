@@ -11,6 +11,21 @@
 //! that `phi`, `select`, and `freeze` merge: a class is `Byte`, one [`HandleClass`], or a conflict,
 //! which is `Unsupported{HandleAsPointer}`.
 //!
+//! **Array fields.** A run-time index makes an offset unknown, but for one shape. A thread-space
+//! `getelementptr` whose first index is a constant, each of whose run-time indices steps over the
+//! elements of an array its own type path names, and whose every use is the address of a load or
+//! store, is a GEP into an array field ([`array_geps`]). The Metal Shading Language leaves an
+//! index past an array undefined, so over a base whose roots are stack allocations at constant
+//! offsets its offsets are its constant displacement plus at most `(len − 1) · stride` for each
+//! run-time index ([`Cx::array_bound`]): the access stays inside the array, apart from the
+//! struct's other fields. Lowering holds every run to that: in the private arena an access
+//! through such a GEP whose index is past its array goes to the sink, a zero load or no store
+//! (`lower::access::local`), and a typed object's access never leaves its levels
+//! (`memory::alloca`). A flattened offset (a run-time pointer index), a
+//! run-time vector lane, an address that more arithmetic offsets or that is merged or stored, a
+//! base that may be null, and memory outside the thread space keep unknown offsets. A run-time
+//! index at a struct level has no IR form.
+//!
 //! A buffer table (an `array_ref` of buffers passed as a thread pointer) is read one element
 //! pointer at a time; each element is its own static root ([`Root::BufferElement`]), bound to its
 //! own argument-table slot.
@@ -30,7 +45,7 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::budget::Meter;
-use crate::error::{Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Feature, InternalError, InternalKind, Unsupported};
 use crate::memory::abi_index::AbiIndex;
 use crate::memory::alloca::{self, Strides};
 use crate::memory::union_find::UnionFind;
@@ -593,6 +608,8 @@ pub struct Provenance {
     pub cells: CellFacts,
     /// The entry's bindings and layouts, indexed once.
     pub abi: AbiIndex,
+    /// The GEPs into array fields, sorted, each with its extent ([`array_geps`]).
+    pub array_geps: Vec<(InstId, i64)>,
 }
 
 fn invariant(detail: &str) -> Error {
@@ -693,8 +710,9 @@ fn root_use<'u>(
     Ok(uses.entry(r).or_default())
 }
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()
+/// The access family's refusal of the structure `cause` names.
+fn not_lowered(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 /// Constant integer index `v` of `e`'s module, sign-extended from its width; `None` when not
@@ -734,14 +752,18 @@ pub(crate) fn gep_displacement(
         } else {
             match e.module.types().get(cur) {
                 Some(Type::Struct { fields, .. }) => {
-                    let k = const_index(e, i).ok_or_else(not_lowered)?;
-                    let k = usize::try_from(k).map_err(|_| not_lowered())?;
+                    let k = const_index(e, i)
+                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
+                    let k = usize::try_from(k)
+                        .map_err(|_| not_lowered(AccessCause::AddressComputation))?;
                     let off = layouts
                         .field_offsets(cur)
                         .and_then(|o| o.get(k).copied())
-                        .ok_or_else(not_lowered)?;
+                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
                     konst = konst.and_then(|c| c.checked_add(i128::from(off)));
-                    cur = *fields.get(k).ok_or_else(not_lowered)?;
+                    cur = *fields
+                        .get(k)
+                        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
                     continue;
                 }
                 Some(Type::Array { elem, .. } | Type::Vector { elem, .. }) => {
@@ -751,7 +773,7 @@ pub(crate) fn gep_displacement(
                 _ => None,
             }
         }
-        .ok_or_else(not_lowered)?;
+        .ok_or_else(|| not_lowered(AccessCause::AddressComputation))?;
         match const_index(e, i) {
             Some(k) => {
                 konst = konst.and_then(|c| {
@@ -765,6 +787,111 @@ pub(crate) fn gep_displacement(
         }
     }
     Ok((konst.and_then(|c| i64::try_from(c).ok()), strides))
+}
+
+/// The bytes past its array's first element that the run-time indices of `getelementptr src_ty,
+/// idx..` may add, `Σ (len − 1) · stride`, when its first (pointer) index is a constant and every
+/// run-time index steps over the elements of an array its own type path names. `None` for any
+/// other GEP: one with no run-time index, a run-time pointer index (a flattened or byte offset),
+/// a run-time index over a vector's lanes, or a sum outside `i64`.
+fn array_extent(e: &Entry, layouts: &TypeLayouts, src_ty: TypeId, idx: &[Value]) -> Option<i64> {
+    let mut cur = src_ty;
+    let mut extent: Option<i64> = None;
+    for (n, &i) in idx.iter().enumerate() {
+        let k = const_index(e, i);
+        if n == 0 {
+            k?;
+            continue;
+        }
+        match e.module.types().get(cur)? {
+            Type::Struct { fields, .. } => cur = *fields.get(usize::try_from(k?).ok()?)?,
+            Type::Array { elem, len } => {
+                cur = *elem;
+                if k.is_none() {
+                    let past = i64::try_from(len.checked_sub(1)?).ok()?;
+                    let stride = i64::try_from(layouts.alloc_size(*elem)?).ok()?;
+                    let add = past.checked_mul(stride)?;
+                    extent = Some(extent.unwrap_or(0).checked_add(add)?);
+                }
+            }
+            Type::Vector { elem, .. } => {
+                k?;
+                cur = *elem;
+            }
+            _ => return None,
+        }
+    }
+    extent
+}
+
+/// The GEPs into array fields, sorted, each with its extent ([`array_extent`]): a thread-space
+/// `getelementptr` whose run-time indices each step over an array its own type path names, and
+/// whose every use is the address of a load or store (no further address arithmetic, merge or
+/// escape of the element's address). MSL leaves an index past an array undefined, so such an
+/// access stays inside its array; provenance bounds its offsets there ([`Cx::array_bound`]).
+fn array_geps(
+    e: &Entry,
+    layouts: &TypeLayouts,
+    body: &Body,
+    m: &mut Meter,
+) -> Result<Vec<(InstId, i64)>, Error> {
+    let thread = |t: TypeId| {
+        matches!(
+            e.module.types().get(t),
+            Some(Type::Ptr {
+                space: AddrSpace::Thread
+            })
+        )
+    };
+    let mut out: Vec<(InstId, i64)> = Vec::new();
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let InstKind::Gep {
+            src_ty, indices, ..
+        } = &inst.kind
+        else {
+            continue;
+        };
+        if !thread(inst.ty) {
+            continue;
+        }
+        if let Some(x) = array_extent(e, layouts, *src_ty, indices) {
+            grow(&mut out, 1, m)?;
+            out.push((id, x));
+        }
+    }
+    if out.is_empty() {
+        return Ok(out);
+    }
+    // `insts` iterates by ascending id: `out` is sorted.
+    let mut dropped: Vec<InstId> = Vec::new();
+    for (_, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let (ptr, val) = match &inst.kind {
+            InstKind::Load { ptr, .. } => (Some(*ptr), None),
+            InstKind::Store { ptr, val, .. } => (Some(*ptr), Some(*val)),
+            _ => (None, None),
+        };
+        // A use of a GEP into an array field other than the address of a load or store.
+        let other = |v: Value| match v {
+            Value::Inst(g) if out.binary_search_by_key(&g, |(x, _)| *x).is_ok() => {
+                (Some(v) != ptr || Some(v) == val).then_some(g)
+            }
+            _ => None,
+        };
+        let mut n = 0usize;
+        inst.kind
+            .for_each_value(|v| n += usize::from(other(v).is_some()));
+        if n > 0 {
+            grow(&mut dropped, n, m)?;
+            inst.kind.for_each_value(|v| dropped.extend(other(v)));
+        }
+    }
+    if !dropped.is_empty() {
+        dropped.sort_unstable();
+        out.retain(|(g, _)| dropped.binary_search(g).is_err());
+    }
+    Ok(out)
 }
 
 /// The base-2 logarithm of the alignment (at most [`ALIGN_LOG_CAP`]) that the displacement of
@@ -898,6 +1025,8 @@ struct Cx<'a> {
     cells: Cells,
     /// The entry's bindings and layouts, indexed once.
     abi: AbiIndex,
+    /// The GEPs into array fields ([`array_geps`]), with each one's extent, sorted.
+    array_geps: Vec<(InstId, i64)>,
 }
 
 impl Cx<'_> {
@@ -1051,7 +1180,7 @@ impl Chains {
                 break;
             }
             if hit.is_none_or(|(d, _, _)| depth < d) {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerSource));
             }
         }
         Ok(match hit {
@@ -1106,7 +1235,7 @@ fn resolve_walk(
                 ty.and_then(|t| e.module.types().get(t)),
                 Some(Type::Ptr { .. })
             ) {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerSource));
             }
             if let Value::Const(c) = v {
                 if matches!(
@@ -1124,13 +1253,17 @@ fn resolve_walk(
             Value::Const(c) => match e.module.consts().get(c).map(|k| &k.value) {
                 Some(Const::Undef | Const::Poison | Const::Null) => out.null = true,
                 Some(Const::Aggregate(elems)) => {
-                    let (&first, rest) = path.split_first().ok_or_else(not_lowered)?;
-                    let elem = *elems.get(first as usize).ok_or_else(not_lowered)?;
+                    let (&first, rest) = path
+                        .split_first()
+                        .ok_or_else(|| not_lowered(AccessCause::PointerSource))?;
+                    let elem = *elems
+                        .get(first as usize)
+                        .ok_or_else(|| not_lowered(AccessCause::PointerSource))?;
                     work.push((Value::Const(elem), rest.into()));
                 }
-                _ => return Err(not_lowered()),
+                _ => return Err(not_lowered(AccessCause::PointerSource)),
             },
-            Value::Arg(_) => return Err(not_lowered()),
+            Value::Arg(_) => return Err(not_lowered(AccessCause::PointerSource)),
             Value::Inst(id) => {
                 let inst = body
                     .insts
@@ -1171,9 +1304,9 @@ fn resolve_walk(
                         {
                             out.intersections.push(id);
                         }
-                        _ => return Err(not_lowered()),
+                        _ => return Err(not_lowered(AccessCause::PointerSource)),
                     },
-                    _ => return Err(not_lowered()),
+                    _ => return Err(not_lowered(AccessCause::PointerSource)),
                 }
             }
         }
@@ -1201,7 +1334,7 @@ impl<'a> Cx<'a> {
     fn check_ty(&self, t: TypeId) -> Result<(), Error> {
         match self.ty(t) {
             Some(Type::Vector { elem, .. }) if matches!(self.ty(*elem), Some(Type::Ptr { .. })) => {
-                Err(not_lowered())
+                Err(not_lowered(AccessCause::PointerInAggregate))
             }
             _ => Ok(()),
         }
@@ -1300,12 +1433,14 @@ impl<'a> Cx<'a> {
                         || self.space_of(k.ty)
                             != self.e.module.consts().ty(*o).and_then(|t| self.space_of(t))
                     {
-                        return Err(not_lowered());
+                        return Err(not_lowered(AccessCause::PointerSource));
                     }
                     self.const_facts.get(o).copied().unwrap_or(PtrFact::BOTTOM)
                 }
                 Const::Expr(ConstExpr::Gep { src_ty, ops, .. }) => {
-                    let (base, idx) = ops.split_first().ok_or_else(not_lowered)?;
+                    let (base, idx) = ops
+                        .split_first()
+                        .ok_or_else(|| not_lowered(AccessCause::PointerSource))?;
                     let base = self
                         .const_facts
                         .get(base)
@@ -1314,7 +1449,7 @@ impl<'a> Cx<'a> {
                     let idx: Vec<Value> = idx.iter().map(|&i| Value::Const(i)).collect();
                     self.gep(base, *src_ty, &idx)?
                 }
-                _ => return Err(not_lowered()),
+                _ => return Err(not_lowered(AccessCause::PointerSource)),
             };
             m.charge(map_entry_bytes::<ConstId, PtrFact>())?;
             self.const_facts.insert(top, fact);
@@ -1383,6 +1518,44 @@ impl<'a> Cx<'a> {
             shape,
             align,
         })
+    }
+
+    /// The fact of GEP `id` into an array field ([`array_geps`]) over `base` whose roots are
+    /// stack allocations only: its offsets are its constant displacement plus at most the array
+    /// field's bytes past its first element; `f`, the unbounded fact, for any other GEP. Lowering
+    /// sends such a GEP's private-arena access to the sink where a run-time index is past its array
+    /// (`lower::access::local`), and a typed object's access never leaves its levels
+    /// (`memory::alloca`), so no run reaches past the field.
+    fn array_bound(
+        &self,
+        id: InstId,
+        base: PtrFact,
+        f: PtrFact,
+        src_ty: TypeId,
+        idx: &[Value],
+    ) -> Result<PtrFact, Error> {
+        let Ok(k) = self.array_geps.binary_search_by_key(&id, |(g, _)| *g) else {
+            return Ok(f);
+        };
+        let extent = self.array_geps.get(k).map_or(0, |(_, x)| *x);
+        let roots = self.sets.get(base.roots);
+        if roots.is_empty() || !roots.iter().all(|r| matches!(r, Root::Alloca(_))) {
+            return Ok(f);
+        }
+        let OffsetRange::Span { lo, hi } = base.range else {
+            return Ok(f);
+        };
+        let (Some(d), _) = gep_displacement(self.e, self.layouts, src_ty, idx)? else {
+            return Ok(f);
+        };
+        let range = match (
+            lo.checked_add(d),
+            hi.checked_add(d).and_then(|h| h.checked_add(extent)),
+        ) {
+            (Some(lo), Some(hi)) => OffsetRange::Span { lo, hi },
+            _ => OffsetRange::Top,
+        };
+        Ok(PtrFact { range, ..f })
     }
 
     /// The transfer function of pointer-typed instruction `id`.
@@ -1455,7 +1628,8 @@ impl<'a> Cx<'a> {
                 ..
             } => {
                 let b = self.get(*base, m)?;
-                self.gep(b, *src_ty, indices)?
+                let f = self.gep(b, *src_ty, indices)?;
+                self.array_bound(id, b, f, *src_ty, indices)?
             }
             InstKind::Phi { incoming, .. } => {
                 let mut f = PtrFact::BOTTOM;
@@ -1548,12 +1722,12 @@ impl<'a> Cx<'a> {
                         let s = self.sets.single(Root::Call(id), m)?;
                         PtrFact::unknown(s)
                     }
-                    None => return Err(not_lowered()),
+                    None => return Err(not_lowered(AccessCause::PointerSource)),
                 }
             }
             // A pointer out of an aggregate or vector, a cast between spaces, or any other
             // producer has no model.
-            _ => return Err(not_lowered()),
+            _ => return Err(not_lowered(AccessCause::PointerSource)),
         })
     }
 
@@ -1572,25 +1746,25 @@ impl<'a> Cx<'a> {
         m: &mut Meter,
     ) -> Result<PtrFact, Error> {
         let AbiInt::Const(count) = t.count else {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::UnfixedLocation));
         };
         // The element is a pointer of the table's space; any other load reads its bytes.
         if self.space_of(ty) != Some(t.space) {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::ArgumentTable));
         }
         let size = self
             .layouts
             .store_size(ty)
             .and_then(|s| i64::try_from(s).ok())
             .filter(|&s| s > 0)
-            .ok_or_else(not_lowered)?;
+            .ok_or_else(|| not_lowered(AccessCause::ArgumentTable))?;
         let last = i64::from(count) - 1;
         let (lo, hi) = match f.range {
             OffsetRange::Empty => return Ok(PtrFact::BOTTOM),
             OffsetRange::Span { lo, hi } => {
                 // A constant offset inside an element reads parts of two pointers.
                 if lo == hi && lo.rem_euclid(size) != 0 {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::ArgumentTable));
                 }
                 (lo.div_euclid(size).max(0), hi.div_euclid(size).min(last))
             }
@@ -1600,7 +1774,7 @@ impl<'a> Cx<'a> {
             let s = self.sets.single(Root::Null, m)?;
             return Ok(PtrFact::at(s, 0));
         }
-        let n = usize::try_from(hi - lo + 1).map_err(|_| not_lowered())?;
+        let n = usize::try_from(hi - lo + 1).map_err(|_| not_lowered(AccessCause::OffsetWidth))?;
         let mut roots = Vec::new();
         grow(&mut roots, n, m)?;
         for k in lo..=hi {
@@ -2028,6 +2202,7 @@ pub fn analyze(
         extracts: Vec::new(),
         cells: Cells::default(),
         abi: AbiIndex::of(e, m)?,
+        array_geps: array_geps(e, layouts, body, m)?,
     };
     for &t in &param_tys {
         cx.check_ty(t)?;
@@ -2408,6 +2583,7 @@ fn classify(
         dynamic_deref,
         cells: cx.cells.facts,
         abi: cx.abi,
+        array_geps: cx.array_geps,
     })
 }
 
@@ -2733,7 +2909,7 @@ impl Walk<'_, '_> {
                 if let Some(t) = self.cx.abi.buffer_table(p) {
                     let element = plain.and_then(|a| self.cx.space_of(a)) == Some(t.space);
                     if touch != Touch::Read || !element {
-                        return Err(not_lowered());
+                        return Err(not_lowered(AccessCause::ArgumentTable));
                     }
                 }
             }
@@ -3053,7 +3229,7 @@ impl Walk<'_, '_> {
                         .value_ty(*val)
                         .is_some_and(|t| self.cx.e.module.types().holds_pointer(t)) =>
             {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerStore));
             }
             InstKind::Store { val, ptr, .. } => {
                 let n = size(self.cx, *val);
@@ -3157,7 +3333,7 @@ impl Walk<'_, '_> {
             InstKind::Alloca { count, .. } => {
                 self.seed(this, Class::Byte, m)?;
                 if self.cx.const_index(*count).is_none() {
-                    return Err(not_lowered());
+                    return Err(not_lowered(AccessCause::AllocaCount));
                 }
             }
             InstKind::Call(call) => self.call((b, id), call, m)?,
@@ -3170,7 +3346,7 @@ impl Walk<'_, '_> {
                 }
             }
             InstKind::InsertElement { elt: val, .. } if self.is_ptr(*val) => {
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::PointerInAggregate));
             }
             InstKind::Ret(Some(v))
                 if self.is_ptr(*v)
@@ -3179,7 +3355,7 @@ impl Walk<'_, '_> {
                         .value_ty(*v)
                         .is_some_and(|t| self.cx.e.module.types().holds_pointer(t)) =>
             {
-                return Err(not_lowered())
+                return Err(not_lowered(AccessCause::PointerInAggregate))
             }
             _ => {}
         }
@@ -3238,7 +3414,7 @@ impl Walk<'_, '_> {
                 {
                     return Err(crate::lower::simd::agx::unmodeled());
                 }
-                return Err(not_lowered());
+                return Err(not_lowered(AccessCause::Call));
             }
             return Ok(());
         };

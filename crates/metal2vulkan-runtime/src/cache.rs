@@ -9,7 +9,8 @@
 //! writes, opaque bytes: a device or driver version whose header differs in any byte, its
 //! `pipelineCacheUUID` included, has a blob of its own. A directory keeps at most
 //! [`BLOBS_KEPT`] blobs: a device's seed removes the oldest past that, by last write, its own
-//! counted among the kept. The reaper
+//! counted among the kept, and a blob's temporary file a write cut short left once it is older
+//! than [`STALE_TEMP`]. The reaper
 //! makes an empty cache first when it starts, which a creation that comes before it waits for
 //! (microseconds); then it reads the blob, makes a cache from it and makes that the cache
 //! creations take. So no creation waits for the blob's read or parse. What creations compiled in
@@ -20,11 +21,17 @@
 //!
 //! The reaper writes the cache's data over the blob, a temporary file renamed over it and never
 //! appended to, once creation is quiet (no creation running and none for [`QUIET_NANOS`]) after a
-//! creation: at most once a quiet period, and only where the size the driver gives grew by more
-//! than an eighth since the last write, so a run that makes nothing new writes nothing and a
-//! device's writes over its life come to a few times the blob's size. The device's drop writes it
-//! once more where the size changed at all. A crash between writes loses only the pipelines made
-//! since the last. No guest call waits for a write.
+//! creation: at most once a quiet period, and only where the size the driver gives at least
+//! doubled since the last write, so a run that makes nothing new writes nothing. The reaper's end,
+//! at a quiesce or at the device's teardown, writes it once more where the size changed at all,
+//! so a process that ends after a quiesce, with no drop, keeps what it made: where a creation
+//! still runs, it waits for it until the quiesce's deadline, past which it is skipped and counted
+//! (`Metrics::pipeline_cache_writes_skipped`). The device's drop writes it where it changed since.
+//! So the data of a device's writes over its life comes to at most three times the data it
+//! leaves, where the cache stays within its bound: the looks' to at most twice the last one's,
+//! and the last write's to what it leaves. A crash between writes loses the pipelines made since
+//! the last, at most those made since the cache's size last doubled. No guest call waits for a
+//! write.
 //!
 //! **Reads exclude creations.** Every creation holds a lock shared ([`Caches::creations`]) from
 //! before it takes a cache until it ends, and the reaper's look holds it exclusive around its
@@ -41,7 +48,9 @@
 //! holds it (counted in `Metrics::pipeline_caches_replaced`); the next write replaces the blob with
 //! the fresh cache's data, so the blob holds at most the bound too, with no second file. A write
 //! of data past the bound, the teardown's of a cache that grew past it after the last look, is
-//! skipped (`Metrics::pipeline_cache_writes_skipped`). [`Gauges::pipeline_cache_bytes`] is the
+//! skipped (`Metrics::pipeline_cache_writes_skipped`), and its size kept as the last written, so
+//! the drop after the reaper's last write skipped neither reads the same data again nor counts
+//! another skip. [`Gauges::pipeline_cache_bytes`] is the
 //! cache's size at the reaper's last look. Without a directory the cache is the same, and nothing is on disk.
 //!
 //! **The lowerings.** The store keeps one file per lowered function (a kernel, or a render
@@ -137,7 +146,7 @@ use std::sync::{
     Arc, Condvar, Mutex, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
     TryLockError,
 };
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The cap of the lowerings in a cache directory where the consumer names none: half of it, what
 /// the store is sure to keep, is about seven times the 9.16 MB a long recorded session's 282
@@ -151,6 +160,16 @@ pub(crate) const PIPELINE_CACHE_BOUND: u64 = 128 << 20;
 /// How long pipeline creation stays quiet, no creation running and none ending, before the
 /// reaper looks at the cache: 20 ms, in nanoseconds of [`host_time`].
 const QUIET_NANOS: u64 = 20_000_000;
+/// The age past which a blob's temporary file ([`write_whole`]) is a write's that ended before its
+/// rename, its process killed or crashed, and the seed's prune removes it ([`prune_blobs`]): a
+/// write's file lives only for that write. A younger one, of a write another process may still
+/// rename, stays; where the prune removes one a write still holds, that write fails, a miss.
+const STALE_TEMP: Duration = Duration::from_secs(60);
+
+/// How often the reaper's last write of the blob ([`Caches::last_write`]) tries again for
+/// [`Caches::creations`] while a creation holds it.
+const LAST_WRITE_STEP: Duration = Duration::from_millis(10);
+
 /// The first bytes of a blob, before its data's length and checksum.
 const MAGIC: &[u8; 8] = b"m2vblob1";
 /// The start of a device's blob's name, under the cache directory.
@@ -784,23 +803,45 @@ pub(crate) fn blob_name(header: &[u8; 32]) -> String {
 }
 
 /// Removes the blobs in `dir` past the [`BLOBS_KEPT`] most recently written, the blob named `own`
-/// counted among the kept
-/// whether or not it is there yet. A temporary file, and anything not named as a blob, stays.
+/// counted among the kept whether or not it is there yet, and each blob's temporary file
+/// ([`write_whole`]) older than [`STALE_TEMP`], which a write cut short before its rename left. A
+/// younger temporary file, and anything not named as a blob or its temporary file, stays.
 pub(crate) fn prune_blobs(dir: &Path, own: &str) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut others: Vec<(SystemTime, PathBuf)> = (entries.flatten())
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let name = name.to_str()?;
-            let digits = name.strip_prefix(BLOB)?.strip_prefix('-')?;
-            let blob = digits.len() == 64 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
-            (blob && name != own).then_some(())?;
-            let time = entry.metadata().and_then(|meta| meta.modified()).ok()?;
-            Some((time, entry.path()))
-        })
-        .collect();
+    let now = SystemTime::now();
+    let mut others: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(rest) = name
+            .strip_prefix(BLOB)
+            .and_then(|rest| rest.strip_prefix('-'))
+        else {
+            continue;
+        };
+        let (digits, temp) = match rest.split_once('.') {
+            Some((digits, temp)) => (digits, Some(temp)),
+            None => (rest, None),
+        };
+        let blob = digits.len() == 64 && digits.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let Some(time) = (entry.metadata().and_then(|meta| meta.modified()).ok()).filter(|_| blob)
+        else {
+            continue;
+        };
+        match temp {
+            Some(temp) if temp.ends_with(".tmp") => {
+                if now.duration_since(time).is_ok_and(|age| age > STALE_TEMP) {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+            None if name != own => others.push((time, entry.path())),
+            _ => {}
+        }
+    }
     others.sort_unstable_by_key(|(time, _)| std::cmp::Reverse(*time));
     for (_, path) in others.into_iter().skip(BLOBS_KEPT - 1) {
         let _ = fs::remove_file(path);
@@ -1060,8 +1101,8 @@ struct Pipelines {
     current: Option<Arc<PipelineCache>>,
     /// The caches a fresh one or the blob's replaced, each destroyed once no creation holds it.
     retired: Vec<Arc<PipelineCache>>,
-    /// The size of the current cache's data when the blob was last written from it, or when it
-    /// was made: what the next write must grow past.
+    /// The size of the current cache's data when the blob was last written from it, or its write
+    /// skipped past the bound, or when it was made: what the next write must grow past.
     written: u64,
 }
 
@@ -1156,7 +1197,10 @@ impl Pending {
 }
 
 /// A creation through the device's `VkPipelineCache`, from [`creation`] until it is dropped,
-/// holding [`Caches::creations`] shared: let go last, after the cache.
+/// holding [`Caches::creations`] shared: let go last, after the cache. It borrows the core and
+/// lives on its creating thread for that one create alone (`pipeline::made_through_cache`), so it
+/// never outlives that thread's create, and the teardown's last write, which waits for it, waits
+/// for no thread that drops the device's last handle.
 pub(crate) struct Creation<'a> {
     core: &'a Core,
     cache: Option<Arc<PipelineCache>>,
@@ -1645,7 +1689,7 @@ impl Caches {
 
     /// On the reaper, creation quiet: where no creation began since, holds [`Caches::creations`]
     /// exclusive while it reads the cache's size, and past the bound starts a fresh cache, else
-    /// reads its data where it grew by more than an eighth since the last write; then lets
+    /// reads its data where it at least doubled since the last write; then lets
     /// creations go on, writes the blob, and destroys each replaced cache no creation holds. Where
     /// a creation began since creation was quiet, the look is skipped and counted
     /// (`Metrics::pipeline_cache_looks_skipped`), and the reaper looks again once creation is quiet
@@ -1714,7 +1758,9 @@ impl Caches {
         let written = lock(&self.pipelines).written;
         let path = self
             .blob_to_write()
-            .filter(|_| size > written + written / 8)?;
+            .filter(|_| size > written && size >= written.saturating_mul(2))?;
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        counters.read_cache_data();
         // SAFETY: the cache is the device's.
         let data = unsafe { device.get_pipeline_cache_data(current.0) }.ok()?;
         Some((path, data, size))
@@ -1745,11 +1791,14 @@ impl Caches {
     }
 
     /// Writes `data`, the cache's data the driver gave at size `size`, over the device's blob at
-    /// `path`, where it is within the bound; past it, the write is skipped and counted.
+    /// `path`, where it is within the bound; past it, the write is skipped and counted, and `size`
+    /// kept as the last written, so a later write of the same data (the drop's after the reaper's
+    /// last write) is neither read nor counted again.
     fn write(&self, path: &Path, data: &[u8], size: u64, counters: &Counters) {
         let len = data.len() as u64;
         if len > self.bound.load(Relaxed) {
             counters.count(Metric::PipelineCacheWritesSkipped);
+            lock(&self.pipelines).written = size;
             return;
         }
         if write_whole(path, &[&frame(data), data]).is_ok() {
@@ -1768,6 +1817,65 @@ impl Caches {
         }
     }
 
+    /// At the reaper's end, a quiesce's or the device's teardown: writes the blob where the
+    /// cache's size changed since the last write, so a process that ends after a quiesce, with no
+    /// drop, keeps what it made. A creation still running holds it: it tries for
+    /// [`Caches::creations`] each [`LAST_WRITE_STEP`] until `until`, and with no `until` until the
+    /// creation ends. It begins no write past `until`: where `until` has passed before it takes
+    /// the lock, or before it reads the cache's data, the write is skipped and counted
+    /// (`Metrics::pipeline_cache_writes_skipped`), the cache's size unread before the lock; a
+    /// write begun runs to its end. It waits for no GPU work: a creation compiles on the CPU, and
+    /// reading a cache's data waits for nothing the GPU does.
+    ///
+    /// # Safety
+    ///
+    /// `device` is the device of the caches.
+    pub(crate) unsafe fn last_write(
+        &self,
+        device: &ash::Device,
+        counters: &Counters,
+        until: Option<Instant>,
+    ) {
+        let Some(path) = self.blob_to_write() else {
+            return;
+        };
+        let past = || until.is_some_and(|until| Instant::now() >= until);
+        let alone = loop {
+            if past() {
+                counters.count(Metric::PipelineCacheWritesSkipped);
+                return;
+            }
+            if let Some(alone) = self.alone() {
+                break alone;
+            }
+            std::thread::sleep(LAST_WRITE_STEP);
+        };
+        let (current, written) = {
+            let pipelines = lock(&self.pipelines);
+            (pipelines.current.clone(), pipelines.written)
+        };
+        let Some(current) = current else {
+            return;
+        };
+        // SAFETY: the cache is the device's, and no creation runs while `alone` is held.
+        let size = unsafe { data_size(device, current.0) };
+        if size == written {
+            return;
+        }
+        if past() {
+            counters.count(Metric::PipelineCacheWritesSkipped);
+            return;
+        }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        counters.read_cache_data();
+        // SAFETY: as above.
+        let data = unsafe { device.get_pipeline_cache_data(current.0) };
+        drop(alone);
+        if let Ok(data) = data {
+            self.write(path, &data, size, counters);
+        }
+    }
+
     /// At the device's drop, no creation running: writes the blob where the cache's data changed
     /// since the last write; then destroys every cache.
     ///
@@ -1783,6 +1891,8 @@ impl Caches {
             // SAFETY: the cache is the device's.
             let size = unsafe { data_size(device, current.0) };
             if let Some(path) = self.blob_to_write().filter(|_| size != written) {
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                counters.read_cache_data();
                 // SAFETY: the cache is the device's.
                 if let Ok(data) = unsafe { device.get_pipeline_cache_data(current.0) } {
                     self.write(path, &data, size, counters);

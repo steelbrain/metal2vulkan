@@ -76,7 +76,7 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
 
 /// The runtime's `TessellationDescriptor` for `state`: every field the case names, since the
 /// vocabulary is Metal's own and there is no second spelling to keep in step.
-fn tessellation_descriptor(
+pub(crate) fn tessellation_descriptor(
     state: &crate::render::TessellationState,
 ) -> metal2vulkan::pipeline::TessellationDescriptor {
     let mut descriptor = metal2vulkan::pipeline::TessellationDescriptor::default();
@@ -92,7 +92,7 @@ fn tessellation_descriptor(
 
 /// The runtime's vertex descriptor for `layout`: the same attribute indices, buffer indices and
 /// step functions the case states, so both sides fetch the same way.
-fn vertex_descriptor(layout: &crate::render::VertexLayout<'_>) -> VertexDescriptor {
+pub(crate) fn vertex_descriptor(layout: &crate::render::VertexLayout<'_>) -> VertexDescriptor {
     let mut descriptor = VertexDescriptor::new();
     for attribute in layout.attributes {
         descriptor.attributes.insert(

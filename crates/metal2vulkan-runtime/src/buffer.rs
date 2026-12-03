@@ -122,6 +122,12 @@ impl Drop for DeviceCopy {
 }
 
 impl BufferInner {
+    /// The heap it was placed in ([`Device::new_heap_buffer`]), whose id its uses take in the
+    /// hazard sets.
+    pub(crate) fn heap(&self) -> Option<&Arc<HeapId>> {
+        self.heap.as_ref()
+    }
+
     /// Its bytes' placement in its heap, where it was placed in one (`crate::alias`).
     pub(crate) fn placement(&self) -> Option<&Arc<Placement>> {
         self.place.as_ref()
@@ -302,9 +308,11 @@ impl Device {
     ///   Private block the consumer holds, its [`Buffer::gpu_address`] that block's address plus
     ///   the offset. The rest past its first `copied` bytes is zeroed, ahead of every command
     ///   buffer committed after this call, and those first bytes (all of them where `copied` is
-    ///   the length or more) are named as [`Buffer::did_modify_range`] names a range: the next
-    ///   commit copies them from the consumer's bytes on the GPU. The consumer's own bytes are as
-    ///   it wrote them. The consumer's block lives until every copy from it has run.
+    ///   the length or more) are copied from the consumer's bytes on the GPU at the next commit,
+    ///   whatever its encoders name, as Metal's device copy holds a buffer's bytes from its
+    ///   making; a range [`Buffer::did_modify_range`] names waits for a commit that names the
+    ///   buffer. The consumer's own bytes are as it wrote them. The consumer's block lives until
+    ///   every copy from it has run.
     ///
     /// Metal keeps such a copy on a Mac with a discrete GPU, and places it itself. Here the
     /// consumer places both, as it places every buffer ([`Device::new_buffer`]): any byte offset,
@@ -325,8 +333,7 @@ impl Device {
     /// [`Refusal::ManagedCopyExported`] for one in an exported block; for a device copy,
     /// [`Error::Quiesced`], and [`Error::Vulkan`] where the upload's command buffer cannot be made,
     /// or what making the zero source returns where the fill copies from it and the block-maker
-    /// thread made none; for one whose first bytes are copied, what [`Buffer::did_modify_range`]
-    /// returns.
+    /// thread made none; for one whose first bytes are copied, [`Error::Quiesced`].
     pub fn new_managed_buffer(
         &self,
         bytes: (BlockId, u64),
@@ -397,7 +404,7 @@ impl Device {
         }
         let buffer = self.buffer(block, offset, length, contents, Some(copy), None);
         if copied > 0 {
-            buffer.did_modify_range(0, copied)?;
+            core.work.made(&buffer.inner, copied)?;
         }
         Ok(buffer)
     }
@@ -541,19 +548,33 @@ impl Buffer {
     }
 
     /// `didModifyRange:`: the consumer changed `length` bytes from `start` of the buffer's bytes.
-    /// Of a Managed buffer with a device copy, the range is named, and the next commit of a command
-    /// buffer, with commands or none, on any queue, takes every range named since, once each,
-    /// merged where they overlap or touch: GPU copies from the consumer's block into the device
-    /// copy, and into the images of its textures over the range in images of their own, go ahead
-    /// of that command buffer's commands in its submission. One with nothing for the GPU (no
-    /// commands, or only dispatches that record none) submits the copies alone and completes after
-    /// them. So a command buffer committed after this call reads the bytes the consumer wrote
-    /// before its commit, as Metal owes. Metal on a discrete Mac GPU (an AMD Radeon Pro 5300M)
-    /// takes a named range at the first commit whose encoder binds its buffer; this takes it at
-    /// the next commit of any command buffer, the same commit where that one binds the buffer, and
-    /// never a later one. The copy reads the consumer's bytes as it runs, so a write made after the
-    /// commit may reach it, where Metal leaves the range undefined for the GPU. Of any other
-    /// buffer it does nothing, as the GPU reads the consumer's bytes. It allocates nothing.
+    /// Of a Managed buffer with a device copy, the range is named, merged with the buffer's others
+    /// where they overlap or touch, and the first commit, on any queue, of a command buffer whose
+    /// encoders name the buffer takes them, once each. An encoder names it by binding it in a slot
+    /// of any stage, by [`use_resource`](crate::ComputeCommandEncoder::use_resource), in a blit, as
+    /// an index, indirect, tessellation factor or visibility result buffer, or through a texture
+    /// over it. GPU copies from the consumer's block into the device copy, and into the images of
+    /// its textures over the range in images of their own, go ahead of that command buffer's
+    /// commands in its submission. One with nothing for the GPU (no commands, or only dispatches
+    /// that record none) submits the copies alone and completes after them. A commit of a command
+    /// buffer that does not name the buffer takes nothing of it, so a shader that reaches the
+    /// buffer through its address alone reads the bytes the device copy last took: Metal's
+    /// contract has a resource reached through an address declared by `useResource:`.
+    ///
+    /// So a command buffer that names the buffer, committed after this call, reads the bytes the
+    /// consumer's block holds when the copy runs: those written before this call, as Metal owes,
+    /// and those written after it and before that commit, where Metal leaves the range undefined
+    /// for the GPU. That is Metal's answer on a discrete Mac GPU: an AMD Radeon Pro 5300M under
+    /// macOS 26.7.1, 8 rounds each, takes a named range at the first commit whose encoders bind
+    /// the buffer in a compute or a vertex slot (with a draw), declare it by `useResource:` or read
+    /// it in a blit's copy, with its bytes as of that commit; an unrelated commit takes nothing;
+    /// and a buffer no encoder names, reached through its address, keeps its last synced bytes
+    /// (jobs 81602 and 81644). The other ways of naming it hold to the same rule unaudited on
+    /// Metal, as does a named range narrower than a later write, which takes the range's bytes
+    /// alone. The copy reads the consumer's bytes as it runs, so a write made after the commit may
+    /// reach it, where Metal leaves the range undefined for the GPU. Of any other buffer it does
+    /// nothing, as the GPU reads the consumer's bytes, as it does on an Intel UHD Graphics 630,
+    /// whose Managed buffers are one copy (jobs 81603 and 81645). It allocates nothing.
     ///
     /// Err: [`Refusal::ModifiedRange`] for a range that leaves the buffer; for a copy,
     /// [`Error::Quiesced`].
@@ -690,6 +711,16 @@ pub(crate) trait BufferObject {
         (&inner.block, inner.copy.as_ref())
     }
 
+    /// The bytes from the buffer's first byte to the end of the block shaders reach it in: its
+    /// block's, or a Managed buffer's device copy's.
+    fn device_tail(&self) -> u64 {
+        let inner = self.object();
+        match &inner.copy {
+            Some(copy) => copy.block.memory.len.saturating_sub(copy.offset),
+            None => inner.block.memory.len.saturating_sub(inner.offset),
+        }
+    }
+
     /// The `VkBuffer` shaders reach the buffer through and the buffer's offset in it.
     fn device_range(&self) -> (vk::Buffer, u64) {
         let inner = self.object();
@@ -697,6 +728,19 @@ pub(crate) trait BufferObject {
             Some(copy) => copy.range(0),
             None => inner.block.memory.range(inner.offset),
         }
+    }
+
+    /// Where byte `offset` of an exported surface's memory, whose resources are `aliases`, lies
+    /// in the `VkBuffer` shaders reach this buffer through, and its offset there, where this
+    /// buffer is on that memory ([`crate::Surface::buffer`]); `None` for any other buffer.
+    fn surface_range(
+        &self,
+        aliases: &Arc<crate::handed::Aliases>,
+        offset: u64,
+    ) -> Option<(vk::Buffer, u64)> {
+        let inner = self.object();
+        let on = (inner.block.aliases.as_ref()).is_some_and(|own| Arc::ptr_eq(own, aliases));
+        (on && inner.copy.is_none()).then(|| inner.block.memory.range(offset))
     }
 
     /// Its own resource id, whatever heap it is in.

@@ -70,6 +70,48 @@ fn texture_place(call: &Call, at: usize) -> Result<rt::TexturePlace, PlayError> 
     })
 }
 
+/// `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:
+/// sliceCount:levelCount:` as the runtime's region copies: for each of `levels` levels and
+/// `slices` slices from `from`'s `[slice, level]` and `to`'s, one copy of the source level's whole
+/// extent, from the origin to the origin. Metal requires the two levels' extents to be equal; the
+/// runtime refuses a copy past either texture.
+fn whole_surfaces(
+    encoder: &mut rt::BlitCommandEncoder,
+    (from, [from_slice, from_level]): (&rt::Texture, [u32; 2]),
+    (to, [to_slice, to_level]): (&rt::Texture, [u32; 2]),
+    [slices, levels]: [u32; 2],
+) -> Result<(), rt::Error> {
+    let d = from.descriptor();
+    for level in 0..levels {
+        let extent = |texels: u32| {
+            let shift = from_level.saturating_add(level);
+            texels.checked_shr(shift).unwrap_or(0).max(1)
+        };
+        let size = [extent(d.width), extent(d.height), extent(d.depth)];
+        for slice in 0..slices {
+            let place = |slice: u32, level: u32| rt::TexturePlace {
+                slice,
+                level,
+                origin: [0; 3],
+            };
+            encoder.copy_from_texture(
+                from,
+                place(
+                    from_slice.saturating_add(slice),
+                    from_level.saturating_add(level),
+                ),
+                size,
+                to,
+                place(
+                    to_slice.saturating_add(slice),
+                    to_level.saturating_add(level),
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// A region's layout in a buffer: its offset and strides, arguments `at` to `at + 2`.
 fn buffer_layout(call: &Call, at: usize) -> Result<rt::BufferLayout, PlayError> {
     Ok(rt::BufferLayout {
@@ -162,30 +204,30 @@ impl NewRuntime {
         }
     }
 
-    /// The ranges of second copies named since the last commit (`second`), copied from the CPU's
-    /// copies into the GPU's in a command buffer of the backend's own on the queue of `call`'s
-    /// command buffer, committed just before it, so that it and every command buffer the queue
-    /// runs after it read them.
+    /// The ranges named and not yet taken of the second copies whose buffers an encoder of
+    /// `call`'s command buffer named (`second`), copied from the CPU's copies into the GPU's in a
+    /// command buffer of the backend's own on the queue of `call`'s command buffer, committed just
+    /// before it, so that it and every command buffer the queue runs after it read them; and the
+    /// places of the released buffers nothing can take ranges of any more given back.
     fn copy_named(&mut self, call: &Call) -> Result<(), PlayError> {
-        if !self.seconds.named() {
-            return Ok(());
-        }
-        let queue = self.queue_for(call)?;
-        let command_buffer = queue.command_buffer().map_err(failed(call))?;
-        let mut blit = command_buffer
-            .blit_command_encoder()
-            .map_err(failed(call))?;
-        let (named, places) = self.seconds.take();
-        for named in named {
-            for (start, end) in named.ranges {
-                let size = end - start;
-                (blit.copy_from_buffer_to_buffer(&named.cpu, start, &named.gpu, start, size))
-                    .map_err(failed(call))?;
+        let (named, places) = self.seconds.take(call.receiver);
+        if !named.is_empty() {
+            let queue = self.queue_for(call)?;
+            let command_buffer = queue.command_buffer().map_err(failed(call))?;
+            let mut blit = command_buffer
+                .blit_command_encoder()
+                .map_err(failed(call))?;
+            for named in named {
+                for (start, end) in named.ranges {
+                    let size = end - start;
+                    (blit.copy_from_buffer_to_buffer(&named.cpu, start, &named.gpu, start, size))
+                        .map_err(failed(call))?;
+                }
             }
+            blit.end_encoding();
+            self.commit(&queue, command_buffer, 0)
+                .map_err(failed(call))?;
         }
-        blit.end_encoding();
-        self.commit(&queue, command_buffer, 0)
-            .map_err(failed(call))?;
         for place in places {
             self.places.give(place, self.commits, Vec::new());
         }
@@ -248,6 +290,7 @@ impl NewRuntime {
                 self.fresh.retain(|_, user| *user != Some(call.receiver));
                 self.unwritten.committed(call.receiver);
                 self.surfaces.committed(call.receiver);
+                self.exported.committed(call.receiver);
                 self.indices.committed(call.receiver, self.commits);
                 if self.users.remove(&call.receiver).is_some() {
                     self.places.ended(call.receiver, self.commits);
@@ -533,6 +576,19 @@ impl NewRuntime {
                 let to_place = texture_place(call, 6)?;
                 self.blit(id)
                     .copy_from_texture(&from, place, region, &to, to_place)
+            }
+            "copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:\
+             destinationLevel:sliceCount:levelCount:" => {
+                let (from, to) = (
+                    self.texture_of(call, Self::id(call, 0)?)?,
+                    self.texture_of(call, Self::id(call, 3)?)?,
+                );
+                let (from_at, to_at) = (
+                    [index(call, 1)?, index(call, 2)?],
+                    [index(call, 4)?, index(call, 5)?],
+                );
+                let counts = [index(call, 6)?, index(call, 7)?];
+                whole_surfaces(self.blit(id), (&from, from_at), (&to, to_at), counts)
             }
             // A skipped resource is counted above, with the blits that name a skipped object.
             "synchronizeResource:" => {

@@ -98,10 +98,15 @@
 //!   the bindings a pipeline reflects): the properties above that change nothing change nothing
 //!   with it either. It makes two states Metal otherwise refuses, which the runtime answers: a
 //!   fragment function writing depth without a depth attachment, whose colors draw as without the
-//!   output, and a rasterizing state whose vertex function returns `void`, whose draws run the
-//!   vertex function and rasterize nothing. The other refusals tried stand: fragment inputs no
-//!   vertex output writes or of another type, a `float` output to an integer attachment, and
-//!   stage-in attributes without a vertex descriptor or missing from it. The compile reads it not.
+//!   output, and a rasterizing state whose vertex function returns `void`, with a fragment function
+//!   or none, whose draws run the vertex function, its stores landing, and leave the colors as
+//!   cleared. The other refusals tried stand: fragment inputs no vertex output writes or of
+//!   another type, a `float` output to an integer attachment, and stage-in attributes without a
+//!   vertex descriptor or missing from it. The compile makes the first as it makes it without the
+//!   mode, and the second as the descriptor with rasterization disabled and no fragment function
+//!   ([`unrasterized_void_vertex`]): that fragment function, which never runs, is neither compiled
+//!   nor checked, so a state of one Metal would refuse for another reason is made, an answer not
+//!   measured. The compile reads the mode nowhere else.
 //! - `pointSmoothEnabled` changes what Metal draws; until the translation builds it, on is
 //!   refused `NotImplemented` naming it.
 //! - `textureWriteRoundingMode` 2 rounds a fragment function's texture writes to half-float and
@@ -114,6 +119,7 @@
 
 use std::borrow::Cow;
 
+use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
 use crate::device::DeviceProfile;
 use crate::error::{
@@ -124,7 +130,8 @@ use crate::library::FunctionArtifact;
 use crate::metal::format::{write_conversion, WriteConversion};
 use crate::metal::{ColorWriteMask, CompareFunction, PixelFormat};
 use crate::pipeline::artifact::{PrecisionNote, StageModule};
-use crate::pipeline::descriptor::{PrivateRenderState, RenderPipelineDescriptor};
+use crate::pipeline::compile::{stage_returns_value, StageEntries};
+use crate::pipeline::descriptor::{PrivateRenderState, RenderPipelineDescriptor, StageSource};
 use crate::pipeline::lower_inputs::ChannelWrite;
 use crate::pipeline::stage_io::{DepthCompares, StageBuiltin};
 use crate::pipeline::sym::SampledType;
@@ -165,6 +172,34 @@ pub(crate) fn check_render(d: &RenderPipelineDescriptor) -> Result<(), Error> {
         true => Err(refused(F::PointSmooth)),
         false => Ok(()),
     }
+}
+
+/// `d` as Metal makes it under `openGLModeEnabled` where it rasterizes and its vertex function
+/// returns `void` (the module docs): the descriptor with rasterization disabled and no fragment
+/// function, which never runs; every other descriptor as it is. Whether a `Function` vertex stage
+/// returns a value is read through `entries` under `m` ([`stage_returns_value`], a decode that
+/// the stage's specialization through the same object shares); a `Compiled` one's from its
+/// interface, as the link reads it: a vertex function that returns a value writes its position.
+pub(crate) fn unrasterized_void_vertex<'a>(
+    d: &'a RenderPipelineDescriptor,
+    entries: &StageEntries,
+    m: &mut Meter,
+) -> Result<Cow<'a, RenderPipelineDescriptor>, Error> {
+    if !(d.private.open_gl_mode_enabled && d.rasterization_enabled) {
+        return Ok(Cow::Borrowed(d));
+    }
+    let returns = match &d.vertex {
+        StageSource::Function(f) => stage_returns_value(f, entries, m)?,
+        StageSource::Compiled(c) => (c.artifact().interface.io.builtins.iter())
+            .any(|b| matches!(b, StageBuiltin::Position { .. })),
+    };
+    if returns {
+        return Ok(Cow::Borrowed(d));
+    }
+    let mut unrasterized = d.clone();
+    unrasterized.rasterization_enabled = false;
+    unrasterized.fragment = None;
+    Ok(Cow::Owned(unrasterized))
 }
 
 /// The samples of a pixel at `samples` samples, as a mask.

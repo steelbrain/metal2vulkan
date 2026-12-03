@@ -165,7 +165,7 @@ pub enum ToolingRequirement {
     /// render pipeline, which Metal lets a program ask for through
     /// `supportsFunctionPointersFromRender`, an Apple6-family feature. The runtime's render
     /// pipeline state reads no function table (its make is
-    /// `metal2vulkan_runtime::Gap::RenderPipeline` of `DrawInput`, a known gap its README states,
+    /// `metal2vulkan_runtime::Gap::RenderPipeline` of `DrawInput` of `DrawInputCause::Slot`, a known gap its README states,
     /// which is its guard), so the limit is the runtime's ([`Limit::Runtime`]) and the engine's
     /// candidate does not run the case. The Metal oracle draws it, so a case of it stays
     /// Metal-qualified ([`Self::qualifies_on_metal`]).

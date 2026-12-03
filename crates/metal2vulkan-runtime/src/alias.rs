@@ -14,17 +14,28 @@
 //!
 //! A use that writes a placement makes its texture links stale. A stale texture's next use that
 //! writes it moves its whole image from undefined to its home layout first, in a barrier that
-//! orders every earlier command before it and every later one after it. Reads move nothing. A
-//! buffer is never moved; its writes make its texture links stale. A stale texture takes part
-//! until that write, whether or not a link is left: the release of what wrote over its bytes
-//! leaves them written over. A host write of a texture (`Texture::replace_region`) is such a use:
-//! as its call records its upload, under the work lock, the move it owes goes in the upload ahead
-//! of its copy, and its write applies ([`host_write`]). A command buffer committed after the call
-//! is staged after it and runs after the upload; one submitted before the call was staged before
-//! it and runs before the upload. A host write while a command buffer committed before it, and
-//! not yet completed, writes the texture's bytes or a resource's over them is the program's race,
-//! as Metal's `replaceRegion` makes it: the upload may run ahead of that command buffer, and the
-//! texture's next write may move it.
+//! orders every earlier command before it and every later one after it. Reads of a texture that
+//! has moved once move nothing. A buffer is never moved; its writes make its texture links stale.
+//! A stale texture takes part until that write, whether or not a link is left: the release of
+//! what wrote over its bytes leaves them written over. A host write of a texture
+//! (`Texture::replace_region`) is such a use: as its call records its upload, under the work lock,
+//! the move it owes goes in the upload ahead of its copy, and its write applies ([`host_write`]).
+//! A command buffer committed after the call is staged after it and runs after the upload; one
+//! submitted before the call was staged before it and runs before the upload. A host write while
+//! a command buffer committed before it, and not yet completed, writes the texture's bytes or a
+//! resource's over them is the program's race, as Metal's `replaceRegion` makes it: the upload
+//! may run ahead of that command buffer, and the texture's next write may move it.
+//!
+//! A texture placed over another's bytes is unmoved ([`Placement::unmoved`]): no upload moves its
+//! image out of the undefined layout it is made in, as a move may write the image's memory (a
+//! compression state's initialization), which the other's earlier reads may still need. Its
+//! first use in the command stream moves it instead, read or write, as a write of a stale one
+//! does: a read is checked as a write is, below. A host read of it (`Texture::get_bytes`) moves
+//! it in the read's upload, ahead of its copy, as a host write's does ([`host_read`]).
+//! A `useHeap:` is a read of each unmoved texture of the heap ([`unmoved`]), as a kernel or a draw
+//! may then reach it through an address with no declaration. Each heap lists its unmoved textures,
+//! and each leaves the list as it moves or is released, so a `useHeap:` of a heap with none looks
+//! at no texture, and one on a device with none locks nothing.
 //!
 //! Inside a command buffer, encode order is the order its commands run in: [`Marks`] keeps what
 //! the command buffer did to the placements it touched, and a write of one that a link was
@@ -32,15 +43,19 @@
 //! nor any of its links, depends on the placement as the command buffer starts: a check at the
 //! head of its segment ([`Aliased`]), which the submit thread resolves as it stages the segment,
 //! in the order the device's one queue runs segments, a move it finds owed going in a command
-//! buffer of its own ahead of the segment's, in its submit info ([`stage`]). A segment that read
-//! one of the placement's links before the write ends first, so the move never goes ahead of that
-//! read. Then the segment's writes apply, in their order.
+//! buffer of its own ahead of the segment's, in its submit info ([`stage`]). The first use in the
+//! command buffer of a texture unmoved as it is encoded, a read among them, is such a check too,
+//! which finds a move owed where the texture is still unmoved as the segment is staged. A segment
+//! that read one of the placement's links before the use ends first, so the move never goes ahead
+//! of that read; inside a rendering nothing ends, and the check goes at the head of the segment
+//! the pass is in. Then the segment's writes apply, in their order.
 
 use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::{Access, HeapId};
+use crate::memory::BlockId;
 use crate::record::{memory_barrier, Reach, Recorder};
 use ash::vk;
 use std::collections::HashMap;
@@ -138,6 +153,9 @@ type ByAddress = HashMap<usize, Entry, BuildHasherDefault<DefaultHasher>>;
 pub(crate) struct Places {
     textures: ByAddress,
     buffers: ByAddress,
+    /// Its unmoved textures ([`Placement::unmoved`]), held weakly: each leaves as it moves or is
+    /// released, so the list holds at most the heap's live textures, and none once each moved.
+    unmoved: Vec<Weak<Placement>>,
     /// For the device tests: the entries the heap's last placement looked at.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     examined: usize,
@@ -167,12 +185,18 @@ pub(crate) struct Placement {
     /// As the submit thread has staged the segments: a link was written since its own last write,
     /// or it was placed over another's bytes and is not yet written. A texture's alone is read.
     stale: Arc<AtomicBool>,
+    /// A texture placed over another's bytes whose image has not yet moved from the undefined
+    /// layout it is made in, as the submit thread has staged the segments (or as a host read or
+    /// write recorded its upload): its first use moves it. Clear for every other placement, and
+    /// never set again once clear. An unmoved texture is stale.
+    unmoved: AtomicBool,
 }
 
 impl Placement {
     /// A resource placed at bytes `[start, end)` of `heap`'s block, an image where `moved`,
     /// linked with the placements of the heap whose bytes meet those, a buffer with textures
-    /// alone. A texture with links is stale from the start: its bytes may hold another's writes.
+    /// alone. A texture with links is stale and unmoved from the start: its bytes may hold
+    /// another's writes, which that one's reads may still need.
     pub(crate) fn new(
         heap: &Arc<HeapId>,
         start: u64,
@@ -185,6 +209,7 @@ impl Placement {
             links: Mutex::new(Links::default()),
             linked: AtomicBool::new(false),
             stale: Arc::new(AtomicBool::new(false)),
+            unmoved: AtomicBool::new(false),
         });
         let texture = moved.is_some();
         let mut places = lock(heap.places());
@@ -222,6 +247,11 @@ impl Placement {
             place.linked.store(true, Relaxed);
             heap.linked(true);
             *lock(&place.links) = links;
+            if texture {
+                place.unmoved.store(true, Relaxed);
+                places.unmoved.push(Arc::downgrade(&place));
+                heap.unmoved(true);
+            }
         }
         let entry = Entry {
             start,
@@ -247,20 +277,31 @@ impl Placement {
         self.moved.is_some() && self.stale.load(Relaxed)
     }
 
-    /// Placed over another's bytes: its first move from the layout it is made in waits for every
-    /// earlier command's writes.
-    pub(crate) fn over(&self) -> bool {
-        self.stale.load(Relaxed)
+    /// A texture placed over another's bytes whose image has not yet moved from the undefined
+    /// layout it is made in: its first use moves it, and no upload does.
+    pub(crate) fn unmoved(&self) -> bool {
+        self.unmoved.load(Relaxed)
     }
 
     fn key(&self) -> usize {
         std::ptr::from_ref(self) as usize
     }
 
-    /// Its write, in the order the device's one queue runs it: its staleness clears and its
-    /// texture links turn stale. A texture that took part only for the move it owed takes none
-    /// once written.
+    /// Its image's move from undefined is recorded, in the order the device's one queue runs it:
+    /// it is unmoved no more, and leaves its heap's list.
+    fn left_undefined(&self) {
+        if self.unmoved.swap(false, Relaxed) {
+            let me: *const Placement = self;
+            (lock(self.heap.places()).unmoved).retain(|place| !std::ptr::eq(place.as_ptr(), me));
+            self.heap.unmoved(false);
+        }
+    }
+
+    /// Its write, in the order the device's one queue runs it, after its move where it owed one:
+    /// it is unmoved no more, its staleness clears and its texture links turn stale. A texture
+    /// that took part only for the move it owed takes none once written.
     fn written(&self) {
+        self.left_undefined();
         self.stale.store(false, Relaxed);
         let links = lock(&self.links);
         for link in links.textures.iter() {
@@ -276,8 +317,14 @@ impl Drop for Placement {
     fn drop(&mut self) {
         let me: *const Placement = self;
         let texture = self.moved.is_some();
+        let unmoved = *self.unmoved.get_mut();
         let met: Vec<Arc<Placement>> = {
-            lock(self.heap.places()).of(texture).remove(&self.key());
+            let mut places = lock(self.heap.places());
+            places.of(texture).remove(&self.key());
+            if unmoved {
+                (places.unmoved).retain(|place| !std::ptr::eq(place.as_ptr(), me));
+            }
+            drop(places);
             let links = self.links.get_mut().unwrap_or_else(PoisonError::into_inner);
             links
                 .all()
@@ -286,6 +333,9 @@ impl Drop for Placement {
         };
         if *self.linked.get_mut() {
             self.heap.linked(false);
+        }
+        if unmoved {
+            self.heap.unmoved(false);
         }
         for other in &met {
             let mut links = lock(&other.links);
@@ -325,6 +375,9 @@ struct Mark {
     state: State,
     /// The segment, from 1, whose commands last read it; 0 where none did.
     read: usize,
+    /// A command of the command buffer used it, read or write: its first use, which moves it
+    /// where it is unmoved, is behind.
+    used: bool,
 }
 
 /// What a command buffer's commands did to the linked placements they touched, by placement's
@@ -340,6 +393,7 @@ impl Marks {
             _place: place(),
             state: State::Untouched,
             read: 0,
+            used: false,
         })
     }
 
@@ -347,6 +401,18 @@ impl Marks {
         self.marks
             .get(&place.key())
             .map_or(State::Untouched, |mark| mark.state)
+    }
+
+    /// Whether a use of texture `place`, a write where `writes`, adds a check at the head of its
+    /// segment: a write of one that nothing in the command buffer wrote, nor any of its links; or
+    /// a read of one unmoved as it is encoded that no command of the command buffer used before.
+    fn checks(&self, place: &Placement, writes: bool) -> bool {
+        match writes {
+            true => self.state(place) == State::Untouched,
+            false => {
+                place.unmoved() && !(self.marks.get(&place.key())).is_some_and(|mark| mark.used)
+            }
+        }
     }
 
     /// For a command whose uses of linked placements are `uses`, in segment `segment` (from 0):
@@ -358,8 +424,7 @@ impl Marks {
                 .is_some_and(|mark| mark.read == segment + 1)
         };
         (uses.iter())
-            .filter(|(place, access)| access.writes() && place.moved.is_some())
-            .filter(|(place, _)| self.state(place) == State::Untouched)
+            .filter(|(place, access)| place.moved.is_some() && self.checks(place, access.writes()))
             .any(|(place, _)| lock(&place.links).all().any(read_here))
     }
 
@@ -373,22 +438,17 @@ impl Marks {
         part: &mut Aliased,
     ) -> Vec<vk::ImageMemoryBarrier2<'static>> {
         let mut moves: Vec<vk::ImageMemoryBarrier2<'static>> = Vec::new();
-        for (place, _) in uses.iter().filter(|(_, access)| access.writes()) {
+        for (place, access) in uses {
             let Some(moved) = place.moved else {
                 continue;
             };
-            match self.state(place) {
-                State::Fresh => {}
-                State::Stale => {
-                    if !moves.iter().any(|m| m.image == moved.image) {
-                        moves.push(moved.barrier());
-                    }
+            let writes = access.writes();
+            if writes && self.state(place) == State::Stale {
+                if !moves.iter().any(|m| m.image == moved.image) {
+                    moves.push(moved.barrier());
                 }
-                State::Untouched => {
-                    if !part.checks.iter().any(|p| Arc::ptr_eq(p, place)) {
-                        part.checks.push(Arc::clone(place));
-                    }
-                }
+            } else if self.checks(place, writes) {
+                part.check(place, writes);
             }
         }
         for (place, access) in uses {
@@ -400,19 +460,33 @@ impl Marks {
                 }
                 part.writes.push(Arc::clone(place));
             }
+            let mark = self.mark(place.key(), || Arc::downgrade(place));
+            mark.used = true;
             if access.reads() {
-                self.mark(place.key(), || Arc::downgrade(place)).read = segment + 1;
+                mark.read = segment + 1;
             }
         }
         moves
     }
 }
 
-/// A segment's part: the checks at its head and its writes of linked placements, in order.
+/// A segment's part: the checks at its head, each with whether a write added it (else a first
+/// read of an unmoved texture), and its writes of linked placements, in order.
 #[derive(Default)]
 pub(crate) struct Aliased {
-    checks: Vec<Arc<Placement>>,
+    checks: Vec<(Arc<Placement>, bool)>,
     writes: Vec<Arc<Placement>>,
+}
+
+impl Aliased {
+    /// A check of `place` at the segment's head, a write's where `writes`: one for each
+    /// placement, a write's where any is.
+    fn check(&mut self, place: &Arc<Placement>, writes: bool) {
+        match self.checks.iter_mut().find(|(p, _)| Arc::ptr_eq(p, place)) {
+            Some((_, by_write)) => *by_write |= writes,
+            None => self.checks.push((Arc::clone(place), writes)),
+        }
+    }
 }
 
 impl Placement {
@@ -437,9 +511,10 @@ impl Aliased {
     }
 }
 
-/// As the submit thread stages a segment whose part is `part`: the moves its checks find owed,
-/// recorded into a command buffer of `recorder` that goes ahead of the segment's, each counted
-/// (`Metrics::heap_moves`); then its writes, applied in order. `None` where nothing is owed.
+/// As the submit thread stages a segment whose part is `part`: the moves its checks find owed (a
+/// write's where its texture is stale, any where its texture is unmoved), recorded into a command
+/// buffer of `recorder` that goes ahead of the segment's, each counted (`Metrics::heap_moves`);
+/// then its writes, applied in order. `None` where nothing is owed.
 ///
 /// Err: the Vulkan call that failed, which loses the device.
 pub(crate) fn stage(
@@ -447,10 +522,16 @@ pub(crate) fn stage(
     recorder: &mut Option<Recorder>,
     part: &Aliased,
 ) -> Result<Option<vk::CommandBuffer>, DeviceLoss> {
-    let moves: Vec<vk::ImageMemoryBarrier2<'static>> = (part.checks.iter())
-        .filter(|place| place.stale.load(Relaxed))
+    let owed: Vec<&Arc<Placement>> = (part.checks.iter())
+        .filter(|(place, writes)| place.unmoved() || (*writes && place.stale.load(Relaxed)))
+        .map(|(place, _)| place)
+        .collect();
+    let moves: Vec<vk::ImageMemoryBarrier2<'static>> = (owed.iter())
         .filter_map(|place| place.moved.map(Moved::barrier))
         .collect();
+    for place in owed {
+        place.left_undefined();
+    }
     for place in &part.writes {
         place.written();
     }
@@ -514,6 +595,49 @@ pub(crate) unsafe fn host_write(core: &Core, command: vk::CommandBuffer, place: 
         };
     }
     place.written();
+}
+
+/// A host read of the heap texture placed as `place` (`Texture::get_bytes`), recorded into
+/// `command`, its upload's, under the work lock, ahead of the read's copy: where it is unmoved,
+/// its move from undefined, as [`record`] records it, counted (`Metrics::heap_moves`). The read is
+/// its first use; the call submits the upload at once, so the move goes ahead of every command
+/// buffer committed after the call, as a host write's does ([`host_write`]). Nothing where it owes
+/// no move.
+///
+/// # Safety
+///
+/// As [`host_write`].
+pub(crate) unsafe fn host_read(core: &Core, command: vk::CommandBuffer, place: &Placement) {
+    let Some(moved) = place.moved.filter(|_| place.unmoved()) else {
+        return;
+    };
+    let counters = &core.counters;
+    // SAFETY: the caller's contract.
+    unsafe {
+        record(
+            &core.device,
+            command,
+            &[moved.barrier()],
+            Metric::UploadBarriers,
+            &mut |m| counters.count(m),
+        )
+    };
+    place.left_undefined();
+}
+
+/// The unmoved textures of the heaps in `block` (a `useHeap:`'s), each of which a command may
+/// reach next through the heap with no declaration: nothing, with no lock taken, where the device
+/// has none.
+pub(crate) fn unmoved(core: &Core, block: BlockId) -> Vec<Arc<Placement>> {
+    if !core.heap_ids.any_unmoved() {
+        return Vec::new();
+    }
+    let mut unmoved = Vec::new();
+    for heap in core.heap_ids.heaps_in(block) {
+        let places = lock(heap.places());
+        unmoved.extend(places.unmoved.iter().filter_map(Weak::upgrade));
+    }
+    unmoved
 }
 
 /// Records `moves`, heap textures' moves from undefined ([`Marks::used`]), into `command`, in one

@@ -4,36 +4,57 @@
 //! The range is read when the execution runs, not when it is encoded, so each row writes it on the
 //! GPU in the execution's own command buffer, over a stale range the host wrote first that would
 //! draw every command: a side that read the range before the GPU wrote it draws all eight. The
-//! commands are the one shape both sides build ([`EncodedRange`]): indexed triangle draws that
-//! inherit the pipeline state and bind their own buffers, encoded by the owned fixture's
-//! `icb_indexed_16` kernel through the buffer's `gpuResourceID`. Command `i` draws rows `2i` and
-//! `2i + 1` of an 8 by 16 `RGBA32Uint` target, each texel its mark, the provoking vertex's
-//! `vid`, its `iid` and its tint, so the target names exactly which commands drew.
+//! commands are the one shape both sides build ([`EncodedRange`]): triangle draws that inherit the
+//! pipeline state and bind their own buffers, encoded by an owned fixture's kernel through the
+//! buffer's `gpuResourceID`. Command `i` draws rows `2i` and `2i + 1` of an 8 by 16 `RGBA32Uint`
+//! target, so the target names exactly which commands drew:
 //!
-//! | Row | The range, and what writes it |
-//! |---|---|
-//! | [`AT_ZERO`] | commands 0 to 2, a blit's copy before the pass |
-//! | [`PAST_ZERO`] | commands 5 and 6, a blit's copy before the pass |
-//! | [`DRAWN`] | commands 2 to 5, an earlier draw of the same pass, behind a memory barrier |
+//! - indexed draws (`MTLIndirectCommandTypeDrawIndexed`) of `icb_merged_indexed`'s
+//!   `icb_indexed_16`, each texel its mark, the provoking vertex's `vid`, its `iid` and its tint;
+//! - plain draws (`MTLIndirectCommandTypeDraw`) of `icb_merged_draws`'s `icb_merged_triangles`,
+//!   each command six vertices from vertex `6i`, one instance for an even command and two drawn
+//!   over each other for an odd one, from base instance `i`, each texel its mark, the provoking
+//!   vertex's `vid`, its `iid` and the base instance;
+//! - patch draws (`MTLIndirectCommandTypeDrawPatches`) of `icb_merged_patches`, each command one
+//!   quad patch of one control point from patch `i`, with no patch index buffer, its factors a
+//!   record of level 1, one instance for an even command and two drawn over each other for an odd
+//!   one, from base instance `i`, the patch a rectangle over the command's rows, each texel its
+//!   mark, the patch index, its `iid` and the base instance;
+//! - indexed patch draws (`MTLIndirectCommandTypeDrawIndexedPatches`) of `icb_merged_ipatches`,
+//!   each command one quad patch of four control points from patch `i`, read through a
+//!   `PerPatchControlPoint` layout under the `UInt16` control-point index type: the points are
+//!   stored out of order and the indices name each corner, so a patch drawn over its rectangle
+//!   read its indices; with no patch index buffer, its factors a record of level 1, instances and
+//!   base instances as the patch draws', each texel its mark, the patch index, its `iid` and the
+//!   base instance.
 //!
-//! Every row is bounded by construction: eight commands of two triangles each, one target of 8
-//! by 16, one kernel thread a command, and no function holds a loop.
+//! | Row | The draws | The range, and what writes it |
+//! |---|---|---|
+//! | [`AT_ZERO`] | indexed | commands 0 to 2, a blit's copy before the pass |
+//! | [`PAST_ZERO`] | indexed | commands 5 and 6, a blit's copy before the pass |
+//! | [`DRAWN`] | indexed | commands 2 to 5, an earlier draw of the same pass, behind a memory barrier |
+//! | [`PLAIN`] | plain | commands 1 to 5, a blit's copy before the pass |
+//! | [`PATCHES`] | patches | commands 1 to 5, a blit's copy before the pass |
+//! | [`INDEXED_PATCHES`] | indexed patches | commands 1 to 5, a blit's copy before the pass |
+//!
+//! Every row is bounded by construction: eight commands of two triangles each (an odd plain or
+//! patch command's two instances, four; a quad patch of level 1 is two triangles), one target of
+//! 8 by 16, one kernel thread a command, and no function holds a loop.
 
 use super::indirect_commands::{fixture_inputs, shaders_of};
+use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, EncodedRange, Failure, Input, MetalSource, RangeWrite};
 use crate::case::{Side, TARGET_TEXEL};
+use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
+use crate::render::VertexStride;
+use crate::render::{TessellationState, VertexAttribute, VertexBufferLayout, VertexLayout};
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
-use metal2vulkan::metal::PixelFormat;
-
-/// The owned fixture whose kernel encodes the commands and whose functions they draw with.
-const FIXTURE: &str = "icb_merged_indexed";
-
-/// The kernel that encodes command `tid`, and the state's two functions.
-const KERNEL: &str = "icb_indexed_16";
-const VERTEX: &str = "icb_indexed_vertex";
-const FRAGMENT: &str = "icb_indexed_fragment";
+use metal2vulkan::metal::{
+    IndirectCommandType, PixelFormat, TessellationControlPointIndexType, VertexFormat,
+    VertexStepFunction,
+};
 
 /// The owned fixture whose rasterization-disabled vertex function writes
 /// `params[0] * (vid + 1) + params[1]` to `out[vid]` (instance 0): the earlier draw that writes
@@ -62,10 +83,243 @@ const TINT: u32 = 0x200;
 pub const AT_ZERO: &str = "indirect-range-gpu-written-at-zero";
 pub const PAST_ZERO: &str = "indirect-range-gpu-written-past-zero";
 pub const DRAWN: &str = "indirect-range-written-by-an-earlier-draw";
+pub const PLAIN: &str = "indirect-range-gpu-written-plain-draws";
+pub const PATCHES: &str = "indirect-range-gpu-written-patch-draws";
+pub const INDEXED_PATCHES: &str = "indirect-range-gpu-written-indexed-patch-draws";
 
-/// One row: its name, the range the GPU writes (location, length), and what writes it.
+/// The indexed patches' control point: a `float2` at attribute 0 of vertex buffer 2.
+const CORNER: [VertexAttribute; 1] = [VertexAttribute::new(0, VertexFormat::Float2, 0, 2)];
+
+/// Vertex buffer 2 steps per patch control point, 8 bytes a point.
+const CORNERS: [VertexBufferLayout; 1] = [VertexBufferLayout {
+    index: 2,
+    stride: VertexStride::Bytes(8),
+    step: VertexStepFunction::PerPatchControlPoint,
+    rate: 1,
+}];
+
+/// Where the indexed patches store corner `j` of a patch among its four points: the indices
+/// put them back in order (point `4i + PLACES[j]` is corner `j` of patch `i`).
+const PLACES: [u32; 4] = [2, 0, 3, 1];
+
+/// The draws a row's commands make.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Draws {
+    /// `icb_merged_indexed`'s indexed draws of 16-bit indices.
+    Indexed,
+    /// `icb_merged_draws`'s plain draws.
+    Plain,
+    /// `icb_merged_patches`'s patch draws.
+    Patches,
+    /// `icb_merged_ipatches`'s indexed patch draws of 16-bit control-point indices.
+    IndexedPatches,
+}
+
+impl Draws {
+    /// The owned fixture whose kernel encodes the commands and whose functions they draw with.
+    fn fixture(self) -> &'static str {
+        match self {
+            Draws::Indexed => "icb_merged_indexed",
+            Draws::Plain => "icb_merged_draws",
+            Draws::Patches => "icb_merged_patches",
+            Draws::IndexedPatches => "icb_merged_ipatches",
+        }
+    }
+
+    /// The kernel that encodes command `tid`, and the state's vertex and fragment functions.
+    fn functions(self) -> [&'static str; 3] {
+        match self {
+            Draws::Indexed => [
+                "icb_indexed_16",
+                "icb_indexed_vertex",
+                "icb_indexed_fragment",
+            ],
+            Draws::Plain => [
+                "icb_merged_triangles",
+                "icb_merged_vertex",
+                "icb_merged_fragment",
+            ],
+            Draws::Patches => [
+                "icb_merged_patches",
+                "icb_merged_patch_vertex",
+                "icb_merged_patch_fragment",
+            ],
+            Draws::IndexedPatches => [
+                "icb_merged_ipatches",
+                "icb_merged_ipatch_vertex",
+                "icb_merged_ipatch_fragment",
+            ],
+        }
+    }
+
+    /// The buffer's `commandTypes`.
+    fn command_types(self) -> IndirectCommandType {
+        match self {
+            Draws::Indexed => IndirectCommandType::DRAW_INDEXED,
+            Draws::Plain => IndirectCommandType::DRAW,
+            Draws::Patches => IndirectCommandType::DRAW_PATCHES,
+            Draws::IndexedPatches => IndirectCommandType::DRAW_INDEXED_PATCHES,
+        }
+    }
+
+    /// `maxVertexBufferBindCount` and `maxFragmentBufferBindCount`: the vertex function's three
+    /// buffers, and the indexed fragment function's tint.
+    fn bind_counts(self) -> [u32; 2] {
+        match self {
+            Draws::Indexed => [3, 1],
+            Draws::Plain | Draws::Patches | Draws::IndexedPatches => [3, 0],
+        }
+    }
+
+    /// The kernel's buffers 1 and up, by name, and how many of them, from the second, the
+    /// commands read through their bindings.
+    ///
+    /// Indexed: each command's draw (first index, index count, instances, base vertex, base
+    /// instance), the marks, the frame (the target's extent and no instance step), the pixel
+    /// corners of each command's quad, the tints, and two copies of a quad's six 16-bit indices,
+    /// command `i` drawing from copy `i % 2`. Plain: each command's draw (vertex start, vertex
+    /// count, instances, base instance), the marks, the frame, and the pixel positions of each
+    /// command's six vertices, two triangles over its rows. Patches: each command's draw (patch
+    /// start, patch count, instances, base instance), the marks, the frame, the pixel corners of
+    /// each patch's rectangle (top left, bottom right), and the factors: a quad factor record of
+    /// `half` 1.0 (four edges and two inside factors) for each patch position. Indexed patches:
+    /// the patch draws, the marks, the frame, each patch's four corners in pixels stored at their
+    /// [`PLACES`], the 16-bit control-point indices that name them in order, and the factors.
+    fn kernel_buffers(self) -> Vec<(&'static str, Vec<u8>)> {
+        let marks: Vec<u32> = (0..COMMANDS).map(|i| MARK + i).collect();
+        let frame = floats(&[SIZE[0] as f32, SIZE[1] as f32, 0.0, 0.0]);
+        let rows = |i: u32| ((2 * i) as f32, (2 * i + 2) as f32);
+        match self {
+            Draws::Indexed => {
+                let draws: Vec<u32> = (0..COMMANDS)
+                    .flat_map(|i| [6 * (i % 2), 6, 1, 4 * i, i])
+                    .collect();
+                let xy: Vec<f32> = (0..COMMANDS)
+                    .flat_map(|i| {
+                        let (top, bottom) = rows(i);
+                        [0.0, top, 8.0, top, 0.0, bottom, 8.0, bottom]
+                    })
+                    .collect();
+                let tints: Vec<u32> = (0..COMMANDS).map(|i| TINT + i).collect();
+                let indices: Vec<u8> = [0u16, 1, 2, 2, 1, 3]
+                    .repeat(2)
+                    .iter()
+                    .flat_map(|i| i.to_le_bytes())
+                    .collect();
+                vec![
+                    ("buffer:draws", words(&draws)),
+                    ("buffer:marks", words(&marks)),
+                    ("buffer:frame", frame),
+                    ("buffer:xy", floats(&xy)),
+                    ("buffer:tints", words(&tints)),
+                    ("buffer:indices", indices),
+                ]
+            }
+            Draws::Plain => {
+                let draws: Vec<u32> = (0..COMMANDS)
+                    .flat_map(|i| [6 * i, 6, 1 + i % 2, i])
+                    .collect();
+                let xy: Vec<f32> = (0..COMMANDS)
+                    .flat_map(|i| {
+                        let (top, bottom) = rows(i);
+                        [
+                            0.0, top, 8.0, top, 0.0, bottom, 0.0, bottom, 8.0, top, 8.0, bottom,
+                        ]
+                    })
+                    .collect();
+                vec![
+                    ("buffer:draws", words(&draws)),
+                    ("buffer:marks", words(&marks)),
+                    ("buffer:frame", frame),
+                    ("buffer:xy", floats(&xy)),
+                ]
+            }
+            Draws::Patches => {
+                let draws: Vec<u32> = (0..COMMANDS).flat_map(|i| [i, 1, 1 + i % 2, i]).collect();
+                let xy: Vec<f32> = (0..COMMANDS)
+                    .flat_map(|i| {
+                        let (top, bottom) = rows(i);
+                        [0.0, top, 8.0, bottom]
+                    })
+                    .collect();
+                // `half` 1.0 is 0x3c00.
+                let factors: Vec<u8> = [0x3c00u16; 6]
+                    .repeat(COMMANDS as usize)
+                    .iter()
+                    .flat_map(|f| f.to_le_bytes())
+                    .collect();
+                vec![
+                    ("buffer:draws", words(&draws)),
+                    ("buffer:marks", words(&marks)),
+                    ("buffer:frame", frame),
+                    ("buffer:xy", floats(&xy)),
+                    ("buffer:factors", factors),
+                ]
+            }
+            Draws::IndexedPatches => {
+                let draws: Vec<u32> = (0..COMMANDS).flat_map(|i| [i, 1, 1 + i % 2, i]).collect();
+                let mut corners = vec![0f32; 8 * COMMANDS as usize];
+                let mut points = Vec::new();
+                for i in 0..COMMANDS {
+                    let (top, bottom) = rows(i);
+                    let corner = [[0.0, top], [8.0, top], [0.0, bottom], [8.0, bottom]];
+                    for (j, xy) in corner.into_iter().enumerate() {
+                        let at = 4 * i + PLACES[j];
+                        corners[2 * at as usize..][..2].copy_from_slice(&xy);
+                        points.extend((at as u16).to_le_bytes());
+                    }
+                }
+                // `half` 1.0 is 0x3c00.
+                let factors: Vec<u8> = [0x3c00u16; 6]
+                    .repeat(COMMANDS as usize)
+                    .iter()
+                    .flat_map(|f| f.to_le_bytes())
+                    .collect();
+                vec![
+                    ("buffer:draws", words(&draws)),
+                    ("buffer:marks", words(&marks)),
+                    ("buffer:frame", frame),
+                    ("buffer:corners", floats(&corners)),
+                    ("buffer:points", points),
+                    ("buffer:factors", factors),
+                ]
+            }
+        }
+    }
+
+    /// The execution's line among the inputs.
+    fn execution(self) -> &'static str {
+        match self {
+            Draws::Indexed => "DrawIndexed, inherited state, 3 vertex and 1 fragment buffers",
+            Draws::Plain => "Draw, inherited state, 3 vertex and 0 fragment buffers",
+            Draws::Patches => "DrawPatches, inherited state, 3 vertex and 0 fragment buffers",
+            Draws::IndexedPatches => {
+                "DrawIndexedPatches, inherited state, 3 vertex and 0 fragment buffers, control \
+                 points a float2 at attribute 0 of buffer 2 stepped per patch control point at 8 \
+                 bytes, UInt16 control-point indices"
+            }
+        }
+    }
+
+    /// The pipeline's vertex descriptor and tessellation state: the indexed patches' control
+    /// points and index type; Metal's defaults for the rest.
+    fn control_points(self) -> (Option<VertexLayout<'static>>, Option<TessellationState>) {
+        match self {
+            Draws::IndexedPatches => (
+                Some(VertexLayout::new(&CORNER, &CORNERS)),
+                Some(
+                    TessellationState::new().indexed_by(TessellationControlPointIndexType::UInt16),
+                ),
+            ),
+            Draws::Indexed | Draws::Plain | Draws::Patches => (None, None),
+        }
+    }
+}
+
+/// One row: its name, its draws, the range the GPU writes (location, length), and what writes it.
 pub struct GpuRange {
     name: &'static str,
+    draws: Draws,
     range: [u32; 2],
     drawn: bool,
 }
@@ -76,40 +330,6 @@ fn words(values: &[u32]) -> Vec<u8> {
 
 fn floats(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
-}
-
-/// The kernel's buffers 1 to 6, by name: each command's draw (first index, index count,
-/// instances, base vertex, base instance), the marks, the frame (the target's extent and no
-/// instance step), the pixel corners of each command's quad, the tints, and two copies of a
-/// quad's six 16-bit indices, command `i` drawing from copy `i % 2`.
-fn kernel_buffers() -> [(&'static str, Vec<u8>); 6] {
-    let draws: Vec<u32> = (0..COMMANDS)
-        .flat_map(|i| [6 * (i % 2), 6, 1, 4 * i, i])
-        .collect();
-    let xy: Vec<f32> = (0..COMMANDS)
-        .flat_map(|i| {
-            let (top, bottom) = ((2 * i) as f32, (2 * i + 2) as f32);
-            [0.0, top, 8.0, top, 0.0, bottom, 8.0, bottom]
-        })
-        .collect();
-    let marks: Vec<u32> = (0..COMMANDS).map(|i| MARK + i).collect();
-    let tints: Vec<u32> = (0..COMMANDS).map(|i| TINT + i).collect();
-    let indices: Vec<u8> = [0u16, 1, 2, 2, 1, 3]
-        .repeat(2)
-        .iter()
-        .flat_map(|i| i.to_le_bytes())
-        .collect();
-    [
-        ("buffer:draws", words(&draws)),
-        ("buffer:marks", words(&marks)),
-        (
-            "buffer:frame",
-            floats(&[SIZE[0] as f32, SIZE[1] as f32, 0.0, 0.0]),
-        ),
-        ("buffer:xy", floats(&xy)),
-        ("buffer:tints", words(&tints)),
-        ("buffer:indices", indices),
-    ]
 }
 
 impl GpuRange {
@@ -183,10 +403,30 @@ impl Case for GpuRange {
         MetalSource::Run
     }
 
+    fn allowances(&self) -> Vec<Allowance> {
+        // No value is loosened. The plain draws' vertex function writes `[[point_size]]`, so their
+        // render state carries the static note `device-point-size` on a device whose largest point
+        // is below Metal's, whatever primitive it draws; that notice is declared. The indexed
+        // draws' vertex function writes none. The patch draws' tessellating pipeline announces the
+        // tessellation notices every row that draws a patch declares
+        // (`tessellation_sweeps::tessellation_notices`), as do the indexed patch draws': none
+        // moves a texel of a quad patch of level 1, whose two triangles cover its rectangle in
+        // any order and winding.
+        match self.draws {
+            Draws::Indexed => Vec::new(),
+            Draws::Plain => vec![crate::replay::notice_allowance(
+                Degradation::DevicePointSize.code(),
+            )],
+            Draws::Patches | Draws::IndexedPatches => {
+                super::tessellation_sweeps::tessellation_notices()
+            }
+        }
+    }
+
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
-        for entry in [KERNEL, VERTEX, FRAGMENT] {
-            shaders.extend(shaders_of(FIXTURE, entry)?);
+        for entry in self.draws.functions() {
+            shaders.extend(shaders_of(self.draws.fixture(), entry)?);
         }
         if self.drawn {
             shaders.extend(shaders_of(WRITER, WRITER)?);
@@ -195,14 +435,14 @@ impl Case for GpuRange {
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let mut inputs = fixture_inputs(FIXTURE)?;
+        let mut inputs = fixture_inputs(self.draws.fixture())?;
         if self.drawn {
             for mut input in fixture_inputs(WRITER)? {
                 input.name = format!("writer-{}", input.name);
                 inputs.push(input);
             }
         }
-        for (name, bytes) in kernel_buffers() {
+        for (name, bytes) in self.draws.kernel_buffers() {
             inputs.push(Input::bytes(name, &bytes));
         }
         inputs.push(Input::bytes("buffer:range", &words(&STALE)));
@@ -210,8 +450,9 @@ impl Case for GpuRange {
         inputs.push(Input::bytes(
             "execution",
             format!(
-                "{COMMANDS} commands of DrawIndexed, inherited state, 3 vertex and 1 fragment \
-                 buffers; the range at offset {OFFSET}; {}; target RGBA32Uint {}x{} cleared to 0",
+                "{COMMANDS} commands of {}; the range at offset {OFFSET}; {}; target RGBA32Uint \
+                 {}x{} cleared to 0",
+                self.draws.execution(),
                 match self.drawn {
                     false => "copied by a blit before the pass",
                     true => "written by two points of the writer, then a barrier of buffers",
@@ -225,13 +466,13 @@ impl Case for GpuRange {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let library_handle = library(side, sites, FIXTURE, "library")?;
+        let library_handle = library(side, sites, self.draws.fixture(), "library")?;
         let writer = match self.drawn {
             true => Some(library(side, sites, WRITER, "writer-library")?),
             false => None,
         };
         let mut buffers = Vec::new();
-        for (name, bytes) in kernel_buffers() {
+        for (name, bytes) in self.draws.kernel_buffers() {
             buffers.push(made(sites, name, side.buffer(&bytes))?);
         }
         let range = made(sites, "buffer:range", side.buffer(&words(&STALE)))?;
@@ -244,17 +485,22 @@ impl Case for GpuRange {
             },
             None => RangeWrite::Copied { from: source },
         };
-        // The commands read the marks, the frame, the corners, the tints and the indices through
-        // their bindings; the draws only the kernel reads.
+        // The commands read every buffer after the draws through their bindings; the draws only
+        // the kernel reads.
+        let [kernel, vertex, fragment] = self.draws.functions();
+        let (vertex_layout, tessellation) = self.draws.control_points();
         let run = EncodedRange {
             library: library_handle,
-            kernel: KERNEL,
+            kernel,
             buffers: &buffers,
             commands: COMMANDS,
-            bind_counts: [3, 1],
-            vertex: VERTEX,
-            fragment: FRAGMENT,
+            command_types: self.draws.command_types(),
+            bind_counts: self.draws.bind_counts(),
+            vertex,
+            fragment,
             format: PixelFormat::RGBA32Uint,
+            vertex_layout,
+            tessellation,
             size: SIZE,
             row_pitch: SIZE[0] * TARGET_TEXEL,
             used: &buffers[1..],
@@ -276,11 +522,21 @@ impl Case for GpuRange {
 /// The family's rows, in the order the report lists them.
 pub fn boxed() -> Vec<Box<dyn Case>> {
     [
-        (AT_ZERO, [0, 3], false),
-        (PAST_ZERO, [5, 2], false),
-        (DRAWN, [2, 4], true),
+        (AT_ZERO, Draws::Indexed, [0, 3], false),
+        (PAST_ZERO, Draws::Indexed, [5, 2], false),
+        (DRAWN, Draws::Indexed, [2, 4], true),
+        (PLAIN, Draws::Plain, [1, 5], false),
+        (PATCHES, Draws::Patches, [1, 5], false),
+        (INDEXED_PATCHES, Draws::IndexedPatches, [1, 5], false),
     ]
     .into_iter()
-    .map(|(name, range, drawn)| Box::new(GpuRange { name, range, drawn }) as Box<dyn Case>)
+    .map(|(name, draws, range, drawn)| {
+        Box::new(GpuRange {
+            name,
+            draws,
+            range,
+            drawn,
+        }) as Box<dyn Case>
+    })
     .collect()
 }

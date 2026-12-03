@@ -542,7 +542,13 @@ pub enum PrecisionNote {
     /// Metal answers the NaN). Not recorded by precise `fmod`, whose answer is the one right value on
     /// every device.
     DeviceTranscendentals,
-    /// Float reductions use the device's association order.
+    /// Float reductions use the device's association order: a `float` or `double` simdgroup sum or
+    /// product, every float simdgroup prefix sum or product, and the multiply-adds of simdgroup
+    /// matrices. A `half` simdgroup sum or product does not record it: every route computes
+    /// Metal's tree with `half` rounding at each step, the order measured on an Apple M3 Max over
+    /// all 32 lanes and over masks of them. Metal's order for a `half` prefix sum is not measured:
+    /// it matches none of the `float` sum rounded once per lane, a lane-order chain of `half`
+    /// additions, or a Hillis-Steele scan of them.
     ReductionOrder,
     /// `float` denormals follow the device: Metal reads an `f32` denormal operand of its float
     /// arithmetic, comparisons, and functions as the zero of its sign and flushes a denormal result
@@ -783,7 +789,7 @@ pub enum PrecisionNote {
     /// unbound texel), and its lanes
     /// that are no constants over a texel in a block of a sparse image that holds no mapped tile
     /// are the device's non-resident value (zero on a device with `residencyNonResidentStrict`;
-    /// any value elsewhere, which the runtime announces as `non-strict-residency`). Where the
+    /// any value elsewhere). Where the
     /// profile does not enable `shaderResourceResidency` the device has no residency of its own and
     /// nothing is noted: the bound image holds Metal's unmapped value, and the slot's tile map
     /// answers the word, by Metal's measured footprint rule for a sample or gather through a
@@ -806,12 +812,11 @@ pub enum PrecisionNote {
     /// computed to such an attachment, where the device is not measured to store Metal's NaN there:
     /// Metal stores every NaN as its canonical one, and RADV and NVIDIA keep a NaN's payload bits
     /// (lavapipe stores `0xffc00000` as `0xfe00`, ANV every NaN). Where the write's texture slot is
-    /// declared without a format, the note is recorded under the format bound there (a
-    /// [`SpecializedNote`] of `SpecKey::BoundTexelFormat`), which the runtime announces at a draw
-    /// or dispatch that binds such a texture; a `half` write to a heap element, under the families
-    /// of the textures the stage's handles can name (`SpecKey::HeapNanFamilies`), which the runtime
-    /// announces at a draw or dispatch whose command can name one of a family whose stored NaN is
-    /// the device's on that profile.
+    /// declared without a format, the note holds under the format bound there (a
+    /// [`SpecializedNote`] of `SpecKey::BoundTexelFormat`); a `half` write's to a heap element,
+    /// under the families of the textures the stage's handles can name
+    /// (`SpecKey::HeapNanFamilies`). Either is among the stage's `precision_notes`, which
+    /// `metal2vulkan-runtime` records whole at the state's creation.
     /// Also recorded on a render pipeline's vertex stage where its vertex descriptor gives a float
     /// format narrower than 32 bits (a `half` format, `FloatRG11B10`) to an attribute that
     /// fixed-function vertex input fetches and the function reads as `float`
@@ -820,7 +825,7 @@ pub enum PrecisionNote {
     /// function's, a kernel's `[[stage_in]]` attribute's, a post-tessellation function's). Also
     /// recorded by a `float` read of a heap's texture buffer on a device without
     /// Metal's sampler: Metal hands back a half-float texel's NaN as `0x7fc00000`, and the handle
-    /// carries no class to convert it by. The runtime announces it too for a GPU blit through an
+    /// carries no class to convert it by. The runtime records it too for a GPU blit through an
     /// `RG11B10Float` texture Metal keeps losslessly compressed: Metal's compression makes a NaN
     /// field the quiet NaN (`0x7e0`, `0x3f0`), and the device's copy keeps its bits. And for a
     /// plain color fill to a NaN of a half or small-float texture the device's clear writes: the
@@ -903,8 +908,8 @@ pub enum PrecisionNote {
     /// compressed format), and a read, sample, gather, bicubic tap or input-attachment read takes
     /// the device's value, Vulkan's sRGB EOTF applied before filtering (the specification sets no
     /// precision for it). Recorded under the bound format's class (`BicubicTexels::SRGB`, a test
-    /// of `SpecKey::BoundTexelFormat` the runtime reads at a draw or dispatch binding such a
-    /// texture), outright for an argument-buffer (heap) element, whose format is never known,
+    /// of `SpecKey::BoundTexelFormat`), outright for an argument-buffer (heap) element, whose
+    /// format is never known,
     /// and at the pipeline for a `float` input attachment whose color attachment is an sRGB format
     /// (`StageIo::decoded_fetches`). Measured over every code of `RGBA8Unorm_sRGB`:
     /// MoltenVK on an Apple M3 Max decodes each as Metal does, bit
@@ -925,7 +930,11 @@ pub enum PrecisionNote {
     /// (`lower::texture::heap_storage_conversions`). Both are recorded outright, on every device:
     /// Metal's table rounds the transfer to a twelve-bit step, up to half a step (`1 / 8190`) from
     /// it, where MoltenVK's `Pow` read within `1.83e-7` of the transfer through the alias.
-    /// Validation derives no tolerance from it: the class is unbounded.
+    /// Validation derives no tolerance from it: the class is unbounded. A `float` read of a texture
+    /// buffer held as words (`metal::format::texel_buffer_form`) decodes an 8-bit sRGB colour code
+    /// the same way, by the MSL transfer through the device's division and `Pow`, and records the
+    /// note where the profile holds an 8-bit sRGB format's texture buffers as words: the routine
+    /// reads every format the profile holds so.
     SrgbTexelDecode,
     /// A vertex or fragment function keeps more private memory (its `alloca`s, a call stack among
     /// them, or constants held as `Private` variables) than the floor, 16 KiB a thread, on a device
@@ -1030,7 +1039,7 @@ pub enum PrecisionNote {
     /// than Metal (3,527 of 94,732,288 channels measured a code apart, none further). `RGBA8Unorm`
     /// and `RGB10A2Unorm` hold their codes there, as the device does.
     ///
-    /// Also (the runtime announces it): a render pass clears a normalized, sRGB, packed 16-bit,
+    /// Also (the runtime records it): a render pass clears a normalized, sRGB, packed 16-bit,
     /// half or small-float color attachment to a color whose conversion is in question. The device
     /// converts the clear color, which Vulkan lets store either of the two codes closest to a
     /// normalized channel's scaled value (asking for the nearest), leaving an sRGB encode and a
@@ -1039,7 +1048,7 @@ pub enum PrecisionNote {
     /// mantissas. A normalized channel lies off a whole code there, and stores one of the two
     /// closest.
     ///
-    /// Also (the runtime announces it): a plain color fill (`fillTexture…color:` without
+    /// Also (the runtime records it): a plain color fill (`fillTexture…color:` without
     /// `pixelFormat:`) of a texture of such a format the device renders, which the device's clear
     /// of the color writes, to a color whose conversion is in question against Metal's fill
     /// packing, which rounds a normalized tie half up and takes the sRGB code whose decoded value
@@ -1154,11 +1163,10 @@ pub enum PrecisionNote {
     /// (`SamplerWord::nearest_pixel`) hands the device its texel's centre instead, where the device
     /// reads exactly Metal's texel but at a negative subnormal coordinate, which the centre's
     /// `floor` reads by the device's float controls where Metal's sampler reads texel -1
-    /// ([`PrecisionNote::DeviceDenormals`]'s reading, which this note records for such a sampler,
-    /// the runtime announcing it only while a pixel state lives). It is its own note, apart from
-    /// [`PrecisionNote::PixelSamplerScaling`], because only the bound states decide it: the runtime
-    /// announces it at the first draw or dispatch of a pipeline that records it while the device
-    /// lists a sampler state of pixel coordinates, never at the pipeline's making.
+    /// ([`PrecisionNote::DeviceDenormals`]'s reading, which this note records for such a sampler).
+    /// It is its own note, apart from [`PrecisionNote::PixelSamplerScaling`], because only the
+    /// bound states decide whether an access takes it. `metal2vulkan-runtime` records it, as every
+    /// note of the stage, at the state's creation.
     ///
     /// Validation derives no tolerance from it: at an edge the value is the neighbouring pair's,
     /// block's or step's, whatever it holds.
@@ -1518,7 +1526,9 @@ pub enum PrecisionNote {
     /// conversion Metal's (`RoundingModeRTE`, `DenormPreserve` and `SignedZeroInfNanPreserve` for
     /// 16 bits, under which ANV and RADV round through the conversion exactly and record no
     /// note): NVIDIA, whose driver folds the conversion's round trip even under those controls,
-    /// MoltenVK, lavapipe, and any device without them. NVIDIA's modules compute under those controls all the same: a `half` `+`,
+    /// MoltenVK, and any device without them. Lavapipe, without `DenormPreserve` for 16 bits,
+    /// computes under the other two ([`PrecisionNote::DeviceHalfDenormals`]), its pair recorded as
+    /// NVIDIA's is. NVIDIA's modules compute under those controls all the same: a `half` `+`,
     /// `-`, `*`, `/` and `sqrt` there are the device's 16-bit instructions, whose results take
     /// no such rounding. Without them Vulkan leaves the conversion's rounding mode and its 16-bit
     /// denormals to the device. Also recorded under those controls on RADV where the `half` is the
@@ -1575,8 +1585,10 @@ pub enum PrecisionNote {
     /// bits) where they are not the bits it was read from: the device's narrowing of it, an
     /// `OpFConvert` to 16 bits read as a word with `shaderFloat16`, `GLSL.std.450 PackHalf2x16`
     /// without it. A module that reads or encodes one records this note too where that widening
-    /// or narrowing is not under the float controls' `DenormPreserve` for 16 bits (ANV, RADV,
-    /// NVIDIA), so on every device without `shaderFloat16`: its bound is the last two items', a half denormal read or
+    /// or narrowing is not under the 16-bit float controls (ANV, RADV and NVIDIA declare them;
+    /// lavapipe declares them without `DenormPreserve` for 16 bits and records
+    /// [`PrecisionNote::DeviceHalfDenormals`] instead), so on every device without
+    /// `shaderFloat16`: its bound is the last two items', a half denormal read or
     /// encoded as the zero of its sign on a device that flushes 16-bit denormals (the Vulkan spec
     /// lets a device flush a denormal "obtained via unpacking an integer" without `DenormPreserve`
     /// for 16 bits, and gives `UnpackHalf2x16` and `PackHalf2x16` implementation-defined
@@ -1725,8 +1737,15 @@ pub enum PrecisionNote {
     /// buffer that decodes a texture the heap holds by its raw texels alone
     /// (`lower::texture::heap_raw`) records it as a specialized note: it holds where a texture
     /// the stage's handles can name is one (`SpecKey::HeapRawTextures`, which a plan gives),
-    /// unless the stage records it outright for another conversion. Validation derives no
-    /// tolerance from it.
+    /// unless the stage records it outright for another conversion. A texture buffer held as
+    /// words (`metal::format::texel_buffer_form`) converts its extended-range texels the same way,
+    /// and encodes a write's 8-bit sRGB colour by `unorm4x8_srgb`'s pack; its `float` read and
+    /// write record the note where the profile holds an extended-range format's texture buffers as
+    /// words, and its write where it holds an 8-bit sRGB one's so, the routine converting every
+    /// format the profile holds as words. Its other conversions are exact: a normalized code to its correctly rounded
+    /// quotient, a value to the exact product's code rounded to nearest even, a half or small
+    /// float exactly, and a write's half or small float toward zero, as Metal's kernel writes.
+    /// Validation derives no tolerance from it.
     DevicePackConversion,
     /// A tessellation pipeline drawn through the device's tessellation stages (a device with
     /// `tessellationShader`), on every device (no Vulkan query tells Apple's tessellator apart):
@@ -1784,7 +1803,12 @@ pub enum PrecisionNote {
     /// Apple M3 Max under macOS 27.0.1, covers a pixel at one sample where its alpha is above 1/2,
     /// and at two and four samples `ceil(alpha * n - t)` of its `n` samples, `t` a 2x2 ordered
     /// dither of the pixel's window coordinates (1/8 and 5/8 at even and odd `x` of an even row,
-    /// 7/8 and 3/8 of an odd one), either count within an `f32` ulp of a threshold. Vulkan fixes no
+    /// 7/8 and 3/8 of an odd one), either count within an `f32` ulp of a threshold. Metal's rule is
+    /// the GPU's own: an AMD Radeon Pro 5300M under macOS 26.7.1, over the same sweep at one, two,
+    /// four and eight samples (job 82239), covers a pixel at one sample where its alpha is 1/2 or
+    /// above, every pixel alike, and at two, four and eight samples `floor(alpha * n + 1 - t)` of
+    /// its `n` samples, `t` 1/8 and 3/8 at even and odd `x` of an even row, 5/8 and 3/8 of an odd
+    /// one; on both GPUs every pixel covers `floor(alpha * n)` or `ceil(alpha * n)`. Vulkan fixes no
     /// algorithm ("No specific algorithm is specified for converting the alpha value to a temporary
     /// coverage mask. It is intended that the number of 1's in this value be proportional to the
     /// alpha value (clamped to \[0,1\]), with all 1's corresponding to a value of 1.0 and all 0's
@@ -1802,7 +1826,9 @@ pub enum PrecisionNote {
     /// (96 of 10,224). NVIDIA's 615.71.09 on the RTX 5080 Laptop GPU stores the fragment at one
     /// sample at an alpha of 1/2, where Metal drops it (the conformance case `a2c-on-1-alpha-50`);
     /// beyond that row, and on every other device, the count is unmeasured, and Vulkan bounds it
-    /// by nothing but its intent above.
+    /// by nothing but its intent above. At eight samples the 5300M is measured (above, job
+    /// m3-max-82239); the M3 Max renders no eight samples, so it has no answer there; no device
+    /// the runtime runs on is measured.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
@@ -1993,9 +2019,12 @@ pub enum PrecisionNote {
     DeviceFilteredMipmaps,
     /// A multisample color resolve by Vulkan's `AVERAGE` mode, which leaves the rounding of the
     /// average, and the sRGB conversion, to the device: Metal rounds a normalized channel's average
-    /// to nearest with ties up and averages an sRGB channel in linear space by its own 12-bit
-    /// tables, where a device may round a tie down and Vulkan only recommends the linear average
-    /// for an sRGB format; a float channel's average may differ in its last bits, and a NaN or
+    /// to nearest and averages an sRGB channel in linear space by its own 12-bit tables, where a
+    /// device may round a tie down and Vulkan only recommends the linear average for an sRGB
+    /// format. Metal's tie is the GPU's own: an Apple M3 Max (macOS 27.0.1) rounds a tie up (the
+    /// conformance recordings `sample-positions-default-2x` and `-4x`), an AMD Radeon Pro 5300M
+    /// (macOS 26.7.1) to the even code (job m3-max-82284), so no rounding of a tie is Metal's for
+    /// every guest, and the device's own stands; a float channel's average may differ in its last bits, and a NaN or
     /// infinite sample's average is the device's. Measured against Metal's rules at 2 and 4
     /// samples:
     /// on RADV, ANV, NVIDIA and lavapipe every unorm, snorm and packed 16-bit unorm channel within
@@ -2159,6 +2188,171 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     StencilOutputOverlap,
+    /// Half denormals may flush to zero where Metal preserves them: the module computes `half`
+    /// under the 16-bit float controls (`RoundingModeRTE` and `SignedZeroInfNanPreserve` for 16
+    /// bits) on a device that offers them but not `DenormPreserve` for 16 bits
+    /// (`shaderDenormPreserveFloat16` false), so its entry declares no denormal mode for 16 bits
+    /// (`lower::arith::narrow::flushes_half_denormals`). Each `half` operation that takes the
+    /// 16-bit route there, a `+`, `-`, `*`, `/`, `sqrt` and fused multiply-add on the device's
+    /// 16-bit instructions, the module's `half` values held at 16 bits, a rounding of a `float` to
+    /// `half` by the conversion and its widening, and a widening of a `half` from its bits or a
+    /// narrowing to them, is Metal's but for a half denormal (a magnitude below `2^-14`), operand
+    /// or result: the Vulkan spec leaves a 16-bit denormal to the device in an entry declaring no
+    /// denormal mode for 16 bits, so the device may read or answer it as the zero of its sign,
+    /// where Metal keeps it. Every other `half` is as under the full controls. Recorded by every
+    /// module that declares those controls on such a device; a device with `DenormPreserve` for 16
+    /// bits declares it and records nothing, and a device lacking another of the controls computes
+    /// `half` in `float` and records its rounding's own note
+    /// ([`PrecisionNote::NativeHalfConversion`], [`PrecisionNote::NativeHalfQuantize`]). Run on
+    /// lavapipe (Mesa 26.2.4 in the pinned lavapipe image), whose controls have this shape. Turnip
+    /// on an Adreno GPU before the 8xx series reports the same controls (Mesa 26.3.1's
+    /// `tu_device.cc`): not measured on a tile-based phone GPU; no such device in the lab.
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    DeviceHalfDenormals,
+}
+
+impl PrecisionNote {
+    /// The note's stable code, `metal2vulkan-degrade-` and the note's name in kebab case
+    /// (`NativeFma` is `metal2vulkan-degrade-native-fma`): the name `docs/API.md`'s catalogue of
+    /// degrade notices gives it, and the one a caller announces it by. `metal2vulkan-runtime`
+    /// records each state's notes at the state's creation and announces none itself.
+    pub const fn code(self) -> &'static str {
+        match self {
+            PrecisionNote::F16FmaDoubleRounding => "metal2vulkan-degrade-f16-fma-double-rounding",
+            PrecisionNote::F16IntConvDoubleRounding => {
+                "metal2vulkan-degrade-f16-int-conv-double-rounding"
+            }
+            PrecisionNote::GradFromBias => "metal2vulkan-degrade-grad-from-bias",
+            PrecisionNote::DeviceTranscendentals => "metal2vulkan-degrade-device-transcendentals",
+            PrecisionNote::ReductionOrder => "metal2vulkan-degrade-reduction-order",
+            PrecisionNote::DeviceDenormals => "metal2vulkan-degrade-device-denormals",
+            PrecisionNote::PixelSamplerScaling => "metal2vulkan-degrade-pixel-sampler-scaling",
+            PrecisionNote::DeviceArithmetic => "metal2vulkan-degrade-device-arithmetic",
+            PrecisionNote::DeviceSignedZeroInfNan => {
+                "metal2vulkan-degrade-device-signed-zero-inf-nan"
+            }
+            PrecisionNote::DeviceRayIntersection => "metal2vulkan-degrade-device-ray-intersection",
+            PrecisionNote::FastMathRewrites => "metal2vulkan-degrade-fast-math-rewrites",
+            PrecisionNote::TessellationWinding => "metal2vulkan-degrade-tessellation-winding",
+            PrecisionNote::TessellationFactorEdgeCases => {
+                "metal2vulkan-degrade-tessellation-factor-edge-cases"
+            }
+            PrecisionNote::TessellationFactorScale => {
+                "metal2vulkan-degrade-tessellation-factor-scale"
+            }
+            PrecisionNote::TessellationFactorInstance => {
+                "metal2vulkan-degrade-tessellation-factor-instance"
+            }
+            PrecisionNote::TessellationFractionalSpacing => {
+                "metal2vulkan-degrade-tessellation-fractional-spacing"
+            }
+            PrecisionNote::Fp8Value => "metal2vulkan-degrade-fp8-value",
+            PrecisionNote::MultisamplePosition => "metal2vulkan-degrade-multisample-position",
+            PrecisionNote::BicubicFilterArithmetic => {
+                "metal2vulkan-degrade-bicubic-filter-arithmetic"
+            }
+            PrecisionNote::SparseResidency => "metal2vulkan-degrade-sparse-residency",
+            PrecisionNote::DeviceNanEncoding => "metal2vulkan-degrade-device-nan-encoding",
+            PrecisionNote::RestrictedDepthRange => "metal2vulkan-degrade-restricted-depth-range",
+            PrecisionNote::CubeGradientFootprint => "metal2vulkan-degrade-cube-gradient-footprint",
+            PrecisionNote::HalfTexelConversion => "metal2vulkan-degrade-half-texel-conversion",
+            PrecisionNote::SrgbTexelDecode => "metal2vulkan-degrade-srgb-texel-decode",
+            PrecisionNote::FunctionStorageAssumed => {
+                "metal2vulkan-degrade-function-storage-assumed"
+            }
+            PrecisionNote::QuadsCountedBeforeDiscard => {
+                "metal2vulkan-degrade-quads-counted-before-discard"
+            }
+            PrecisionNote::ViewBaseTexelOffset => "metal2vulkan-degrade-view-base-texel-offset",
+            PrecisionNote::DeviceColorConversion => "metal2vulkan-degrade-device-color-conversion",
+            PrecisionNote::DeviceInterpolation => "metal2vulkan-degrade-device-interpolation",
+            PrecisionNote::QuadsSplitByClipping => "metal2vulkan-degrade-quads-split-by-clipping",
+            PrecisionNote::FragmentSimdgroupGrouping => {
+                "metal2vulkan-degrade-fragment-simdgroup-grouping"
+            }
+            PrecisionNote::BlendedWriteRounding => "metal2vulkan-degrade-blended-write-rounding",
+            PrecisionNote::RotatedBlendRounding => "metal2vulkan-degrade-rotated-blend-rounding",
+            PrecisionNote::LinkedSamplerNumbering => {
+                "metal2vulkan-degrade-linked-sampler-numbering"
+            }
+            PrecisionNote::ArgumentPixelSamplerScaling => {
+                "metal2vulkan-degrade-argument-pixel-sampler-scaling"
+            }
+            PrecisionNote::HalfOutputPrecision => "metal2vulkan-degrade-half-output-precision",
+            PrecisionNote::AnisotropicFilter => "metal2vulkan-degrade-anisotropic-filter",
+            PrecisionNote::DeviceAnisotropicFilter => {
+                "metal2vulkan-degrade-device-anisotropic-filter"
+            }
+            PrecisionNote::DevicePointSize => "metal2vulkan-degrade-device-point-size",
+            PrecisionNote::ClippedCoverageSplit => "metal2vulkan-degrade-clipped-coverage-split",
+            PrecisionNote::LoopedSampleOutputs => "metal2vulkan-degrade-looped-sample-outputs",
+            PrecisionNote::HalfOutputFastMathBlend => {
+                "metal2vulkan-degrade-half-output-fast-math-blend"
+            }
+            PrecisionNote::DeviceSampling => "metal2vulkan-degrade-device-sampling",
+            PrecisionNote::NativeTranscendentals => "metal2vulkan-degrade-native-transcendentals",
+            PrecisionNote::NativeDivision => "metal2vulkan-degrade-native-division",
+            PrecisionNote::NativeFma => "metal2vulkan-degrade-native-fma",
+            PrecisionNote::DeviceTexelConversion => "metal2vulkan-degrade-device-texel-conversion",
+            PrecisionNote::DeviceVertexConversion => {
+                "metal2vulkan-degrade-device-vertex-conversion"
+            }
+            PrecisionNote::NativeHalfConversion => "metal2vulkan-degrade-native-half-conversion",
+            PrecisionNote::NativeHalfQuantize => "metal2vulkan-degrade-native-half-quantize",
+            PrecisionNote::NativeNanEncoding => "metal2vulkan-degrade-native-nan-encoding",
+            PrecisionNote::NativeMinMax => "metal2vulkan-degrade-native-min-max",
+            PrecisionNote::NativeDot => "metal2vulkan-degrade-native-dot",
+            PrecisionNote::NativeMix => "metal2vulkan-degrade-native-mix",
+            PrecisionNote::DevicePackConversion => "metal2vulkan-degrade-device-pack-conversion",
+            PrecisionNote::TessellationTriangleOrder => {
+                "metal2vulkan-degrade-tessellation-triangle-order"
+            }
+            PrecisionNote::UnmeasuredGroupSpeculation => {
+                "metal2vulkan-degrade-unmeasured-group-speculation"
+            }
+            PrecisionNote::DeviceSampleLevel => "metal2vulkan-degrade-device-sample-level",
+            PrecisionNote::CoverageReadsRoundedAlpha => {
+                "metal2vulkan-degrade-coverage-reads-rounded-alpha"
+            }
+            PrecisionNote::DeviceAlphaCoverage => "metal2vulkan-degrade-device-alpha-coverage",
+            PrecisionNote::DeviceInterpolationOffset => {
+                "metal2vulkan-degrade-device-interpolation-offset"
+            }
+            PrecisionNote::ExtrapolatedInterpolation => {
+                "metal2vulkan-degrade-extrapolated-interpolation"
+            }
+            PrecisionNote::UnorderedFetchWithinDraw => {
+                "metal2vulkan-degrade-unordered-fetch-within-draw"
+            }
+            PrecisionNote::NativeLogicOperation => "metal2vulkan-degrade-native-logic-operation",
+            PrecisionNote::CappedLodBias => "metal2vulkan-degrade-capped-lod-bias",
+            PrecisionNote::DeviceReconvergence => "metal2vulkan-degrade-device-reconvergence",
+            PrecisionNote::SimdgroupAccessOrder => "metal2vulkan-degrade-simdgroup-access-order",
+            PrecisionNote::SnormMinimumKept => "metal2vulkan-degrade-snorm-minimum-kept",
+            PrecisionNote::DeviceDepthBias => "metal2vulkan-degrade-device-depth-bias",
+            PrecisionNote::DepthDenormals => "metal2vulkan-degrade-depth-denormals",
+            PrecisionNote::DeviceFilteredMipmaps => "metal2vulkan-degrade-device-filtered-mipmaps",
+            PrecisionNote::DeviceRoundedResolve => "metal2vulkan-degrade-device-rounded-resolve",
+            PrecisionNote::CompressedTexelDecode => "metal2vulkan-degrade-compressed-texel-decode",
+            PrecisionNote::SharedExponentKept => "metal2vulkan-degrade-shared-exponent-kept",
+            PrecisionNote::SwizzledOpaqueBlackBorder => {
+                "metal2vulkan-degrade-swizzled-opaque-black-border"
+            }
+            PrecisionNote::DeviceLineRasterization => {
+                "metal2vulkan-degrade-device-line-rasterization"
+            }
+            PrecisionNote::DeviceFragmentRuns => "metal2vulkan-degrade-device-fragment-runs",
+            PrecisionNote::DeviceOcclusionCount => "metal2vulkan-degrade-device-occlusion-count",
+            PrecisionNote::VertexSimdgroupGrouping => {
+                "metal2vulkan-degrade-vertex-simdgroup-grouping"
+            }
+            PrecisionNote::RestrictedDepthUpload => "metal2vulkan-degrade-restricted-depth-upload",
+            PrecisionNote::StencilOutputOverlap => "metal2vulkan-degrade-stencil-output-overlap",
+            PrecisionNote::DeviceHalfDenormals => "metal2vulkan-degrade-device-half-denormals",
+        }
+    }
 }
 
 /// Which lowering strategies a module used, with their word costs.

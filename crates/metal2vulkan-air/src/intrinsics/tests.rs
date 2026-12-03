@@ -159,6 +159,11 @@ fn every_math_entry_decodes_and_checks() {
                 if f == MathFn::Dot && !ty.is_vector() {
                     continue;
                 }
+                // `mul24` and `mad24` are of 32-bit lanes alone
+                // (`mul24_and_mad24_decode_on_32_bit_lanes_alone`).
+                if matches!(f, MathFn::Mul24(_) | MathFn::Mad24(_)) && ty.elem != Elem::I32 {
+                    continue;
+                }
                 let name = format!("{prefix}.{}", token(ty));
                 let AirIntrinsic::Math(m) = air(&name) else {
                     panic!("{name}");
@@ -1229,6 +1234,86 @@ fn opencl_native_and_half_functions_read_as_the_fast_form() {
         "air.native_fast_cos.f32",  // one prefix
         "air.native_cos.s.f32",     // no sign token
         "air.native_cos.f32.extra", // trailing token
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+    }
+}
+
+/// OpenCL C's `mad` decodes in the types Apple's OpenCL compiler is measured to spell it, `float`,
+/// `float4` and `half`, as the precise `Mad`; any other type or spelling stays unknown.
+#[test]
+fn opencl_mad_decodes_in_its_measured_types_alone() {
+    for (name, elem, lanes) in [
+        ("air.mad.f32", Elem::F32, 1),
+        ("air.mad.v4f32", Elem::F32, 4),
+        ("air.mad.f16", Elem::F16, 1),
+    ] {
+        let AirIntrinsic::Math(m) = air(name) else {
+            panic!("{name}");
+        };
+        assert_eq!(
+            (m.f, m.precision, m.ty),
+            (MathFn::Mad, Precision::Precise, NumTy { elem, lanes }),
+            "{name}"
+        );
+    }
+    for name in [
+        "air.mad.v2f32",      // not measured
+        "air.mad.v3f32",      // not measured
+        "air.mad.v8f32",      // not measured
+        "air.mad.v4f16",      // not measured
+        "air.mad.bf16",       // not measured
+        "air.mad.i32",        // float types only
+        "air.fast_mad.f32",   // no prefix
+        "air.native_mad.f32", // no prefix
+        "air.mad.s.f32",      // no sign token
+        "air.mad.f32.extra",  // trailing token
+    ] {
+        assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
+    }
+}
+
+/// `mul24` and `mad24` decode in the sixteen names Apple's compiler spells (both signs, `i32` and
+/// 2 to 4 of its lanes) as `Mul24` and `Mad24`; a width other than 32 bits, a float, or a
+/// spelling without a sign stays unknown.
+#[test]
+fn mul24_and_mad24_decode_on_32_bit_lanes_alone() {
+    for (stem, sign) in [
+        ("mul24.s", Sign::Signed),
+        ("mul24.u", Sign::Unsigned),
+        ("mad24.s", Sign::Signed),
+        ("mad24.u", Sign::Unsigned),
+    ] {
+        for (ty, lanes) in [("i32", 1), ("v2i32", 2), ("v3i32", 3), ("v4i32", 4)] {
+            let name = format!("air.{stem}.{ty}");
+            let AirIntrinsic::Math(m) = air(&name) else {
+                panic!("{name}");
+            };
+            let f = match stem.starts_with("mul") {
+                true => MathFn::Mul24(sign),
+                false => MathFn::Mad24(sign),
+            };
+            assert_eq!(
+                (m.f, m.precision, m.ty),
+                (
+                    f,
+                    Precision::Precise,
+                    NumTy {
+                        elem: Elem::I32,
+                        lanes
+                    }
+                ),
+                "{name}"
+            );
+        }
+    }
+    for name in [
+        "air.mul24.u.i16",      // 32-bit lanes only
+        "air.mad24.s.i64",      // 32-bit lanes only
+        "air.mul24.s.v2i8",     // 32-bit lanes only
+        "air.mul24.f32",        // integer types only
+        "air.mul24.i32",        // a sign token is required
+        "air.fast_mul24.u.i32", // no prefix
     ] {
         assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
     }

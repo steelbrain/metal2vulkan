@@ -559,7 +559,7 @@ mod on_device {
                 shared_coherent,
                 offered,
                 listed,
-                core.imports.coherent,
+                &core.imports.dma_buf_types,
             );
             index = Some(taken.expect("the call's type"));
         }

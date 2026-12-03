@@ -65,6 +65,9 @@ pub(crate) struct Hazards {
     wrote: bool,
     /// Since the last barrier: something was read or written.
     touched: bool,
+    /// Since the last barrier: something was read through an address outside every resource,
+    /// which may have been any resource a later write reaches.
+    read_wild: bool,
 }
 
 impl Default for Hazards {
@@ -75,6 +78,7 @@ impl Default for Hazards {
             generation: 1,
             wrote: false,
             touched: false,
+            read_wild: false,
         }
     }
 }
@@ -114,9 +118,11 @@ impl Hazards {
         self.touched = true;
     }
 
-    /// A read through an address outside every resource: nothing to mark, but it was touched.
+    /// A read through an address outside every resource: no resource to mark, but it was touched,
+    /// and any later write may be of what it read.
     pub(crate) fn mark_wild_read(&mut self) {
         self.touched = true;
+        self.read_wild = true;
     }
 
     /// Whether anything was written since the last barrier.
@@ -129,6 +135,18 @@ impl Hazards {
         self.touched
     }
 
+    /// Whether anything was read through an address outside every resource since the last
+    /// barrier.
+    pub(crate) fn read_wild(&self) -> bool {
+        self.read_wild
+    }
+
+    /// For the device tests: whether the sets hold a table of marks.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn holds_table(&self) -> bool {
+        self.marks.capacity() + self.own.capacity() > 0
+    }
+
     /// Starts both sets again, at a barrier.
     pub(crate) fn clear(&mut self) {
         if self.generation == u32::MAX {
@@ -139,6 +157,7 @@ impl Hazards {
         self.generation += 1;
         self.wrote = false;
         self.touched = false;
+        self.read_wild = false;
     }
 }
 
@@ -248,6 +267,16 @@ impl HeapId {
             false => linked.fetch_sub(1, Relaxed),
         };
     }
+
+    /// A texture of the heap was placed unmoved (`gained`), or moved or was released unmoved
+    /// (`crate::alias`).
+    pub(crate) fn unmoved(&self, gained: bool) {
+        let unmoved = &self.core.heap_ids.unmoved;
+        match gained {
+            true => unmoved.fetch_add(1, Relaxed),
+            false => unmoved.fetch_sub(1, Relaxed),
+        };
+    }
 }
 
 impl Drop for HeapId {
@@ -266,6 +295,9 @@ pub(crate) struct HeapIds {
     /// The device's heap placements that take part (`crate::alias`): while none does, a command's
     /// uses look at no placement.
     linked: AtomicUsize,
+    /// The device's unmoved heap textures (`crate::alias`): while none is, a `useHeap:` looks at no
+    /// heap.
+    unmoved: AtomicUsize,
 }
 
 #[derive(Default)]
@@ -281,6 +313,20 @@ impl HeapIds {
     /// Whether a heap placement of the device has links.
     pub(crate) fn any_linked(&self) -> bool {
         self.linked.load(Relaxed) != 0
+    }
+
+    /// Whether a heap texture of the device is unmoved.
+    pub(crate) fn any_unmoved(&self) -> bool {
+        self.unmoved.load(Relaxed) != 0
+    }
+
+    /// The live heaps in `block`.
+    pub(crate) fn heaps_in(&self, block: BlockId) -> Vec<Arc<HeapId>> {
+        let state = crate::device::lock(&self.state);
+        (state.heaps.iter())
+            .filter(|((of, _), _)| *of == block)
+            .filter_map(|(_, id)| id.upgrade())
+            .collect()
     }
 
     /// The id of the heap at `offset` in `block`, a new one where no resource of it lives.

@@ -490,17 +490,25 @@ pub enum MergedValue {
 }
 
 /// How a vertex function compiled under `LoweringInputs::primitive_id_varying` writes the
-/// primitive ID a fragment function reads from its varying on a device without a fragment
-/// `PrimitiveId`: at each return, `(VertexIndex - first) / n` (`vertex` is the input builtin's
-/// object), in wrapping `u32` arithmetic, `first` the draw's first vertex ([`FirstVertex`]) and
-/// `n` `PushField::VerticesPerPrimitive`, to its `IoRole::PrimitiveId` varying (`object`). A
-/// primitive's flat inputs read its provoking vertex, its first in a pipeline of Vulkan's default
-/// provoking vertex, so each of its fragments reads the index of the primitive in its instance.
+/// primitive ID a fragment function reads from its varying, at each return, to its
+/// `IoRole::PrimitiveId` varying (`object`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PrimitiveIdStore {
-    pub vertex: usize,
-    pub first: FirstVertex,
-    pub object: usize,
+pub enum PrimitiveIdStore {
+    /// A plain vertex function, on a device without a fragment `PrimitiveId`:
+    /// `(VertexIndex - first) / n` (`vertex` is the input builtin's object), in wrapping `u32`
+    /// arithmetic, `first` the draw's first vertex ([`FirstVertex`]) and `n`
+    /// `PushField::VerticesPerPrimitive`. A primitive's flat inputs read its provoking vertex, its
+    /// first in a pipeline of Vulkan's default provoking vertex, so each of its fragments reads
+    /// the index of the primitive in its instance.
+    Vertex {
+        vertex: usize,
+        first: FirstVertex,
+        object: usize,
+    },
+    /// A post-tessellation vertex function, on every device: the patch's position in its draw,
+    /// the patch input the control stage writes (`lower::tessellation`), the same at every vertex
+    /// the tessellator makes of the patch, so each fragment of each of its triangles reads it.
+    Patch { object: usize },
 }
 
 /// Where a vertex function's primitive ID reads its draw's first vertex, Vulkan's base vertex of
@@ -1468,8 +1476,10 @@ pub enum InterpolantAt {
     /// `interpolate_at_sample(index)`: `InterpolateAtSample` at `index & (n - 1)`, `n` the
     /// pipeline's sample count (`SpecKey::SampleCount`, a power of two), the sample Metal reads
     /// for any index (Metal probes on the Apple M3 Max, macOS 27.0.1: at 1, 2 and 4 samples every
-    /// index to 16, 100, `2^31 - 1` and `2^32 - 1` read sample `index mod n`), where Vulkan leaves
-    /// the position of a sample the pipeline lacks undefined.
+    /// index to 16, 100, `2^31 - 1` and `2^32 - 1` read sample `index mod n`; on an AMD Radeon Pro
+    /// 5300M, macOS 26.7.1, at 1, 2, 4 and 8 samples, indices 0 to 9, 15, 16, 100, `2^31 - 1` and
+    /// `2^32 - 1` read sample `index mod n`), where Vulkan leaves the position of a sample the
+    /// pipeline lacks undefined.
     Sample(ValueId),
     /// `interpolate_at_offset(offset)`: `InterpolateAtOffset` at `offset - origin`, Metal's offset
     /// from the pixel's upper-left corner moved to the device's origin, clamped to `[min, max]`,
@@ -1989,29 +1999,14 @@ pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BR
 
 /// Store the primitive ID of the primitive the vertex provokes to its varying
 /// ([`PrimitiveIdStore`]): `(VertexIndex - first) / n`, `n` from
-/// `PushField::VerticesPerPrimitive`.
+/// `PushField::VerticesPerPrimitive`, or a post-tessellation function's patch position.
 fn store_primitive_id(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     p: PrimitiveIdStore,
 ) -> BResult<()> {
-    let first = match p.first {
-        FirstVertex::Builtin { index } => Some(fetch::load_builtin(cx, fb, index)?),
-        FirstVertex::Push => {
-            let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
-            Some(fb.composite_extract(bases, &[0])?)
-        }
-        FirstVertex::Zero => None,
-    };
-    let per_primitive = cx.push_field(fb, PushField::VerticesPerPrimitive)?;
-    let vertex = fetch::load_builtin(cx, fb, p.vertex)?;
-    let position = match first {
-        Some(first) => fb.binary(BinOp::ISub, vertex, first)?,
-        None => vertex,
-    };
-    let id = fb.binary(BinOp::UDiv, position, per_primitive)?;
-    let link = Link {
-        object: p.object,
+    let link = |object| Link {
+        object,
         place: Place::Whole,
         form: Form {
             held: Held::Int {
@@ -2021,7 +2016,33 @@ fn store_primitive_id(
             lanes: 1,
         },
     };
-    store(cx, fb, &link, id)
+    let (vertex, first, object) = match p {
+        PrimitiveIdStore::Vertex {
+            vertex,
+            first,
+            object,
+        } => (vertex, first, object),
+        PrimitiveIdStore::Patch { object } => {
+            let id = crate::lower::tessellation::patch_position(cx, fb)?;
+            return store(cx, fb, &link(object), id);
+        }
+    };
+    let first = match first {
+        FirstVertex::Builtin { index } => Some(fetch::load_builtin(cx, fb, index)?),
+        FirstVertex::Push => {
+            let bases = cx.push_field(fb, PushField::BaseVertexInstance)?;
+            Some(fb.composite_extract(bases, &[0])?)
+        }
+        FirstVertex::Zero => None,
+    };
+    let per_primitive = cx.push_field(fb, PushField::VerticesPerPrimitive)?;
+    let vertex = fetch::load_builtin(cx, fb, vertex)?;
+    let position = match first {
+        Some(first) => fb.binary(BinOp::ISub, vertex, first)?,
+        None => vertex,
+    };
+    let id = fb.binary(BinOp::UDiv, position, per_primitive)?;
+    store(cx, fb, &link(object), id)
 }
 
 /// The raw index a de-indexed or private list form's vertex reads ([`CapturedIndex`]), loaded in

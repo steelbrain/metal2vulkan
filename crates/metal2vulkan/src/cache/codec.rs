@@ -864,7 +864,7 @@ codec_enum! {
         ConstantLanes(f0), BoundTexelFormat(f0), OffsetBaseAxes(f0), SamplerAnisotropy(f0),
         NearestPixelSampler(f0), BoundSamplerWord(f0), StageInReach,
         HeapRawTextures(f0), BorderTexels(f0), HeapNanFamilies(f0), DeepThreadgroup,
-        WorkgroupSize(f0),
+        WorkgroupSize(f0), TexelBufferWords { stage, handles },
     }
     PushField {
         RootTableAddress, ExecutionStatusAddress, DispatchRegion, BaseVertexInstance,
@@ -897,6 +897,8 @@ codec_enum! {
         IndirectBase,
         TextureLevelBase(f0),
         StencilBit,
+        PatchIndexAddress,
+        ControlPointIndexAddress,
     }
     Symbol { Binding(f0), DescriptorSet(f0), Location(f0), Component(f0), SpecId(f0) }
 }
@@ -1361,7 +1363,8 @@ codec_struct! {
         alpha_to_coverage, alpha_to_one, rasterizer_discard, dynamic_states, input_attachments,
         max_vertex_amplification_count, declares_layer,
         tessellation, vertex_writes_memory, writes_viewport_index, writes_point_size, writes_depth,
-        reads_barycentric_coord, reads_primitive_id, fragment_writes_memory, color_outputs,
+        reads_barycentric_coord, reads_primitive_id, interpolates_at_sample,
+        fragment_writes_memory, color_outputs,
         sample_mask, logic_op, line_band,
     }
     TessellationState {
@@ -1454,6 +1457,7 @@ codec_enum! {
         VertexSimdgroupGrouping,
         RestrictedDepthUpload,
         StencilOutputOverlap,
+        DeviceHalfDenormals,
     }
     BindingSource {
         Buffer(f0), Texture(f0), Sampler(f0), CombinedTextureSampler { texture, sampler },

@@ -1,6 +1,9 @@
-//! The records of an indirect command buffer of indexed draws under the identity domains: what a
-//! kernel's encoding writes (the lowering of `render_command`'s setters, draw and reset) and what
-//! a consumer's execution reads, one `VkIndirectCommandsLayoutEXT` sequence per command.
+//! The records of an indirect command buffer of plain, indexed, patch or indexed patch draws under
+//! the identity
+//! domains: what a kernel's encoding writes (the lowering of `render_command`'s setters, draws and
+//! reset) and what a consumer's execution reads, one `VkIndirectCommandsLayoutEXT` sequence per
+//! command. Every kind of buffer takes the same records, so an encoding writes one shape whatever
+//! buffer it reaches.
 //!
 //! The buffer's memory starts with a header of [`IndirectDrawLayout::HEADER_BYTES`]: its capacity, the vertex and the
 //! fragment buffer slots each command holds, the stride (a `u32` each), and the index address a
@@ -8,11 +11,24 @@
 //! the offset its [`IndirectDrawLayout`] names: each slot's word (the `SlotGuestBase` form of the
 //! buffer's address, the address less 2^31), the index buffer token's data
 //! (`VkBindIndexBufferIndirectCommandEXT`: the indices' address, their bytes and their
-//! `VkIndexType`), four bytes the sequence index token takes its place in, and the indexed draw's
-//! `VkDrawIndexedIndirectCommand`. A buffer's `gpuResourceID` is the address of its header.
+//! `VkIndexType`), an indexed patch draw's control-point indices' address (a `u64`), four bytes the
+//! sequence index token takes its place in, and the indexed draw's
+//! `VkDrawIndexedIndirectCommand`, or, in a buffer of plain draws, the draw's
+//! `VkDrawIndirectCommand` at the same place, the index token's data there unread. In a buffer of
+//! patch draws the draw's `VkDrawIndirectCommand` (the patch count, the instances, the patch start
+//! and the base instance) lies there too, and the index token's 16 bytes hold the patch draw's
+//! tessellation factors' address and its patch indices' address (a `u64` each, the second 0 for a
+//! draw without them), which an execution pushes where the pipeline's control stage reads them; a
+//! buffer of indexed patch draws holds the same and its control-point indices' address too, which
+//! an execution pushes as well. Every field an execution reads as a token lies before the draw,
+//! which a command layout's token order asks (each token's offset at or past the one before it,
+//! `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11103`, the draw token last,
+//! `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`). A buffer's `gpuResourceID` is the
+//! address of its header.
 
-/// The index token's data, the sequence index's place and the draw's arguments.
-const TAIL_BYTES: u32 = 16 + 4 + 20;
+/// The index token's data, the control-point indices' address, the sequence index's place and the
+/// draw's arguments.
+const TAIL_BYTES: u32 = 16 + 8 + 4 + 20;
 
 /// Where each field of a command lies, for a buffer of `vertex_slots` vertex and
 /// `fragment_slots` fragment buffer slots per command (Metal's `maxVertexBufferBindCount` and
@@ -69,7 +85,7 @@ impl IndirectDrawLayout {
         self.fragment_slots
     }
 
-    /// The bytes of one command, a multiple of 8, at most 536.
+    /// The bytes of one command, a multiple of 8, at most 544.
     pub fn stride(self) -> u32 {
         self.index() + TAIL_BYTES
     }
@@ -89,14 +105,33 @@ impl IndirectDrawLayout {
         Self::SLOT_BYTES * (self.vertex_slots + self.fragment_slots)
     }
 
-    /// The offset in a command of the sequence index token's place, which holds nothing.
-    pub fn sequence(self) -> u32 {
+    /// The offset in a command of a patch draw's tessellation factors' address (a `u64`), in the
+    /// index buffer token's place, which a buffer of patch draws does not read as a token.
+    pub fn factors(self) -> u32 {
+        self.index()
+    }
+
+    /// The offset in a command of a patch draw's patch indices' address (a `u64`, 0 for a draw
+    /// without them), in the index buffer token's place past the factors' address.
+    pub fn patch_indices(self) -> u32 {
+        self.index() + 8
+    }
+
+    /// The offset in a command of an indexed patch draw's control-point indices' address (a
+    /// `u64`), past the index buffer token's place.
+    pub fn control_point_indices(self) -> u32 {
         self.index() + 16
     }
 
-    /// The offset in a command of the indexed draw's `VkDrawIndexedIndirectCommand`.
+    /// The offset in a command of the sequence index token's place, which holds nothing.
+    pub fn sequence(self) -> u32 {
+        self.index() + 24
+    }
+
+    /// The offset in a command of the indexed draw's `VkDrawIndexedIndirectCommand`, or of a
+    /// plain, patch or indexed patch draw's `VkDrawIndirectCommand`.
     pub fn draw(self) -> u32 {
-        self.index() + 20
+        self.index() + 28
     }
 
     /// The offset in the buffer's memory of command `command`.
@@ -133,7 +168,8 @@ impl IndirectDrawLayout {
 
     /// A command as a reset leaves it: every slot's word `slot_word`, the index token binding
     /// `reset_index_address` with no bytes, and a draw of no indices and no instances, which draws
-    /// nothing. A kernel's reset writes the index token and the draw alone.
+    /// nothing, read as any kind's draw. A kernel's reset writes the index token and the draw
+    /// alone.
     pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8> {
         let mut command = vec![0; self.stride() as usize];
         for slot in 0..self.vertex_slots + self.fragment_slots {
@@ -151,12 +187,12 @@ impl IndirectDrawLayout {
 mod tests {
     use super::*;
 
-    /// Seven vertex and seven fragment slots: a command of 152 bytes, its fields in order and
+    /// Seven vertex and seven fragment slots: a command of 160 bytes, its fields in order and
     /// every `u64` 8-aligned.
     #[test]
     fn a_command_places_its_fields_in_order() {
         let layout = IndirectDrawLayout::new(7, 7).expect("a layout");
-        assert_eq!(layout.stride(), 152);
+        assert_eq!(layout.stride(), 160);
         assert_eq!(
             (
                 layout.vertex_slot(6),
@@ -167,19 +203,27 @@ mod tests {
         );
         assert_eq!(
             (layout.index(), layout.sequence(), layout.draw()),
-            (112, 128, 132)
+            (112, 136, 140)
+        );
+        assert_eq!(
+            (
+                layout.factors(),
+                layout.patch_indices(),
+                layout.control_point_indices()
+            ),
+            (112, 120, 128)
         );
         assert_eq!(layout.command(0), 24);
-        assert_eq!(layout.command(3), 24 + 3 * 152);
-        assert_eq!(layout.bytes(2), 24 + 2 * 152);
+        assert_eq!(layout.command(3), 24 + 3 * 160);
+        assert_eq!(layout.bytes(2), 24 + 2 * 160);
         let widest =
             IndirectDrawLayout::new(IndirectDrawLayout::MAX_SLOTS, IndirectDrawLayout::MAX_SLOTS)
                 .expect("a layout");
-        assert_eq!(widest.stride(), 536);
+        assert_eq!(widest.stride(), 544);
         assert!(IndirectDrawLayout::new(IndirectDrawLayout::MAX_SLOTS + 1, 0).is_none());
         assert!(IndirectDrawLayout::new(0, IndirectDrawLayout::MAX_SLOTS + 1).is_none());
         let none = IndirectDrawLayout::new(0, 0).expect("a layout");
-        assert_eq!((none.stride(), none.index(), none.draw()), (40, 0, 20));
+        assert_eq!((none.stride(), none.index(), none.draw()), (48, 0, 28));
     }
 
     /// The header holds the capacity, the counts, the stride and the reset index address; a
@@ -197,7 +241,7 @@ mod tests {
                 word(IndirectDrawLayout::FRAGMENT_SLOTS_AT),
                 word(IndirectDrawLayout::STRIDE_AT)
             ),
-            (9, 2, 1, 64)
+            (9, 2, 1, 72)
         );
         let at = IndirectDrawLayout::RESET_INDEX_AT as usize;
         assert_eq!(
@@ -205,7 +249,7 @@ mod tests {
             0x1234_5678_9abc_def0
         );
         let command = layout.reset_command(0xaaaa_bbbb_cccc_dddd, 0x40);
-        assert_eq!(command.len(), 64);
+        assert_eq!(command.len(), 72);
         for slot in 0..3 {
             let at = (8 * slot) as usize;
             assert_eq!(
@@ -223,6 +267,8 @@ mod tests {
             u32::from_le_bytes(command[at + 12..at + 16].try_into().unwrap()),
             IndirectDrawLayout::INDEX_UINT32
         );
+        let at = layout.control_point_indices() as usize;
+        assert_eq!(&command[at..at + 8], &[0; 8]);
         assert!(command[layout.sequence() as usize..]
             .iter()
             .all(|&b| b == 0));

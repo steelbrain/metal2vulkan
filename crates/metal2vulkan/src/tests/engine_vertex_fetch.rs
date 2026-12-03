@@ -414,7 +414,8 @@ fn unestablished_conversions_are_refused() {
         (
             0,
             pulled(VertexFormat::Float3, 0, 0, S::PerPatch, 1),
-            crate::error::Unsupported::not_implemented(Feature::Tessellation).into(),
+            crate::error::Unsupported::tessellation(crate::error::TessellationCause::PatchStep)
+                .into(),
         ),
     ] {
         let mut proj = VertexFetchProjection::new();

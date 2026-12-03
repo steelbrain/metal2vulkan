@@ -729,6 +729,18 @@ pub enum SpecKey {
     /// `OpSpecConstantOp`: the size a driver reads from the composite's parts as declared is the
     /// one the body computes with.
     WorkgroupSize(Axis),
+    /// Boolean: the stage's texture buffers may be held as words (default false). Declared, under
+    /// the identity domains on a profile that holds some colour format's texture buffer as words
+    /// (`metal::format::texel_buffer_form`), by a stage that reads, writes or queries the width
+    /// of a texture buffer. Where it is false each such access is the texture's own view's alone,
+    /// and every arm of the words (`lower::texture::words`), with the word bits a handle carries,
+    /// is dead code at pipeline creation; where it is true each access tests its texture's word
+    /// and takes the words' routine where the device holds the format as words. `handles`: the
+    /// stage reaches a texture buffer through a handle (an argument buffer's texture), which no
+    /// texture slot of it names. A binder sets it true for a draw or dispatch that binds a texture
+    /// buffer held as words at a texture buffer slot the stage declares, or, where `handles`, while
+    /// a texture buffer held as words may be reached through a handle.
+    TexelBufferWords { stage: Stage, handles: bool },
 }
 
 impl SpecKey {
@@ -863,8 +875,10 @@ pub enum PushField {
     /// Under the identity domains, the element of the set-1 sampled-texture array
     /// through which a fragment function reads color attachment `color` (`[[color(n)]]`): one
     /// `u32`, the index of an element holding a 2D view of the attachment's level and slice
-    /// (multisampled in a multisampled pipeline), which the function fetches as `texels` at the
-    /// integer part of its `FragCoord` (and its `SampleId`). No descriptor holds the attachment.
+    /// (multisampled in a multisampled pipeline; a 2D array view whose first layer is that slice
+    /// for a colour of `LoweringInputs::arrayed_fetches`, fetched at layer 0), which the function
+    /// fetches as `texels` at the integer part of its `FragCoord` (and its `SampleId`). No
+    /// descriptor holds the attachment.
     /// The function states `RuntimeFact::FramebufferFetch` for the color, and its fetches are
     /// ordered after earlier draws only by the consumer's barriers, not after an overlapping
     /// earlier fragment of the same draw (`PrecisionNote::UnorderedFetchWithinDraw`). Ordered
@@ -989,6 +1003,18 @@ pub enum PushField {
     /// pipeline's interface states it in a vertex-stage placement of its own, at the
     /// `TessellationState::push_offset`.
     TessellationFactorAddress,
+    /// Under the identity domains, the device address of the patch index buffer's words a
+    /// tessellation pipeline's synthesized control stage reads (`u64`): the buffer's address plus
+    /// the draw's `patchIndexBufferOffset` (`drawPatches:` and `drawIndexedPatches:`'s), a
+    /// multiple of 4; 0 for a draw without a patch index buffer, whose patch indices are the
+    /// patches' positions. Placed as [`PushField::TessellationFactorAddress`] is.
+    PatchIndexAddress,
+    /// Under the identity domains, the device address of the control-point indices a
+    /// tessellation pipeline with a control-point index type reads (`u64`): the
+    /// `drawIndexedPatches:` call's control-point index buffer's address plus its
+    /// `controlPointIndexBufferOffset`, a multiple of the index size. Placed as
+    /// [`PushField::TessellationFactorAddress`] is.
+    ControlPointIndexAddress,
     /// The device address (`u64`, a multiple of 16) of the runtime's memory that holds a kernel's
     /// private arena past the floor (`RuntimeFact::PrivateArena`): one slot of the fact's
     /// `slot_bytes` for each invocation of the dispatch, the invocation's slot its index in its

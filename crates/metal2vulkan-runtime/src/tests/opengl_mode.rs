@@ -4,10 +4,10 @@
 //! one; a rasterizing state whose vertex function returns `void` runs the vertex function and
 //! rasterizes nothing. The runtime draws the first as Metal does, and makes it without the mode
 //! too, where only the M3 Max's driver refuses it ("depthAttachmentPixelFormat is not valid and
-//! shader writes to depth"; docs/API.md, accepted differences). It refuses the second in either
-//! mode, as the translator's link does (`DescriptorError::RasterizedVoidVertex`): without the mode
-//! as Metal does ("RasterizationEnabled is true but the vertex shader's return type is void"), and
-//! with it a known gap (the runtime's README, Known gaps of render pipeline states).
+//! shader writes to depth"; docs/API.md, accepted differences). It draws the second as Metal does,
+//! the translator compiling it as the descriptor with rasterization disabled and no fragment
+//! function, and refuses it without the mode as Metal does ("RasterizationEnabled is true but the
+//! vertex shader's return type is void"; `DescriptorError::RasterizedVoidVertex`).
 //!
 //! Device tests, under a device cfg on every device of the cfg's kind. The functions are those of
 //! the owned fixture `validation/fixtures/public/examples/icb_linked_arguments.ll`; `llvm-as`
@@ -164,13 +164,13 @@ mod on_device {
         });
     }
 
-    /// Asserts that `device` refuses a rasterizing state of the `void` vertex function as the
-    /// translator's link does, in OpenGL mode where `gl`, with or without a fragment function.
-    fn refuses_the_void_vertex_function(name: &str, device: &Device, library: &Library, gl: bool) {
+    /// Asserts that `device` refuses a rasterizing state of the `void` vertex function without
+    /// OpenGL mode as the translator's link does, with or without a fragment function.
+    fn refuses_the_void_vertex_function(name: &str, device: &Device, library: &Library) {
         for fragment in [None, Some("inputless_fragment")] {
             let functions = ("void_store_vertex", fragment);
             let refused = device.new_render_pipeline_state(
-                &descriptor(library, functions, gl),
+                &descriptor(library, functions, false),
                 crate::tests::no_constexpr_samplers,
             );
             match refused {
@@ -195,24 +195,40 @@ mod on_device {
             return;
         };
         each_device("opengl_mode_void_refused", |name, _, device| {
-            refuses_the_void_vertex_function(name, &device, &library, false);
+            refuses_the_void_vertex_function(name, &device, &library);
             println!("{name}: a rasterizing void vertex function refused without OpenGL mode");
         });
     }
 
-    /// With the mode too, a rasterizing state whose vertex function returns `void` is refused,
-    /// with or without a fragment function, as the translator's link refuses it whatever the
-    /// mode. Metal makes it there (an Apple M3 Max, macOS 27.0.1, the probe): a state whose draw
-    /// runs the vertex function, its three stores landing, and rasterizes nothing. The difference
-    /// is a known gap (the runtime's README, Known gaps of render pipeline states).
+    /// With the mode, a rasterizing state whose vertex function returns `void` is made, with or
+    /// without a fragment function, and draws as an Apple M3 Max draws it (macOS 27.0.1, the
+    /// probe): the vertex function runs, each of its three stores landing, and nothing
+    /// rasterizes, the target left as cleared.
     #[test]
-    fn opengl_mode_refuses_a_rasterizing_void_vertex_function() {
+    fn opengl_mode_runs_a_rasterizing_void_vertex_function_and_draws_nothing() {
         let Some(library) = examples() else {
             return;
         };
         each_device("opengl_mode_void", |name, _, device| {
-            refuses_the_void_vertex_function(name, &device, &library, true);
-            println!("{name}: a rasterizing void vertex function refused in OpenGL mode");
+            let tint = tint(name, &device);
+            let mut buffers = Buffers::new(&device);
+            for fragment in [None, Some("inputless_fragment")] {
+                let functions = ("void_store_vertex", fragment);
+                let state = state(name, &device, &descriptor(&library, functions, true));
+                let out = buffers.of(&device, &[0; 48]);
+                let target = drawn(name, &device, &state, (&tint, &out), None);
+                assert!(
+                    target.iter().all(|&b| b == 0),
+                    "{name}: {fragment:?}: the target drawn: {target:?}"
+                );
+                let contents = out.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 12 floats, which the finished draw wrote and whose
+                // writes reach the host.
+                let stored =
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 12) };
+                assert_eq!(stored, TEXEL.repeat(3), "{name}: {fragment:?}: the stores");
+            }
+            println!("{name}: OpenGL mode ran a rasterizing void vertex function, drawing nothing");
         });
     }
 }

@@ -5,9 +5,11 @@
 //! device then enabled `VK_NV_linear_color_attachment`. On every device a draw into one plane,
 //! cut by a scissor, and a clear of both planes as two colour attachments of one pass render,
 //! each texel read back through a blit and compared. A plane beside another colour attachment,
-//! beside a depth attachment, and a multisample attachment resolving into a plane are each
-//! refused as the pass begins where the plane is marked, `Gap::LinearPlanePass` of its kind, and
-//! render, compared, where it is not. Every device test runs under the validation layer, which
+//! a draw into a plane beside a depth attachment, and a multisample attachment resolving into a
+//! plane render too, compared: a marked plane through its stand-in, an optimal image of the
+//! runtime's (`crate::pass`), each copy between them counted, and a plane not marked in place,
+//! with no copy. Eight such passes over one plane make one stand-in, freed with the plane. Every
+//! device test runs under the validation layer, which
 //! fails it on any message. `llvm-as` assembles the draw's fixture (`examples/runtime_examples.ll`);
 //! without it the test skips visibly.
 //!
@@ -19,18 +21,26 @@
 //! `DRM_FORMAT_MOD_LINEAR` modifier's for a dma-buf, each read by the test itself), or
 //! `LINEAR_COLOR_ATTACHMENT_NV` in an opaque handle's `LINEAR` tiling on a device that enabled
 //! `linearColorAttachment`. Each format's two bits and each handle's count of forms are printed.
+//!
+//! A guest's pass, from a recording's refused descriptor: a view of the luma plane of an exported
+//! 1920x1080 two-plane surface as colour 0 beside an ordinary chroma texture as colour 1, one
+//! draw writing both, renders on every device, both read back and compared: where the luma plane
+//! is marked, through its stand-in, copied in and out, 1920 x 1080 bytes each way.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
     use crate::{
-        BufferLayout, ClearColor, CommandQueue, Device, Error, ExportHandle, Gap,
-        LinearPlanePassKind, LoadAction, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType,
-        RenderPassDescriptor, ScissorRect, StorageMode, StoreAction, SurfaceForm, SurfaceSpec,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
+        DepthStencilDescriptor, Device, Error, ExportHandle, FunctionDescriptor, IndexClass,
+        Library, LoadAction, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType,
+        RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode,
+        StoreAction, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use ash::vk;
+    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
     /// The planes' side.
     const SIDE: u32 = 64;
@@ -114,22 +124,50 @@ mod on_device {
         }
     }
 
-    /// Begins `pass` and ends it at once, or answers the refusal as it begins.
-    fn begin(
-        name: &str,
-        queue: &CommandQueue,
-        pass: &RenderPassDescriptor,
-    ) -> Result<(), LinearPlanePassKind> {
+    /// Begins `pass`, `what`, and ends it at once.
+    fn begin(name: &str, what: &str, queue: &CommandQueue, pass: &RenderPassDescriptor) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
-        match command_buffer.render_command_encoder(pass) {
-            Ok(encoder) => {
-                encoder.end_encoding();
-                run(name, &command_buffer);
-                Ok(())
-            }
-            Err(Error::Unsupported(Gap::LinearPlanePass { kind })) => Err(kind),
-            Err(error) => panic!("{name}: {error}"),
-        }
+        let encoder = (command_buffer.render_command_encoder(pass))
+            .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+    }
+
+    /// The device's plane copies so far: into stand-ins and their bytes, out of them and theirs.
+    fn plane_copies(device: &Device) -> [u64; 4] {
+        let m = device.counters().metrics();
+        [
+            m.plane_copies_in,
+            m.plane_copy_in_bytes,
+            m.plane_copies_out,
+            m.plane_copy_out_bytes,
+        ]
+    }
+
+    /// Asserts the plane copies since `before`: where the plane is `marked`, `copies` in and out,
+    /// each of `bytes`; else none, the plane rendered in place. Printed.
+    fn copied(
+        name: &str,
+        what: &str,
+        device: &Device,
+        before: [u64; 4],
+        marked: bool,
+        copies: [u64; 2],
+        bytes: u64,
+    ) {
+        let now = plane_copies(device);
+        let got: [u64; 4] = std::array::from_fn(|at| now[at] - before[at]);
+        let [into, out] = copies.map(|c| c * u64::from(marked));
+        let want = [into, into * bytes, out, out * bytes];
+        assert_eq!(
+            got, want,
+            "{name}: {what}, marked {marked}: plane copies in, bytes, out, bytes"
+        );
+        println!(
+            "linear planes: {name}: {what}, marked {marked}: plane copies in {} ({} bytes), out {} \
+             ({} bytes)",
+            got[0], got[1], got[2], got[3]
+        );
     }
 
     /// The census's plane formats.
@@ -284,56 +322,80 @@ mod on_device {
         });
     }
 
+    /// The two-plane `RGBA8Unorm` surface in the opaque handle, its marking printed: `None` where
+    /// the device does not export the handle.
+    fn rgba_surface(name: &str, device: &Device) -> Option<(crate::Surface, bool)> {
+        if !device.core().exports.offers(OPAQUE) {
+            println!("linear planes: {name}: {OPAQUE:?} not exported");
+            return None;
+        }
+        let specs = [0; 2].map(|_| {
+            let mut descriptor =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            PlaneSpec {
+                descriptor,
+                index: None,
+                rows_below: 0,
+            }
+        });
+        let spec = SurfaceSpec {
+            handle: OPAQUE,
+            pitch_multiple: 4,
+            start_multiple: 1,
+            planes: &specs,
+        };
+        let (surface, export) = (device.new_exported_surface(&spec))
+            .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+        let (linear, _) = device.core().format_features(vk::Format::R8G8B8A8_UNORM);
+        let plain = linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
+        let nv = linear.contains(vk::FormatFeatureFlags2::LINEAR_COLOR_ATTACHMENT_NV);
+        let enabled = (device.extensions().iter())
+            .any(|n| n.as_c_str() == ash::nv::linear_color_attachment::NAME);
+        let marked = export.form == SurfaceForm::InPlace && !plain;
+        println!(
+            "linear planes: {name}: form {:?}; linear RGBA8 features {:#x}: colour attachment \
+             {plain}, linear colour attachment {nv}; VK_NV_linear_color_attachment enabled \
+             {enabled}; marked {marked}",
+            export.form,
+            linear.as_raw()
+        );
+        assert!(
+            !marked || (nv && enabled),
+            "{name}: a marked plane's device"
+        );
+        Some((surface, marked))
+    }
+
+    /// The pass that clears `plane` alone to `texel`, stored.
+    fn plane_pass(plane: &Texture, texel: [u8; 4]) -> RenderPassDescriptor {
+        let mut pass = RenderPassDescriptor::default();
+        let c = &mut pass.color_attachments[0];
+        c.texture = Some(plane.clone());
+        c.load_action = LoadAction::Clear;
+        c.store_action = StoreAction::Store;
+        c.clear_color = clear(texel);
+        pass
+    }
+
+    /// Every pass shape over a plane of the two-plane `RGBA8Unorm` surface renders, each texel
+    /// read back through a blit and compared: a draw into one plane alone, cut by a scissor; a
+    /// clear of both planes as two colour attachments of one pass; a clear of a plane beside
+    /// another colour attachment, that one compared too; and a multisample attachment resolving
+    /// into a plane. A marked plane renders in the first two in place, no plane copy counted, and
+    /// in the other two through its stand-in (`crate::pass`), its copy out of the whole plane
+    /// counted; a plane not marked renders in place in all four, no plane copy counted. A draw
+    /// beside a depth attachment is `every_device_draws_into_a_plane_beside_a_depth_attachment`'s.
     #[test]
-    fn every_device_renders_a_plane_alone_and_holds_a_marked_one_to_its_rule() {
+    fn every_device_renders_a_plane_in_every_pass_shape() {
         let Some(library) = examples() else {
             return;
         };
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device("linear_planes", |name, _, device| {
-            if !device.core().exports.offers(OPAQUE) {
-                println!("linear planes: {name}: {OPAQUE:?} not exported");
+            let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
-            }
-            let specs = [0; 2].map(|_| {
-                let mut descriptor = TextureDescriptor::new(
-                    TextureType::Type2D,
-                    PixelFormat::RGBA8Unorm,
-                    SIDE,
-                    SIDE,
-                );
-                descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                PlaneSpec {
-                    descriptor,
-                    index: None,
-                    rows_below: 0,
-                }
-            });
-            let spec = SurfaceSpec {
-                handle: OPAQUE,
-                pitch_multiple: 4,
-                start_multiple: 1,
-                planes: &specs,
             };
-            let (surface, export) = (device.new_exported_surface(&spec))
-                .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
-            let (linear, _) = device.core().format_features(vk::Format::R8G8B8A8_UNORM);
-            let plain = linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT);
-            let nv = linear.contains(vk::FormatFeatureFlags2::LINEAR_COLOR_ATTACHMENT_NV);
-            let enabled = (device.extensions().iter())
-                .any(|n| n.as_c_str() == ash::nv::linear_color_attachment::NAME);
-            let marked = export.form == SurfaceForm::InPlace && !plain;
-            println!(
-                "linear planes: {name}: form {:?}; linear RGBA8 features {:#x}: colour attachment \
-                 {plain}, linear colour attachment {nv}; VK_NV_linear_color_attachment enabled \
-                 {enabled}; marked {marked}",
-                export.form,
-                linear.as_raw()
-            );
-            assert!(
-                !marked || (nv && enabled),
-                "{name}: a marked plane's device"
-            );
             let queue = device.new_command_queue(4).expect("a queue");
             let [one, two] = [&surface.planes()[0], &surface.planes()[1]];
 
@@ -341,12 +403,8 @@ mod on_device {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
-            let mut pass = RenderPassDescriptor::default();
-            let c = &mut pass.color_attachments[0];
-            c.texture = Some(one.clone());
-            c.load_action = LoadAction::Clear;
-            c.store_action = StoreAction::Store;
-            c.clear_color = clear(RED);
+            let pass = plane_pass(one, RED);
+            let before = plane_copies(&device);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: one plane: {error}"));
@@ -364,6 +422,7 @@ mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             run(name, &command_buffer);
+            copied(name, "one plane drawn", &device, before, marked, [0, 0], 0);
             let quarter = |x: u32, y: u32| match x < DRAWN && y < DRAWN {
                 true => BLUE,
                 false => RED,
@@ -385,8 +444,9 @@ mod on_device {
                 c.store_action = StoreAction::Store;
                 c.clear_color = clear(texel);
             }
-            begin(name, &queue, &pass)
-                .unwrap_or_else(|kind| panic!("{name}: two planes: {kind:?}"));
+            let before = plane_copies(&device);
+            begin(name, "two planes", &queue, &pass);
+            copied(name, "two planes", &device, before, marked, [0, 0], 0);
             texels_are(
                 name,
                 "plane 0 of two",
@@ -401,29 +461,16 @@ mod on_device {
             );
             println!("linear planes: {name}: both planes in one pass render, exact");
 
-            // A plane beside another colour attachment, beside a depth attachment, and a
-            // multisample attachment resolving into it: each cleared red into the plane.
+            // A plane cleared red beside another colour attachment cleared green, and a
+            // multisample attachment cleared red resolving into the plane.
             let other = texture(&device, PixelFormat::RGBA8Unorm, 1);
-            let depth = texture(&device, PixelFormat::Depth32Float, 1);
             let samples = texture(&device, PixelFormat::RGBA8Unorm, 4);
-            let plane_pass = || {
-                let mut pass = RenderPassDescriptor::default();
-                let c = &mut pass.color_attachments[0];
-                c.texture = Some(one.clone());
-                c.load_action = LoadAction::Clear;
-                c.store_action = StoreAction::Store;
-                c.clear_color = clear(RED);
-                pass
-            };
-            let mut beside = plane_pass();
+            let mut beside = plane_pass(one, RED);
             let c = &mut beside.color_attachments[1];
             c.texture = Some(other.clone());
             c.load_action = LoadAction::Clear;
+            c.store_action = StoreAction::Store;
             c.clear_color = clear(GREEN);
-            let mut depthed = plane_pass();
-            depthed.depth_attachment.texture = Some(depth.clone());
-            depthed.depth_attachment.load_action = LoadAction::Clear;
-            depthed.depth_attachment.clear_depth = 1.0;
             let mut resolved = RenderPassDescriptor::default();
             let c = &mut resolved.color_attachments[0];
             c.texture = Some(samples.clone());
@@ -431,43 +478,418 @@ mod on_device {
             c.store_action = StoreAction::MultisampleResolve;
             c.clear_color = clear(RED);
             c.resolve_texture = Some(one.clone());
-            for (shape, pass, kind) in [
-                (
-                    "beside another colour",
-                    beside,
-                    LinearPlanePassKind::OtherColor,
-                ),
-                (
-                    "beside a depth attachment",
-                    depthed,
-                    LinearPlanePassKind::DepthStencil,
-                ),
-                ("resolved into", resolved, LinearPlanePassKind::Resolve),
+            for (shape, pass) in [
+                ("beside another colour", beside),
+                ("resolved into", resolved),
             ] {
-                // The plane starts green, so a pass that renders leaves red.
-                begin(name, &queue, &{
-                    let mut green = plane_pass();
-                    green.color_attachments[0].clear_color = clear(GREEN);
-                    green
-                })
-                .unwrap_or_else(|kind| panic!("{name}: the plane alone: {kind:?}"));
-                match (begin(name, &queue, &pass), marked) {
-                    (Err(refused), true) => {
-                        assert_eq!(refused, kind, "{name}: a marked plane {shape}");
-                        texels_are(name, shape, &read(name, &device, &queue, one), |_, _| GREEN);
-                        println!(
-                            "linear planes: {name}: a marked plane {shape}: refused, {kind:?}"
-                        );
-                    }
-                    (Ok(()), false) => {
-                        texels_are(name, shape, &read(name, &device, &queue, one), |_, _| RED);
-                        println!("linear planes: {name}: a plane {shape}: renders, exact");
-                    }
-                    (answer, marked) => {
-                        panic!("{name}: a plane {shape}, marked {marked}: {answer:?}")
-                    }
-                }
+                // The plane starts green, so a pass that renders leaves red. The pass clears the
+                // plane, so a marked one's stand-in is copied out alone.
+                begin(name, "the plane alone", &queue, &plane_pass(one, GREEN));
+                let before = plane_copies(&device);
+                begin(name, shape, &queue, &pass);
+                let bytes = u64::from(SIDE * SIDE * 4);
+                copied(name, shape, &device, before, marked, [0, 1], bytes);
+                texels_are(name, shape, &read(name, &device, &queue, one), |_, _| RED);
+                println!("linear planes: {name}: a plane {shape}, marked {marked}: renders, exact");
             }
+            texels_are(
+                name,
+                "the colour beside the plane",
+                &read(name, &device, &queue, &other),
+                |_, _| GREEN,
+            );
+        });
+    }
+
+    /// The stand-ins' bound: one for each format of a marked plane that a pass mixing it renders,
+    /// made at the first such pass and freed with the plane. Eight passes of a plane beside
+    /// another colour attachment, each clearing the plane to its own value, read back and
+    /// compared, make one stand-in on a device that marks the plane, its eight copies out counted,
+    /// and none on a device that does not; once the surface drops the stand-in is freed, its
+    /// gauges back to zero, and `each_device` checks every gauge is zero at the device's drop.
+    #[test]
+    fn every_device_keeps_one_stand_in_for_a_plane_until_the_plane_drops() {
+        each_device("linear_plane_stand_ins", |name, _, device| {
+            let Some((surface, marked)) = rgba_surface(name, &device) else {
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let gauges = || {
+                let g = counters.gauges();
+                [g.plane_stand_ins, g.plane_stand_in_bytes]
+            };
+            assert_eq!(gauges(), [0, 0], "{name}: stand-ins before a mixed pass");
+            let other = texture(&device, PixelFormat::RGBA8Unorm, 1);
+            let plane = &surface.planes()[0];
+            let bytes = u64::from(SIDE * SIDE * 4);
+            let before = plane_copies(&device);
+            for at in 0..8u8 {
+                let texel = [at * 32, 255 - at * 32, at, 255];
+                let mut pass = plane_pass(plane, texel);
+                let c = &mut pass.color_attachments[1];
+                c.texture = Some(other.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                c.clear_color = clear(GREEN);
+                begin(name, "a plane beside another colour", &queue, &pass);
+                let got = read(name, &device, &queue, plane);
+                texels_are(name, "the plane", &got, |_, _| texel);
+                let [made, held] = gauges();
+                assert!(
+                    made == u64::from(marked) && (made == 0) == (held == 0),
+                    "{name}: pass {at}, marked {marked}: {made} stand-ins of {held} bytes"
+                );
+            }
+            let what = "eight passes beside another colour";
+            copied(name, what, &device, before, marked, [0, 8], bytes);
+            let [made, held] = gauges();
+            println!(
+                "linear planes: {name}: {what}, marked {marked}: {made} stand-ins, {held} bytes"
+            );
+            drop(surface);
+            within("the stand-in's free", || gauges() == [0, 0]);
+            println!("linear planes: {name}: the plane dropped, its stand-in freed");
+        });
+    }
+
+    /// A draw into a plane of the two-plane `RGBA8Unorm` surface beside a depth attachment, under
+    /// a depth test that passes and writes: the plane, loaded green, reads blue everywhere the
+    /// fixture's whole-clip-space triangle drew, each texel compared. An RTX 3090 lost the device
+    /// rendering a marked plane, a linear colour attachment, beside a depth attachment; a marked
+    /// plane renders in such a pass through its stand-in, an optimal image (`crate::pass`).
+    #[test]
+    fn every_device_draws_into_a_plane_beside_a_depth_attachment() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        d.depth_format = Some(PixelFormat::Depth32Float);
+        each_device("linear_plane_depth", |name, _, device| {
+            let Some((surface, marked)) = rgba_surface(name, &device) else {
+                return;
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let plane = &surface.planes()[0];
+            begin(name, "the plane alone", &queue, &plane_pass(plane, GREEN));
+            let state = state(name, &device, &d);
+            let mut tests = DepthStencilDescriptor::default();
+            tests.depth_compare_function = CompareFunction::Less;
+            tests.depth_write_enabled = true;
+            let tests = device.new_depth_stencil_state(&tests);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let depth = texture(&device, PixelFormat::Depth32Float, 1);
+            let mut pass = plane_pass(plane, GREEN);
+            pass.color_attachments[0].load_action = LoadAction::Load;
+            pass.depth_attachment.texture = Some(depth.clone());
+            pass.depth_attachment.load_action = LoadAction::Clear;
+            pass.depth_attachment.clear_depth = 1.0;
+            let before = plane_copies(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.render_command_encoder(&pass)).unwrap_or_else(|error| {
+                    panic!("{name}: a plane beside a depth attachment, marked {marked}: {error}")
+                });
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_depth_stencil_state(Some(&tests)));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            // The fixture's second triangle covers the whole of clip space, in blue, at depth 0.
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            // The pass loads and stores the plane: a marked one's stand-in is copied in and out.
+            let what = "a plane beside a depth attachment";
+            copied(
+                name,
+                what,
+                &device,
+                before,
+                marked,
+                [1, 1],
+                u64::from(SIDE * SIDE * 4),
+            );
+            texels_are(
+                name,
+                "a plane drawn beside a depth attachment",
+                &read(name, &device, &queue, plane),
+                |_, _| BLUE,
+            );
+            println!(
+                "linear planes: {name}: a draw into a plane beside a depth attachment, marked \
+                 {marked}: renders, exact"
+            );
+        });
+    }
+
+    /// `cover`, the triangle that covers clip space, and `luma_chroma`, whose fragment writes 1
+    /// to render target 0 and (1, 0) to render target 1.
+    const LUMA_CHROMA: &str = r#"; Owned synthetic shaders.
+source_filename = "linear_planes.metal"
+target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define <{ <4 x float>, <4 x float> }> @cover(i32 noundef %id) {
+entry:
+  %one = icmp eq i32 %id, 1
+  %two = icmp eq i32 %id, 2
+  %px = select i1 %one, float 3.000000e+00, float -1.000000e+00
+  %py = select i1 %two, float 3.000000e+00, float -1.000000e+00
+  %p0 = insertelement <4 x float> <float 0.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, float %px, i64 0
+  %p = insertelement <4 x float> %p0, float %py, i64 1
+  %o0 = insertvalue <{ <4 x float>, <4 x float> }> undef, <4 x float> %p, 0
+  %o = insertvalue <{ <4 x float>, <4 x float> }> %o0, <4 x float> zeroinitializer, 1
+  ret <{ <4 x float>, <4 x float> }> %o
+}
+
+define <{ <4 x float>, <4 x float> }> @luma_chroma(<4 x float> %pos) {
+entry:
+  %o0 = insertvalue <{ <4 x float>, <4 x float> }> undef, <4 x float> <float 1.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, 0
+  %o = insertvalue <{ <4 x float>, <4 x float> }> %o0, <4 x float> <float 1.000000e+00, float 0.000000e+00, float 0.000000e+00, float 1.000000e+00>, 1
+  ret <{ <4 x float>, <4 x float> }> %o
+}
+
+!air.vertex = !{!0}
+!air.fragment = !{!6}
+!air.version = !{!12}
+!air.language_version = !{!13}
+!0 = !{ptr @cover, !1, !4}
+!1 = !{!2, !3}
+!2 = !{!"air.position", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}
+!3 = !{!"air.vertex_output", !"generated(5colorDv4_f)", !"air.arg_type_name", !"float4", !"air.arg_name", !"color"}
+!4 = !{!5}
+!5 = !{i32 0, !"air.vertex_id", !"air.arg_type_name", !"uint", !"air.arg_name", !"id"}
+!6 = !{ptr @luma_chroma, !7, !10}
+!7 = !{!8, !9}
+!8 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"luma"}
+!9 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"chroma"}
+!10 = !{!11}
+!11 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!12 = !{i32 2, i32 8, i32 0}
+!13 = !{!"Metal", i32 4, i32 0, i32 0}
+"#;
+
+    /// `texture`'s `size` texels of `texel` bytes, read through a blit into a Shared buffer.
+    fn read_texels(
+        name: &str,
+        (device, queue): (&Device, &CommandQueue),
+        texture: &Texture,
+        size: [u32; 2],
+        texel: u64,
+    ) -> Vec<u8> {
+        let row = u64::from(size[0]) * texel;
+        let len = row * u64::from(size[1]);
+        let block = (device.take_block(MemoryClass::Shared, len)).expect("a block");
+        let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: row,
+            bytes_per_image: 0,
+        };
+        (encoder.copy_from_texture_to_buffer(
+            texture,
+            TexturePlace::default(),
+            [size[0], size[1], 1],
+            &buffer,
+            layout,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+        let contents = buffer.contents().expect("Shared");
+        // SAFETY: the buffer's bytes, which no pending command reaches.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
+    }
+
+    /// Asserts every texel of `got`, of `texel.len()` bytes, is `texel`, naming how many differ
+    /// and the first.
+    fn all_texels(name: &str, what: &str, got: &[u8], texel: &[u8]) {
+        let mut texels = got.chunks_exact(texel.len());
+        let first = texels.position(|t| t != texel);
+        if let Some(at) = first {
+            let wrong = got
+                .chunks_exact(texel.len())
+                .filter(|t| *t != texel)
+                .count();
+            let start = at * texel.len();
+            panic!(
+                "{name}: {what}: {wrong} of {} texels differ, the first at {at}: {:?}, not \
+                 {texel:?}",
+                got.len() / texel.len(),
+                &got[start..start + texel.len()]
+            );
+        }
+    }
+
+    /// A guest's pass, from a recording's refused descriptor: colour 0 a view (its own format,
+    /// level 0, slice 0) of the luma plane of an exported 1920x1080 two-plane surface in the
+    /// opaque handle (`R8Unorm`, then `RG8Unorm` chroma at half size), colour 1 an ordinary
+    /// Private `RG8Unorm` texture of 1920x1080, both loaded and stored, one sample, no depth or
+    /// stencil. Each is cleared alone first (luma 0, chroma (0, 1)); then one draw over the whole
+    /// of both writes luma 1 and chroma (1, 0), and both are read back through a blit, every texel
+    /// compared. Metal runs this pass, so it renders on every device. Printed: the surface's form,
+    /// each plane format's `LINEAR` colour attachment bits, whether the device enabled
+    /// `VK_NV_linear_color_attachment`, and whether the luma plane is marked (in place and its
+    /// `LINEAR` tiling lacking the plain colour attachment feature).
+    #[test]
+    fn every_device_renders_a_plane_view_beside_an_ordinary_colour_attachment() {
+        let library = match llvm_assemble_text(LUMA_CHROMA) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("the luma and chroma shaders: {error:?}"),
+        };
+        each_device("linear_plane_beside", |name, _, device| {
+            if !device.core().exports.offers(OPAQUE) {
+                println!("linear plane beside: {name}: {OPAQUE:?} not exported");
+                return;
+            }
+            let (width, height) = (1920, 1080);
+            let plane = |format, size: [u32; 2], usage| {
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, format, size[0], size[1]);
+                descriptor.usage = usage;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: 0,
+                }
+            };
+            let read_target = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let specs = [
+                plane(
+                    PixelFormat::R8Unorm,
+                    [width, height],
+                    read_target | TextureUsage::PIXEL_FORMAT_VIEW,
+                ),
+                plane(PixelFormat::RG8Unorm, [width / 2, height / 2], read_target),
+            ];
+            let spec = SurfaceSpec {
+                handle: OPAQUE,
+                pitch_multiple: 4,
+                start_multiple: 1,
+                planes: &specs,
+            };
+            let (surface, export) = (device.new_exported_surface(&spec))
+                .unwrap_or_else(|error| panic!("{name}: the surface: {error}"));
+            let bits = |format| {
+                let (linear, _) = device.core().format_features(format);
+                (
+                    linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT),
+                    linear.contains(vk::FormatFeatureFlags2::LINEAR_COLOR_ATTACHMENT_NV),
+                )
+            };
+            let (r8, rg8) = (bits(vk::Format::R8_UNORM), bits(vk::Format::R8G8_UNORM));
+            let enabled = (device.extensions().iter())
+                .any(|n| n.as_c_str() == ash::nv::linear_color_attachment::NAME);
+            let marked = export.form == SurfaceForm::InPlace && !r8.0;
+            println!(
+                "linear plane beside: {name}: form {:?}; LINEAR (colour attachment, linear colour \
+                 attachment): R8 {r8:?}, RG8 {rg8:?}; VK_NV_linear_color_attachment enabled \
+                 {enabled}; luma marked {marked}",
+                export.form
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            // The view and the chroma texture each take an index, as shaders may read them.
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 2))
+                .unwrap_or_else(|error| panic!("{name}: a texture grant: {error}"));
+            let luma = (surface.planes()[0].new_texture_view(
+                PixelFormat::R8Unorm,
+                TextureType::Type2D,
+                0..1,
+                0..1,
+                Some(first),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: the luma view: {error}"));
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RG8Unorm, width, height);
+            d.usage = read_target;
+            d.storage_mode = StorageMode::Private;
+            let chroma = (device.new_texture(&d, Some(first + 1)))
+                .unwrap_or_else(|error| panic!("{name}: the chroma texture: {error}"));
+
+            // Each cleared alone.
+            for (texture, color) in [(&luma, [0.0, 0.0]), (&chroma, [0.0, 1.0])] {
+                let mut pass = RenderPassDescriptor::default();
+                let c = &mut pass.color_attachments[0];
+                c.texture = Some(texture.clone());
+                c.load_action = LoadAction::Clear;
+                c.store_action = StoreAction::Store;
+                c.clear_color = ClearColor::new(color[0], color[1], 0.0, 1.0);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encoder = (command_buffer.render_command_encoder(&pass))
+                    .unwrap_or_else(|error| panic!("{name}: a clear alone: {error}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            }
+
+            // The guest's pass: one draw writes both.
+            let function = |f: &str| {
+                StageSource::Function(FunctionDescriptor::new(
+                    library.function(f).expect("the function"),
+                ))
+            };
+            let mut d = RenderPipelineDescriptor::new(function("cover"));
+            d.fragment = Some(function("luma_chroma"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R8Unorm));
+            d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RG8Unorm));
+            let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: the state: {error}"));
+            (state.finish_pipeline()).unwrap_or_else(|error| panic!("{name}: finished: {error}"));
+            let mut pass = RenderPassDescriptor::default();
+            for (at, texture) in [&luma, &chroma].into_iter().enumerate() {
+                let c = &mut pass.color_attachments[at];
+                c.texture = Some(texture.clone());
+                c.load_action = LoadAction::Load;
+                c.store_action = StoreAction::Store;
+            }
+            let before = plane_copies(&device);
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.render_command_encoder(&pass)).unwrap_or_else(|error| {
+                    panic!("{name}: the guest's pass, luma marked {marked}: {error}")
+                });
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            // The pass loads and stores the luma plane: a marked one's stand-in is copied in and
+            // out, 1920 x 1080 bytes each way.
+            let bytes = u64::from(width * height);
+            copied(
+                name,
+                "the guest's pass",
+                &device,
+                before,
+                marked,
+                [1, 1],
+                bytes,
+            );
+            let on = (&device, &queue);
+            let size = [width, height];
+            all_texels(
+                name,
+                "the luma plane",
+                &read_texels(name, on, &surface.planes()[0], size, 1),
+                &[255],
+            );
+            all_texels(
+                name,
+                "the chroma texture",
+                &read_texels(name, on, &chroma, size, 2),
+                &[255, 0],
+            );
+            println!(
+                "linear plane beside: {name}: the guest's pass renders, luma marked {marked}, exact"
+            );
         });
     }
 }

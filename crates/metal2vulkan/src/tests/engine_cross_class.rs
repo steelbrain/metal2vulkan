@@ -477,7 +477,7 @@ fn held_classes(a: &crate::library::FunctionArtifact) -> Vec<SampledType> {
 /// `RuntimeFact::HeapCrossClassNeutral` for the formats it does not
 /// take alone (not `every_member`). A sample through the argument buffer, and a `ushort` read
 /// (whose query still crosses), have no answer for any such member: they state the fact for every
-/// member of their class, which the planner reports and the runtime announces.
+/// member of their class, which the planner reports.
 #[test]
 fn a_texture_an_argument_buffer_holds_is_read_in_its_own_class() {
     use crate::error::{Error, Feature, Unsupported};

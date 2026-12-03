@@ -558,8 +558,145 @@ fn float_constants_widen_exactly() {
     assert_eq!(f32_bits_as_f64(0xFF80_0001), 0xFFF0_0000_2000_0000);
 }
 
-/// Round trip every input. An input the decoder itself refuses is outside the writer's domain
-/// (the writer spells decoded IR): it is listed visibly, not failed.
+/// What became of a round trip's inputs: how many round-tripped, the inputs the decoder refuses
+/// (outside the writer's domain: the writer spells decoded IR), the inputs above the newest
+/// version the toolchain takes, and the failures.
+#[derive(Default)]
+struct Tally {
+    written: usize,
+    undecodable: Vec<String>,
+    above: Vec<String>,
+    failures: Vec<String>,
+}
+
+impl Tally {
+    /// A step on the input at `path` failed with `error`: skipped where the toolchain refused a
+    /// version the input states that is newer than it takes ([`above_the_toolchain`]); else a
+    /// failure.
+    fn refused(&mut self, path: &Path, error: &str) {
+        match above_the_toolchain(path, error) {
+            Some(why) => self.above.push(format!("{}: {why}", path.display())),
+            None => self.failures.push(format!("{}: {error}", path.display())),
+        }
+    }
+
+    /// Lists each skipped input, and the total of those above the toolchain's newest version; then
+    /// fails on any failure, or where nothing of the `inputs` round-tripped.
+    fn finish(self, what: &str, inputs: usize) {
+        for u in &self.undecodable {
+            eprintln!("{what}: SKIP (the decoder refuses the input): {u}");
+        }
+        for a in &self.above {
+            eprintln!("{what}: SKIP (above the toolchain's newest version): {a}");
+        }
+        if !self.above.is_empty() {
+            eprintln!(
+                "{what}: SKIP {} of {inputs} inputs above the toolchain's newest version",
+                self.above.len()
+            );
+        }
+        assert!(self.failures.is_empty(), "{}", self.failures.join("\n\n"));
+        assert!(self.written > 0, "{what}: nothing round-tripped");
+        eprintln!("{what}: {} of {inputs} inputs round-trip", self.written);
+    }
+}
+
+/// Why the toolchain refused the input at `path` with `error`, where `error` is its own refusal of
+/// a version the input states that is newer than the toolchain takes: the input's AIR version
+/// ([`air_ceiling`]), its Metal standard ([`std_ceiling`]) or its target architecture
+/// ([`arch_ceiling`]). `None` for any other error, which is a failure.
+pub(crate) fn above_the_toolchain(path: &Path, error: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let ceiling = (air_version_of(&text).and_then(|input| air_ceiling(error, input)))
+        .or_else(|| metal_std_of(&text).and_then(|std| std_ceiling(error, std)))
+        .map(|(input, newest)| format!("the input's {input}, the toolchain's newest {newest}"));
+    ceiling.or_else(|| target_arch_of(&text).and_then(|arch| arch_ceiling(error, arch)))
+}
+
+/// The architecture of the `target triple` typed AIR text states: the triple's first part.
+fn target_arch_of(text: &str) -> Option<&str> {
+    let triple = (text.lines())
+        .find_map(|l| l.strip_prefix("target triple = \""))?
+        .strip_suffix('"')?;
+    triple.split('-').next()
+}
+
+/// `metal-opt`'s refusal of the input's own AIR architecture `arch` in `error`: "unrecognized
+/// architecture 'A' provided", A an AIR architecture of a version (`air64_v29`), which an older
+/// toolchain does not know. The reason as text; `None` for any other error.
+fn arch_ceiling(error: &str, arch: &str) -> Option<String> {
+    let versioned = (arch.strip_prefix("air64_v"))
+        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+    let refused = error.contains(&format!("unrecognized architecture '{arch}' provided"));
+    (versioned && refused)
+        .then(|| format!("the input's architecture {arch}, which the toolchain does not know"))
+}
+
+/// The dotted numbers of `version` (`2.9.0`, `2.8`), as major, minor and patch, a missing one 0.
+fn version_numbers(version: &str) -> Option<[u32; 3]> {
+    let mut numbers = [0; 3];
+    for (at, part) in version.split('.').enumerate() {
+        *numbers.get_mut(at)? = part.parse().ok()?;
+    }
+    Some(numbers)
+}
+
+/// The AIR version typed AIR text states: the operands of the node its `!air.version` names.
+fn air_version_of(text: &str) -> Option<[u32; 3]> {
+    let node = (text.lines())
+        .find_map(|l| l.strip_prefix("!air.version = !{!"))?
+        .strip_suffix('}')?;
+    let prefix = format!("!{node} = !{{");
+    let operands = (text.lines())
+        .find_map(|l| l.strip_prefix(prefix.as_str()))?
+        .strip_suffix('}')?;
+    let numbers: Vec<u32> = (operands.split(','))
+        .map(|o| o.trim().strip_prefix("i32 ")?.parse().ok())
+        .collect::<Option<_>>()?;
+    numbers.try_into().ok()
+}
+
+/// The Metal standard an MSL source names: its `// metal-std:` line.
+fn metal_std_of(text: &str) -> Option<&str> {
+    (text.lines())
+        .find_map(|l| l.trim().strip_prefix("// metal-std:"))
+        .map(str::trim)
+}
+
+/// `xcrun metallib`'s refusal of an input of AIR version `input` in `error`: "air version set to
+/// X (...), but expecting Y", where X is the input's own version and Y, the version the toolchain
+/// says it expects, is below it. The two versions as text; `None` for any other error.
+fn air_ceiling(error: &str, input: [u32; 3]) -> Option<(String, String)> {
+    let (set, rest) = error.split_once("air version set to ")?.1.split_once(' ')?;
+    let expecting = rest
+        .split_once("but expecting ")?
+        .1
+        .split_whitespace()
+        .next()?;
+    let ok = version_numbers(set)? == input && version_numbers(expecting)? < input;
+    ok.then(|| (format!("AIR {set}"), format!("AIR {expecting}")))
+}
+
+/// `xcrun metal`'s refusal of the Metal standard `std` a source names, in `error`: "invalid value
+/// 'S' in '-std=S'" with S the source's own, where every `metalX.Y` standard the compiler's notes
+/// offer is below it. The source's standard and the newest offered; `None` for any other error.
+fn std_ceiling(error: &str, std: &str) -> Option<(String, String)> {
+    if !error.contains(&format!("invalid value '{std}' in '-std={std}'")) {
+        return None;
+    }
+    let input = version_numbers(std.strip_prefix("metal")?)?;
+    let newest = (error.lines())
+        .filter_map(|l| l.split_once("note: use 'metal")?.1.split_once('\''))
+        .filter_map(|(offered, _)| version_numbers(offered))
+        .max()?;
+    (newest < input).then(|| {
+        let newest = format!("metal{}.{}", newest[0], newest[1]);
+        (std.to_string(), newest)
+    })
+}
+
+/// Round trip every input, each outcome in a [`Tally`]: an input the decoder itself refuses is
+/// listed visibly, not failed.
 fn round_trip_all(
     what: &str,
     inputs: &[PathBuf],
@@ -567,35 +704,143 @@ fn round_trip_all(
     package: Option<&ScratchDir>,
 ) {
     assert!(!inputs.is_empty(), "{what}: no inputs");
-    let (mut failures, mut undecodable, mut written) = (Vec::new(), Vec::new(), 0);
+    let mut tally = Tally::default();
     for path in inputs {
         let original = match bitcode(path) {
             Ok(bytes) => decode_bytes(&bytes),
             Err(e) => {
-                failures.push(format!("{}: {e}", path.display()));
+                tally.refused(path, &e);
                 continue;
             }
         };
         let original = match original {
             Ok(d) => d,
             Err(e) => {
-                undecodable.push(format!("{}: {e}", path.display()));
+                tally.undecodable.push(format!("{}: {e}", path.display()));
                 continue;
             }
         };
         let result = round_trip(&original)
             .and_then(|air| package.map_or(Ok(()), |scratch| metallib(&air, scratch)));
         match result {
-            Ok(()) => written += 1,
-            Err(e) => failures.push(format!("{}: {e}", path.display())),
+            Ok(()) => tally.written += 1,
+            Err(e) => tally.refused(path, &e),
         }
     }
-    for u in &undecodable {
-        eprintln!("{what}: SKIP (the decoder refuses the input): {u}");
+    tally.finish(what, inputs.len());
+}
+
+/// An Xcode older than the SDK the fixtures were compiled with refuses their AIR version
+/// (`xcrun metallib` of Xcode 26.6 on a fixture of AIR 2.9): the input is skipped, listed and
+/// counted, not failed. The input is a fixture of AIR 2.9 (its own `!air.version`), refused by a
+/// toolchain that states 2.8 as the version it expects.
+#[test]
+fn an_input_above_the_toolchain_s_air_version_is_skipped_and_counted() {
+    let path = fixtures().join("engine").join("air_2_9_front_end.air.ll");
+    let refusal = "metallib: error: air version set to 2.9.0 (!10 = !{i32 2, i32 9, i32 0}), but \
+                   expecting 2.8\n";
+    let mut tally = Tally::default();
+    tally.refused(&path, refusal);
+    assert_eq!(tally.failures, Vec::<String>::new());
+    assert_eq!(tally.above.len(), 1, "{:?}", tally.above);
+    assert!(tally.above[0].contains("air_2_9_front_end.air.ll"));
+}
+
+/// An Xcode older than the SDK the fixtures were compiled with refuses the Metal standard a source
+/// names (`xcrun metal -std=metal4.1` of Xcode 26.6, whose newest is metal4.0): the source is
+/// skipped, listed and counted, not failed. The input is a fixture whose `// metal-std:` names
+/// metal4.1, refused by a compiler whose notes offer standards up to metal4.0.
+#[test]
+fn a_source_above_the_compiler_s_metal_standard_is_skipped_and_counted() {
+    let path = fixtures().join("engine").join("a27_memory_order.metal");
+    let refusal = "a27_memory_order.metal: error: invalid value 'metal4.1' in '-std=metal4.1'\n\
+                   note: use 'macos-metal2.4' for 'Metal 2.4 (macOS)' standard\n\
+                   note: use 'metal3.2' for 'Metal 3.2' standard\n\
+                   note: use 'metal4.0' for 'Metal 4.0' standard\n";
+    let mut tally = Tally::default();
+    tally.refused(&path, refusal);
+    assert_eq!(tally.failures, Vec::<String>::new());
+    assert_eq!(tally.above.len(), 1, "{:?}", tally.above);
+    assert!(tally.above[0].contains("a27_memory_order.metal"));
+}
+
+/// An older `metal-opt` refuses the architecture of a newer AIR it does not know (the
+/// MetalToolchain 17.6 of Xcode 26.6 on a fixture of target `air64_v29`): the input is skipped,
+/// listed and counted, not failed. The input is a fixture whose own `target triple` names
+/// `air64_v29`.
+#[test]
+fn an_input_of_an_architecture_the_toolchain_does_not_know_is_skipped_and_counted() {
+    let path = fixtures().join("engine").join("tns_mm_v2.air.ll");
+    let refusal = "metal-opt: the input passes no level: /usr/metal/current/bin/metal-opt: \
+                   unrecognized architecture 'air64_v29' provided.\n";
+    let mut tally = Tally::default();
+    tally.refused(&path, refusal);
+    assert_eq!(tally.failures, Vec::<String>::new());
+    assert_eq!(tally.above.len(), 1, "{:?}", tally.above);
+    assert!(tally.above[0].contains("tns_mm_v2.air.ll"));
+    assert!(tally.above[0].contains("air64_v29"));
+}
+
+/// Every other toolchain error still fails: another metallib error; a version refusal whose
+/// expected version is not below the input's, or that names a version the input does not state; a
+/// compiler refusal of a standard the source does not name, or where the compiler offers the
+/// source's; any other compiler error; a refusal of an architecture the input's `target triple`
+/// does not name, or of one where the input states no triple.
+#[test]
+fn every_other_toolchain_error_fails() {
+    let air = fixtures().join("engine").join("air_2_9_front_end.air.ll");
+    let air29 = fixtures().join("engine").join("tns_mm_v2.air.ll");
+    let msl = fixtures().join("engine").join("a27_memory_order.metal");
+    let errors = [
+        (&air, "metallib: error: undefined symbol '_air.foo'\n"),
+        (
+            &air,
+            "metallib: error: air version set to 2.9.0 (!10 = !{i32 2, i32 9, i32 0}), but \
+             expecting 2.9\n",
+        ),
+        (
+            &air,
+            "metallib: error: air version set to 2.7.0 (!10 = !{i32 2, i32 7, i32 0}), but \
+             expecting 2.6\n",
+        ),
+        (
+            &msl,
+            "error: invalid value 'metal4.2' in '-std=metal4.2'\n\
+             note: use 'metal4.0' for 'Metal 4.0' standard\n",
+        ),
+        (
+            &msl,
+            "error: invalid value 'metal4.1' in '-std=metal4.1'\n\
+             note: use 'metal4.1' for 'Metal 4.1' standard\n",
+        ),
+        (&msl, "error: use of undeclared identifier 'foo'\n"),
+        (
+            &air29,
+            "metal-opt: unrecognized architecture 'air64_v30' provided.\n",
+        ),
+        (
+            &msl,
+            "metal-opt: unrecognized architecture 'air64_v29' provided.\n",
+        ),
+    ];
+    for (path, error) in errors {
+        let mut tally = Tally::default();
+        tally.refused(path, error);
+        assert_eq!((tally.failures.len(), tally.above.len()), (1, 0), "{error}");
     }
-    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
-    assert!(written > 0, "{what}: nothing round-tripped");
-    eprintln!("{what}: {written} of {} inputs round-trip", inputs.len());
+}
+
+/// A failure fails the round trip, a skip beside it included.
+#[test]
+#[should_panic(expected = "undefined symbol")]
+fn a_failure_fails_the_round_trip() {
+    let tally = Tally {
+        written: 1,
+        above: vec!["skipped.air.ll: the input's AIR 2.9.0, the toolchain's newest AIR 2.8".into()],
+        failures: vec!["failed.air.ll: metallib: error: undefined symbol '_air.foo'".into()],
+        ..Tally::default()
+    };
+    tally.finish("a_failure_fails_the_round_trip", 2);
 }
 
 #[test]

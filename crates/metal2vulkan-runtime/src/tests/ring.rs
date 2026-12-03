@@ -7,12 +7,56 @@
 //! without the ring's lock, and takes that meet while it is made make one block between them. An
 //! ask made once the ring has the block-maker thread's answer to the last, before the thread is
 //! done with it, is answered too. Every wait of these tests is bounded: a lost step fails with
-//! its message.
+//! its message. A burst's blocks go once the ring is idle, back to its first and the one ahead
+//! of it, and a ring in steady use makes and frees no block. And with no device: a block whose device address Vulkan
+//! places off the ring's alignment starts every chunk on it.
+
+use crate::ring::{chunk_starts, BLOCK, CHUNK, SPARE};
+
+/// A block whose device address is a multiple of `placed` alone (Vulkan places a buffer's address
+/// at a multiple of its memory requirements' alignment and of its usages' offset alignments,
+/// which may be 4): every chunk starts at a multiple of the ring's alignment in the device address
+/// space, at a multiple of `placed` in the block's buffer (so of the device's
+/// `minStorageBufferOffsetAlignment`, which `placed` holds), and lies whole in the block; a block
+/// at a multiple of the alignment holds [`SPARE`] chunks from its first byte, and any other one
+/// fewer.
+#[test]
+fn a_block_placed_off_the_ring_s_alignment_starts_every_chunk_on_it() {
+    let base = 1u64 << 32;
+    for align in [16u64, 64, 256] {
+        for placed in [1u64, 2, 4, 8, 16, 64, 256] {
+            let address = base + placed;
+            let (skew, chunks) = chunk_starts(address, align);
+            let at = format!("align {align}, a block at {address:#x}");
+            for index in 0..chunks {
+                let offset = skew + index * CHUNK;
+                assert_eq!(
+                    (address + offset) % align,
+                    0,
+                    "{at}: chunk {index}'s address"
+                );
+                assert_eq!(
+                    offset % placed.min(align),
+                    0,
+                    "{at}: chunk {index}'s offset"
+                );
+            }
+            assert!(skew + chunks * CHUNK <= BLOCK, "{at}: past the block");
+            let whole = SPARE as u64;
+            let expected = match address % align {
+                0 => (0, whole),
+                _ => (skew, whole - 1),
+            };
+            assert_eq!((skew, chunks), expected, "{at}");
+        }
+    }
+}
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::{lock, Core};
     use crate::memory::MakerTest;
+    use crate::memory::IDLE_AGE_NANOS;
     use crate::ring::{Writes, CHUNK, SPARE};
     use crate::tests::command::on_device::{
         each_device, each_device_with, within, Release, PATIENCE,
@@ -20,7 +64,7 @@ mod on_device {
     use crate::DeviceOptions;
     use std::sync::{mpsc, Arc, Barrier};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// How long a take that waits is given before the test looks.
     const HOLD: Duration = Duration::from_millis(250);
@@ -246,6 +290,95 @@ mod on_device {
             for writes in [first, second, rest, past] {
                 writes.give_back(core);
             }
+        });
+    }
+
+    /// A burst's blocks go once the ring is idle. With the nil buffer kept in the first block, a
+    /// burst of four blocks' chunks taken at once makes blocks past them; given back, the blocks
+    /// past the first, every chunk free, are freed by the block-maker thread at the idle age while
+    /// the ring keeps more than a block's chunks free without them: back to the first block, which
+    /// keeps the nil buffer, and the one ahead of it. The blocks gauge falls with them, and the
+    /// next take makes no block.
+    #[test]
+    fn the_ring_frees_a_burst_s_blocks_past_the_first_once_idle() {
+        each_device("ring_idle_free", |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            core.pool.await_internals();
+            let nil = core.ring.nil(core).expect("the nil buffer");
+            let burst = taken(core, 4 * SPARE);
+            let (peak, _) = settled(core);
+            assert!(peak > 4, "{name}: the burst made {peak} blocks");
+            let gauge = counters.gauges().blocks;
+            burst.give_back(core);
+            within("the ring back to its first block and the one ahead", || {
+                core.ring.chunks().is_some_and(|(blocks, _)| blocks == 2)
+            });
+            // Another idle age: no block more goes.
+            thread::sleep(Duration::from_nanos(2 * IDLE_AGE_NANOS));
+            assert_eq!(
+                chunks(core),
+                (2, 2 * SPARE - 1),
+                "{name}: the first block, the nil buffer kept, and the one ahead"
+            );
+            assert_eq!(
+                counters.gauges().blocks,
+                gauge - (peak as u64 - 2),
+                "{name}: the blocks gauge"
+            );
+            assert_eq!(
+                core.ring.nil(core).ok(),
+                Some(nil),
+                "{name}: the nil buffer"
+            );
+            let made = counters.metrics().blocks_made;
+            let next = taken(core, 1);
+            assert_eq!(settled(core).0, 2, "{name}: the next take's blocks");
+            assert_eq!(counters.metrics().blocks_made, made, "{name}: a block made");
+            next.give_back(core);
+            println!(
+                "ring idle free: {name}: {peak} blocks after the burst, 2 once idle; the next \
+                 take made none"
+            );
+        });
+    }
+
+    /// A ring in steady use keeps its blocks. Settled at two blocks, the ring serves frames of
+    /// three chunks taken and given back for six idle ages: the second block's chunks stay free
+    /// all along, but the ring at its fewest keeps no more than a block's chunks free without it,
+    /// so it is not freed, and no block is made again.
+    #[test]
+    fn the_ring_in_steady_use_frees_and_makes_no_block() {
+        each_device("ring_steady", |name, _, device| {
+            let core = device.core();
+            let counters = device.counters();
+            core.pool.await_internals();
+            taken(core, 1).give_back(core);
+            let (blocks, _) = settled(core);
+            assert_eq!(
+                blocks, 2,
+                "{name}: the second block, asked by the first take"
+            );
+            let made = counters.metrics().blocks_made;
+            let end = Instant::now() + Duration::from_nanos(6 * IDLE_AGE_NANOS);
+            let mut frames = 0;
+            while Instant::now() < end {
+                let frame = taken(core, 3);
+                thread::sleep(Duration::from_millis(2));
+                frame.give_back(core);
+                thread::sleep(Duration::from_millis(2));
+                frames += 1;
+            }
+            assert_eq!(
+                settled(core).0,
+                blocks,
+                "{name}: the blocks after {frames} frames"
+            );
+            assert_eq!(
+                counters.metrics().blocks_made,
+                made,
+                "{name}: blocks made over {frames} frames"
+            );
         });
     }
 }

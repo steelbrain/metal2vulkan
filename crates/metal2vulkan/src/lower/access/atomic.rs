@@ -98,7 +98,7 @@ use crate::air::ir::{
 use crate::budget::Meter;
 use crate::device::profile::BufferAccess;
 use crate::device::requirements::VkFeature;
-use crate::error::{Capability, Error, Feature, Unsupported};
+use crate::error::{AccessCause, Capability, Error, Feature, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::sync::{barrier, memory_model};
@@ -340,7 +340,7 @@ fn air_kind(a: &AirAtomic) -> Result<AtomicKind, Error> {
         AirOp::Sub if float => AtomicKind::Cas(CasOp::FSub),
         AirOp::Min if float => AtomicKind::Cas(CasOp::FMin),
         AirOp::Max if float => AtomicKind::Cas(CasOp::FMax),
-        op => AtomicKind::Rmw(int_op(op, a.sign).ok_or_else(refuse)?),
+        op => AtomicKind::Rmw(int_op(op, a.sign).ok_or_else(|| refuse(AccessCause::AtomicForm))?),
     })
 }
 
@@ -397,7 +397,7 @@ fn natural(align: Option<Align>, e: Elem) -> Result<Elem, Error> {
         _ => 4,
     };
     match align {
-        Some(a) if a.bytes() < size => Err(refuse()),
+        Some(a) if a.bytes() < size => Err(refuse(AccessCause::UnderAligned)),
         _ => Ok(e),
     }
 }
@@ -443,7 +443,9 @@ struct Request {
 
 /// The request of `inst`, or `None` when it is no memory atomic.
 fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
-    let elem = |cx: &SelectCx<'_>, ty: TypeId| elem_of(cx, ty).ok_or_else(refuse);
+    let elem = |cx: &SelectCx<'_>, ty: TypeId| {
+        elem_of(cx, ty).ok_or_else(|| refuse(AccessCause::AtomicForm))
+    };
     let ty_of = |cx: &SelectCx<'_>, v: Value| {
         cx.value_ty(v)
             .ok_or_else(|| cx.invariant("an atomic operand without a type"))
@@ -458,7 +460,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
                 return Ok(None);
             };
             if a.ty.lanes != 1 || !matches!(a.ty.elem, Elem::I32 | Elem::I64 | Elem::F32) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::AtomicForm));
             }
             let args: &[Value] = &call.args;
             let arg = |i: usize| -> Result<Value, Error> {
@@ -498,7 +500,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
             Request {
                 named: Named::Llvm,
                 ptr: *ptr,
-                kind: rmw_kind(*op, e).ok_or_else(refuse)?,
+                kind: rmw_kind(*op, e).ok_or_else(|| refuse(AccessCause::AtomicForm))?,
                 elem: e,
                 value: Some(*val),
                 compare: None,
@@ -518,7 +520,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
         } => {
             let e = natural(*align, elem(cx, ty_of(cx, *cmp)?)?)?;
             if e == Elem::F32 {
-                return Err(refuse());
+                return Err(refuse(AccessCause::AtomicForm));
             }
             Request {
                 named: Named::Llvm,
@@ -587,7 +589,7 @@ pub fn select(
         (Some(Repr::PrivPtr(PrivForm::Arena)), Named::Air(AtomicSpace::Private)) => {
             return private(cx, inst, r).map(Some);
         }
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::AtomicMemory)),
     };
     let addressed = cx.profile.fields().buffer_access == BufferAccess::Addressed;
     let wide = r.elem == Elem::I64;
@@ -616,7 +618,7 @@ pub fn select(
         }
         if threadgroup {
             // The arena is a `u32` word array; a `u64` view of it is not declared.
-            return Err(refuse());
+            return Err(refuse(AccessCause::AtomicMemory));
         }
         if !addressed {
             // A buffer's `u64` word is reached through its device address only.

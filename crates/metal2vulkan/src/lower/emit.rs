@@ -201,6 +201,11 @@ pub struct EmitCx<'a> {
     /// the invocation is one of its partial object threadgroup's threads (`dispatch::emit_entry`).
     /// `None`: every invocation runs the body.
     pub(crate) entry_live: Option<SValue>,
+    /// With [`entry_live`](Self::entry_live): the threads of the invocation's threadgroup, the
+    /// count `entry_live` compares its linear index with (`N` where the threadgroup is whole). The
+    /// emulated simdgroup tier's lanes at or past it are outside the threadgroup
+    /// (`simd::workgroup::Emu`).
+    pub(crate) entry_threads: Option<SValue>,
     /// The memory-plan slots a buffer store emitted so far merges a partial word into, through
     /// the sub-word store's two atomics, which read the word they modify. Whether a store merges
     /// depends on the leaf the lowering chose and on the units the slot's views hold on the
@@ -259,6 +264,20 @@ enum Invariant {
     Limit(SlotRef, u32),
     /// A 16-byte line of the function's parameter block ([`EmitCx::block_line`]).
     BlockLine(u32),
+    /// A value of a buffer slot's address ([`SlotMemo`]).
+    Slot(SlotMemo),
+}
+
+/// A value of a buffer slot's address under the identity domains, made once
+/// (`access::pointer`): in the function's first block, before the hooks and the body
+/// ([`EmitCx::load_push_fields`]), so every block recalls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SlotMemo {
+    /// The slot's address less `SLOT_ADDRESS_BIAS`, the base a direct access adds its biased
+    /// offset to (`access::pointer::direct_base`): its low (`false`) or high (`true`) word.
+    DirectBase(SlotRef, bool),
+    /// The slot's Metal address, a `u64` (`access::pointer::slot_address`).
+    Address(SlotRef),
 }
 
 impl<'a> EmitCx<'a> {
@@ -280,6 +299,7 @@ impl<'a> EmitCx<'a> {
             live: None,
             active: None,
             entry_live: None,
+            entry_threads: None,
             merged: BTreeSet::new(),
             fault: None,
             sampling: Default::default(),
@@ -515,7 +535,8 @@ impl<'a> EmitCx<'a> {
     ///
     /// The fields read from their push members load first, then the tail folds into them
     /// ([`EmitCx::fold_tail`]), then the spilled fields and those the function derives, which may
-    /// read through the folded values (the parameter block's address, a slot table's).
+    /// read through the folded values (the parameter block's address, a slot table's),
+    /// then, under the identity domains, each slot's direct base and address.
     fn load_push_fields(&mut self, fb: &mut FunctionBuilder<'_>) -> BResult<()> {
         let plan: &Plan = self.plan;
         let member = |s: &Self, field: PushField| {
@@ -537,6 +558,17 @@ impl<'a> EmitCx<'a> {
             }
             if read {
                 self.fold_tail(fb)?;
+            }
+        }
+        // Under the identity domains each slot's direct base and Metal address, made here, before
+        // the hooks and the body: every block recalls them, so every application of a function
+        // the body repeats reads them from before it and the applications stay the same code,
+        // which `spirv::roll` writes once. One nothing reads leaves with the other unused values.
+        if plan.families.access.identity {
+            for placed in &plan.push.fields {
+                if let PushField::SlotGuestBase(slot) = placed.field {
+                    access::pointer::make_ahead(self, fb, slot)?;
+                }
             }
         }
         Ok(())
@@ -617,6 +649,16 @@ impl<'a> EmitCx<'a> {
         self.remember(fb, before, b);
         self.remember(fb, length, l);
         Ok((b, l))
+    }
+
+    /// The value of `key` where the block that made it dominates the open block.
+    pub(crate) fn recall_slot(&self, fb: &FunctionBuilder<'_>, key: SlotMemo) -> Option<SValue> {
+        self.recall(fb, Invariant::Slot(key))
+    }
+
+    /// Record `v`, made in the open block, as the value of `key` there.
+    pub(crate) fn remember_slot(&mut self, fb: &FunctionBuilder<'_>, key: SlotMemo, v: SValue) {
+        self.remember(fb, Invariant::Slot(key), v);
     }
 
     /// Checked slot `slot`'s buffer bytes before the bind offset and its limit for `n`-byte
@@ -948,6 +990,7 @@ impl<'a> Emitter<'a> {
                 live: None,
                 active: None,
                 entry_live: None,
+                entry_threads: None,
                 merged: BTreeSet::new(),
                 fault: None,
                 sampling: Default::default(),

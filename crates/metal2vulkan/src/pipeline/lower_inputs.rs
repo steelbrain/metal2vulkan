@@ -235,7 +235,8 @@ pub struct LoweringInputs {
     /// The function's render pipeline carries Metal's `[[primitive_id]]` from its vertex function
     /// to its fragment function through a flat `uint` varying (`IoRole::PrimitiveId`), which a
     /// fragment function reads as its `[[primitive_id]]`: on a device that cannot declare a
-    /// fragment `PrimitiveId` (neither `geometryShader` nor `tessellationShader`).
+    /// fragment `PrimitiveId` (neither `geometryShader` nor `tessellationShader`), and behind a
+    /// post-tessellation vertex function on every device.
     ///
     /// Under this field a vertex function writes the varying. A plain one writes it at each
     /// return: `(VertexIndex - first) / n` in wrapping `u32` arithmetic, `first` the draw's first
@@ -246,14 +247,17 @@ pub struct LoweringInputs {
     /// `n · i` of a list's primitive `i` and `i` of a strip's, so every fragment reads its
     /// primitive's index in its instance, Metal's
     /// `[[primitive_id]]` (Metal probes on the M3 Max, macOS 27.0.1). A post-tessellation vertex
-    /// function is refused under it (`NotImplemented(Tessellation)`).
+    /// function writes the patch's position in its draw there (`lower::tessellation`), patch
+    /// start included, in every instance, with or without a patch index buffer, where Vulkan's
+    /// `PrimitiveId` counts the draw's patches from 0 in each instance.
     ///
     /// A fragment function reads `[[primitive_id]]` from the varying under this field, as it does
     /// without it on a device that cannot declare a fragment `PrimitiveId`.
     /// `Device::compile_render_pipeline` sets it for a `Function` vertex stage whose pipeline's
-    /// fragment function reads `[[primitive_id]]`, on a device that cannot declare it. Link refuses a vertex function compiled without it behind a
-    /// fragment function that reads the varying, and a fragment function that reads Vulkan's
-    /// `PrimitiveId` behind a vertex function that writes the varying, as
+    /// fragment function reads `[[primitive_id]]`, on a device that cannot declare it and for a
+    /// post-tessellation vertex function. Link refuses a vertex function compiled without it
+    /// behind a fragment function that reads the varying, and a fragment function that reads
+    /// Vulkan's `PrimitiveId` behind a vertex function that writes the varying, as
     /// `NeedsInput(PrimitiveId)`. Any other function compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub primitive_id_varying: bool,
@@ -396,12 +400,13 @@ pub struct LoweringInputs {
     /// threads' positions, and its invocations past them run none of the body (they return before
     /// it, or, in a body that holds a workgroup barrier, walk it predicated to each barrier), so
     /// its simdgroup operations run on the live lanes, Metal's partial simdgroup. Every lane read
-    /// ballots its live lanes (`simd::partly_live`). It declares `MultiRegion` and reads the
+    /// ballots its live lanes (`simd::partly_live`). On emulated simdgroups (the input
+    /// `emulated_simdgroups`, a kernel whose lockstep order needs them, or the profile's tier) the
+    /// invocations past Metal's threads walk to each exchange too, and the exchanges take Metal's
+    /// threads as the threadgroup's (`simd::workgroup`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
-    /// function, compute derivatives, an imageblock slice write every invocation shares, emulated
-    /// simdgroups (the input
-    /// `emulated_simdgroups` or a kernel whose lockstep order needs them), `flat_grid`,
-    /// `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
+    /// function, compute derivatives, an imageblock slice write every invocation shares,
+    /// `flat_grid`, `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
     /// `maxComputeSharedMemorySize` the word passes. Any other function compiles as without it,
@@ -787,6 +792,14 @@ pub struct LoweringInputs {
     /// held to its alignment, is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub word_bound_buffers: BTreeSet<SlotRef>,
+    /// Colour attachments a fragment function reads (`[[color(n)]]`) under the identity domains
+    /// through an element holding a 2D array view whose first layer is the slice the pass renders
+    /// (`PushField::FetchedColor`), as a 2D array texture's (a multisampled one in a multisampled
+    /// pipeline) is where the pass renders its first slice, one layer. The function fetches such
+    /// an element as an arrayed image at layer 0, as it fetches any other as a 2D image; a colour
+    /// it does not read is ignored.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub arrayed_fetches: BTreeSet<u32>,
 }
 
 /// One channel of the second output a fragment function writes for an attachment held with its
@@ -962,16 +975,22 @@ impl LoweringInputs {
     /// ([`Device::kernel_inputs_read`](crate::device::Device::kernel_inputs_read)). These inputs
     /// as they are for [`KernelVariant::Plain`]; with
     /// [`partial_threadgroups`](Self::partial_threadgroups) for
-    /// [`KernelVariant::PartialThreadgroups`], and with
+    /// [`KernelVariant::PartialThreadgroups`], with
     /// [`emulated_simdgroups`](Self::emulated_simdgroups) for
-    /// [`KernelVariant::EmulatedSimdgroups`]. A consumer that lowers a kernel's variants itself
-    /// builds each one's inputs here, so two consumers of one device lower one module per variant.
+    /// [`KernelVariant::EmulatedSimdgroups`], and with both for
+    /// [`KernelVariant::EmulatedPartialThreadgroups`]. A consumer that lowers a kernel's variants
+    /// itself builds each one's inputs here, so two consumers of one device lower one module per
+    /// variant.
     pub fn kernel_variant(&self, variant: KernelVariant) -> LoweringInputs {
         let mut inputs = self.clone();
         match variant {
             KernelVariant::Plain => {}
             KernelVariant::PartialThreadgroups => inputs.partial_threadgroups = true,
             KernelVariant::EmulatedSimdgroups => inputs.emulated_simdgroups = true,
+            KernelVariant::EmulatedPartialThreadgroups => {
+                inputs.partial_threadgroups = true;
+                inputs.emulated_simdgroups = true;
+            }
         }
         inputs
     }
@@ -994,14 +1013,21 @@ pub enum KernelVariant {
     /// The emulated-SIMD-group variant ([`LoweringInputs::emulated_simdgroups`]): a threadgroup
     /// that ends in a partial SIMD group.
     EmulatedSimdgroups,
+    /// The partial-threadgroups variant on emulated SIMD groups (both
+    /// [`LoweringInputs::partial_threadgroups`] and [`LoweringInputs::emulated_simdgroups`]): a
+    /// `dispatchThreads` grid that is not a whole number of threadgroups, at a threadgroup that
+    /// ends in a partial SIMD group of a kernel whose partial-threadgroups variant runs only whole
+    /// ones.
+    EmulatedPartialThreadgroups,
 }
 
 impl KernelVariant {
     /// Every variant, the plain module first.
-    pub const ALL: [KernelVariant; 3] = [
+    pub const ALL: [KernelVariant; 4] = [
         KernelVariant::Plain,
         KernelVariant::PartialThreadgroups,
         KernelVariant::EmulatedSimdgroups,
+        KernelVariant::EmulatedPartialThreadgroups,
     ];
 }
 

@@ -10,12 +10,12 @@ Every public item of the macOS 27.2 SDK (Xcode 27.2, 27B52)'s Metal headers, by 
 
 | Status | Items | Of which deprecated |
 |---|---|---|
-| implemented | 639 | 29 |
-| missing | 1072 | 34 |
+| implemented | 646 | 29 |
+| missing | 1065 | 34 |
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 282; by the translator's values: 357. Missing by size: S 181, M 202, L 313, XL 376.
+Implemented by the runtime: 289; by the translator's values: 357. Missing by size: S 178, M 198, L 313, XL 376.
 
 ## Missing, in build order
 
@@ -28,12 +28,12 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | command queue descriptor | S | 3 | `MTLCommandQueueDescriptor`, `MTLCommandQueueDescriptor.maxCommandBufferCount`, `MTLDevice.newCommandQueueWithDescriptor:` |
 | compute, blit and resource-state pass descriptors | S | 10 | `MTLBlitPassDescriptor`, `MTLBlitPassDescriptor.blitPassDescriptor`, `MTLCommandBuffer.computeCommandEncoderWithDescriptor:`, ... |
 | libraries from a file path or URL | S | 2 | `MTLDevice.newLibraryWithFile:error:`, `MTLDevice.newLibraryWithURL:error:` |
-| device, state and resource queries | S | 70 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
-| plain-value constructors (`MTLOriginMake` and the rest) | S | 7 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
+| device, state and resource queries | S | 68 | `MTLAllocation.allocatedSize`, `MTLBuffer.sparseBufferTier`, `MTLCommandBuffer.device`, ... |
+| plain-value constructors (`MTLOriginMake` and the rest) | S | 6 | `MTLOriginMake`, `MTLSizeMake`, `MTLRegionMake1D`, ... |
 | a buffer made with bytes | S | 1 | `MTLDevice.newBufferWithBytes:length:options:` |
 | pipeline creation forms (from a function, with a completion handler) | S | 6 | `MTLDevice.newRenderPipelineStateWithDescriptor:options:completionHandler:`, `MTLDevice.newComputePipelineStateWithFunction:error:`, `MTLDevice.newComputePipelineStateWithFunction:options:reflection:error:`, ... |
-| render pass descriptor fields | S/M/L | 7 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
-| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 23 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
+| render pass descriptor fields | S/M/L | 5 | `MTLRenderPassAttachmentDescriptor.storeActionOptions`, `MTLRenderPassDescriptor.imageblockSampleLength`, `MTLRenderPassDescriptor.threadgroupMemoryLength`, ... |
+| encoder calls (stride setters, indirect draws, store action options, a render encoder's heap uses) | S/M/L | 21 | `MTLBlitCommandEncoder.synchronizeTexture:slice:level:`, `MTLBlitCommandEncoder.copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:sliceCount:levelCount:`, `MTLBlitCommandEncoder.copyFromTexture:toTexture:`, ... |
 | `textureBarrier` and queue-stage barriers | S/M | 2 | `MTLCommandEncoder.barrierAfterQueueStages:beforeStages:`, `MTLRenderCommandEncoder.textureBarrier` |
 | a pipeline state's reflection after creation | S | 2 | `MTLComputePipelineState.reflection`, `MTLRenderPipelineState.reflection` |
 | function handles by name, and a handle's type and ID | S | 6 | `MTLComputePipelineState.functionHandleWithName:`, `MTLFunctionHandle.functionType`, `MTLFunctionHandle.name`, ... |
@@ -881,7 +881,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
 | `MTLAllocation` | protocol | implemented | `Buffer` (runtime) |
-| `MTLAllocation.allocatedSize` | property | missing | S: a buffer's, texture's or heap's allocated bytes |
+| `MTLAllocation.allocatedSize` | property | missing | S: a buffer's, texture's or heap's allocated bytes (a pipeline state's is answered: `ComputePipelineState::allocated_size`, `RenderPipelineState::allocated_size`) |
 
 ### MTLArgument.h
 
@@ -1004,8 +1004,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLArgumentEncoder.setRenderPipelineStates:withRange:` | method | missing | M: argument encoders |
 | `MTLArgumentEncoder.setComputePipelineState:atIndex:` | method | missing | M: argument encoders |
 | `MTLArgumentEncoder.setComputePipelineStates:withRange:` | method | missing | M: argument encoders |
-| `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLArgumentEncoder.setIndirectCommandBuffer:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLArgumentEncoder.setIndirectCommandBuffers:withRange:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 | `MTLArgumentEncoder.setAccelerationStructure:atIndex:` | method | out of scope | ray tracing |
 | `MTLArgumentEncoder.newArgumentEncoderForBufferAtIndex:` | method | missing | M: argument encoders |
 | `MTLArgumentEncoder.setVisibleFunctionTable:atIndex:` | method | missing | M: argument encoders |
@@ -1058,7 +1058,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLBlitCommandEncoder.optimizeContentsForCPUAccess:` | method | missing | S: an encoder call metal2vulkan-runtime does not build |
 | `MTLBlitCommandEncoder.optimizeContentsForCPUAccess:slice:level:` | method | missing | S: an encoder call metal2vulkan-runtime does not build |
 | `MTLBlitCommandEncoder.resetCommandsInBuffer:withRange:` | method | implemented | `BlitCommandEncoder::reset_commands_in_buffer` (runtime) |
-| `MTLBlitCommandEncoder.copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLBlitCommandEncoder.copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 | `MTLBlitCommandEncoder.optimizeIndirectCommandBuffer:withRange:` | method | implemented | `BlitCommandEncoder::optimize_indirect_command_buffer` (runtime): records nothing |
 | `MTLBlitCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:` | method | missing | M: counter sample buffers |
 | `MTLBlitCommandEncoder.resolveCounters:inRange:destinationBuffer:destinationOffset:` | method | missing | M: counter sample buffers |
@@ -1255,8 +1255,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLComputeCommandEncoder.useResources:count:usage:` | method | implemented | `ComputeCommandEncoder::use_resource` (runtime): a loop of it |
 | `MTLComputeCommandEncoder.useHeap:` | method | implemented | `ComputeCommandEncoder::use_heap` (runtime) |
 | `MTLComputeCommandEncoder.useHeaps:count:` | method | implemented | `ComputeCommandEncoder::use_heap` (runtime): a loop of it |
-| `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLComputeCommandEncoder.executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLComputeCommandEncoder.executeCommandsInBuffer:withRange:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLComputeCommandEncoder.executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 | `MTLComputeCommandEncoder.memoryBarrierWithScope:` | method | implemented | `ComputeCommandEncoder::memory_barrier` (runtime): one global memory barrier |
 | `MTLComputeCommandEncoder.memoryBarrierWithResources:count:` | method | implemented | `ComputeCommandEncoder::memory_barrier` (runtime): one global memory barrier |
 | `MTLComputeCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:` | method | missing | M: counter sample buffers |
@@ -1454,12 +1454,12 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:` | method | missing | L: mesh render pipelines; metal2vulkan-runtime makes none |
 | `MTLDevice.maxThreadgroupMemoryLength` | property | implemented | `Device::max_threadgroup_memory_length` (runtime) |
 | `MTLDevice.maxArgumentBufferSamplerCount` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLDevice.programmableSamplePositionsSupported` | property | missing | S: a query or call metal2vulkan-runtime does not answer |
-| `MTLDevice.getDefaultSamplePositions:count:` | method | missing | S: the standard positions a pass without `sample_positions` rasterizes at |
+| `MTLDevice.programmableSamplePositionsSupported` | property | implemented | `Device::programmable_sample_positions_supported` (runtime) |
+| `MTLDevice.getDefaultSamplePositions:count:` | method | implemented | `Device::default_sample_positions` (runtime) |
 | `MTLDevice.newArgumentEncoderWithArguments:` | method | missing | M: argument encoders |
 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:` | method | missing | L: rasterization rate maps; the render pass descriptor has no field for one |
 | `MTLDevice.newRasterizationRateMapWithDescriptor:` | method | missing | L: rasterization rate maps; the render pass descriptor has no field for one |
-| `MTLDevice.newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | method | implemented | `Device::new_indirect_command_buffer` (runtime): indexed triangle draws with an inherited pipeline state |
+| `MTLDevice.newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | method | implemented | `Device::new_indirect_command_buffer` (runtime): plain or indexed triangle or patch draws (one kind a buffer) with an inherited pipeline state |
 | `MTLDevice.newEvent` | method | implemented | `Device::new_event` (runtime) |
 | `MTLDevice.newSharedEvent` | method | implemented | `Device::new_shared_event` (runtime) |
 | `MTLDevice.newSharedEventWithHandle:` | method | missing | M: texture and event handles shared across processes |
@@ -1758,69 +1758,69 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLIndirectCommandBufferDescriptor.commandTypes` | property | implemented | `IndirectCommandBufferDescriptor.command_types` (runtime) |
 | `MTLIndirectCommandBufferDescriptor.inheritPipelineState` | property | implemented | `IndirectCommandBufferDescriptor.inherit_pipeline_state` (runtime): true alone |
 | `MTLIndirectCommandBufferDescriptor.inheritBuffers` | property | implemented | `IndirectCommandBufferDescriptor.inherit_buffers` (runtime): false alone |
-| `MTLIndirectCommandBufferDescriptor.inheritDepthStencilState` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.inheritDepthBias` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.inheritDepthClipMode` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.inheritCullMode` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.inheritFrontFacingWinding` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.inheritTriangleFillMode` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.inheritDepthStencilState` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.inheritDepthBias` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.inheritDepthClipMode` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.inheritCullMode` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.inheritFrontFacingWinding` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.inheritTriangleFillMode` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectCommandBufferDescriptor.maxVertexBufferBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_vertex_buffer_bind_count` (runtime) |
 | `MTLIndirectCommandBufferDescriptor.maxFragmentBufferBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_fragment_buffer_bind_count` (runtime) |
 | `MTLIndirectCommandBufferDescriptor.maxKernelBufferBindCount` | property | implemented | `IndirectCommandBufferDescriptor.max_kernel_buffer_bind_count` (runtime): read by no render command |
-| `MTLIndirectCommandBufferDescriptor.maxKernelThreadgroupMemoryBindCount` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.maxObjectBufferBindCount` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.maxMeshBufferBindCount` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.maxObjectThreadgroupMemoryBindCount` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.maxKernelThreadgroupMemoryBindCount` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.maxObjectBufferBindCount` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.maxMeshBufferBindCount` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.maxObjectThreadgroupMemoryBindCount` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectCommandBufferDescriptor.supportRayTracing` | property | out of scope | ray tracing |
-| `MTLIndirectCommandBufferDescriptor.supportDynamicAttributeStride` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferDescriptor.supportColorAttachmentMapping` | property | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.supportDynamicAttributeStride` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferDescriptor.supportColorAttachmentMapping` | property | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 | `MTLIndirectCommandBuffer` | protocol | implemented | `IndirectCommandBuffer` (runtime) |
 | `MTLIndirectCommandBuffer.size` | property | implemented | `IndirectCommandBuffer::size` (runtime) |
 | `MTLIndirectCommandBuffer.gpuResourceID` | property | implemented | `IndirectCommandBuffer::gpu_resource_id` (runtime): the records' device address |
-| `MTLIndirectCommandBuffer.resetWithRange:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBuffer.indirectRenderCommandAtIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBuffer.indirectComputeCommandAtIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectCommandBufferExecutionRangeMake` | function | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBuffer.resetWithRange:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBuffer.indirectRenderCommandAtIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBuffer.indirectComputeCommandAtIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectCommandBufferExecutionRangeMake` | function | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 
 ### MTLIndirectCommandEncoder.h
 
 | Item | Kind | Status | Counterpart or note |
 |---|---|---|---|
-| `MTLIndirectRenderCommand` | protocol | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setRenderPipelineState:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setVertexBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setFragmentBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setVertexBuffer:offset:attributeStride:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setObjectThreadgroupMemoryLength:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setObjectBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setMeshBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setBarrier` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.clearBarrier` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setDepthStencilState:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setDepthBias:slopeScale:clamp:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setDepthClipMode:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setCullMode:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setFrontFacingWinding:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.setTriangleFillMode:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectRenderCommand.reset` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand` | protocol | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setComputePipelineState:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setKernelBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setKernelBuffer:offset:attributeStride:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.concurrentDispatchThreadgroups:threadsPerThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.concurrentDispatchThreads:threadsPerThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setBarrier` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.clearBarrier` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setImageblockWidth:height:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.reset` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setThreadgroupMemoryLength:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
-| `MTLIndirectComputeCommand.setStageInRegion:` | method | missing | L: indirect command buffers past GPU-encoded indexed triangle draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand` | protocol | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setRenderPipelineState:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setVertexBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setFragmentBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setVertexBuffer:offset:attributeStride:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:tessellationFactorBufferInstanceStride:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setObjectThreadgroupMemoryLength:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setObjectBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setMeshBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setBarrier` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.clearBarrier` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setDepthStencilState:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setDepthBias:slopeScale:clamp:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setDepthClipMode:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setCullMode:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setFrontFacingWinding:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.setTriangleFillMode:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectRenderCommand.reset` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand` | protocol | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setComputePipelineState:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setKernelBuffer:offset:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setKernelBuffer:offset:attributeStride:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.concurrentDispatchThreadgroups:threadsPerThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.concurrentDispatchThreads:threadsPerThreadgroup:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setBarrier` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.clearBarrier` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setImageblockWidth:height:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.reset` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setThreadgroupMemoryLength:atIndex:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
+| `MTLIndirectComputeCommand.setStageInRegion:` | method | missing | L: indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) |
 
 ### MTLIntersectionFunctionTable.h
 
@@ -2100,9 +2100,9 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderCommandEncoder.setTessellationFactorBuffer:offset:instanceStride:` | method | implemented | `RenderCommandEncoder::set_tessellation_factor_buffer` (runtime) |
 | `MTLRenderCommandEncoder.setTessellationFactorScale:` | method | missing | S: a tessellation factor scale; a state that enables one is refused (`RenderPipelineKind::Tessellation`) |
 | `MTLRenderCommandEncoder.drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:` | method | implemented | `RenderCommandEncoder::draw_patches` (runtime) |
-| `MTLRenderCommandEncoder.drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | method | implemented | `RenderCommandEncoder::draw_patches_indirect` (runtime): without a patch index buffer |
-| `MTLRenderCommandEncoder.drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:` | method | missing | M: patches through a control-point index buffer |
-| `MTLRenderCommandEncoder.drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | method | missing | M: patches through a control-point index buffer, drawn indirectly |
+| `MTLRenderCommandEncoder.drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | method | implemented | `RenderCommandEncoder::draw_patches_indirect` (runtime) |
+| `MTLRenderCommandEncoder.drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:` | method | implemented | `RenderCommandEncoder::draw_indexed_patches` (runtime) |
+| `MTLRenderCommandEncoder.drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | method | implemented | `RenderCommandEncoder::draw_indexed_patches_indirect` (runtime) |
 | `MTLRenderCommandEncoder.tileWidth` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderCommandEncoder.tileHeight` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
 | `MTLRenderCommandEncoder.setTileBytes:length:atIndex:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
@@ -2187,8 +2187,8 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRenderPassDescriptor.defaultRasterSampleCount` | property | missing | M: a pass with no attachment, which is refused (`RenderPassKind::NoAttachment`) |
 | `MTLRenderPassDescriptor.renderTargetWidth` | property | implemented | `RenderPassDescriptor.render_target_width` (runtime) |
 | `MTLRenderPassDescriptor.renderTargetHeight` | property | implemented | `RenderPassDescriptor.render_target_height` (runtime) |
-| `MTLRenderPassDescriptor.setSamplePositions:count:` | method | missing | M: programmable sample positions |
-| `MTLRenderPassDescriptor.getSamplePositions:count:` | method | missing | M: programmable sample positions |
+| `MTLRenderPassDescriptor.setSamplePositions:count:` | method | implemented | `RenderPassDescriptor.sample_positions` (runtime) |
+| `MTLRenderPassDescriptor.getSamplePositions:count:` | method | implemented | `RenderPassDescriptor.sample_positions` (runtime) |
 | `MTLRenderPassDescriptor.rasterizationRateMap` | property | missing | L: rasterization rate maps |
 | `MTLRenderPassDescriptor.sampleBufferAttachments` | property | missing | M: counter sample buffers |
 | `MTLRenderPassDescriptor.visibilityResultType` | property | implemented | `RenderPassDescriptor.visibility_result_type` (runtime) |
@@ -2627,7 +2627,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLRegionMake1D` | function | missing | S: a plain value's constructor |
 | `MTLRegionMake2D` | function | missing | S: a plain value's constructor |
 | `MTLRegionMake3D` | function | missing | S: a plain value's constructor |
-| `MTLSamplePositionMake` | function | missing | S: a plain value's constructor |
+| `MTLSamplePositionMake` | function | implemented | `SamplePosition::new` (runtime) |
 | `MTLCoordinate2DMake` | function | missing | S: a plain value's constructor |
 
 ### MTLVertexDescriptor.h

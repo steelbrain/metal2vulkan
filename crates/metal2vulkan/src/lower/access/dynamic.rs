@@ -100,7 +100,7 @@ use crate::bind::status::{StatusBits, StatusWord};
 use crate::budget::Meter;
 use crate::device::profile::BufferAccess;
 use crate::device::requirements::VkFeature;
-use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -185,7 +185,7 @@ impl Source {
     }
 
     /// The same access, volatile.
-    fn volatile(self) -> Source {
+    pub(super) fn volatile(self) -> Source {
         match self {
             Source::Static(a) => Source::Static(Access {
                 volatile: true,
@@ -289,7 +289,7 @@ impl DynStrategy {
                 to: to.volatile(),
                 value,
             },
-            _ => return Err(refuse()),
+            _ => return Err(refuse(AccessCause::Volatile)),
         })
     }
 
@@ -371,7 +371,7 @@ fn require_addresses(cx: &SelectCx<'_>) -> Result<(), Error> {
 /// materialized).
 fn wide_operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if wide(cx, v).is_none() {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantOperand));
     }
     operand(cx, v)
 }
@@ -405,11 +405,14 @@ fn plan_resolve(cx: &mut SelectCx<'_>) {
 /// the pointer carries its address, and no entry is read ([`use_table`]).
 pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     require_addresses(cx)?;
-    let roots = wide(cx, v).ok_or_else(refuse)?;
+    let roots = wide(cx, v).ok_or_else(|| refuse(AccessCause::PointerForm))?;
     let Some(set) = cx.root_sets.get_mut(roots) else {
         return Err(cx.invariant("a wide pointer's root set was not read"));
     };
-    let slots = set.wide_slots.as_deref().ok_or_else(refuse)?;
+    let slots = set
+        .wide_slots
+        .as_deref()
+        .ok_or_else(|| refuse(AccessCause::PointerForm))?;
     if !set.merged {
         cx.families
             .access
@@ -472,7 +475,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     }
     require_addresses(cx)?;
     if super::phis::incoming(cx, v)?.is_some_and(|i| i.not_wide) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::PointerJoin));
     }
     Ok(Some(match super::identity(cx.profile) {
         true => DemoteTy::Address,
@@ -500,7 +503,7 @@ pub fn is_wide_param(cx: &SelectCx<'_>, b: &ParamBinding) -> bool {
 pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
     require_addresses(cx)?;
     if super::identity(cx.profile) {
-        let slot = param_slot(cx.entry, b).ok_or_else(refuse)?;
+        let slot = param_slot(cx.entry, b).ok_or_else(|| refuse(AccessCause::Parameter))?;
         cx.push.insert(PushField::SlotGuestBase(slot));
     }
     cx.families.access.dynamic.params.insert(b.param);
@@ -591,9 +594,13 @@ fn pointer_leaf(
     ty: crate::air::ir::TypeId,
     align: Option<Align>,
 ) -> Result<Leaf, Error> {
-    let bytes = cx.memory.layouts.store_size(ty).ok_or_else(refuse)?;
+    let bytes = cx
+        .memory
+        .layouts
+        .store_size(ty)
+        .ok_or_else(|| refuse(AccessCause::PointerSize))?;
     if bytes != 8 {
-        return Err(refuse());
+        return Err(refuse(AccessCause::PointerSize));
     }
     let align = align.map_or(1, |a| a.bytes());
     Ok(Leaf {
@@ -707,7 +714,7 @@ pub fn select(
         InstKind::Select { c, t, f, .. } if result_wide && is_ptr_ty(cx, inst.ty) => {
             require_addresses(cx)?;
             let c = match c {
-                Value::Const(_) => return Err(refuse()),
+                Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
                 c => operand(cx, *c)?,
             };
             let side = |v: Value| -> Result<Side, Error> {
@@ -731,7 +738,7 @@ pub fn select(
                 cx.value_ty(*v).and_then(|t| cx.entry.module.types().get(t)),
                 Some(Type::Int(64))
             ) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::PointerInteger));
             }
             plan_resolve(cx);
             DynStrategy::FromInt {
@@ -780,14 +787,7 @@ pub fn select(
                 Some(Repr::BufPtr { wide: false, .. }) => {
                     Source::Static(static_access(cx, *ptr, leaf, true, m)?)
                 }
-                Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
-                    ptr: plan_deref(cx, *ptr)?,
-                    value: None,
-                    leaf,
-                    coherence: None,
-                    volatile: false,
-                }),
-                _ => Source::Arena(cell(cx, *ptr, leaf, true)?),
+                _ => store_destination(cx, *ptr, leaf)?,
             };
             DynStrategy::StorePointer { to, value }
         }
@@ -797,7 +797,7 @@ pub fn select(
         } if is_buffer_ptr(cx, *v) => {
             let bits = match cx.entry.module.types().get(inst.ty) {
                 Some(Type::Int(b @ 1..=64)) => *b,
-                _ => return Err(refuse()),
+                _ => return Err(refuse(AccessCause::PointerInteger)),
             };
             DynStrategy::ToInt {
                 of: stored(cx, *v)?,
@@ -838,7 +838,7 @@ pub fn select(
                 .value_ty(*val)
                 .ok_or_else(|| cx.invariant("a stored value without a type"))?;
             if is_ptr_ty(cx, ty) {
-                return Err(refuse());
+                return Err(refuse(AccessCause::PointerStore));
             }
             let leaf = leaf::leaf_of(
                 cx.entry,
@@ -897,7 +897,7 @@ fn coherent(
         return Ok(None);
     }
     if !matches!(c.space, AddrSpace::Device | AddrSpace::Constant) {
-        return Err(refuse());
+        return Err(refuse(AccessCause::CoherentMemory));
     }
     let ty = match value {
         None => inst.ty,
@@ -978,11 +978,34 @@ fn stored(cx: &mut SelectCx<'_>, v: Value) -> Result<Side, Error> {
     plan_entry(cx, v).map(Side::Ptr)
 }
 
+/// Where a stored pointer's 8-byte `leaf` is written through `ptr` when `ptr` is no static-root
+/// buffer pointer: the address a wide pointer holds, or a pointer cell in an arena. Any other
+/// destination (a typed object, a constant global) is refused.
+pub(super) fn store_destination(
+    cx: &mut SelectCx<'_>,
+    ptr: Value,
+    leaf: Leaf,
+) -> Result<Source, Error> {
+    Ok(match cx.memory.repr(ptr) {
+        Some(Repr::BufPtr { wide: false, .. }) => {
+            return Err(cx.invariant("a static-root destination of a stored pointer"))
+        }
+        Some(Repr::BufPtr { wide: true, .. }) => Source::Wide(WideAccess {
+            ptr: plan_deref(cx, ptr)?,
+            value: None,
+            leaf,
+            coherence: None,
+            volatile: false,
+        }),
+        _ => Source::Arena(cell(cx, ptr, leaf, true)?),
+    })
+}
+
 /// The 8-byte access of pointer cell `ptr` (a pointer into an arena), a store of one where `write`:
 /// its leaf holds a guest address.
 fn cell(cx: &mut SelectCx<'_>, ptr: Value, leaf: Leaf, write: bool) -> Result<LocalAccess, Error> {
     let Some(home @ Home::Arena(arena)) = local::home_of(cx, ptr) else {
-        return Err(refuse());
+        return Err(refuse(AccessCause::PointerCell));
     };
     local::use_arena(cx, arena)?;
     local::composed(cx, arena);
@@ -1525,20 +1548,7 @@ pub fn emit(
         }
         DynStrategy::StorePointer { to, value } => {
             let guest = metal_address(cx, fb, *value)?;
-            match to {
-                Source::Static(a) => {
-                    let p = cx.operand(fb, a.ptr)?;
-                    let m = fb.composite_extract(p, &[1])?;
-                    super::emit::access_at(cx, fb, a, p, m, Some(guest))?;
-                }
-                Source::Wide(a) => {
-                    wide_access(cx, fb, a, Some(guest))?;
-                }
-                Source::Arena(a) => {
-                    local::emit_access(cx, fb, a, Some(guest))?;
-                }
-            }
-            return Ok(());
+            return emit_store_word(cx, fb, to, guest);
         }
         DynStrategy::ToInt { of, bits } => {
             let a = metal_address(cx, fb, *of)?;
@@ -1601,8 +1611,31 @@ pub(super) fn plan_word(
             coherence: None,
             volatile: false,
         }),
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::PointerForm)),
     })
+}
+
+/// Store `word`, a stored pointer's 8-byte leaf value, where `s` writes it.
+pub(super) fn emit_store_word(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Source,
+    word: SValue,
+) -> BResult<()> {
+    match s {
+        Source::Static(a) => {
+            let p = cx.operand(fb, a.ptr)?;
+            let m = fb.composite_extract(p, &[1])?;
+            super::emit::access_at(cx, fb, a, p, m, Some(word))?;
+        }
+        Source::Wide(a) => {
+            wide_access(cx, fb, a, Some(word))?;
+        }
+        Source::Arena(a) => {
+            local::emit_access(cx, fb, a, Some(word))?;
+        }
+    }
+    Ok(())
 }
 
 /// The 8-byte word `s` reads ([`plan_word`]), a `u64`.

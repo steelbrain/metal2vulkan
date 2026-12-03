@@ -72,6 +72,7 @@ pub mod host_pages;
 pub mod indirect_commands;
 pub mod known_gaps;
 pub mod library_facts;
+pub mod managed_naming;
 pub mod measured;
 pub mod mesh_descriptors;
 pub mod pass_descriptors;

@@ -1,0 +1,521 @@
+//! Texture buffers held as words: a texture buffer of a colour format the device does not hold
+//! directly as a uniform texel buffer, a storage texel buffer and a storage texel buffer written
+//! without a format is a view of its bytes as `R32_UINT`, which shaders read and write by
+//! converting each texel themselves.
+//!
+//! A texture buffer's view is of a buffer of both texel-buffer usages, and without
+//! `VK_KHR_maintenance5`, which the floor does not require, a view takes its buffer's usages
+//! (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`), so its format must hold both; a shader
+//! writes it through a storage texel buffer declared without a format, so its format must take
+//! that write too. [`texel_buffer_form`] is the one place that decides, for each format on each
+//! device: the format's own view where the device holds it directly as a uniform texel buffer, a
+//! storage texel buffer and a storage texel buffer written without a format, else words where the
+//! format has a word layout ([`texel_buffer_words`]), else its own view of the first two, whose
+//! writes the runtime refuses. Vulkan requires the first two of few formats
+//! (its mandatory format tables: the 8-bit four-channel and the 32-bit formats, and the 16-bit
+//! four-channel float and integer ones, [`required_storage_texel_buffer`]), which have no word
+//! layout. `R32_UINT` is among them, and its storage texel buffer atomics are required too; a word
+//! view's storage element is declared `R32ui`, so its writes ask no format's bit.
+//!
+//! A texture buffer's resource ID word carries its format's code wherever the format has a word
+//! layout, on every device, so a program's IDs are the same on every device; a module takes the
+//! codes its device holds as words from the profile it is compiled for
+//! ([`texel_buffer_word_codes`]), and reaches the format's own view for any other.
+//!
+//! The view's elements are words: a texel of one or two bytes shares its word with its
+//! neighbours, read by shifting it out and written by an atomic AND that clears its bits and an
+//! atomic OR that sets them, so a write keeps its neighbours' bits; a texel of four bytes is one
+//! word, and one of eight bytes two, its low word first. A texture buffer of `w` texels of `b`
+//! bytes views `⌈w · b / 4⌉` words, the last holding `p` texels past the width (its padding, `0`
+//! to `3`), which the texture buffer's resource ID word carries
+//! (`resource_word::TextureWord::of_texture_buffer`) with its texels per word and whether a texel
+//! is two words: its width is the view's words times its texels per word, halved where a texel is
+//! two words, less `p`.
+
+use std::collections::BTreeSet;
+
+use crate::device::requirements::FormatUsage;
+use crate::device::DeviceProfile;
+use crate::metal::format::{ExtendedRange, FormatEmulation};
+use crate::metal::PixelFormat;
+use crate::vk;
+
+/// How a texture buffer of a format held as words holds a texel (the module docs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TexelWords {
+    /// The format's code: its place in [`WORD_FORMATS`] plus one, which a texture buffer's
+    /// resource ID word carries (`resource_word::TextureWord::TEXEL_BUFFER_WORDS`).
+    pub code: u32,
+    /// The texel's bytes: 1, 2, 4 or 8.
+    pub bytes: u32,
+    /// What the texel's bits hold.
+    pub layout: WordLayout,
+}
+
+/// What a texel held as words holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WordLayout {
+    /// Red, green, blue and alpha, each a field of the texel's bits or absent (a missing colour
+    /// channel reads 0, a missing alpha 1), of one numeric kind.
+    Fields {
+        /// The fields of red, green, blue and alpha.
+        fields: [Option<TexelField>; 4],
+        /// What each field's code holds.
+        kind: FieldKind,
+    },
+    /// `RGB9E5Float`: red's, green's and blue's nine-bit mantissas from bit 0, under the shared
+    /// exponent in bits 27 to 31; alpha reads 1.
+    SharedExponent,
+    /// `RG11B10Float`: red's unsigned 11-bit float from bit 0, green's from bit 11 and blue's
+    /// unsigned 10-bit float from bit 22, each of a five-bit exponent; alpha reads 1.
+    SmallFloats,
+    /// One of Apple's extended-range formats held in one texel (`ExtendedRange::Bgr10` or
+    /// `ExtendedRange::Bgra10`), whose codes `metal::format::ExtendedRange` describes.
+    Extended(ExtendedRange),
+}
+
+/// One channel's bits in a texel held as words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TexelField {
+    /// The field's lowest bit in the little-endian texel.
+    pub shift: u8,
+    /// The field's width in bits.
+    pub bits: u8,
+    /// The channel is an 8-bit sRGB colour channel (an unsigned normalized code through the sRGB
+    /// transfer); alpha never is.
+    pub srgb: bool,
+}
+
+/// The numeric kind of a texel's fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FieldKind {
+    /// Unsigned normalized: code `c` of `n` bits is `c / (2^n - 1)`.
+    Unorm,
+    /// Signed normalized: code `c` of `n` bits, two's complement, is `max(c / (2^(n-1) - 1), -1)`.
+    Snorm,
+    /// Unsigned integer.
+    Uint,
+    /// Signed integer, two's complement.
+    Sint,
+    /// IEEE half floats.
+    Half,
+}
+
+impl TexelWords {
+    /// [`code`](Self::code).
+    pub fn code(self) -> u32 {
+        self.code
+    }
+
+    /// The view's element format: `R32_UINT`.
+    pub fn element_format(self) -> vk::Format {
+        vk::Format::R32_UINT
+    }
+
+    /// The bytes of one element of the view: 4.
+    pub fn element_bytes(self) -> u32 {
+        4
+    }
+
+    /// The texels one word holds: 4, 2 or 1 (a texel of eight bytes holds two words).
+    pub fn texels_per_word(self) -> u32 {
+        (4 / self.bytes).max(1)
+    }
+
+    /// A texel is two words: its bytes are eight.
+    pub fn wide(self) -> bool {
+        self.bytes == 8
+    }
+
+    /// The view's words for a texture buffer of `width` texels, and its padding: the texels its
+    /// last word holds past the width. `None` where the words overflow a `u32`.
+    pub fn elements(self, width: u32) -> Option<(u32, u32)> {
+        if self.wide() {
+            return Some((width.checked_mul(2)?, 0));
+        }
+        let per = self.texels_per_word();
+        let words = width.div_ceil(per);
+        Some((words, words * per - width))
+    }
+}
+
+/// Whether Vulkan requires format `f` to hold a storage texel buffer, and with it a uniform one,
+/// on every device: its mandatory format tables' `VK_FORMAT_FEATURE_STORAGE_TEXEL_BUFFER_BIT`
+/// (held equal to the committed requirements profile's tables by
+/// `device::tests::required_formats`).
+pub fn required_storage_texel_buffer(f: vk::Format) -> bool {
+    use vk::Format as F;
+    matches!(
+        f,
+        F::R8G8B8A8_UNORM
+            | F::R8G8B8A8_SNORM
+            | F::R8G8B8A8_UINT
+            | F::R8G8B8A8_SINT
+            | F::A8B8G8R8_UNORM_PACK32
+            | F::A8B8G8R8_SNORM_PACK32
+            | F::A8B8G8R8_UINT_PACK32
+            | F::A8B8G8R8_SINT_PACK32
+            | F::R16G16B16A16_UINT
+            | F::R16G16B16A16_SINT
+            | F::R16G16B16A16_SFLOAT
+            | F::R32_UINT
+            | F::R32_SINT
+            | F::R32_SFLOAT
+            | F::R32G32_UINT
+            | F::R32G32_SINT
+            | F::R32G32_SFLOAT
+            | F::R32G32B32A32_UINT
+            | F::R32G32B32A32_SINT
+            | F::R32G32B32A32_SFLOAT
+    )
+}
+
+/// How a texture buffer of `pf` holds its texels where it holds them as words: `Some` where `pf`
+/// is a colour format whose direct Vulkan format Vulkan does not require as a storage texel buffer
+/// ([`required_storage_texel_buffer`]), or which has none, and whose texels the word routines
+/// convert; `None` where the format's own view holds them on every device (a format Vulkan
+/// requires), and for a format no texture buffer holds. The same on every device: the resource ID
+/// word carries its code (`resource_word::TextureWord::of_texture_buffer`), and
+/// [`texel_buffer_form`] says whether a device holds it so.
+pub fn texel_buffer_words(pf: PixelFormat) -> Option<TexelWords> {
+    if super::direct_format(pf).is_some_and(required_storage_texel_buffer)
+        && ExtendedRange::of(pf).is_none()
+    {
+        return None;
+    }
+    texel_words(pf)
+}
+
+/// How a texture buffer holds its texels on a device ([`texel_buffer_form`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TexelBufferForm {
+    /// Its view is of the format's own Vulkan format.
+    View(vk::Format),
+    /// Its view is of words, whose texels shaders convert.
+    Words(TexelWords),
+}
+
+/// The Vulkan uses a texture buffer's own view takes: a buffer view of both texel-buffer usages.
+const VIEW_USES: [FormatUsage; 2] = [
+    FormatUsage::UniformTexelBuffer,
+    FormatUsage::StorageTexelBuffer,
+];
+
+/// The further uses a device holds a format for where a texture buffer of a format with a word
+/// layout is its own view rather than words: the storage texel buffer's write without a format.
+/// With [`VIEW_USES`] these are the three checks [`texel_buffer_form`] makes: a read
+/// (`access::read`) through the uniform texel buffer, the storage texel buffer the view's usage
+/// takes, and a write through it declared without a format. A read through that storage texel
+/// buffer (`access::read_write`) is not among them: where the own view lacks the read without a
+/// format, the runtime refuses that read (`Gap::StorageElement`).
+const NATIVE_USES: [FormatUsage; 1] = [FormatUsage::StorageTexelBufferWriteWithoutFormat];
+
+/// How a texture buffer of `pf` holds its texels on a device of `profile`, the one place that
+/// decides it (the module docs). Its own view ([`TexelBufferForm::View`]) where the device holds
+/// the format directly (with no component mapping or conversion), of one colour texel an element,
+/// as a uniform texel buffer, a storage texel buffer and a storage texel buffer written without a
+/// format; else words ([`TexelBufferForm::Words`]) where the format has a word layout
+/// ([`texel_buffer_words`]); else its own view where the device holds it so as the two texel
+/// buffers alone (a format Vulkan requires, on a device that writes none without a format, whose
+/// write the runtime then refuses). `None` for any other format, whose texture
+/// buffer is refused.
+pub fn texel_buffer_form(pf: PixelFormat, profile: &DeviceProfile) -> Option<TexelBufferForm> {
+    let uses: BTreeSet<FormatUsage> = VIEW_USES.into_iter().collect();
+    let own = super::vk_format(pf, &uses, profile).ok().filter(|m| {
+        m.emulation == FormatEmulation::Direct
+            && m.aspects == vk::ImageAspectFlags::COLOR
+            && super::block_extent(pf).is_none()
+    });
+    let native = own.filter(|m| {
+        NATIVE_USES
+            .iter()
+            .all(|&u| profile.supports_format(m.format, u))
+    });
+    match (native, texel_buffer_words(pf), own) {
+        (Some(m), _, _) => Some(TexelBufferForm::View(m.format)),
+        (None, Some(w), _) => Some(TexelBufferForm::Words(w)),
+        (None, None, own) => own.map(|m| TexelBufferForm::View(m.format)),
+    }
+}
+
+/// The codes of the formats a device of `profile` holds texture buffers of as words
+/// ([`texel_buffer_form`]): bit `c` set for code `c`.
+pub(crate) fn texel_buffer_word_codes(profile: &DeviceProfile) -> u64 {
+    WORD_FORMATS
+        .iter()
+        .filter_map(|&pf| match texel_buffer_form(pf, profile)? {
+            TexelBufferForm::Words(w) => Some(1u64 << w.code),
+            TexelBufferForm::View(_) => None,
+        })
+        .fold(0, |codes, bit| codes | bit)
+}
+
+/// The formats a texture buffer may hold as words, in the order of their codes (1 for the first):
+/// a resource ID's contract (`docs/RESOURCE-ID.md`), so a format keeps its place.
+pub const WORD_FORMATS: [PixelFormat; 39] = {
+    use PixelFormat as P;
+    [
+        P::A8Unorm,
+        P::R8Unorm,
+        P::R8UnormSRGB,
+        P::R8Snorm,
+        P::R8Uint,
+        P::R8Sint,
+        P::R16Unorm,
+        P::R16Snorm,
+        P::R16Uint,
+        P::R16Sint,
+        P::R16Float,
+        P::RG8Unorm,
+        P::RG8UnormSRGB,
+        P::RG8Snorm,
+        P::RG8Uint,
+        P::RG8Sint,
+        P::B5G6R5Unorm,
+        P::A1BGR5Unorm,
+        P::ABGR4Unorm,
+        P::BGR5A1Unorm,
+        P::RG16Unorm,
+        P::RG16Snorm,
+        P::RG16Uint,
+        P::RG16Sint,
+        P::RG16Float,
+        P::RGBA8UnormSRGB,
+        P::BGRA8Unorm,
+        P::BGRA8UnormSRGB,
+        P::RGB10A2Unorm,
+        P::RGB10A2Uint,
+        P::BGR10A2Unorm,
+        P::RG11B10Float,
+        P::RGB9E5Float,
+        P::RGBA16Unorm,
+        P::RGBA16Snorm,
+        P::BGR10XR,
+        P::BGR10XRSRGB,
+        P::BGRA10XR,
+        P::BGRA10XRSRGB,
+    ]
+};
+
+/// The word layout of `pf`'s texels: `Some` for each colour format a texture buffer may hold as
+/// words ([`WORD_FORMATS`]), every format [`texel_buffer_words`] takes and no other.
+pub fn texel_words(pf: PixelFormat) -> Option<TexelWords> {
+    let place = WORD_FORMATS.iter().position(|&f| f == pf)?;
+    let code = u32::try_from(place).ok()? + 1;
+    let (bytes, layout) = layout(pf)?;
+    Some(TexelWords {
+        code,
+        bytes,
+        layout,
+    })
+}
+
+/// The format of code `code` ([`TexelWords::code`]).
+pub fn word_format(code: u32) -> Option<PixelFormat> {
+    let place = usize::try_from(code.checked_sub(1)?).ok()?;
+    WORD_FORMATS.get(place).copied()
+}
+
+/// `pf`'s texel bytes and word layout.
+fn layout(pf: PixelFormat) -> Option<(u32, WordLayout)> {
+    use FieldKind::{Half, Sint, Snorm, Uint, Unorm};
+    use PixelFormat as P;
+    let f = |shift: u8, bits: u8| {
+        Some(TexelField {
+            shift,
+            bits,
+            srgb: false,
+        })
+    };
+    let s = |shift: u8| {
+        Some(TexelField {
+            shift,
+            bits: 8,
+            srgb: true,
+        })
+    };
+    let fields = |bytes: u32, fields: [Option<TexelField>; 4], kind: FieldKind| {
+        (bytes, WordLayout::Fields { fields, kind })
+    };
+    // Metal names a packed format from its least significant bit.
+    Some(match pf {
+        P::A8Unorm => fields(1, [None, None, None, f(0, 8)], Unorm),
+        P::R8Unorm => fields(1, [f(0, 8), None, None, None], Unorm),
+        P::R8UnormSRGB => fields(1, [s(0), None, None, None], Unorm),
+        P::R8Snorm => fields(1, [f(0, 8), None, None, None], Snorm),
+        P::R8Uint => fields(1, [f(0, 8), None, None, None], Uint),
+        P::R8Sint => fields(1, [f(0, 8), None, None, None], Sint),
+        P::R16Unorm => fields(2, [f(0, 16), None, None, None], Unorm),
+        P::R16Snorm => fields(2, [f(0, 16), None, None, None], Snorm),
+        P::R16Uint => fields(2, [f(0, 16), None, None, None], Uint),
+        P::R16Sint => fields(2, [f(0, 16), None, None, None], Sint),
+        P::R16Float => fields(2, [f(0, 16), None, None, None], Half),
+        P::RG8Unorm => fields(2, [f(0, 8), f(8, 8), None, None], Unorm),
+        P::RG8UnormSRGB => fields(2, [s(0), s(8), None, None], Unorm),
+        P::RG8Snorm => fields(2, [f(0, 8), f(8, 8), None, None], Snorm),
+        P::RG8Uint => fields(2, [f(0, 8), f(8, 8), None, None], Uint),
+        P::RG8Sint => fields(2, [f(0, 8), f(8, 8), None, None], Sint),
+        P::B5G6R5Unorm => fields(2, [f(11, 5), f(5, 6), f(0, 5), None], Unorm),
+        P::A1BGR5Unorm => fields(2, [f(11, 5), f(6, 5), f(1, 5), f(0, 1)], Unorm),
+        P::ABGR4Unorm => fields(2, [f(12, 4), f(8, 4), f(4, 4), f(0, 4)], Unorm),
+        P::BGR5A1Unorm => fields(2, [f(10, 5), f(5, 5), f(0, 5), f(15, 1)], Unorm),
+        P::RG16Unorm => fields(4, [f(0, 16), f(16, 16), None, None], Unorm),
+        P::RG16Snorm => fields(4, [f(0, 16), f(16, 16), None, None], Snorm),
+        P::RG16Uint => fields(4, [f(0, 16), f(16, 16), None, None], Uint),
+        P::RG16Sint => fields(4, [f(0, 16), f(16, 16), None, None], Sint),
+        P::RG16Float => fields(4, [f(0, 16), f(16, 16), None, None], Half),
+        P::RGBA8UnormSRGB => fields(4, [s(0), s(8), s(16), f(24, 8)], Unorm),
+        P::BGRA8Unorm => fields(4, [f(16, 8), f(8, 8), f(0, 8), f(24, 8)], Unorm),
+        P::BGRA8UnormSRGB => fields(4, [s(16), s(8), s(0), f(24, 8)], Unorm),
+        P::RGB10A2Unorm => fields(4, [f(0, 10), f(10, 10), f(20, 10), f(30, 2)], Unorm),
+        P::RGB10A2Uint => fields(4, [f(0, 10), f(10, 10), f(20, 10), f(30, 2)], Uint),
+        P::BGR10A2Unorm => fields(4, [f(20, 10), f(10, 10), f(0, 10), f(30, 2)], Unorm),
+        P::RG11B10Float => (4, WordLayout::SmallFloats),
+        P::RGB9E5Float => (4, WordLayout::SharedExponent),
+        P::RGBA16Unorm => fields(8, [f(0, 16), f(16, 16), f(32, 16), f(48, 16)], Unorm),
+        P::RGBA16Snorm => fields(8, [f(0, 16), f(16, 16), f(32, 16), f(48, 16)], Snorm),
+        P::BGR10XR | P::BGR10XRSRGB | P::BGRA10XR | P::BGRA10XRSRGB => {
+            let range = ExtendedRange::of(pf)?;
+            let bytes = match range {
+                ExtendedRange::Bgr10 { .. } => 4,
+                ExtendedRange::Bgra10 { .. } => 8,
+                _ => return None,
+            };
+            (bytes, WordLayout::Extended(range))
+        }
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The formats a texture buffer holds as words are those Vulkan does not require as a storage
+    /// texel buffer, and only those: the 8-bit four-channel and the 32-bit formats and the 16-bit
+    /// four-channel float and integer ones keep their own view, and the rest of the formats with
+    /// a word layout take words.
+    #[test]
+    fn words_are_the_formats_vulkan_does_not_require_as_storage_texel_buffers() {
+        use PixelFormat as P;
+        for pf in [
+            P::RGBA8Unorm,
+            P::RGBA8Snorm,
+            P::RGBA8Uint,
+            P::RGBA8Sint,
+            P::R32Float,
+            P::R32Uint,
+            P::RG32Float,
+            P::RGBA16Float,
+            P::RGBA16Uint,
+            P::RGBA32Float,
+        ] {
+            assert_eq!(texel_buffer_words(pf), None, "{pf:?}");
+        }
+        for pf in [
+            P::A8Unorm,
+            P::R8Unorm,
+            P::R8UnormSRGB,
+            P::R16Unorm,
+            P::RG16Float,
+            P::BGRA8Unorm,
+            P::RGB10A2Unorm,
+            P::RG11B10Float,
+            P::RGB9E5Float,
+            P::BGR10A2Unorm,
+            P::RGBA16Unorm,
+            P::R8Uint,
+            P::RGB10A2Uint,
+            P::BGR10XR,
+            P::BGRA10XRSRGB,
+        ] {
+            assert!(texel_buffer_words(pf).is_some(), "{pf:?}");
+        }
+    }
+
+    /// On every committed profile, a format Vulkan requires as a storage texel buffer is its own
+    /// view, each format with a word layout is words or its own view, the latter only where the
+    /// profile holds it directly for the three uses `NATIVE_USES` and `VIEW_USES` name, and the
+    /// module's codes are the formats held as words. Prints each profile's formats held as words.
+    #[test]
+    fn each_profile_holds_each_format_one_way() {
+        use PixelFormat as P;
+        let profiles = crate::spirv::testing::committed_profiles().expect("committed profiles");
+        assert!(!profiles.is_empty());
+        for (stem, profile) in &profiles {
+            for pf in [P::RGBA8Unorm, P::R32Uint, P::RG32Float, P::RGBA16Float] {
+                let form = texel_buffer_form(pf, profile);
+                assert!(
+                    matches!(form, Some(TexelBufferForm::View(_))),
+                    "{stem}: {pf:?}"
+                );
+            }
+            let mut words = Vec::new();
+            let mut codes = 0u64;
+            for &pf in &WORD_FORMATS {
+                match texel_buffer_form(pf, profile) {
+                    Some(TexelBufferForm::Words(w)) => {
+                        assert_eq!(Some(w), texel_words(pf), "{stem}: {pf:?}");
+                        codes |= 1 << w.code;
+                        words.push(format!("{pf:?}"));
+                    }
+                    Some(TexelBufferForm::View(f)) => {
+                        let uses = VIEW_USES.iter().chain(&NATIVE_USES);
+                        assert!(
+                            uses.into_iter().all(|&u| profile.supports_format(f, u)),
+                            "{stem}: {pf:?}"
+                        );
+                    }
+                    None => panic!("{stem}: {pf:?} has no form"),
+                }
+            }
+            assert_eq!(texel_buffer_word_codes(profile), codes, "{stem}");
+            eprintln!("{stem}: held as words: {}", words.join(" "));
+        }
+    }
+
+    /// Each layout's fields lie inside its texel and never cross a 32-bit word, so a texel of
+    /// eight bytes reads each field from one of its two words.
+    #[test]
+    fn fields_lie_inside_their_texel_and_word() {
+        for pf in PixelFormat::ALL.iter().copied() {
+            let Some(w) = texel_words(pf) else {
+                continue;
+            };
+            assert!([1, 2, 4, 8].contains(&w.bytes), "{pf:?}");
+            if let WordLayout::Fields { fields, .. } = w.layout {
+                for field in fields.into_iter().flatten() {
+                    let (lo, hi) = (u32::from(field.shift), u32::from(field.shift + field.bits));
+                    assert!(hi <= 8 * w.bytes, "{pf:?}");
+                    assert_eq!(lo / 32, (hi - 1) / 32, "{pf:?}");
+                }
+            }
+        }
+    }
+
+    /// Every format of a code has a layout, and each code is its format's place plus one.
+    #[test]
+    fn codes_name_their_formats() {
+        for code in 1..=39 {
+            let pf = word_format(code).expect("a format");
+            assert_eq!(texel_words(pf).map(TexelWords::code), Some(code), "{pf:?}");
+        }
+        assert_eq!(word_format(40), None);
+        assert_eq!(word_format(0), None);
+    }
+
+    /// A texture buffer of `w` texels views `⌈w / per⌉` words, the last holding the padding, or
+    /// `2w` where a texel is two words.
+    #[test]
+    fn elements_cover_the_width_and_count_the_padding() {
+        let byte = texel_words(PixelFormat::A8Unorm).expect("A8Unorm");
+        assert_eq!(byte.elements(5), Some((2, 3)));
+        assert_eq!(byte.elements(8), Some((2, 0)));
+        let half = texel_words(PixelFormat::R16Unorm).expect("R16Unorm");
+        assert_eq!(half.elements(5), Some((3, 1)));
+        let wide = texel_words(PixelFormat::RGBA16Unorm).expect("RGBA16Unorm");
+        assert_eq!(wide.elements(5), Some((10, 0)));
+        assert_eq!(wide.elements(u32::MAX), None);
+        assert_eq!(wide.element_format(), vk::Format::R32_UINT);
+    }
+}

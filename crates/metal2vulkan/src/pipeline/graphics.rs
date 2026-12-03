@@ -122,6 +122,17 @@ pub struct GraphicsState {
     /// quad, as two triangles) changes what a draw shows only where this is set.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reads_primitive_id: bool,
+    /// Whether the fragment stage's module statically uses `GLSL.std.450`'s
+    /// `InterpolateAtSample`: the function reads a varying at a sample
+    /// (`interpolate_at_sample`), or a sample-qualified varying in the loop over its covered
+    /// samples. Read from the module's instructions, never from names. `false` for a pipeline
+    /// without a fragment function. Vulkan forbids that instruction in a pipeline whose
+    /// `VkPipelineSampleLocationsStateCreateInfoEXT::sampleLocationsEnable` is true
+    /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`), so a consumer that
+    /// rasterizes Metal's programmable sample positions through `VK_EXT_sample_locations` cannot
+    /// draw such a pipeline at them.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub interpolates_at_sample: bool,
     /// The fragment function writes memory (`StageInterface::writes_memory`): it stores to a
     /// buffer or a texture, or updates one atomically. `false` for a pipeline without a fragment
     /// function. Metal never runs a function that declares `[[early_fragment_tests]]` for a
@@ -213,10 +224,11 @@ pub struct TessellationState {
     /// instance stride, the factor scale, the patch index buffer's residual bind offset, and
     /// whether the draw binds one; and a sixth, the control-point index buffer's residual bind
     /// offset, for a pipeline with a control-point index type. Under the identity domains the
-    /// control stage binds no buffer and reads the factors through their address: its fields
-    /// (`PushField::TessellationFactorAddress`, and where read the instance stride and the scale)
-    /// are a vertex-stage placement of `PipelineInterface::push` from this offset, and it reads
-    /// no patch index buffer.
+    /// control stage binds no buffer and reads the factors and the indices through their
+    /// addresses: its fields (`PushField::TessellationFactorAddress`,
+    /// `PushField::PatchIndexAddress`, and where read `PushField::ControlPointIndexAddress` or the
+    /// instance stride and the scale) are a vertex-stage placement of `PipelineInterface::push`
+    /// from this offset.
     pub push_offset: u32,
     /// The descriptor's `tessellationControlPointIndexType`: other than `None`, the pipeline
     /// draws indexed patches only (`DrawCall::IndexedPatches`), whose control-point index buffer
@@ -316,6 +328,7 @@ impl GraphicsState {
             writes_depth: false,
             reads_barycentric_coord: false,
             reads_primitive_id: false,
+            interpolates_at_sample: false,
             fragment_writes_memory: false,
             color_outputs: 0,
             sample_mask: None,

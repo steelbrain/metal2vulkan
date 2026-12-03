@@ -149,8 +149,8 @@ fn an_unrecognised_use_keeps_every_bit() {
     assert_eq!(unread(&shifted, &[]), 0, "shifted by a value");
 }
 
-/// A bit a specialized note tests stays read though no instruction reads it: the runtime announces
-/// the note from the value the binder hands the driver.
+/// A bit a specialized note tests stays read though no instruction reads it, so the note's
+/// condition can be read from the value the binder hands the driver.
 #[test]
 fn a_bit_a_note_tests_stays_read() {
     let m = kernel(true, bit_tests).expect("module");

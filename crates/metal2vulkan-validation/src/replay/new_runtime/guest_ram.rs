@@ -79,6 +79,14 @@ pub(super) struct GuestRam {
 }
 
 impl GuestRam {
+    /// The scratches live, a buffer of the play's own each: one a copy in its command buffer's
+    /// commit still owes, and one a copy back whose runs the CPU has not copied out.
+    pub(super) fn held(&self) -> u64 {
+        let fills = self.fills.values().map(Vec::len).sum::<usize>();
+        let downloading = self.downloading.values().map(Vec::len).sum::<usize>();
+        (fills + downloading) as u64
+    }
+
     /// The commits of the copies back that follow command buffer `command_buffer` and are not yet
     /// copied out.
     pub(super) fn downloads_of(&self, command_buffer: u64) -> Vec<u64> {

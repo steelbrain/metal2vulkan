@@ -199,6 +199,13 @@ impl RtSide<'_> {
             descriptor.rasterization_enabled = rasterizes;
             descriptor.support_indirect_command_buffers = rasterizes;
             descriptor.color_attachments[0] = Some(rt::ColorAttachmentDescriptor::new(run.format));
+            // The commands' state takes the run's vertex descriptor and tessellation state.
+            if rasterizes {
+                descriptor.vertex_descriptor =
+                    (run.vertex_layout.as_ref()).map(super::fields::vertex_descriptor);
+                descriptor.tessellation =
+                    (run.tessellation.as_ref()).map(super::fields::tessellation_descriptor);
+            }
             (on.device)
                 .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
                 .map_err(|error| on.failure(&error))
@@ -224,7 +231,8 @@ impl RtSide<'_> {
             ),
         };
         let mut descriptor = rt::IndirectCommandBufferDescriptor::new();
-        descriptor.command_types = rt::IndirectCommandType::DRAW_INDEXED;
+        descriptor.command_types =
+            rt::IndirectCommandType::from_bits(u64::from(run.command_types.as_raw()));
         descriptor.inherit_pipeline_state = true;
         descriptor.max_vertex_buffer_bind_count = run.bind_counts[0];
         descriptor.max_fragment_buffer_bind_count = run.bind_counts[1];

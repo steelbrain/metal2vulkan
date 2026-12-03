@@ -10,7 +10,9 @@
 //! both run ([`loop_kernels`]), the inputs and answer of the vector word-phase fixture the product's
 //! interpreter test, the runtime's device test and the conformance suite all hold
 //! ([`vector_word_phases`]), the dispatches and answer of the threadgroup-memory fixture the
-//! runtime's device test and the conformance suite both hold ([`threadgroup_start`]), and the
+//! runtime's device test and the conformance suite both hold ([`threadgroup_start`]), the `half`
+//! simdgroup sums and products and Metal's answers to them, which the product's interpreter tests
+//! and the runtime's device test both run ([`half_simd_reductions`]), and the
 //! counter of a thread's user-space instructions the matrix's
 //! instructions-per-draw records are measured with ([`instructions`]).
 //!
@@ -32,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 pub mod fuzz;
+pub mod half_simd_reductions;
 pub mod instructions;
 pub mod linked_signatures;
 pub mod litmus;

@@ -223,6 +223,56 @@ fn refusals_name_their_symbol() {
     );
 }
 
+/// An access refusal renders the structure it met after its feature, so a log line names the
+/// cause without the input; a refusal of one cause renders none.
+#[test]
+fn an_access_refusal_names_its_cause() {
+    let at = Location::function(DiagName::new("k"), Some(3), Some(17));
+    let u = Unsupported::access(AccessCause::PointerStore).at(at);
+    assert_eq!(u.feature, Feature::Lowering(LowerFamily::Access));
+    assert_eq!(u.needs, Needs::NotImplemented);
+    assert_eq!(u.cause, Some(Cause::Access(AccessCause::PointerStore)));
+    assert_eq!(
+        u.to_string(),
+        "Lowering(Access): PointerStore; needs NotImplemented at function k, block 3, \
+         instruction 17"
+    );
+    assert_eq!(
+        Unsupported::not_implemented(Feature::VertexAmplification).cause,
+        None
+    );
+}
+
+/// A tessellation refusal renders the structure it met after its feature, and the front end's
+/// tessellation refusal, a control-point input used other than through its function, names that
+/// cause when it becomes the translator's; the front end's other refusals name none.
+#[test]
+fn a_tessellation_refusal_names_its_cause() {
+    let u = Unsupported::tessellation(TessellationCause::UncountedPatch);
+    assert_eq!(u.feature, Feature::Tessellation);
+    assert_eq!(u.needs, Needs::NotImplemented);
+    assert_eq!(
+        u.cause,
+        Some(Cause::Tessellation(TessellationCause::UncountedPatch))
+    );
+    assert_eq!(
+        u.to_string(),
+        "Tessellation: UncountedPatch; needs NotImplemented"
+    );
+    use crate::air::error::{Feature as Air, Unsupported as AirUnsupported};
+    let at = Location::metadata(Some(DiagName::new("k")), Some(0), None);
+    let front =
+        Unsupported::from(AirUnsupported::not_implemented(Air::Tessellation).at(at.clone()));
+    assert_eq!(
+        front,
+        Unsupported::tessellation(TessellationCause::ControlPointInput).at(at)
+    );
+    assert_eq!(
+        Unsupported::from(AirUnsupported::not_implemented(Air::Recursion)).cause,
+        None
+    );
+}
+
 #[test]
 fn error_types_are_send_and_sync() {
     fn send_sync<T: Send + Sync>() {}

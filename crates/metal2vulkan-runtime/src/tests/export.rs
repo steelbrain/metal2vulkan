@@ -2,11 +2,12 @@
 //! gives a Private block of its own, counted live in `Gauges::exports` and its allocation's bytes
 //! in `Gauges::export_bytes` until its memory is freed, its make timed whole and by step (`Metrics::export_makes`, `export_allocations`,
 //! `export_handles`, `export_claims`: one call each, of the allocation's bytes, the steps within
-//! the whole), which rt writes and releases (`BlitCommandEncoder::release_to_external`) twice, with no acquire
-//! between, and whose handle a second device of the same physical device imports, reading rt's
-//! second bytes through it and writing the whole block, which rt acquires
-//! (`Block::external_writes_done`) and reads; an acquire or a release of a block that is not
-//! exported is refused; each handle the device does not export is
+//! the whole), released to the other API once at its making (`Block::wait_until_ready`), which rt
+//! writes twice, each submission acquiring and releasing it, and whose handle a second device of
+//! the same physical device imports, reading rt's second bytes through it and writing the whole
+//! block, which rt's next submission acquires and reads (`Block::external_writes_done` records
+//! nothing); the mark and the wait of a block that is not exported are refused; each handle the
+//! device does not export is
 //! refused typed; an exported block holds no image (a texture
 //! over a buffer in it is the counted copy, and a heap texture in it is refused); and submissions
 //! beside 64 live exports, whose cost the harness's own row `export_submit_cost` times.
@@ -171,15 +172,18 @@ mod on_device {
     }
 
     /// Each handle the device exports gives a Private block of its own, counted live in
-    /// `Gauges::exports`, that rt fills and releases to the other API's queue family in one
-    /// command buffer (`BlitCommandEncoder::release_to_external`, counted), then fills and
-    /// releases again in a second with no acquire between, as Vulkan allows; a second device of
-    /// the same physical device imports it and reads rt's second bytes from it once both have
-    /// completed; the second device then fills the whole block and releases it, and rt's acquire
-    /// (`Block::external_writes_done`, counted) lets a blit read its bytes. The gauge is back
-    /// once the block is given back. An acquire of a taken block, and a release of a buffer in
-    /// one, are `Refusal::NotExported`. Each handle it does not export is `Limit::NoExport`, and
-    /// a dma-buf on a device without the foreign queue family `Limit::ExportType`.
+    /// `Gauges::exports`, whose making releases it to the other API's queue family once: the
+    /// wait for it (`Block::wait_until_ready`, counted in `Metrics::surface_waits`) returns with
+    /// no command buffer committed, the one release counted and no acquire. rt fills it in one
+    /// command buffer, then fills it again in a second, each submission acquiring it from the
+    /// other API's queue family at its head and releasing it at its end (counted); a second
+    /// device of the same physical device imports it and reads rt's second bytes from it once
+    /// both have completed; the second device then fills the whole block and releases it,
+    /// `Block::external_writes_done` records nothing (no count), and the blit that reads the
+    /// other API's bytes acquires and releases the block in its own submission. The gauge is back
+    /// once the block is given back. The mark and the wait of a taken block are
+    /// `Refusal::NotExported`. Each handle it does not export is `Limit::NoExport`, and a dma-buf
+    /// on a device without the foreign queue family `Limit::ExportType`.
     #[test]
     fn every_device_exports_each_offered_handle_and_refuses_the_rest() {
         each_device("export", |name, instance, device| {
@@ -191,16 +195,11 @@ mod on_device {
                 Err(Error::Refused(Refusal::NotExported { block })) if block == taken.id => {}
                 other => panic!("{name}: an acquire of a taken block: {other:?}"),
             }
-            let in_taken = (device.new_buffer(taken.id, 0, LEN, None)).expect("a buffer");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let unused = queue.command_buffer().expect("a command buffer");
-            let mut encoder = unused.blit_command_encoder().expect("an encoder");
-            match encoder.release_to_external(&in_taken) {
+            match taken.wait_until_ready() {
                 Err(Error::Refused(Refusal::NotExported { block })) if block == taken.id => {}
-                other => panic!("{name}: a release of a buffer in a taken block: {other:?}"),
+                other => panic!("{name}: the wait of a taken block: {other:?}"),
             }
-            encoder.end_encoding();
-            drop((unused, queue, in_taken, taken));
+            drop(taken);
             let mut exported = 0;
             for handle in ExportHandle::ALL {
                 if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
@@ -226,7 +225,8 @@ mod on_device {
                         m.export_claims,
                     ]
                 };
-                let made = timed(&counters.metrics());
+                let made_metrics = counters.metrics();
+                let made = timed(&made_metrics);
                 let (block, export) = (device.new_exported_block(handle, LEN))
                     .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
                 let steps: Vec<Timed> = (timed(&counters.metrics()).iter().zip(made))
@@ -272,11 +272,32 @@ mod on_device {
                     "{name}: {handle:?}: the export and its allocation's bytes counted"
                 );
 
-                // rt writes the block and releases it to the other API, twice: the second write
-                // takes no acquire after the first release, and the other API reads its bytes.
+                // The block's making releases it to the other API once, with no command buffer
+                // committed: the wait has its submission go.
+                let handed = |m: &Metrics| [m.external_acquires, m.external_releases];
+                let delta = |before: [u64; 2]| {
+                    let after = handed(&counters.metrics());
+                    [after[0] - before[0], after[1] - before[1]]
+                };
+                let (waits, start) = (counters.metrics().surface_waits, handed(&made_metrics));
+                (block.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: the wait: {error}"));
+                assert_eq!(
+                    counters.metrics().surface_waits,
+                    waits + 1,
+                    "{name}: {handle:?}: the wait, counted"
+                );
+                assert_eq!(
+                    delta(start),
+                    [0, 1],
+                    "{name}: {handle:?}: the making's one release and no acquire"
+                );
+
+                // rt writes the block twice, each submission acquiring and releasing it, and the
+                // other API reads its bytes.
                 let buffer = (device.new_buffer(block.id, 0, LEN, None)).expect("a buffer");
                 let queue = device.new_command_queue(4).expect("a queue");
-                let releases = counters.metrics().external_releases;
+                let writes = handed(&counters.metrics());
                 for (low, high) in [(0x11, 0x22), (0x5a, 0xa5)] {
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
@@ -284,17 +305,15 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                     (encoder.fill_buffer(&buffer, LEN / 2..LEN, high))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
-                    (encoder.release_to_external(&buffer))
-                        .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
                     encoder.end_encoding();
                     command_buffer.commit().expect("a commit");
                     finished(name, &command_buffer);
                     assert_eq!(command_buffer.error(), None, "{name}");
                 }
                 assert_eq!(
-                    counters.metrics().external_releases,
-                    releases + 2,
-                    "{name}: the releases, counted"
+                    delta(writes),
+                    [2, 2],
+                    "{name}: {handle:?}: each write's submission acquires and releases the block"
                 );
                 let external = handle.family();
 
@@ -364,13 +383,13 @@ mod on_device {
                 write.commit().expect("a commit");
                 finished(name, &write);
                 assert_eq!(write.error(), None, "{name}");
-                let acquires = counters.metrics().external_acquires;
+                let marked = handed(&counters.metrics());
                 (block.external_writes_done())
-                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: the acquire: {error}"));
+                    .unwrap_or_else(|error| panic!("{name}: {handle:?}: the mark: {error}"));
                 assert_eq!(
-                    counters.metrics().external_acquires,
-                    acquires + 1,
-                    "{name}: the acquire, counted"
+                    delta(marked),
+                    [0, 0],
+                    "{name}: {handle:?}: external_writes_done records nothing"
                 );
                 let mine_block = (device.take_block(MemoryClass::Shared, LEN))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -383,6 +402,11 @@ mod on_device {
                 back.commit().expect("a commit");
                 finished(name, &back);
                 assert_eq!(back.error(), None, "{name}");
+                assert_eq!(
+                    delta(marked),
+                    [1, 1],
+                    "{name}: {handle:?}: the read's submission acquires and releases the block"
+                );
                 let contents = mine.contents().expect("Shared");
                 // SAFETY: the buffer's bytes, which no command writes any more.
                 let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), LEN as usize) };

@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use crate::air::ir::Value;
 use crate::air::Entry;
 use crate::budget::{tree_bytes, Meter};
-use crate::error::Error;
+use crate::error::{AccessCause, Error};
 use crate::lower::select::SelectCx;
 use crate::memory::handles::{self, DomainKind};
 use crate::memory::plan::MemoryPlan;
@@ -114,7 +114,7 @@ impl StaticRefusal {
     /// The error a selection that needs the set's candidates returns.
     pub(super) fn error(self, cx: &SelectCx<'_>) -> Error {
         match self {
-            StaticRefusal::NotLowered => refuse(),
+            StaticRefusal::NotLowered => refuse(AccessCause::PointerForm),
             StaticRefusal::MissingSlot => cx.invariant("a buffer root names a missing slot"),
             StaticRefusal::PrimitiveData => crate::lower::raytracing::primitive_data_read(),
         }

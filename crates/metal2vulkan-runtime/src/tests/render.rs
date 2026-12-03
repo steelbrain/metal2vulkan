@@ -31,7 +31,7 @@ mod on_device {
     use crate::cache::{hex, read_record};
     use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::ABSENT_READ;
-    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob};
+    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap, Gauges,
         Library, Metrics, PhysicalDevice, PixelFormat, RenderPipelineDescriptor,
@@ -41,8 +41,10 @@ mod on_device {
     use metal2vulkan::library::{
         FunctionCompileKey, FunctionConstantValue, FunctionConstantValues,
     };
-    use metal2vulkan::metal::{BlendFactor, DataType};
-    use metal2vulkan::pipeline::StageEntries;
+    use metal2vulkan::metal::{BlendFactor, DataType, VertexFormat};
+    use metal2vulkan::pipeline::{
+        StageEntries, VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
+    };
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, llvm_assemble_text, AssembleError};
     use std::path::{Path, PathBuf};
@@ -134,6 +136,49 @@ mod on_device {
                 "{name}: the fill's pipeline"
             );
             drop(made_state);
+        });
+    }
+
+    /// Every device makes the state of `dic_post_process`' full-screen pass, the shape of a
+    /// model viewer's post-process state: one RGBA16Float colour, `[[stage_in]]` attribute 0 a
+    /// float4 from buffer 0 at stride 16 and attribute 1 a float2 from buffer 5 at stride 8, and
+    /// the fragment function's bool constants 0 false, 1 true, 3 false and 4 true. The shape
+    /// alone is no draw input the encoder does not supply.
+    #[test]
+    fn every_device_makes_a_post_process_state_of_two_stage_in_buffers_and_bool_constants() {
+        let Some(library) = library_of("engine/dic_post_process.ll") else {
+            return;
+        };
+        let bool_of = |on: bool| FunctionConstantValue::new(DataType::Bool, [u8::from(on)]);
+        let constants = FunctionConstantValues::defaults()
+            .with_index(0, bool_of(false))
+            .with_index(1, bool_of(true))
+            .with_index(3, bool_of(false))
+            .with_index(4, bool_of(true));
+        let function = |name| {
+            let mut f = FunctionDescriptor::new(library.function(name).expect("the function"));
+            f.constants = constants.clone();
+            f.specialized = true;
+            StageSource::Function(f)
+        };
+        let mut d = RenderPipelineDescriptor::new(function("dic_full_screen"));
+        d.fragment = Some(function("dic_post_process"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
+        let mut vertex = VertexDescriptor::new();
+        for (attribute, format, buffer, stride) in [
+            (0, VertexFormat::Float4, 0, 16),
+            (1, VertexFormat::Float2, 5, 8),
+        ] {
+            (vertex.attributes)
+                .insert(attribute, VertexAttributeDescriptor::new(format, 0, buffer));
+            (vertex.layouts).insert(buffer, VertexBufferLayoutDescriptor::new(Some(stride)));
+        }
+        d.vertex_descriptor = Some(vertex);
+        each_device("render_post_process", |name, _, device| {
+            match device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers) {
+                Ok(made_state) => drop(made_state),
+                Err(error) => panic!("{name}: {error:?}"),
+            }
         });
     }
 
@@ -332,6 +377,7 @@ mod on_device {
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
+            let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &d)));
             let dir = std::env::temp_dir().join(format!("m2v-rt-render-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let mut first = Vec::new();
@@ -359,7 +405,7 @@ mod on_device {
                 within("the teardown", || counters.gauges() == Gauges::default());
                 let files = blobs(&dir);
                 if round == 0 {
-                    let want = usize::from(kept);
+                    let want = usize::from(kept && keeps);
                     assert_eq!(
                         files.len(),
                         want,

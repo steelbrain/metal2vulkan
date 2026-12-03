@@ -78,13 +78,13 @@ use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::{VkLimit, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::error::{Capability, Error as TranslationError, Feature, Needs, Unsupported};
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
-use metal2vulkan::metal::{BindingAccess, BindingType};
+use metal2vulkan::metal::{BindingAccess, BindingType, TextureType, TextureUsage};
 use metal2vulkan::pipeline::{
     arena_bytes, threadgroup_constants, AccessSet, BindingSource, BufferKind, CombinedSampler,
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
     KernelVariant, LinkedFunctions, LoweringInputs, NumberedSampler, PrecisionNote, PushField,
     PushLoc, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
-    StageEntries, StageSource, TextureAccess, GRID_TILE_THREADS,
+    StageEntries, StageSource, TextureAccess, TextureSlot, GRID_TILE_THREADS,
 };
 use metal2vulkan::Budget;
 use std::ffi::CString;
@@ -127,6 +127,32 @@ impl DispatchVariant {
     /// Its `VkPipeline`'s key among its kernel's variants.
     fn key(&self) -> Key<'_> {
         (self.local, &self.lengths, self.module == Module::Tiles)
+    }
+}
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+impl ComputePipelineState {
+    /// For the tests: the kernel function the state keeps, none for a kernel the consumer
+    /// compiled.
+    pub(crate) fn kept_kernel(&self) -> Option<&metal2vulkan::library::Function> {
+        match self
+            .inner
+            .source
+            .as_ref()
+            .map(|(descriptor, _)| &descriptor.kernel)
+        {
+            Some(StageSource::Function(kernel)) => Some(&kernel.function),
+            _ => None,
+        }
+    }
+
+    /// For the tests: the bytes the state keeps of its kernel function's library: the whole
+    /// library where it lives, the function's own module where it does not, 0 for a kernel the
+    /// consumer compiled.
+    pub(crate) fn kept_library_bytes(&self) -> usize {
+        self.kept_kernel().map_or(0, |f| {
+            (f.library()).map_or(f.bitcode().len(), |library| library.bytes().len())
+        })
     }
 }
 
@@ -185,6 +211,14 @@ pub(crate) struct Compiled {
     /// The emulated-SIMD-group variant of a kernel whose `whole` module runs only whole SIMD
     /// groups, lowered with the state.
     pub(crate) emulated: Option<Lowered>,
+    /// The partial-threadgroups variant on emulated SIMD groups
+    /// (`KernelVariant::EmulatedPartialThreadgroups`) of an observing kernel whose
+    /// partial-threadgroups variant runs only whole SIMD groups: lowered at the first
+    /// [`ComputePipelineState::prepare_dispatch`] or dispatch of a ragged grid at a threadgroup
+    /// that is not whole groups of that variant, once ([`Compiled::emulated_partial_kernel`]),
+    /// not with the state. `None` where no dispatch can take it, and for a kernel the consumer
+    /// compiled.
+    emulated_partial: Option<Box<Lazy>>,
     /// The translator's notes of where the kernel's answers may differ from Metal's, of the
     /// modules made with the content, and its constexpr samplers' (`constexpr_notes`).
     notes: Vec<PrecisionNote>,
@@ -215,6 +249,8 @@ struct Answers {
     imageblock: Option<bool>,
     /// `requiredThreadsPerThreadgroup`: the descriptor's, zeros where it set none.
     required_threads_per_threadgroup: [u32; 3],
+    /// `allocatedSize`: the bytes of the whole module's SPIR-V.
+    allocated_size: u64,
 }
 
 impl Answers {
@@ -225,6 +261,7 @@ impl Answers {
             thread_execution_width: pipeline.metal_info.thread_execution_width,
             imageblock,
             required_threads_per_threadgroup: [0; 3],
+            allocated_size: size_of_val(&*pipeline.stage.spirv) as u64,
         }
     }
 }
@@ -373,6 +410,28 @@ pub(crate) enum Which {
     Emulated,
     /// [`Form::Sized`]'s partial-threadgroups variant.
     Partial,
+    /// [`Compiled::emulated_partial`], where it is made.
+    EmulatedPartial,
+}
+
+/// Who meets a variant made at its first need ([`Compiled::emulated_partial_kernel`]): a
+/// consumer's [`ComputePipelineState::prepare_dispatch`] or a dispatch, which make it from their
+/// state's descriptor (`None` for a kernel the consumer compiled), or a key's reader (the state's
+/// make, [`ComputePipelineState::dispatch_variant`]), which makes nothing.
+#[derive(Clone, Copy)]
+pub(crate) enum Need<'a> {
+    Prepare(Option<&'a ComputePipelineDescriptor>),
+    Dispatch(Option<&'a ComputePipelineDescriptor>),
+    Key,
+}
+
+/// A variant lowered at its first need rather than at its content's make
+/// ([`Compiled::emulated_partial`]): the inputs it is lowered under, from the descriptor of the
+/// state that needs it first, so the content holds no descriptor of its own, and its lowering,
+/// made once. A caller that finds another thread making it waits for that one.
+struct Lazy {
+    inputs: LoweringInputs,
+    lowered: OnceLock<Lowered>,
 }
 
 /// What the lowering of a kernel's variant gave at its state's make: its emulated-SIMD-group
@@ -504,7 +563,7 @@ const LISTED_VARIANTS: usize = 56;
 /// made, so makes of different variants run at once and one variant is made once at a time.
 #[derive(Default)]
 struct Variants {
-    cells: [OnceLock<(Variant, vk::Pipeline)>; VARIANT_CELLS],
+    cells: [OnceLock<(Variant, Twins)>; VARIANT_CELLS],
     more: Mutex<More>,
     /// Signalled when a make ends, made or failed: a dispatch waiting for its pending variant
     /// looks again.
@@ -534,7 +593,27 @@ struct Making {
 /// idle, and stays idle while the lock is held.
 pub(crate) struct Listed {
     variant: Variant,
-    pipeline: vk::Pipeline,
+    pipeline: Twins,
+}
+
+/// A variant's `VkPipeline`s: its module's specialized with `SpecKey::TexelBufferWords` false,
+/// and, where the module declares that constant ([`Interface::words`]), its words twin, the same
+/// module specialized with it true, made in the same make; null where the module declares none.
+#[derive(Clone, Copy)]
+pub(crate) struct Twins {
+    plain: vk::Pipeline,
+    words: vk::Pipeline,
+}
+
+impl Twins {
+    /// The pipeline a dispatch that binds a texture buffer held as words where the kernel reaches
+    /// it runs (`words`), or the plain one.
+    fn of(self, words: bool) -> vk::Pipeline {
+        match words && self.words != vk::Pipeline::null() {
+            true => self.words,
+            false => self.plain,
+        }
+    }
 }
 
 impl crate::kept::Handle for Arc<Listed> {
@@ -565,7 +644,7 @@ impl Variants {
     /// The pipeline of the variant of `size`, threadgroup memory `lengths` (the imageblock's size
     /// with them) and `tiles`, where its cell holds it, read with no lock; `more`, the list past
     /// the cells, where they are all full.
-    fn in_cells(&self, (size, lengths, tiles): Key<'_>) -> Result<vk::Pipeline, bool> {
+    fn in_cells(&self, (size, lengths, tiles): Key<'_>) -> Result<Twins, bool> {
         for cell in &self.cells {
             match cell.get() {
                 Some((variant, pipeline)) if variant.is(size, lengths, tiles) => {
@@ -580,7 +659,7 @@ impl Variants {
     }
 
     /// The pipeline of the variant `key` where it is made, read under the lock `more` is.
-    fn made(&self, more: &More, key: Key<'_>) -> Option<vk::Pipeline> {
+    fn made(&self, more: &More, key: Key<'_>) -> Option<Twins> {
         match self.in_cells(key) {
             Ok(pipeline) => Some(pipeline),
             Err(false) => None,
@@ -595,7 +674,7 @@ impl Variants {
         more: &mut More,
         key: Key<'_>,
         hold: &mut impl FnMut(&Arc<Listed>),
-    ) -> Option<vk::Pipeline> {
+    ) -> Option<Twins> {
         match self.in_cells(key) {
             Ok(pipeline) => Some(pipeline),
             Err(false) => None,
@@ -617,9 +696,12 @@ impl Variants {
         core: &Core,
         more: &'m mut More,
         variant: Variant,
-        pipeline: vk::Pipeline,
+        pipeline: Twins,
     ) -> Option<&'m Arc<Listed>> {
         core.counters.rise(Gauge::KernelVariants);
+        if pipeline.words != vk::Pipeline::null() {
+            core.counters.rise(Gauge::WordPipelines);
+        }
         // Only a making fills a cell, under the lock: the empty one stays empty until this.
         if let Some(cell) = self.cells.iter().find(|cell| cell.get().is_none()) {
             let _ = cell.set((variant, pipeline));
@@ -642,7 +724,7 @@ impl Variants {
     }
 
     /// Every pipeline, taken out to give back.
-    fn drain(&mut self) -> impl Iterator<Item = vk::Pipeline> + '_ {
+    fn drain(&mut self) -> impl Iterator<Item = Twins> + '_ {
         let more = self.more.get_mut().unwrap_or_else(PoisonError::into_inner);
         (self.cells.iter_mut())
             .filter_map(|cell| cell.take().map(|(_, pipeline)| pipeline))
@@ -650,10 +732,14 @@ impl Variants {
     }
 }
 
-/// Gives a kernel's variant's `pipeline` to the reaper, no longer counted live.
-fn give_back(core: &Core, pipeline: vk::Pipeline) {
+/// Gives a kernel's variant's `pipeline`s to the reaper, no longer counted live.
+fn give_back(core: &Core, pipeline: Twins) {
     core.counters.fall(Gauge::KernelVariants);
-    core.reaper.give(Job::Free(Free::Pipeline(pipeline)));
+    core.reaper.give(Job::Free(Free::Pipeline(pipeline.plain)));
+    if pipeline.words != vk::Pipeline::null() {
+        core.counters.fall(Gauge::WordPipelines);
+        core.reaper.give(Job::Free(Free::Pipeline(pipeline.words)));
+    }
 }
 
 /// A variant entered as pending under [`Variants`]'s lock, for the thread that makes it, started
@@ -667,7 +753,7 @@ struct Pending<'a, H: FnMut(&Arc<Listed>)> {
     variant: DispatchVariant,
     start: VariantStart,
     began: u64,
-    made: Option<(Variant, vk::Pipeline)>,
+    made: Option<(Variant, Twins)>,
     hold: &'a mut H,
 }
 
@@ -713,10 +799,17 @@ pub(crate) struct Interface {
     pub(crate) views: Vec<u32>,
     /// Each texture slot the kernel uses, with its access.
     pub(crate) textures: Vec<(u32, Access)>,
+    /// Each texture slot the kernel uses, with the usage Metal asks of the texture bound there
+    /// ([`slot_usage`]).
+    pub(crate) usages: Vec<(u32, TextureUsage)>,
     /// Each texture slot the kernel reads through its storage image (`TextureSlot::storage`, a
     /// `read_write` slot it reads), which takes no swizzle: a swizzled texture bound there is
     /// `Gap::SwizzledReadWrite`.
     pub(crate) storage_reads: Vec<u32>,
+    /// Whether the kernel is of OpenCL mode (`RuntimeFact::OpenClMode`), which reads each 1D image
+    /// as the 2D texture Apple's OpenCL binds for it: a 1D or 1D array texture bound at any of its
+    /// texture slots, which Apple's OpenCL never binds, is `Gap::OpenClLineTexture`.
+    pub(crate) open_cl_mode: bool,
     /// Each texture slot whose storage image the kernel declares without a format
     /// (`TextureSlot::declared_format`), whose reads and writes the bound texture's format answers
     /// without one: a slot declared with one (a texture atomic's) takes neither answer.
@@ -760,6 +853,9 @@ pub(crate) struct Interface {
     pub(crate) imageblock: Option<u32>,
     /// The kernel's specialization constants: each one's id and what sets it.
     pub(crate) constants: Vec<(u32, Constant)>,
+    /// Where the kernel declares `SpecKey::TexelBufferWords`, what a dispatch reads to pick its
+    /// words twin ([`Kernel::binds_words`]).
+    pub(crate) words: Option<WordReach>,
     /// The index of each threadgroup memory argument the kernel takes, in the order of
     /// [`Variant::lengths`]' words.
     pub(crate) threadgroups: Vec<u32>,
@@ -824,6 +920,16 @@ impl Memory {
     }
 }
 
+/// The texture buffers of a kernel that declares `SpecKey::TexelBufferWords`
+/// ([`Interface::words`]).
+pub(crate) struct WordReach {
+    /// Its texture buffer slots.
+    pub(crate) slots: Vec<u32>,
+    /// It reaches a texture buffer through a handle (an argument buffer's texture), which no slot
+    /// names.
+    pub(crate) handles: bool,
+}
+
 /// What sets a specialization constant.
 #[derive(Clone, Copy)]
 pub(crate) enum Constant {
@@ -841,6 +947,8 @@ pub(crate) enum Constant {
     /// tile; 0 for every other launch, whose region states the pipeline's own threadgroup size,
     /// so the kernel takes `L` from its workgroup size and reads no decode.
     MultiRegion,
+    /// `TexelBufferWords`: 1 for a variant's words twin ([`Twins`]), 0 for its plain pipeline.
+    TexelWords,
 }
 
 /// A parameter and where it goes.
@@ -932,6 +1040,15 @@ pub(crate) enum FieldValue {
     /// (`setTessellationFactorBuffer:offset:instanceStride:`), which a post-tessellation vertex
     /// function's control stage reads each patch's factors from.
     TessellationFactors,
+    /// A `u64`: the address of a patch draw's patch index buffer plus its offset
+    /// (`patchIndexBuffer`, `patchIndexBufferOffset`), 0 for a draw without one, from which a
+    /// post-tessellation vertex function's control stage reads each patch's `[[patch_id]]` at
+    /// its position.
+    PatchIndices,
+    /// A `u64`: the address of an indexed patch draw's control-point index buffer plus its offset
+    /// (`controlPointIndexBuffer`, `controlPointIndexBufferOffset`), from which a
+    /// post-tessellation vertex function's control stage reads each control point's index.
+    ControlPointIndices,
     /// A `u32`: the render encoder's alpha test reference (`setAlphaTestReferenceValue:`) as the
     /// 8-bit unorm code a fragment function under the private alpha test compares its color 0's
     /// alpha with (`metal2vulkan::bind::alpha_test_code`), Metal's 1 until the encoder sets it.
@@ -1060,7 +1177,10 @@ impl crate::Device {
     /// [`Error::StageUnfilled`], whose request the consumer's helper fills before it makes the
     /// state again ([`Device::fill_stage`](crate::Device::fill_stage)), or [`Gap::StageSize`], for
     /// the main pipeline of a kernel past the stage bound; [`Error::Vulkan`] where a shader module
-    /// cannot be made.
+    /// cannot be made. Every error is the call's answer as it returns on the calling thread: no
+    /// refusal waits for the consumer's helper, which the consumer runs between this call and the
+    /// next. Metal's `completionHandler:` forms are not built: a consumer makes them over this
+    /// call, and hands its handler this call's one answer.
     pub fn new_compute_pipeline_state(
         &self,
         descriptor: &ComputePipelineDescriptor,
@@ -1087,8 +1207,9 @@ impl crate::Device {
             mesh: None,
             pipeline: core.translator.compute_pipeline_key(descriptor),
             required: descriptor.required_threads_per_threadgroup,
-            srgb: 0,
+            srgb: [0; crate::render::RENDER_STAGES],
             words: 0,
+            arrays: 0,
         };
         let compiled = match core.kernels.find(&key) {
             Some(compiled) => compiled,
@@ -1159,10 +1280,7 @@ impl Compiled {
                 if let Some(kind) = unbuilt_stage_in(&plain) {
                     return Err(Error::Unsupported(Gap::StageIn { kind }));
                 }
-                let source = (
-                    function,
-                    plain.kernel_variant(KernelVariant::EmulatedSimdgroups),
-                );
+                let source = (function, plain.clone());
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
                 let lower =
                     |inputs: &LoweringInputs| lower(&core, function, inputs, &budget, entries);
@@ -1275,14 +1393,14 @@ impl Compiled {
         let mut notes = notes;
         // The emulated-SIMD-group variant, lowered now, of a module that runs only whole SIMD
         // groups. It samples no constexpr sampler the whole module does not (`covers`).
-        let emulated = source
+        let emulated = (source.as_ref())
             .filter(|_| !whole.interface.multiples.is_empty())
-            .map(|(function, inputs)| {
+            .map(|(function, plain)| {
                 lower_variant(
                     &core,
                     descriptor,
                     function,
-                    &inputs,
+                    &plain.kernel_variant(KernelVariant::EmulatedSimdgroups),
                     Found::Unlowered,
                     &whole.interface,
                 )
@@ -1303,6 +1421,22 @@ impl Compiled {
             ..answers
         };
         let mut compiled = Compiled::new(core, whole, form, emulated, (notes, answers));
+        // The partial-threadgroups variant on emulated SIMD groups, of an observing kernel whose
+        // partial-threadgroups variant runs only whole SIMD groups: lowered at its first need,
+        // not here ([`Compiled::emulated_partial`]).
+        let whole_groups = match &compiled.form {
+            Form::Sized {
+                partial: Partial::Beside(lowered),
+            } => matches!(&**lowered, Lowered::Made(kernel, _)
+                if !kernel.interface.multiples.is_empty()),
+            Form::Sized { .. } | Form::Tiled | Form::Square => false,
+        };
+        compiled.emulated_partial = (source.filter(|_| whole_groups)).map(|(_, plain)| {
+            Box::new(Lazy {
+                inputs: plain.kernel_variant(KernelVariant::EmulatedPartialThreadgroups),
+                lowered: OnceLock::new(),
+            })
+        });
         compiled.main = compiled.main_key(descriptor);
         compiled.ragged = compiled.ragged_key(descriptor);
         if let StageSource::Function(function) = &descriptor.kernel {
@@ -1378,7 +1512,7 @@ impl Compiled {
             lengths: &[],
             imageblock: [1, 1],
         };
-        let (kernel, module, local, lengths) = self.dispatched(dispatch, size, set)?;
+        let (kernel, module, local, lengths) = self.dispatched(dispatch, size, set, Need::Key)?;
         let interface = &kernel.interface;
         (interface.threadgroups.is_empty() && interface.imageblock.is_none())
             .then(|| self.dispatch_key(module, local, lengths))
@@ -1394,6 +1528,9 @@ impl Compiled {
         (notes, answers): (Vec<PrecisionNote>, Answers),
     ) -> Compiled {
         core.counters.rise(Gauge::Kernels);
+        if whole.interface.words.is_some() {
+            core.counters.count(Metric::WordContents);
+        }
         Compiled {
             core,
             id: CONTENTS.fetch_add(1, Relaxed),
@@ -1405,6 +1542,7 @@ impl Compiled {
             linked: LinkedFunctions::new(),
             main: None,
             ragged: None,
+            emulated_partial: None,
         }
     }
 }
@@ -1699,6 +1837,7 @@ pub(crate) fn interface(
     let mut private_arena = None;
     let mut imageblock = None;
     let mut own = OwnMemory::Static(pipeline.metal_info.static_threadgroup_memory_length);
+    let mut open_cl_mode = false;
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::LocalSizeConstraint { multiple } => multiples.push(multiple),
@@ -1745,8 +1884,9 @@ pub(crate) fn interface(
             // The stage-in region, which the encoder pushes (`FieldValue::StageInRegion`).
             RuntimeFact::StageInRegion => {}
             // What the translator checks against the descriptor when it compiles, and nothing on
-            // the device reads.
-            RuntimeFact::CallStackDepth { .. } | RuntimeFact::OpenClMode => {}
+            // the device reads; OpenCL mode decides which textures a dispatch takes.
+            RuntimeFact::CallStackDepth { .. } => {}
+            RuntimeFact::OpenClMode => open_cl_mode = true,
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one the encoder
             // does not supply, and the refusal names it.
             fact => {
@@ -1756,8 +1896,10 @@ pub(crate) fn interface(
     }
     let mut buffers = Vec::new();
     let mut textures = Vec::new();
+    let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
+    let mut texel_buffers = Vec::new();
     for (slot, used) in &translated.slots {
         match (slot.stage, slot.class, used) {
             (Stage::Kernel, SlotClass::Buffer, SlotInterface::Buffer(buffer))
@@ -1771,11 +1913,15 @@ pub(crate) fn interface(
                 if buffer.kind == BufferKind::VisibleFunctionTable => {}
             (Stage::Kernel, SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((slot.index, texture_access(texture.access)));
+                usages.push((slot.index, slot_usage(texture)));
                 if texture.storage && texture.access.read {
                     storage_reads.push(slot.index);
                 }
                 if texture.storage && !texture.declared_format {
                     formatless.push(slot.index);
+                }
+                if texture.texture_type == TextureType::TextureBuffer {
+                    texel_buffers.push(slot.index);
                 }
             }
             (Stage::Kernel, SlotClass::Sampler, SlotInterface::Sampler(_)) => {}
@@ -1935,6 +2081,7 @@ pub(crate) fn interface(
         return Err(KernelInputKind::Specialization);
     }
     let mut constants = Vec::new();
+    let mut words = None;
     for constant in &stage.specialization.constants {
         if constant.size != 4 {
             return Err(KernelInputKind::Specialization);
@@ -1956,6 +2103,18 @@ pub(crate) fn interface(
             SpecKey::StageInReach => continue,
             SpecKey::ImageblockWidth => Constant::Imageblock(0),
             SpecKey::ImageblockHeight => Constant::Imageblock(1),
+            // Whether the dispatch binds a texture buffer held as words where the kernel reaches
+            // it: each variant's words twin, made with its plain pipeline ([`Twins`]).
+            SpecKey::TexelBufferWords {
+                stage: Stage::Kernel,
+                handles,
+            } => {
+                words = Some(WordReach {
+                    slots: texel_buffers.clone(),
+                    handles,
+                });
+                Constant::TexelWords
+            }
             _ => return Err(KernelInputKind::Specialization),
         };
         constants.push((constant.id, set));
@@ -1989,7 +2148,9 @@ pub(crate) fn interface(
         buffers,
         views,
         textures,
+        usages,
         storage_reads,
+        open_cl_mode,
         formatless,
         numbered,
         constexprs,
@@ -2006,6 +2167,7 @@ pub(crate) fn interface(
         imageblock,
         fields,
         constants,
+        words,
         threadgroups,
         max_total_threads,
         metal_max_total_threads,
@@ -2087,6 +2249,24 @@ pub(crate) fn texture_access(used: TextureAccess) -> Access {
     }
 }
 
+/// The usage asked of the texture bound at a texture slot a function uses: `ShaderRead` for a
+/// `sample` or `read` slot, whatever the function does there (a size query alone included),
+/// `ShaderWrite` for a `write` or `read_write` slot (`TextureSlot::storage`), and both for one it
+/// reads, a texture atomic included. Metal's validation stops a dispatch or a draw whose texture
+/// lacks it (measured on an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422), as
+/// [`Refusal::TextureUsageAtSlot`] does. Metal's validation asks both at every `read_write` slot,
+/// by the declared access, one the function only writes or only asks the size of included (job
+/// m3-max-80068); here such a slot asks `ShaderWrite` alone, as its write reaches the texture
+/// through its storage element alone, so a texture of `ShaderWrite` alone runs there, as plain
+/// Metal runs it.
+pub(crate) fn slot_usage(slot: &TextureSlot) -> TextureUsage {
+    match (slot.storage, slot.access.read) {
+        (false, _) => TextureUsage::SHADER_READ,
+        (true, false) => TextureUsage::SHADER_WRITE,
+        (true, true) => TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+    }
+}
+
 /// The hazard table's access of a slot a function reads, writes, or both.
 pub(crate) fn access(used: AccessSet) -> Access {
     match (used.read, used.write) {
@@ -2150,10 +2330,17 @@ impl ComputePipelineState {
     /// Makes ahead, on the calling thread, what a dispatch of this state makes at its first use,
     /// so that the dispatch finds it made. Metal has no counterpart: this is a hook for a
     /// consumer's pre-pass. Metal compiles a compute state whole when the state is made, and so
-    /// does the state's make here, every variant included, with its main pipeline made by
+    /// does the state's make here, every variant but one included, with its main pipeline made by
     /// [`finish_pipeline`](Self::finish_pipeline); but a kernel's `VkPipeline` depends on the
-    /// threadgroup size and the threadgroup memory lengths, which arrive with the dispatch. A
-    /// consumer that reads a command buffer's dispatches before it encodes them may call this for
+    /// threadgroup size and the threadgroup memory lengths, which arrive with the dispatch. The
+    /// variant the make leaves is an observing kernel's partial-threadgroups variant on emulated
+    /// SIMD groups (`KernelVariant::EmulatedPartialThreadgroups`), which only a `dispatchThreads`
+    /// grid that is not whole threadgroups runs, at a threadgroup that is not whole SIMD groups of
+    /// a partial-threadgroups variant that runs only whole ones: the first call here or dispatch
+    /// that needs it lowers it, once, through the cache directory, on its calling thread, and a
+    /// thread that needs it meanwhile waits for that one. A dispatch's lowering of it is counted
+    /// in [`Metrics::translations_at_encode`](crate::Metrics::translations_at_encode),
+    /// which a pre-pass that calls this for every dispatch keeps at 0. A consumer that reads a command buffer's dispatches before it encodes them may call this for
     /// each, in their order, on threads of its own; the runtime starts none.
     ///
     /// `dispatch` and `threads_per_threadgroup` are the dispatch's own arguments, as the program
@@ -2197,7 +2384,8 @@ impl ComputePipelineState {
             lengths: threadgroup_memory_lengths,
             imageblock: imageblock_size,
         };
-        let Some((kernel, module, local, lengths)) = compiled.dispatched(dispatch, size, set)
+        let Some((kernel, module, local, lengths)) =
+            compiled.dispatched(dispatch, size, set, Need::Prepare(self.inner.descriptor()))
         else {
             return Ok(());
         };
@@ -2233,6 +2421,11 @@ impl ComputePipelineState {
     /// memory, where the encoder would refuse the imageblock size of a kernel that reaches one, or
     /// where it records nothing (a grid with no threads, a kernel that writes no memory): where
     /// `prepare_dispatch` makes nothing whatever was made before. It makes nothing and allocates nothing where it answers a key.
+    /// Before an observing kernel's partial-threadgroups variant on emulated SIMD groups is
+    /// lowered ([`prepare_dispatch`](Self::prepare_dispatch)), it decides a dispatch that runs
+    /// that variant with the threadgroup memory of the partial-threadgroups variant, which lacks
+    /// the emulated SIMD groups' scratch: it may answer a key for a dispatch whose threadgroup
+    /// memory the lowered variant refuses, and `prepare_dispatch` then makes nothing for it.
     pub fn dispatch_variant(
         &self,
         dispatch: Dispatch,
@@ -2246,7 +2439,8 @@ impl ComputePipelineState {
             lengths: threadgroup_memory_lengths,
             imageblock: imageblock_size,
         };
-        let (kernel, module, local, lengths) = compiled.dispatched(dispatch, size, set)?;
+        let (kernel, module, local, lengths) =
+            compiled.dispatched(dispatch, size, set, Need::Key)?;
         let variant = compiled.dispatch_key(module, local, lengths);
         Some((variant, kernel.is_made(variant.key())))
     }
@@ -2297,6 +2491,17 @@ impl ComputePipelineState {
     /// `pipeline-facts-compute-described`, an Apple M3 Max under macOS 27.0.1).
     pub fn required_threads_per_threadgroup(&self) -> [u32; 3] {
         self.inner.compiled.answers.required_threads_per_threadgroup
+    }
+
+    /// `allocatedSize` (`MTLAllocation`, which Metal's compute pipeline state adopts): the bytes
+    /// of the kernel's translated SPIR-V, the module its interface is read from, taken as a number
+    /// when the state's content is made. It is our code's size, not the driver's compiled binary,
+    /// which the runtime does not measure, so it differs from Metal's answer. No variant of the
+    /// kernel counts, whether lowered with the state (emulated SIMD groups, the
+    /// partial-threadgroups variant beside an observing kernel) or at a dispatch, so the answer
+    /// never changes once a state is made, and the states of one content answer one size.
+    pub fn allocated_size(&self) -> u64 {
+        self.inner.compiled.answers.allocated_size
     }
 
     /// `supportIndirectCommandBuffers`: false on every state the runtime makes, as a descriptor
@@ -2410,6 +2615,11 @@ impl PipelineInner {
         &self.compiled.core
     }
 
+    /// The state's descriptor, where its kernel is a function.
+    pub(crate) fn descriptor(&self) -> Option<&ComputePipelineDescriptor> {
+        self.source.as_ref().map(|(descriptor, _)| descriptor)
+    }
+
     /// The content of the state's kernel under its texture slots of `srgb` (bit `i` slot `i`)
     /// holding an 8-bit sRGB texture's UNORM twin, each write there encoded in the shader
     /// (`LoweringInputs::srgb_storage`), and its buffer slots of `words` bound at a multiple of 4
@@ -2417,7 +2627,8 @@ impl PipelineInner {
     /// (`LoweringInputs::word_bound_buffers`): the one the device's map of contents holds under
     /// the state's key with both, else lowered now and kept there, so the map bounds how many
     /// live. It numbers the state's samplers, as it lowers the same function. `None` for a kernel
-    /// the consumer compiled, which has no function to lower it from.
+    /// the consumer compiled, which has no function to lower it from. A make, at the dispatch that
+    /// needs it, counts in [`Metrics::translations_at_encode`](crate::Metrics).
     ///
     /// Err: the translator's errors of its lowering, as the state's creation reports them;
     /// [`Gap::KernelInput`] of a constexpr sampler where it samples one the state's module does
@@ -2426,13 +2637,14 @@ impl PipelineInner {
         let core = self.core();
         let (descriptor, key) = self.source.as_ref()?;
         let key = KernelKey {
-            srgb,
-            words,
+            srgb: [srgb, 0, 0, 0],
+            words: u128::from(words),
             ..key.clone()
         };
         if let Some(compiled) = core.kernels.find(&key) {
             return Some(Ok(compiled));
         }
+        let began = host_time();
         let made =
             Compiled::of(core, descriptor, (srgb, words)).and_then(|compiled| {
                 match covers(&self.compiled.whole.interface, &compiled.whole.interface) {
@@ -2440,6 +2652,7 @@ impl PipelineInner {
                     false => Err(gap(KernelInputKind::ConstexprSampler)),
                 }
             });
+        (core.counters).translation_at_encode(host_time().saturating_sub(began));
         Some(made)
     }
 }
@@ -2477,7 +2690,61 @@ impl Compiled {
                 },
             ) => Some(lowered),
             (Which::Partial, Form::Sized { .. } | Form::Tiled | Form::Square) => None,
+            (Which::EmulatedPartial, _) => {
+                (self.emulated_partial.as_ref()).and_then(|lazy| lazy.lowered.get())
+            }
         }
+    }
+
+    /// The module of [`Compiled::emulated_partial`], lowered now where no caller made it before
+    /// (counted as [`Metrics::translations_at_encode`](crate::Metrics) where `need` is a
+    /// dispatch's): once, a caller that finds another thread making it waiting for that one. Its
+    /// lowering is the translator's bounded one, as at a state's make, kept in the cache directory
+    /// as every variant is.
+    ///
+    /// For a key's reader ([`Need::Key`]) it lowers nothing: `None` where the variant is not made
+    /// yet.
+    ///
+    /// Err: as [`variant_kernel`](Self::variant_kernel)'s, `refused` of why where the content has
+    /// no such variant, the translator refused it, or the state that needs it has no function to
+    /// lower it from.
+    pub(crate) fn emulated_partial_kernel(
+        &self,
+        need: Need<'_>,
+        refused: impl FnOnce(VariantRefusal) -> Error,
+    ) -> Result<Option<&Kernel>, Error> {
+        let Some(lazy) = self.emulated_partial.as_ref() else {
+            return Err(refused(VariantRefusal::Translator));
+        };
+        if let Some(lowered) = lazy.lowered.get() {
+            return lowered.kernel(refused).map(Some);
+        }
+        let (descriptor, dispatch) = match need {
+            Need::Key => return Ok(None),
+            Need::Prepare(descriptor) => (descriptor, false),
+            Need::Dispatch(descriptor) => (descriptor, true),
+        };
+        let Some((descriptor, StageSource::Function(function))) =
+            descriptor.map(|descriptor| (descriptor, &descriptor.kernel))
+        else {
+            return Err(refused(VariantRefusal::Translator));
+        };
+        let lowered = lazy.lowered.get_or_init(|| {
+            let began = host_time();
+            let lowered = lower_variant(
+                &self.core,
+                descriptor,
+                function,
+                &lazy.inputs,
+                Found::Unlowered,
+                &self.whole.interface,
+            );
+            if dispatch {
+                (self.core.counters).translation_at_encode(host_time().saturating_sub(began));
+            }
+            lowered
+        });
+        lowered.kernel(refused).map(Some)
     }
 
     /// The module of the content's `which` variant, lowered with the state.
@@ -2504,6 +2771,7 @@ impl Compiled {
             Module::Whole | Module::Tiles => return Some(&self.whole),
             Module::Partial => Which::Partial,
             Module::Emulated => Which::Emulated,
+            Module::EmulatedPartial => Which::EmulatedPartial,
         };
         match self.variant(which)? {
             Lowered::Made(kernel, _) => Some(&**kernel),
@@ -2556,6 +2824,7 @@ impl Compiled {
         dispatch: Dispatch,
         size: [u32; 3],
         set: Sizes<'_>,
+        need: Need<'_>,
     ) -> Option<(&Kernel, Module, [u32; 3], Lengths)> {
         let interface = &self.whole.interface;
         if size_checked(interface, size).is_err() || !interface.has_effects {
@@ -2565,7 +2834,7 @@ impl Compiled {
             return None;
         }
         let max = self.core.limits.max_shared_memory;
-        let (choice, module, kernel) = decide(self, dispatch.direct(size), size, max).ok()?;
+        let (choice, module, kernel) = decide(self, dispatch.direct(size), size, max, need).ok()?;
         if (choice.direct).is_some_and(|(_, groups, _)| groups.contains(&0)) {
             return None;
         }
@@ -2637,18 +2906,19 @@ impl Kernel {
     /// that make, also a first-use wait counted in that make's [`VariantMake::waits`], and makes
     /// it itself where that one failed. One of the kernel's first [`VARIANT_CELLS`] variants is
     /// found with no lock and no hold; one past them `hold` takes for the dispatch's command
-    /// buffer, under the kernel's lock.
+    /// buffer, under the kernel's lock. The variant's words twin where `words`
+    /// ([`Kernel::binds_words`]), made with the plain one.
     pub(crate) fn pipeline(
         &self,
         core: &Core,
-        variant: DispatchVariant,
+        (variant, words): (DispatchVariant, bool),
         site: FirstUse,
         mut hold: impl FnMut(&Arc<Listed>),
     ) -> Result<vk::Pipeline, Error> {
         let variants = &self.variants;
         let key = variant.key();
         if let Ok(pipeline) = variants.in_cells(key) {
-            return Ok(pipeline);
+            return Ok(pipeline.of(words));
         }
         let began = host_time();
         let waited =
@@ -2660,7 +2930,7 @@ impl Kernel {
                 if waits {
                     waited(core);
                 }
-                return Ok(pipeline);
+                return Ok(pipeline.of(words));
             }
             let Some(at) = more.pending(key) else {
                 break;
@@ -2679,7 +2949,7 @@ impl Kernel {
         let start = VariantStart::FirstUse;
         let pipeline = self.make_pending(core, more, variant, start, Some(began), &mut hold)?;
         waited(core);
-        Ok(pipeline)
+        Ok(pipeline.of(words))
     }
 
     /// Whether the variant `key` is made: read from its cell with no lock, and past the cells under
@@ -2729,7 +2999,7 @@ impl Kernel {
         start: VariantStart,
         wait: Option<u64>,
         hold: &mut impl FnMut(&Arc<Listed>),
-    ) -> Result<vk::Pipeline, Error> {
+    ) -> Result<Twins, Error> {
         more.pending.push(Making {
             variant,
             waits: u32::from(wait.is_some()),
@@ -2751,14 +3021,47 @@ impl Kernel {
             lengths: *lengths,
             tiles,
         };
-        let pipeline = self.make(core, &made)?;
+        let plain = self.make(core, &made, false)?;
+        // The words twin, in the same make: a dispatch that binds a texture buffer held as words
+        // makes no pipeline its plain twin would not.
+        let words = match self.interface.words {
+            Some(_) => {
+                let began = host_time();
+                match self.make(core, &made, true) {
+                    Ok(words) => {
+                        core.counters
+                            .word_pipeline(host_time().saturating_sub(began));
+                        words
+                    }
+                    Err(error) => {
+                        core.reaper.give(Job::Free(Free::Pipeline(plain)));
+                        return Err(error);
+                    }
+                }
+            }
+            None => vk::Pipeline::null(),
+        };
+        let pipeline = Twins { plain, words };
         pending.made = Some((made, pipeline));
         Ok(pipeline)
     }
 
+    /// Whether a dispatch runs the words twin, `held` answering whether a texture slot holds a
+    /// texture buffer held as words: where the kernel declares `SpecKey::TexelBufferWords`
+    /// ([`Interface::words`]), such a texture at a texture buffer slot it declares, or, where it
+    /// reaches a texture buffer through a handle, a live texture buffer held as words on the
+    /// device ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
+    pub(crate) fn binds_words(&self, core: &Core, held: impl Fn(u32) -> bool) -> bool {
+        let Some(reach) = &self.interface.words else {
+            return false;
+        };
+        reach.slots.iter().any(|&slot| held(slot))
+            || reach.handles && core.counters.live(Gauge::WordTextureBuffers) > 0
+    }
+
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes
-    /// each, in order.
-    fn specialization(&self, variant: &Variant) -> (Vec<u32>, Vec<u8>) {
+    /// each, in order: its words twin's where `words`.
+    fn specialization(&self, variant: &Variant, words: bool) -> (Vec<u32>, Vec<u8>) {
         let constants = &self.interface.constants;
         let ids: Vec<u32> = constants.iter().map(|&(id, _)| id).collect();
         let threadgroup = threadgroup_constants(variant.size);
@@ -2772,6 +3075,7 @@ impl Kernel {
                 Constant::ThreadgroupLength(at) => variant.lengths.as_slice()[at],
                 Constant::Imageblock(axis) => variant.lengths.imageblock[axis],
                 Constant::MultiRegion => u32::from(variant.tiles),
+                Constant::TexelWords => u32::from(words),
             })
             .flat_map(u32::to_ne_bytes)
             .collect();
@@ -2789,15 +3093,22 @@ impl Kernel {
         }
     }
 
+    /// For the device tests: the bytes of the module the kernel keeps.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn module_bytes(&self) -> u64 {
+        size_of_val(self.code.words()) as u64
+    }
+
     /// For the device tests: the words a create of `variant` makes its shader module of.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn driver_words(&self, variant: &Variant) -> Result<Vec<u32>, Error> {
-        let (ids, data) = self.specialization(variant);
+        let (ids, data) = self.specialization(variant, false);
         self.create(&ids, &data).specialize(self.code.words())
     }
 
-    fn make(&self, core: &Core, variant: &Variant) -> Result<vk::Pipeline, Error> {
-        let (ids, data) = self.specialization(variant);
+    /// The `VkPipeline` of `variant`, its words twin's where `words`.
+    fn make(&self, core: &Core, variant: &Variant, words: bool) -> Result<vk::Pipeline, Error> {
+        let (ids, data) = self.specialization(variant, words);
         let stage = self.create(&ids, &data);
         let words = stage.specialize(self.code.words())?;
         // The translator pins a size only for a stage the device lists in
@@ -2885,7 +3196,11 @@ impl Drop for Compiled {
             } => Some(&mut **lowered),
             Form::Sized { .. } | Form::Tiled | Form::Square => None,
         };
-        for lowered in [self.emulated.as_mut(), partial].into_iter().flatten() {
+        let lazy = (self.emulated_partial.as_mut()).and_then(|lazy| lazy.lowered.get_mut());
+        for lowered in [self.emulated.as_mut(), partial, lazy]
+            .into_iter()
+            .flatten()
+        {
             lowered.release(&self.core);
         }
     }

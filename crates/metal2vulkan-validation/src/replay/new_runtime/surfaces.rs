@@ -315,6 +315,17 @@ impl Surfaces {
         self.receivers.is_empty() && self.views.is_empty()
     }
 
+    /// The textures of the runtime's the play holds for its planes' shapes: one a plane and
+    /// shape, which the program's surface textures and their views are views of, held while one
+    /// is, or while it is dirty or one of its buffer's four most recently used shapes no texture
+    /// views, until its buffer's release.
+    pub(super) fn shapes(&self) -> u64 {
+        self.ranges
+            .values()
+            .map(|entries| entries.len() as u64)
+            .sum()
+    }
+
     pub(super) fn is_receiver(&self, buffer: u64) -> bool {
         self.receivers.contains_key(&buffer)
     }

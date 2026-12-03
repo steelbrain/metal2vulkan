@@ -25,9 +25,11 @@
 //!   `maxTessellationGenerationLevel` (`Unsupported{Tessellation; Limit}`);
 //! - a pipeline of vertex amplification above 1 (multiview) with tessellation stages needs
 //!   `multiviewTessellationShader` (`Unsupported{VertexAmplification; Feature}` without it);
-//! - under the identity domains, whose control stage reads the factors through their address
-//!   ([`control`]'s address form), a control-point index type is not implemented
-//!   (`Unsupported{Tessellation; NotImplemented}`).
+//! - under the identity domains, whose control stage reads the factors and the indices through
+//!   their addresses ([`control`]'s address form), a control-point index type with a per-instance
+//!   factor step or an enabled factor scale is not implemented
+//!   (`Unsupported{Tessellation; NotImplemented}`): the indices' address takes the place of the
+//!   step's stride and the scale in the stage's push range ([`control::address_fits`]).
 //!
 //! Link numbers the factor buffer (`SyntheticBinding::TessellationFactors`), the patch index
 //! buffer (`SyntheticBinding::PatchIndices`), and, for a pipeline with a control-point index
@@ -37,9 +39,12 @@
 //! ([`push_offset`]), within `maxPushConstantsSize` (`Unsupported{Tessellation; Limit}`
 //! otherwise): 0, as the post-tessellation vertex function's window starts past those bytes
 //! (`push::TESSELLATION_BASE`) and its fragment function's behind it, so the range fits beside
-//! theirs on every device the floor admits. A fragment function that reads `[[primitive_id]]` behind the evaluation stage is
-//! not implemented ([`check_fragment`]): Vulkan's primitive id there counts patches, and what
-//! Metal's is for a tessellated triangle has not been read.
+//! theirs on every device the floor admits. A fragment function that reads `[[primitive_id]]`
+//! behind the evaluation stage reads the varying the evaluation stage writes, the patch's
+//! position (`lower::tessellation`): Vulkan's `PrimitiveId` there counts the draw's patches from
+//! 0 and restarts in each instance, where Metal's is the patch's position, patch start included,
+//! in every instance, with or without a patch index buffer. One compiled to read Vulkan's is
+//! `NeedsInput(PrimitiveId)` ([`check_fragment`]).
 //!
 //! In the address form the control stage binds no buffer: link numbers none for it, places its
 //! push range ([`control::Control::push_bytes`]) 8-aligned for the address, and states its push
@@ -56,7 +61,10 @@ use std::collections::BTreeMap;
 use crate::budget::Meter;
 use crate::device::requirements::{Requirements, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, DescriptorError, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{
+    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, TessellationCause,
+    Unsupported,
+};
 use crate::lower::stage_io::fetch::encoding;
 use crate::metal::{TessellationControlPointIndexType, TessellationPartitionMode as Partition};
 use crate::pipeline::artifact::{
@@ -167,6 +175,10 @@ pub struct ControlPlan {
     /// Whether the control stage reads the factors through their address (the identity
     /// domains' form).
     pub addressed: bool,
+    /// Whether the synthesized stages hand the evaluation stage the draw's base instance (a
+    /// profile with `shaderDrawParameters`, whose evaluation stage reads `[[base_instance]]`
+    /// there).
+    pub base_instance: bool,
 }
 
 impl ControlPlan {
@@ -183,6 +195,7 @@ impl ControlPlan {
             control_points: self.stage.control_points,
             index_type: self.desc.control_point_index_type,
             addressed: self.addressed,
+            base_instance: self.base_instance,
         }
     }
 
@@ -192,6 +205,7 @@ impl ControlPlan {
             self.addressed,
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
+            self.desc.control_point_index_type,
         )
     }
 
@@ -205,6 +219,7 @@ impl ControlPlan {
         let fields = control::address_fields(
             self.desc.factor_step_function,
             self.desc.factor_scale_enabled,
+            self.desc.control_point_index_type,
         );
         Some(PushPlacement {
             stage: Stage::Vertex,
@@ -260,8 +275,13 @@ pub fn control_plan(
 ) -> Result<ControlPlan, Error> {
     let desc = checked(desc)?;
     let addressed = crate::lower::access::identity(p);
-    if addressed && desc.control_point_index_type != TessellationControlPointIndexType::None {
-        return Err(Unsupported::not_implemented(Feature::Tessellation).into());
+    let fits = control::address_fits(
+        desc.factor_step_function,
+        desc.factor_scale_enabled,
+        desc.control_point_index_type,
+    );
+    if addressed && !fits {
+        return Err(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into());
     }
     let max = desc.max_tessellation_factor;
     let f = p.fields();
@@ -293,6 +313,7 @@ pub fn control_plan(
         desc,
         stage,
         addressed,
+        base_instance: f.draw_parameters,
     })
 }
 
@@ -319,18 +340,12 @@ fn checked(desc: Option<&TessellationDescriptor>) -> Result<TessellationDescript
     Ok(desc)
 }
 
-/// A fragment stage `fs` behind an evaluation stage: one that reads `[[primitive_id]]`, from the
-/// builtin or from its varying (`IoRole::PrimitiveId`), is not implemented (the module docs).
+/// A fragment stage `fs` behind an evaluation stage reads `[[primitive_id]]` from its varying
+/// (`IoRole::PrimitiveId`), which the evaluation stage writes (the module docs): one that reads
+/// Vulkan's `PrimitiveId`, compiled for another pipeline, is `NeedsInput(PrimitiveId)`.
 pub fn check_fragment(fs: Option<&StageInterface>) -> Result<(), Error> {
-    let reads = |f: &StageInterface| {
-        f.io.builtins.contains(&StageBuiltin::PrimitiveId)
-            || f.io
-                .inputs
-                .iter()
-                .any(|v| v.role == crate::pipeline::stage_io::IoRole::PrimitiveId)
-    };
-    if fs.is_some_and(reads) {
-        return Err(Unsupported::not_implemented(Feature::Tessellation).into());
+    if fs.is_some_and(|f| f.io.builtins.contains(&StageBuiltin::PrimitiveId)) {
+        return Err(Error::NeedsInput(RuntimeInput::PrimitiveId));
     }
     Ok(())
 }
@@ -403,7 +418,7 @@ pub fn synthesized_stages(
     m: &mut Meter,
 ) -> Result<Vec<(StageModule, Requirements)>, Error> {
     let modules = [
-        (control::vertex_module()?, vk::ShaderStage::VERTEX),
+        (control::vertex_module(c)?, vk::ShaderStage::VERTEX),
         (
             control::control_module(c)?,
             vk::ShaderStage::TESSELLATION_CONTROL,

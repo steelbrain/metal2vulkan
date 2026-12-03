@@ -1,5 +1,5 @@
 //! The math family: `air.[fast_]<function>[.<s|u>].<type>`, and OpenCL C's
-//! `air.{native,half}_<function>.<type>`.
+//! `air.{native,half}_<function>.<type>` and `air.mad.<type>`.
 //!
 //! One declarative table ([`TABLE`]) lists every function stem with its domain and operand
 //! shape. A float function takes an optional `fast_` prefix and no sign token; a sign-sensitive
@@ -14,6 +14,27 @@
 //! Metal's differ by device: `native_powr(100, 0.5)` answers `0x1.400002p+3` on an M3 Max (macOS
 //! 27.0.1) and `0x1.4p+3` on a Radeon Pro 5300M (macOS 26.7.1). Each reads as the function at
 //! [`Precision::Fast`], the device's fast form.
+//!
+//! It spells OpenCL C's `mad(a, b, c)` `air.mad.<type>`, `T (T, T, T)`, for the types
+//! [`MAD_TYPES`] lists: `float`, `float4` and `half`, measured over our own kernels in Metal's
+//! OpenCL mode (`newLibraryWithSource` with `sourceLanguage` 1, macOS 27.0.1, AIR 2.9; `fma` is
+//! `air.fma`). OpenCL C leaves how `mad` rounds its product to the implementation; the M3 Max's GPU
+//! rounds the product and then the sum, run through the OpenCL framework (macOS 27.0.1): at
+//! `a = b = 1 + 2^-12`, `c = -(1 + 2^-11)` `mad` answers 0 where `fma` answers `2^-24`, on `float`
+//! and on each lane of `float4`, and of `half` at `a = b = 1 + 2^-6`, `c = -(1 + 2^-5)` 0 where
+//! `fma` answers `2^-12`. It reads as [`MathFn::Mad`], that multiply and addition.
+//!
+//! MSL's and OpenCL C's `mul24` and `mad24` of a 32-bit `int` or `uint` (MSL section 6.4,
+//! Table 6.2) are `air.mul24.<s|u>.<T>(T, T)` and `air.mad24.<s|u>.<T>(T, T, T)`, `T` `i32` or a
+//! vector of it; Apple's compiler spells MSL's at 1 to 4 lanes (MSL on macOS reserves the 8- and
+//! 16-lane types). The specification multiplies "only the low 24 bits" of the two 32-bit operands
+//! and returns "the 32-bit integer result", and calls the product implementation-defined for
+//! operands outside `[0, 2^24 - 1]` unsigned and `[-2^23, 2^23 - 1]` signed. The M3 Max (macOS
+//! 27.0.1) answers outside that range too as the product of the operands' low 24 bits, zero-extended
+//! for `u` and sign-extended for `s`, the 32-bit sum with `z` for `mad24` (validation cases
+//! `int24-products-in-range` and `int24-products-outside-24-bits`). They read as [`MathFn::Mul24`]
+//! and [`MathFn::Mad24`], which canonicalization replaces by that product in plain AIR. A width
+//! other than 32 bits stays undecoded.
 //!
 //! Two functions reach AIR as calls to Metal runtime routines instead, declarations Apple's
 //! compiler emits and its backend defines at pipeline creation: `frexp` as
@@ -46,6 +67,17 @@ pub enum Precision {
 /// types only: OpenCL C's `native_<stem>` and `half_<stem>` but `divide` and `recip`.
 pub(super) const OPENCL_STEMS: &[&str] = &[
     "cos", "exp", "exp10", "exp2", "log", "log10", "log2", "powr", "rsqrt", "sin", "sqrt", "tan",
+];
+
+/// The types of OpenCL C's `mad` that Apple's OpenCL compiler is measured to spell, as
+/// `air.mad.<type>`: `float`, `float4` and `half` (module doc). Any other type stays undecoded.
+pub(super) const MAD_TYPES: &[NumTy] = &[
+    NumTy::scalar(Elem::F32),
+    NumTy {
+        elem: Elem::F32,
+        lanes: 4,
+    },
+    NumTy::scalar(Elem::F16),
 ];
 
 /// A math function. Integer functions whose result depends on signedness carry the [`Sign`] the
@@ -137,6 +169,11 @@ pub enum MathFn {
     // Float, three operands.
     /// `air.fma`: `a * b + c`, rounded once.
     Fma,
+    /// `air.mad`: OpenCL C's `mad(a, b, c)`, `a * b + c` rounded twice, the product and then the
+    /// sum, as the M3 Max answers it; spelled for `float`, `float4` and `half` alone, as Apple's
+    /// OpenCL compiler is measured to spell it. Canonicalization replaces each call by that
+    /// multiply and addition in plain AIR.
+    Mad,
     /// `air.mix`: `x + (y - x) * a`.
     Mix,
     /// `air.clamp` with a float type: `x` clamped to `[min, max]`.
@@ -181,6 +218,11 @@ pub enum MathFn {
     MadHi(Sign),
     /// `air.mad_sat.<s|u>`: `a * b + c`, saturated.
     MadSat(Sign),
+    /// `air.mul24.<s|u>` of `i32` lanes: the 32-bit product of the operands' low 24 bits,
+    /// zero-extended (`u`) or sign-extended (`s`) (module doc).
+    Mul24(Sign),
+    /// `air.mad24.<s|u>` of `i32` lanes: `mul24(a, b) + c` in 32 bits (module doc).
+    Mad24(Sign),
     /// `air.add_sat.<s|u>`: `x + y`, saturated.
     AddSat(Sign),
     /// `air.sub_sat.<s|u>`: `x - y`, saturated.
@@ -332,6 +374,8 @@ pub(super) const TABLE: &[(&str, Domain, Shape)] = {
         ("mul_hi", S(M::MulHi), Same(2)),
         ("mad_hi", S(M::MadHi), Same(3)),
         ("mad_sat", S(M::MadSat), Same(3)),
+        ("mul24", S(M::Mul24), Same(2)),
+        ("mad24", S(M::Mad24), Same(3)),
         ("add_sat", S(M::AddSat), Same(2)),
         ("sub_sat", S(M::SubSat), Same(2)),
         ("hadd", S(M::HAdd), Same(2)),
@@ -348,10 +392,19 @@ pub(super) const TABLE: &[(&str, Domain, Shape)] = {
 };
 
 impl Math {
-    /// Parse the part of a name after `air.`: `[fast_]stem.[s|u.]type`, or
-    /// `{native,half}_stem.type` of a stem [`OPENCL_STEMS`] lists and a `float` type. `None` is not
-    /// a math name (another family's, or an unknown one).
+    /// Parse the part of a name after `air.`: `[fast_]stem.[s|u.]type`,
+    /// `{native,half}_stem.type` of a stem [`OPENCL_STEMS`] lists and a `float` type, or
+    /// `mad.type` of a type [`MAD_TYPES`] lists. `None` is not a math name (another family's, or an
+    /// unknown one).
     pub(super) fn parse(rest: &str) -> Option<Math> {
+        if let Some(ty) = rest.strip_prefix("mad.") {
+            let ty = NumTy::parse(ty)?;
+            return MAD_TYPES.contains(&ty).then_some(Math {
+                f: MathFn::Mad,
+                precision: Precision::Precise,
+                ty,
+            });
+        }
         let opencl = ["native_", "half_"]
             .iter()
             .find_map(|p| rest.strip_prefix(p));
@@ -397,6 +450,9 @@ impl Math {
                     _ => None,
                 })?;
         if f == MathFn::Dot && !ty.is_vector() {
+            return None;
+        }
+        if matches!(f, MathFn::Mul24(_) | MathFn::Mad24(_)) && ty.elem != Elem::I32 {
             return None;
         }
         Some(Math { f, precision, ty })
@@ -455,6 +511,7 @@ impl Math {
         match self.f {
             MathFn::Frexp => return Shape::Frexp,
             MathFn::Ilogb => return Shape::Ilogb,
+            MathFn::Mad => return Shape::Same(3),
             _ => {}
         }
         TABLE

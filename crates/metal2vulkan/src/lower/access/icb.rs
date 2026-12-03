@@ -1,5 +1,6 @@
-//! GPU-encoded indexed draws under the identity domains: a function's `render_command` buffer
-//! setters, indexed draw and reset write the records of an indirect command buffer
+//! GPU-encoded draws under the identity domains: a function's `render_command` buffer setters,
+//! plain, indexed, patch and indexed patch draws and reset write the records of an indirect command
+//! buffer
 //! (`pipeline::IndirectDrawLayout`) through its `gpuResourceID`, the records' device address,
 //! which an argument buffer's `command_buffer` member holds (its handle load is `object`'s
 //! word, a `u64`).
@@ -17,10 +18,24 @@
 //!   indices' address, `count` indices' bytes and the index type of the overload) and
 //!   `VkDrawIndexedIndirectCommand` (`count`, the instances, first index 0, the base vertex and the
 //!   base instance). Another primitive type is refused: an execution draws one topology.
+//! - `draw_primitives` of the constant triangle type writes `VkDrawIndirectCommand` (the vertex
+//!   count, the instances, the vertex start and the base instance) at the place the indexed draw's
+//!   arguments take, and nothing else: a buffer of plain draws executes through a layout of its
+//!   own, which reads no index token. Another primitive type is refused, as for an indexed draw.
+//! - `draw_patches` writes `VkDrawIndirectCommand` (the patch count, the instances, the patch
+//!   start and the base instance) at the same place, and, in the index token's place, the
+//!   tessellation factors' Metal address and the patch indices' (0 for the null pointer), which an
+//!   execution pushes where the pipeline's control stage reads them, each patch one control point
+//!   of a patch list as a direct patch draw's. The control-point count is not read: the function's
+//!   own `[[patch(_, N)]]` count is what Metal draws. Neither is the factors' instance stride, read
+//!   only under a per-instance factor step function, nor the factor scale, read only under
+//!   `tessellationFactorScaleEnabled`, each of which the runtime refuses at the pipeline state.
+//! - `draw_indexed_patches` writes what `draw_patches` writes and the control-point indices'
+//!   Metal address past the index token's place, which an execution pushes too.
 //! - `reset` writes the index token at the header's reset index address with no bytes and a draw
-//!   of nothing; the command's slot words stay.
+//!   of nothing, which is a draw of nothing of any kind; the command's slot words stay.
 //!
-//! Every other indirect-command operation (compute commands, plain, patch and mesh draws,
+//! Every other indirect-command operation (compute commands, mesh draws,
 //! pipeline and render state setters, barriers, copies) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
@@ -33,7 +48,7 @@ use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
 use crate::budget::Meter;
 use crate::device::profile::BufferAccess;
 use crate::error::{
-    Capability, DiagName, Error, Feature, InternalError, InternalKind, Unsupported,
+    AccessCause, Capability, DiagName, Error, Feature, InternalError, InternalKind, Unsupported,
 };
 use crate::lower::arith::LoweredConst;
 use crate::lower::emit::EmitCx;
@@ -70,13 +85,32 @@ pub enum Write {
         slot: ValueId,
     },
     /// An indexed draw of triangles: `count` indices of 16 or 32 bits (`wide`) at `indices`.
-    Draw {
+    Indexed {
         count: ValueId,
         indices: Address,
         wide: bool,
         instances: ValueId,
         base_vertex: ValueId,
         base_instance: ValueId,
+    },
+    /// A plain draw of triangles: `count` vertices from `start`.
+    Plain {
+        start: ValueId,
+        count: ValueId,
+        instances: ValueId,
+        base_instance: ValueId,
+    },
+    /// A patch draw: `count` patches from `start`, their factors at `factors`, their patch
+    /// indices at `patch_indices` and, for an indexed patch draw, their control-point indices at
+    /// `control_points`.
+    Patches {
+        start: ValueId,
+        count: ValueId,
+        patch_indices: Address,
+        control_points: Option<Address>,
+        instances: ValueId,
+        base_instance: ValueId,
+        factors: Address,
     },
     /// A reset.
     Reset,
@@ -97,6 +131,19 @@ pub enum Address {
 /// SPIR-V words of an operation: the header's loads, the checks, its stores and the construct.
 const WORDS: u32 = 400;
 
+/// The offset of a draw's arguments past the index token's place, any kind's
+/// ([`Records::draw`] less [`Records::index`]).
+const DRAW_AT: u32 = 28;
+
+/// The offset of a patch draw's patch indices' address past the index token's place
+/// ([`Records::patch_indices`] less [`Records::index`]); its factors' address is at the place
+/// itself ([`Records::factors`]).
+const PATCH_INDICES_AT: u32 = 8;
+
+/// The offset of an indexed patch draw's control-point indices' address past the index token's
+/// place ([`Records::control_point_indices`] less [`Records::index`]).
+const CONTROL_POINTS_AT: u32 = 16;
+
 impl Command {
     /// The census name (`access.commands.<op>`).
     pub fn name(&self) -> Cow<'static, str> {
@@ -105,7 +152,16 @@ impl Command {
                 fragment: false, ..
             } => "access.commands.vertex_buffer".into(),
             Write::Buffer { fragment: true, .. } => "access.commands.fragment_buffer".into(),
-            Write::Draw { .. } => "access.commands.draw_indexed".into(),
+            Write::Indexed { .. } => "access.commands.draw_indexed".into(),
+            Write::Plain { .. } => "access.commands.draw".into(),
+            Write::Patches {
+                control_points: None,
+                ..
+            } => "access.commands.draw_patches".into(),
+            Write::Patches {
+                control_points: Some(_),
+                ..
+            } => "access.commands.draw_indexed_patches".into(),
             Write::Reset => "access.commands.reset".into(),
         }
     }
@@ -128,7 +184,7 @@ fn constant_bits(cx: &SelectCx<'_>, v: Value) -> Option<u64> {
 /// materializes.
 fn value(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
     if matches!(v, Value::Const(_)) && cx.constant(v).is_none() {
-        return Err(refuse());
+        return Err(refuse(AccessCause::ConstantOperand));
     }
     cx.values
         .id(v)
@@ -146,7 +202,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Er
             let (targets, _, in_blob) = buffer_roots(cx, v, m)?;
             // A pointer into the constant blob has no Metal address.
             if in_blob {
-                return Err(refuse());
+                return Err(refuse(AccessCause::ConstantAddress));
             }
             dynamic::plan_static_guest(cx, &targets, Feature::GpuEncodedIndirectCommands)?;
             Ok(Address::Static {
@@ -154,7 +210,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Er
                 targets,
             })
         }
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::PointerForm)),
     }
 }
 
@@ -213,6 +269,19 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
     }
     let unbuilt =
         || -> Error { Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into() };
+    // `MTLPrimitiveTypeTriangle` at operand `at`: an execution draws a triangle list.
+    let triangles = |cx: &SelectCx<'_>, at: usize| -> Result<(), Error> {
+        match constant_bits(cx, arg(at)?) {
+            Some(3) => Ok(()),
+            _ => Err(
+                Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
+                    .naming(DiagName::new(
+                        "a draw of another primitive type than triangles",
+                    ))
+                    .into(),
+            ),
+        }
+    };
     let write = match op {
         IndirectCommand::SetBuffer { stage, strided, .. }
             if matches!(stage, CommandStage::Vertex | CommandStage::Fragment) =>
@@ -229,24 +298,52 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             }
         }
         IndirectCommand::DrawIndexedPrimitives { wide, .. } => {
-            // `MTLPrimitiveTypeTriangle`: an execution draws a triangle list.
-            if constant_bits(cx, arg(2)?) != Some(3) {
-                return Err(
-                    Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
-                        .naming(DiagName::new(
-                            "a draw of another primitive type than triangles",
-                        ))
-                        .into(),
-                );
-            }
+            triangles(cx, 2)?;
             needs(cx)?;
-            Write::Draw {
+            Write::Indexed {
                 count: value(cx, arg(3)?)?,
                 indices: address(cx, arg(4)?, m)?,
                 wide,
                 instances: value(cx, arg(5)?)?,
                 base_vertex: value(cx, arg(6)?)?,
                 base_instance: value(cx, arg(7)?)?,
+            }
+        }
+        IndirectCommand::DrawPrimitives => {
+            triangles(cx, 2)?;
+            needs(cx)?;
+            Write::Plain {
+                start: value(cx, arg(3)?)?,
+                count: value(cx, arg(4)?)?,
+                instances: value(cx, arg(5)?)?,
+                base_instance: value(cx, arg(6)?)?,
+            }
+        }
+        // The control points (operand 2), the factors' instance stride (9) and the factor scale
+        // (10) are not read (the module's doc).
+        IndirectCommand::DrawPatches { .. } => {
+            needs(cx)?;
+            Write::Patches {
+                start: value(cx, arg(3)?)?,
+                count: value(cx, arg(4)?)?,
+                patch_indices: address(cx, arg(5)?, m)?,
+                control_points: None,
+                instances: value(cx, arg(6)?)?,
+                base_instance: value(cx, arg(7)?)?,
+                factors: address(cx, arg(8)?, m)?,
+            }
+        }
+        // The same, the control-point indices at operand 6 and every later operand one on.
+        IndirectCommand::DrawIndexedPatches { .. } => {
+            needs(cx)?;
+            Write::Patches {
+                start: value(cx, arg(3)?)?,
+                count: value(cx, arg(4)?)?,
+                patch_indices: address(cx, arg(5)?, m)?,
+                control_points: Some(address(cx, arg(6)?, m)?),
+                instances: value(cx, arg(7)?)?,
+                base_instance: value(cx, arg(8)?)?,
+                factors: address(cx, arg(9)?, m)?,
             }
         }
         IndirectCommand::ResetRenderCommand => {
@@ -355,7 +452,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let word = fb.binary(BinOp::ISub, address, bias)?;
             stores.push((to, word, 8));
         }
-        Write::Draw {
+        Write::Indexed {
             count,
             indices,
             wide: wide_indices,
@@ -381,11 +478,54 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 cx.operand(fb, *base_vertex)?,
                 cx.operand(fb, *base_instance)?,
             ];
-            let words = [(8, bytes), (12, ty)]
-                .into_iter()
-                .chain((draw.into_iter().enumerate()).map(|(word, x)| (20 + 4 * word as u32, x)));
+            let words = [(8, bytes), (12, ty)].into_iter().chain(
+                (draw.into_iter().enumerate()).map(|(word, x)| (DRAW_AT + 4 * word as u32, x)),
+            );
             for (at, x) in words {
                 let at = k64(fb, u64::from(at))?;
+                let to = fb.binary(BinOp::IAdd, token, at)?;
+                stores.push((to, x, 4));
+            }
+        }
+        Write::Plain {
+            start,
+            count,
+            instances,
+            base_instance,
+        } => {
+            let draw = [*count, *instances, *start, *base_instance];
+            for (word, x) in draw.into_iter().enumerate() {
+                let x = cx.operand(fb, x)?;
+                let at = k64(fb, u64::from(DRAW_AT + 4 * word as u32))?;
+                let to = fb.binary(BinOp::IAdd, token, at)?;
+                stores.push((to, x, 4));
+            }
+        }
+        Write::Patches {
+            start,
+            count,
+            patch_indices,
+            control_points,
+            instances,
+            base_instance,
+            factors,
+        } => {
+            let factors = emit_address(cx, fb, factors)?;
+            stores.push((token, factors, 8));
+            let patch_indices = emit_address(cx, fb, patch_indices)?;
+            let at = k64(fb, u64::from(PATCH_INDICES_AT))?;
+            let to = fb.binary(BinOp::IAdd, token, at)?;
+            stores.push((to, patch_indices, 8));
+            if let Some(control_points) = control_points {
+                let control_points = emit_address(cx, fb, control_points)?;
+                let at = k64(fb, u64::from(CONTROL_POINTS_AT))?;
+                let to = fb.binary(BinOp::IAdd, token, at)?;
+                stores.push((to, control_points, 8));
+            }
+            let draw = [*count, *instances, *start, *base_instance];
+            for (word, x) in draw.into_iter().enumerate() {
+                let x = cx.operand(fb, x)?;
+                let at = k64(fb, u64::from(DRAW_AT + 4 * word as u32))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
@@ -410,7 +550,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let zero = k32(fb, 0)?;
             let words = [(8, zero), (12, ty)]
                 .into_iter()
-                .chain((0..5u32).map(|word| (20 + 4 * word, zero)));
+                .chain((0..5u32).map(|word| (DRAW_AT + 4 * word, zero)));
             for (at, x) in words {
                 let at = k64(fb, u64::from(at))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;

@@ -155,7 +155,9 @@ pub enum ContainmentForm {
     /// Accesses to a `device` buffer argument the product reaches by its device address (a
     /// `BufferForm::Psb` slot: a typed atomic or a wide pointer reaches it).
     DeviceAddress,
-    /// Accesses to a `[[threadgroup(n)]]` buffer, in the threadgroup arena.
+    /// Accesses to a `[[threadgroup(n)]]` buffer, in the threadgroup arena, which no profile
+    /// checks: the candidate refuses a case of it before it runs
+    /// (`executor_contract::out_of_bounds`).
     Threadgroup,
     /// Reads and writes of a `texture_buffer`.
     TexelBuffer,

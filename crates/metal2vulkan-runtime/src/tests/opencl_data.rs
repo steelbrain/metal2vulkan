@@ -28,6 +28,13 @@
 //! - **npowr**: `native_powr` of `float4`s: each device answers within a few ulps of the others
 //!   (`powr(100, 0.5)` is `0x1.400002p+3` on the M3 Max, `0x1.4p+3` on the Radeon Pro 5300M); the
 //!   crate's answers are within `2^-12` of the M3 Max's, relatively (the device's own `powr`).
+//! - **madk**: `mad(a, a, c)` of a `float`, a `float4` and a `half` (`air.mad.f32`,
+//!   `air.mad.v4f32`, `air.mad.f16`) where a fused and an unfused `a * a + c` differ: at
+//!   `a = 1 + 2^-12`, `c = -(1 + 2^-11)` the M3 Max's GPU answers 0 (`fma` `2^-24`), on the scalar
+//!   and on each lane, and of `half` at `a = 1 + 2^-6`, `c = -(1 + 2^-5)` 0 (`fma` `2^-12`), run
+//!   through the OpenCL framework (macOS 27.0.1); the crate answers +0 on every device, but for
+//!   the `half` where the module records `NativeHalfConversion`: a driver that folds the
+//!   conversion pair rounding the product (lavapipe's) answers the fused `2^-12` there.
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
 //! `llvm-as` assembles them, and without it the tests skip visibly.
@@ -224,6 +231,44 @@ declare <4 x float> @air.native_powr.v4f32(<4 x float>, <4 x float>) #3\n";
         data(2, 2, "read_write", ("float4", 16), "o"),
     ];
     format!("{body}{}", kernel_list("__entry_npowr", &args))
+}
+
+/// `__kernel void madk(__global const float4 *a, __global const float4 *c, __global float *o,
+/// __global const half *h, __global half *ho)`: `o[0] = mad(a[0].x, a[0].x, c[0].x)`,
+/// `o[4..8] = mad(a[0], a[0], c[0])` and `ho[0] = mad(h[0], h[0], h[1])`.
+fn madk() -> String {
+    let body = "define void @__entry_madk(ptr addrspace(1) %0, ptr addrspace(1) %1, ptr addrspace(1) %2, ptr addrspace(1) %3, ptr addrspace(1) %4) #0 {\n\
+entry:\n\
+  tail call fastcc void @madk(ptr addrspace(1) %0, ptr addrspace(1) %1, ptr addrspace(1) %2, ptr addrspace(1) %3, ptr addrspace(1) %4)\n\
+  ret void\n}\n\
+define internal fastcc void @madk(ptr addrspace(1) %a, ptr addrspace(1) %c, ptr addrspace(1) %o, ptr addrspace(1) %h, ptr addrspace(1) %ho) #1 {\n\
+entry:\n\
+  %va = load <4 x float>, ptr addrspace(1) %a, align 16\n\
+  %vc = load <4 x float>, ptr addrspace(1) %c, align 16\n\
+  %sa = extractelement <4 x float> %va, i32 0\n\
+  %sc = extractelement <4 x float> %vc, i32 0\n\
+  %s = tail call float @air.mad.f32(float %sa, float %sa, float %sc) #3\n\
+  store float %s, ptr addrspace(1) %o, align 4\n\
+  %v = tail call <4 x float> @air.mad.v4f32(<4 x float> %va, <4 x float> %va, <4 x float> %vc) #3\n\
+  %o4 = getelementptr inbounds <4 x float>, ptr addrspace(1) %o, i64 1\n\
+  store <4 x float> %v, ptr addrspace(1) %o4, align 16\n\
+  %ha = load half, ptr addrspace(1) %h, align 2\n\
+  %h1 = getelementptr inbounds half, ptr addrspace(1) %h, i64 1\n\
+  %hc = load half, ptr addrspace(1) %h1, align 2\n\
+  %hm = tail call half @air.mad.f16(half %ha, half %ha, half %hc) #3\n\
+  store half %hm, ptr addrspace(1) %ho, align 2\n\
+  ret void\n}\n\
+declare float @air.mad.f32(float, float, float) #3\n\
+declare <4 x float> @air.mad.v4f32(<4 x float>, <4 x float>, <4 x float>) #3\n\
+declare half @air.mad.f16(half, half, half) #3\n";
+    let args = [
+        data(0, 0, "read", ("float4", 16), "a"),
+        data(1, 1, "read", ("float4", 16), "c"),
+        data(2, 2, "read_write", ("float", 4), "o"),
+        data(3, 3, "read", ("half", 2), "h"),
+        data(4, 4, "read_write", ("half", 2), "ho"),
+    ];
+    format!("{body}{}", kernel_list("__entry_madk", &args))
 }
 
 /// A Shared buffer of the 16-bit words `halves`.
@@ -470,5 +515,42 @@ fn opencl_mode_native_powr_answers_the_devices_powr() {
             );
         }
         println!("{name}: native_powr within 2^-12 of the M3 Max's");
+    });
+}
+
+#[test]
+fn opencl_mode_mad_rounds_its_product_and_its_sum() {
+    let Some(madk) = library(&madk()) else {
+        return;
+    };
+    each_device("opencl-data-mad", |name, _, device| {
+        let s = state(&device, &madk, "__entry_madk");
+        let (a, c) = (1.0 + 2f32.powi(-12), -(1.0 + 2f32.powi(-11)));
+        let (ab, cb) = (
+            floats_buffer(&device, &[a; 4]),
+            floats_buffer(&device, &[c; 4]),
+        );
+        let o = words_buffer(&device, &[0xeeee_eeee; 8]);
+        // 1 + 2^-6 and -(1 + 2^-5) as `half`s.
+        let h = halves_buffer(&device, &[0x3c10, 0xbc20]);
+        let ho = halves_buffer(&device, &[0xeeee]);
+        let args = [whole(&ab), whole(&cb), whole(&o), whole(&h), whole(&ho)];
+        run(name, &device, &s, line(1, 1), ONE, &args);
+        let got = words(&o);
+        assert_eq!(
+            [got[0], got[4], got[5], got[6], got[7]],
+            [0; 5],
+            "{name}: float and float4 mad {got:#x?}, unfused 0, fused 0x33800000"
+        );
+        // Where the module records `NativeHalfConversion`, the device's conversion pair rounds the
+        // `half` product, and a driver that folds that pair leaves it unrounded: the sum then
+        // answers the fused 0x0c00, within the note. Without the note the answer is 0.
+        let notes = s.precision_notes();
+        let half = halves(&ho)[0];
+        assert!(
+            half == 0 || (half == 0x0c00 && notes.contains(&PrecisionNote::NativeHalfConversion)),
+            "{name}: half mad {half:#06x}, unfused 0, fused 0x0c00, notes {notes:?}"
+        );
+        println!("{name}: mad rounds its product and its sum; half {half:#06x}, notes {notes:?}");
     });
 }

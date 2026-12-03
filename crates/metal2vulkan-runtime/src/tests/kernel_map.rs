@@ -197,8 +197,9 @@ mod on_device {
                 mesh: None,
                 pipeline: core.translator.compute_pipeline_key(descriptor),
                 required: descriptor.required_threads_per_threadgroup,
-                srgb: 0,
+                srgb: [0; 2],
                 words: 0,
+                arrays: 0,
             };
             let held = (core.kernels.find(&key(&tiled))).expect("the tiled kernel");
             let ours = (core.kernels.find(&key(&observing))).expect("the observing kernel");

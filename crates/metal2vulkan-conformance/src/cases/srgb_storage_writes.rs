@@ -35,8 +35,9 @@ const FIXTURE: &str = "fpv_srgb_storage";
 /// The kernels the case runs: a `float4` write and a `half4` write.
 const KERNELS: [&str; 2] = ["fpv_srgb_write", "fpv_srgb_write_half"];
 
-/// The formats the case writes.
-const FORMATS: [PixelFormat; 2] = [PixelFormat::RGBA8UnormSRGB, PixelFormat::BGRA8UnormSRGB];
+/// The formats the case, and its fragment twin, write.
+pub(crate) const FORMATS: [PixelFormat; 2] =
+    [PixelFormat::RGBA8UnormSRGB, PixelFormat::BGRA8UnormSRGB];
 
 /// The texture's width, which buffer 1 holds.
 pub const WIDTH: u32 = 256;
@@ -86,9 +87,11 @@ pub fn texels() -> Vec<[f32; 4]> {
     out
 }
 
-/// Buffer 0's bytes for `kernel`: each texel's `float4`, or its `half4`.
-fn values(kernel: &str) -> Vec<u8> {
-    let half = kernel.ends_with("_half");
+/// Buffer 0's bytes for `function`, a kernel here or a fragment function of the fragment twin
+/// (`srgb-storage-fragment-writes`): each texel's `float4`, or its `half4` where the name ends in
+/// `_half`.
+pub(crate) fn values(function: &str) -> Vec<u8> {
+    let half = function.ends_with("_half");
     let mut bytes = Vec::new();
     for value in texels().into_iter().flatten() {
         match half {
@@ -100,17 +103,17 @@ fn values(kernel: &str) -> Vec<u8> {
 }
 
 /// Buffer 1's bytes: the row's width, as the kernels' `constant uint &width`.
-fn width_bytes() -> Vec<u8> {
+pub(crate) fn width_bytes() -> Vec<u8> {
     WIDTH.to_le_bytes().to_vec()
 }
 
 /// The texture a sweep writes: shared storage, written by shaders alone.
-fn request(format: PixelFormat) -> TextureRequest<'static> {
+pub(crate) fn request(format: PixelFormat) -> TextureRequest<'static> {
     TextureRequest::read_2d(format.as_raw(), WIDTH, HEIGHT).used(TextureUsage::SHADER_WRITE)
 }
 
 /// The layout the stored bytes are read under: one row a texel row, one code a channel.
-fn stored_layout() -> ByteLayout {
+pub(crate) fn stored_layout() -> ByteLayout {
     let pitch = WIDTH * 4;
     ByteLayout {
         region: Region::Texture {

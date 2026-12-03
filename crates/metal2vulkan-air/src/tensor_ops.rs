@@ -41,6 +41,18 @@ pub const SECTION: &[u8] = b"air.externally_defined";
 /// The symbol prefix of the `matmul2d` ABI.
 pub const PREFIX: &[u8] = b"__tensorops_impl_matmul2d_op_";
 
+/// The symbol prefix of every function of the tensor-ops implementation headers, the `matmul2d`
+/// ABI's among them.
+const FAMILY: &[u8] = b"__tensorops_impl_";
+
+/// Whether a declaration named `symbol` in `section` is of the tensor-ops implementation's family:
+/// named under `__tensorops_impl_` in [`SECTION`]. Metal supplies each body-less one when it creates
+/// the pipeline, so a call that survives to one [`MatMul2dFn::of_declaration`] does not model is
+/// refused as tensors.
+pub(crate) fn in_family(symbol: &[u8], section: Option<&[u8]>) -> bool {
+    section == Some(SECTION) && symbol.starts_with(FAMILY)
+}
+
 /// `__tensor_ops_datatype_invalid`: the scale type a `_v2` run passes for a tensor operand without
 /// scale factors (`tensor_plane_scales`).
 pub(crate) const NO_SCALE: u64 = 0;

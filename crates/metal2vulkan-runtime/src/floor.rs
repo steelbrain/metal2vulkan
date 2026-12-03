@@ -45,7 +45,7 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// reports them, the shader stencil export, through which a fragment function's `[[stencil]]`
 /// output is the fragment's stencil reference (`FragStencilRefEXT`), the portability subset, which
 /// Vulkan requires enabled where a device lists it, with the portability features the floor asks
-/// of such a device, the vertex attribute divisor's two extensions, for the step-rate feature
+/// of such a device and those of the others the translator names that it states, the vertex attribute divisor's two extensions, for the step-rate feature
 /// of their own: the KHR, and the EXT it was promoted from, whose feature and pipeline structures
 /// are the same and which a device may list alone, the imports' three: host memory by its
 /// address ([`Device::import_host_memory`](crate::Device::import_host_memory)), and a dma-buf
@@ -61,8 +61,10 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// report is read once, at its first loss ([`DeviceLoss::fault`](crate::DeviceLoss::fault)),
 /// `VK_EXT_pipeline_robustness`, with its `pipelineRobustness` feature where the device reports it,
 /// through which a kernel's pipeline contains its buffer arguments' storage buffers by robust
-/// buffer access 2, and `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
-/// optional feature of its own.
+/// buffer access 2, `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
+/// optional feature of its own, and `VK_EXT_sample_locations`, which has no feature, through which
+/// a render pass rasterizes at the sample positions its descriptor sets, where its properties
+/// hold them ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
 pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::mesh_shader::NAME,
     ash::khr::shader_maximal_reconvergence::NAME,
@@ -83,6 +85,7 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::device_fault::NAME,
     ash::ext::pipeline_robustness::NAME,
     MAINTENANCE8,
+    ash::ext::sample_locations::NAME,
 ];
 
 /// `VK_KHR_maintenance8`, which ash 0.38 does not bind: one of [`OPTIONAL_EXTENSIONS`], for its
@@ -184,7 +187,8 @@ pub use crate::dgc::DgcFeatures;
 /// most commands one execution runs, tokens a command takes, bytes into a command a token reads,
 /// and bytes of a command (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`'s
 /// `maxIndirectSequenceCount`, `maxIndirectCommandsTokenCount`,
-/// `maxIndirectCommandsTokenOffset` and `maxIndirectCommandsIndirectStride`).
+/// `maxIndirectCommandsTokenOffset` and `maxIndirectCommandsIndirectStride`), and whether its
+/// executions run the tessellation stages (its `supportedIndirectCommandsShaderStages`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndirectCommandLimits {
     /// `maxIndirectSequenceCount`.
@@ -195,6 +199,11 @@ pub struct IndirectCommandLimits {
     pub token_offset: u32,
     /// `maxIndirectCommandsIndirectStride`.
     pub stride: u32,
+    /// `supportedIndirectCommandsShaderStages` holds the tessellation control and evaluation
+    /// stages, which an execution of patch draws of either kind runs: a buffer of them is refused
+    /// without
+    /// (`IndirectCommandsKind::TessellationStages`).
+    pub tessellation_stages: bool,
 }
 
 /// The translator's name for an extension device creation enables, where the translator names it.
@@ -236,6 +245,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::ExtExternalMemoryHost)
     } else if name == ash::ext::pipeline_robustness::NAME {
         Some(VkExtension::ExtPipelineRobustness)
+    } else if name == ash::ext::sample_locations::NAME {
+        Some(VkExtension::ExtSampleLocations)
     } else {
         None
     }
@@ -707,6 +718,24 @@ pub(crate) const PORTABILITY: &[Feature] = &[
     feature!(portability.image_view2_d_on3_d_image => ImageView2DOn3DImage),
 ];
 
+/// The other portability features the translator names, enabled where a device that lists
+/// `VK_KHR_portability_subset` states them. The floor asks for none of them: on a device that
+/// lists the extension and does not state one, the translator takes its form without it. A device
+/// that does not list the extension offers each by Vulkan's definition.
+pub(crate) const PORTABILITY_STATED: &[Feature] = &[
+    feature!(portability.constant_alpha_color_blend_factors => ConstantAlphaColorBlendFactors),
+    feature!(
+        portability.vertex_attribute_access_beyond_stride => VertexAttributeAccessBeyondStride
+    ),
+    feature!(portability.sampler_mip_lod_bias => SamplerMipLodBias),
+    feature!(
+        portability.shader_sample_rate_interpolation_functions
+            => ShaderSampleRateInterpolationFunctions
+    ),
+    feature!(portability.separate_stencil_mask_ref => SeparateStencilMaskRef),
+    feature!(portability.point_polygons => PointPolygons),
+];
+
 /// The features the runtime uses only where the device reports them. Each answer chooses one of
 /// two forms; no other feature does.
 pub(crate) const OPTIONAL: &[Feature] = &[
@@ -806,11 +835,14 @@ pub(crate) const MESH_STAGES: &[Feature] = &[
 
 /// The feature of `VK_NV_linear_color_attachment` (one of [`OPTIONAL_EXTENSIONS`]), which Vulkan
 /// requires of a device that lists it: enabled where the device lists the extension and reports
-/// it. It adds no form: an exported surface's plane takes one of the surface's two forms by the
-/// device's queries, and with it a `LINEAR` image whose format renders through
-/// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone holds the plane in place, rendered
-/// only as Vulkan's rule for such images allows (`Gap::LinearPlanePass`). The translator does not
-/// name it.
+/// it. An exported surface's plane takes one of the surface's two forms by the device's queries,
+/// and with it a `LINEAR` image whose format renders through
+/// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone holds the plane in place, marked.
+/// The format query then chooses the second form of a pass over such a plane: Vulkan renders one
+/// only where every colour attachment of the pass is `LINEAR`, so a pass of such planes alone
+/// renders it in place, and a pass that mixes it with another attachment renders it through its
+/// stand-in, an optimal image of the runtime's, with counted copies (`crate::pass::StandIn`). The
+/// translator does not name it.
 pub(crate) const LINEAR_ATTACHMENTS: &[Feature] =
     &[feature!(linear_attachment.linear_color_attachment)];
 
@@ -849,6 +881,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     MESH_STAGES,
     REQUIRED,
     PORTABILITY,
+    PORTABILITY_STATED,
     OPTIONAL,
     ATTACHMENT_READS,
     STEP_RATES,
@@ -1097,7 +1130,8 @@ pub struct Capabilities {
     pub attachment_reads: bool,
     /// The attachment reads hold, and so does the attachment-read feature, with
     /// [`ATTACHMENT_READ_EXTENSIONS`]: a draw reads an attachment through the attachment feedback
-    /// loop, the feedback layout its image moves to and the flag every render pipeline takes.
+    /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
+    /// whose functions can read a texture take.
     pub feedback_loop: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
@@ -1451,7 +1485,8 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     let Some((queue_family, _)) = family.filter(|_| missing.is_empty()) else {
         return Err(BelowFloor { missing });
     };
-    for feature in (OPTIONAL.iter().chain(STEP_RATES))
+    for feature in (OPTIONAL.iter().chain(PORTABILITY_STATED))
+        .chain(STEP_RATES)
         .chain(MIN_LOD_CLAMPS)
         .chain(FILL_MODES)
         .chain(ALPHA_TO_ONE)
@@ -1549,7 +1584,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
 /// The indirect commands' limits ([`INDIRECT_COMMANDS`]), their features set in `features`, where
 /// the device offers them: both extensions and their features, the Vulkan index buffer token's
 /// input mode, the vertex and fragment stages, and a command of the runtime's largest layout
-/// (`IndirectDrawLayout`'s stride of 536 bytes, and a token at most that far in).
+/// (`IndirectDrawLayout`'s stride of 544 bytes, and a token at most that far in).
 fn indirect_commands(device: &Queried, features: &mut Features) -> Option<IndirectCommandLimits> {
     let listed = |name: &CStr| (device.extensions.iter()).any(|listed| listed.as_c_str() == name);
     let reported = &device.features;
@@ -1575,6 +1610,7 @@ fn indirect_commands(device: &Queried, features: &mut Features) -> Option<Indire
         tokens: p.max_indirect_commands_token_count,
         token_offset: p.max_indirect_commands_token_offset,
         stride: p.max_indirect_commands_indirect_stride,
+        tessellation_stages: p.supported_shader_stages.contains(crate::dgc::PATCH_STAGES),
     })
 }
 
@@ -1799,7 +1835,7 @@ pub(crate) fn limits(device: &Queried) -> [(&'static str, u32, u32); 17] {
             limits.timestamp_compute_and_graphics,
             vk::TRUE,
         ),
-        // Metal's sample positions of 1, 2 and 4 samples are Vulkan's standard locations.
+        // Metal's sample positions of 1, 2, 4 and 8 samples are Vulkan's standard locations.
         (
             "standardSampleLocations",
             limits.standard_sample_locations,

@@ -130,6 +130,8 @@ and the (name id, value) answer pairs.
   calls making an object have as their receiver (the lowest id of a tie). Another device's record
   (the host's own, such as the display's) says nothing of the guest's buffers, and the report names
   such devices. A stream without it says nothing of that.
+- **Exported surfaces** (`m2v.newExportedSurface` and the records on it) are the host's memory
+  shared with another API, which has no Metal call (section 7).
 - Everything else is made by its Metal selector: queues, command buffers, encoders of every kind,
   buffers, heaps, textures and views, samplers, depth and stencil states, events, shared events,
   fences, indirect command buffers, libraries, functions, pipeline states, argument encoders and
@@ -143,7 +145,7 @@ and the (name id, value) answer pairs.
 | `m2v.newExportableBufferOfLength` | `[length, options, alignedByte]` | the same buffer in an allocation of its own, which another API imports; result 0 where the host made none | the same, and nothing at result 0 |
 | `m2v.newDmaBufBufferOfLengthPaddingUnobserved` | `[length, options, alignedByte]` | the same, also exported as a dma-buf for video decoding; the video's writes arrive as a later commit's writes (section 6); result 0 where the host made none | the same, and nothing at result 0; the backend makes its textures through the surface call (section 10) |
 | `m2v.newCommandQueueUnshared` | `[]` | a queue the host kept apart | `newCommandQueue` |
-| `m2v.externalWriteDone` | `[]`, on an exported buffer | another API's write into the buffer landed (a decoded picture) | nothing where the textures over the buffer read it in place; the backend fills the textures over it at their next use, or on a video surface's pages acquires its surface (section 10) |
+| `m2v.externalWriteDone` | `[]`, on an exported buffer | another API's write into the buffer landed (a decoded picture) | nothing where the textures over the buffer read it in place; the backend fills the textures over it at their next use, or on a video surface's pages marks its surface's writes done (section 10) |
 
 ## 5. Memory and addresses
 
@@ -210,7 +212,15 @@ and the (name id, value) answer pairs.
   address: the player moves it before the bytes reach the runtime, as it moves an address
   argument, to the address the play put the object of the innermost live range the value lies in,
   plus its offset into that range (the buffer's, or a buffer's inside it), and counts it
-  (`noted_words`). A word that points into memory no live range holds (a buffer the stream never
+  (`noted_words`). A word written into a buffer the stream reaches only as texels plays as
+  recorded, and is counted apart (`texel_only_words`): one a texture is made over (a
+  `newTextureWithDescriptor:offset:bytesPerRow:`, its tiled form or its linear form) and that no
+  call names as an argument in its life, but a copy between it and a texture. A shader loads an
+  address only from memory its command reaches as a buffer (bound, encoded into an argument or
+  indirect command buffer, or made resident by `useResource:`, `useHeap:` or a residency set),
+  and each of those calls names the buffer; a texture's read gives texel values. The player
+  learns this by reading the stream ahead, before it plays the first write. A word that points
+  into memory no live range holds (a buffer the stream never
   made, one released, a range a newer object parted) cannot be told from data, and plays as
   recorded. Where the play put the object elsewhere, a buffer whose bytes hold a moved word reads
   back other bytes than the recording's, and its `m2v.check` differs by those words. A note of a
@@ -340,6 +350,26 @@ and the (name id, value) answer pairs.
     player copies the bytes into memory of its own that nothing reads.
   - Streams recorded before the host left out the copies its platform refused may hold one in the
     call's own arguments; a player stops there.
+- **Exported surfaces** are a picture's planes in memory the host shares with another API (a video
+  decoder), made through the runtime's surface call. They have no Metal counterpart: an IOSurface
+  needs no hand-over between APIs. The records:
+  - `m2v.newExportedSurface` (receiver: the device; `[handle, pitchMultiple, startMultiple,
+    planes]`) makes one (`Device::new_exported_surface`). `handle` is `"DmaBuf"`, `"OpaqueFd"` or
+    `"OpaqueWin32"`, the multiples are those the host asked of each plane's row pitch and first
+    byte, and each plane is a map `{pixelFormat, width, height, usage, rowsBelow}`: its texture's
+    format, size and usage, and the rows of room the host asked below it. Its result is the
+    surface.
+  - `m2v.surfacePlane` (receiver: the surface; `[plane]`) is the plane's texture (its result),
+    outside the program's IDs (section 5). Views, blits and passes of it are ordinary calls.
+  - `m2v.exportSurface` (receiver: the surface; `[]`) is the host's export of its handle, once the
+    surface is ready for the other API's writes (`Surface::wait_until_ready`).
+  - `m2v.surfaceWritesDone` (receiver: the surface; `[planes]`) is a picture the other API wrote,
+    landed (`Surface::external_writes_done`). `planes` holds each plane's bytes, rows packed
+    (width times bytes a texel a row, luma first), or is nil where the stream holds none.
+  - `release` of the surface ends it, its export and its planes' textures.
+
+  What a player does at each record, the runtime's hand-overs among it, and what it cannot
+  reproduce, are in section 10.
 
 ## 8. Commands, commits and frames
 
@@ -510,11 +540,18 @@ and its recording range end where a full play's do; it passes over every other c
 command and writes no memory, so its pipeline states are made as a full play makes them, cold, and
 it writes none of the matrix's judged metrics. `--video-handle`
 names the consumer's decoder route, the handle its video surfaces are made
-with (a dma-buf where it is not given; below). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds
+with (a dma-buf where it is not given; below), and the handle and multiples its exported surfaces
+are made with in place of the recorded ones (where it is not given, the recorded ones). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds
 by default; docs/VALIDATION.md, the hang tripwire), which a play on a CPU device raises. It
 writes each frame's `frame` and `end` lines as the frame ends, flushed, so a play that never ends
 leaves every frame it finished. Every line it writes to `report.txt`, the frame lines among them, it writes to
-its standard error too, so a caller that loses the directory keeps the report.
+its standard error too, so a caller that loses the directory keeps the report. It also writes
+`progress frame N of M ended at T s` to its standard error at every tenth frame's end and at its
+last frame's. On SIGTERM (Unix), as a watchdog sends it, it writes `progress SIGTERM at T s: ...`,
+stops after the frame then playing ends (as at `--until-frame`), tears its device down as at any
+end, writes `progress stopped after SIGTERM: frame N of M ended last at T s`, and ends its report
+with `stopped SIGTERM after frame N, short of its range` and exit status 1; a frame that never
+ends is left to the caller's kill.
 It takes no `m2v.privateBytes` snapshot: each such dispatch plays as it is, counted on the
 `unsnapshotted` line, so two plays do the same work and their times and memory compare. With `--until-frame F` it stops after frame `F`'s present (frames
 counted from 0), completes the work committed so far that can complete, reports as at the stream's end and says
@@ -533,6 +570,15 @@ counts, and its time is the frame's `read`, so a play timed for a verdict lists 
 digests come from a play of their own. `command-replay dump --stream FILE` prints the call
 records as text, and
 `command-replay shapes --stream FILE` each selector's argument shapes, with no data.
+`command-replay snippet video-surfaces --out DIR [--handle dma-buf|opaque-fd|opaque-win32]`
+writes `DIR/video-surfaces.0000.m2vr`, a synthetic stream of ours that holds nothing of any
+program's: one exported surface of a two-plane 4:2:0 picture (R8 and RG8 planes, 64 by 36 texels,
+pitch and plane starts multiples of 256) of the handle given (an NT handle on Windows, else a
+dma-buf, where it is not given), exported once, then three pictures of its own bytes landed in it,
+one a frame; each frame reads the two planes back through two parts of one command buffer, one
+through a view of the luma plane, checks them against the picture's SHA-256s, and commits one more
+command buffer that uses none of the surface. Played, each of its frames agrees with the hand-over
+contract (below) where the surface is made, and each check matches where the stand-in wrote.
 
 - **The recording range.** A play ends at the stream's recording range by default: through the
   frame its sidecar (section 1) states, else the frame the player's table `RECORDED_RANGES`
@@ -555,34 +601,41 @@ records as text, and
   report loses it.
 - It moves address arguments (section 5) and plays the host's plumbing as the plain calls it
   stands for (section 4).
-- **Managed buffers** play in the form the recording device kept them: its
-  `m2v.deviceIdentity` record's `hasUnifiedMemory`, or where the stream has none, `--managed`
-  (`one-copy` for unified memory, `two-copy` for a GPU copy). With neither, a Managed buffer stops
-  the play with an error that says so. One copy: every Managed buffer plays as a Shared buffer, on
-  every device. Two copies: it plays as the runtime's Managed buffer, whose GPU copy starts from
-  the bytes it was made with: a copied buffer's bytes, or a no-copy one's bytes at its making
-  (section 5), which the backend's making takes from the call (a descriptor's `contents`, the
-  pages `newBufferWithBytesNoCopy:length:options:deallocator:` holds) and the player writes again
-  once the buffer is made. A stream with no identity record gives a no-copy buffer none, so its GPU copy takes
-  the writes recorded before its first use (a commit of a command buffer one of whose encoders
-  names it), the nearest record the stream has of its bytes at its making. Where the device keeps
-  a GPU copy, the player places it as it places a Private buffer of the buffer's length (below), a
+- **Managed buffers** play in the form the recording device kept them: its `m2v.deviceIdentity`
+  record's `hasUnifiedMemory`, or where the stream has none, `--managed` (`one-copy` for unified
+  memory, `two-copy` for a GPU copy). With neither, a Managed buffer stops the play with an error
+  that says so. One copy: every Managed buffer plays as a Shared buffer, on every device. Two
+  copies: it plays as the runtime's Managed buffer, whose GPU copy starts from the bytes it was made
+  with: a copied buffer's bytes, or a no-copy one's bytes at its making (section 5), which the
+  backend's making takes from the call (a descriptor's `contents`, the pages
+  `newBufferWithBytesNoCopy:length:options:deallocator:` holds) and the player writes again once the
+  buffer is made. A stream with no identity record gives a no-copy buffer none, so its GPU copy
+  takes the writes recorded before its first use (a commit of a command buffer one of whose encoders
+  names it), the nearest record the stream has of its bytes at its making. Where the device keeps a
+  GPU copy, the player places it as it places a Private buffer of the buffer's length (below), a
   buffer made in a stream's block or heap included, and frees that range as it frees the buffer's.
-  On a device with unified memory the runtime keeps one copy anyway. The report's `managed` line says which form
-  played and from what, counts the Managed buffers and the no-copy ones whose contents came from
-  first use, not from create, and says where a two-copy recording played as one copy.
-- **Which copy a read takes.** A check or dump of a buffer the play keeps two copies of (a
-  two-copy stream's Managed buffer: the runtime's device copy beside the consumer's bytes, or on a
-  device with unified memory, the player's own CPU copy beside the device's one copy) reads its
-  CPU copy, as Metal's `contents` answers, and says so: its `check` line ends `(CPU copy)` and its
-  dump holds a `.copy` file (below). With `--read-device-copies yes` it reads the device copy instead, back through a blit into a Shared buffer of the play's own
-  where the runtime keeps one (that blit's commit takes the ranges named and not yet taken, as the
-  program's next commit would), and its line ends `(device copy, read back)`. On a device that
-  keeps a device copy of each Managed buffer, the line after `device` says which the play reads:
-  `managed digests: this device keeps a device copy of each Managed buffer; a check or dump of one
-  reads its CPU copy only, as Metal's contents answers (--read-device-copies yes reads the device
-  copy back)`, or `... reads the device copy back`. Two plays' CPU copies agreeing says nothing of
-  their device copies, which commands read.
+  On a device with unified memory the runtime keeps one copy anyway, and the player keeps the
+  buffer's CPU copy itself beside it. Either way a range a `didModifyRange:` names reaches the GPU
+  copy at the first commit, on any queue, of a command buffer whose encoders name the buffer (a
+  binding, a residency declaration, a blit, an index, indirect or visibility result buffer, a pass's
+  attachment, a texture over the buffer or a view of one), with the bytes written there by then, as
+  Metal on a discrete Mac GPU takes it; a commit that does not name the buffer takes nothing of it,
+  and a buffer no encoder names keeps the GPU copy's last bytes. The report's `managed` line says
+  which form played and from what, counts the Managed buffers and the no-copy ones whose contents
+  came from first use, not from create, and says where a two-copy recording played as one copy.
+- **Which copy a read takes.** A check or dump of a buffer the play keeps two copies of (a two-copy
+  stream's Managed buffer: the runtime's device copy beside the consumer's bytes, or on a device
+  with unified memory, the player's own CPU copy beside the device's one copy) reads its CPU copy,
+  as Metal's `contents` answers, and says so: its `check` line ends `(CPU copy)` and its dump holds
+  a `.copy` file (below). With `--read-device-copies yes` it reads the device copy instead, back
+  through a blit into a Shared buffer of the play's own where the runtime keeps one (that blit's
+  commit takes the buffer's ranges named and not yet taken, as the program's next commit that names
+  the buffer would), and its line ends `(device copy, read back)`. On a device that keeps a device
+  copy of each Managed buffer, the line after `device` says which the play reads: `managed digests:
+  this device keeps a device copy of each Managed buffer; a check or dump of one reads its CPU copy
+  only, as Metal's contents answers (--read-device-copies yes reads the device copy back)`, or `...
+  reads the device copy back`. Two plays' CPU copies agreeing says nothing of their device copies,
+  which commands read.
 - **No-copy buffers** play as the product makes them, by creator:
   - A `newBufferWithDescriptor:` with `noCopy` is a pool buffer in the product: a guest buffer's
     storage in one of the host's blocks. Where its recorded address and length lie inside a live
@@ -604,11 +657,14 @@ records as text, and
     where the player keeps the second copy itself. On a device that imports no host memory such a
     buffer stops the play with a refusal that says so.
 
-  A texture over an imported buffer is the runtime's counted copy. Each frame's `over_copies` and
+  A texture over an imported buffer is in place where the runtime's linear image takes it, each
+  frame's `textures_in_place_over_imports` counting those made, a host-memory import's (on an
+  integrated or CPU device alone) with one save and write-back pair inside its making in
+  `over_copies_host_memory_restore`; else it is the runtime's counted copy. Each frame's `over_copies` and
   `over_copy_bytes` count every copy of a texture over a buffer, and its `over_copies_imported` and
   `over_copy_bytes_imported` those over an imported one alone; the rest are over the runtime's own
   blocks, where the device's linear image does not take the texture. `over_copies_host_memory`,
-  `over_copies_pitch` and the ten like them, each beside its `over_copy_bytes_` sum, split them by
+  `over_copies_pitch` and the eleven like them, each beside its `over_copy_bytes_` sum, split them by
   the runtime's cause (`Metrics::over_copies_host_memory` and the rest), and its
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
   the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
@@ -625,7 +681,8 @@ records as text, and
   each frame's first call (the last counts where any call of it played), as their mean and as
   the largest frame's (the first of a tie), each split into `bytes` (every copy's),
   `private` and `shared` (`over_copy_bytes_private` and `over_copy_bytes_shared`), and by
-  cause `pitch`, `dma_buf`, `host_memory` and `own_image` (every other cause's), then the
+  cause `pitch`, `dma_buf`, `host_memory` (host memory's import's, its restore pairs among them)
+  and `own_image` (every other cause's), then the
   number of those textures in an image of their own, each counted once and a view as its
   texture, that the largest frame's calls named: an encoder's call's arguments and a render
   pass's attachments. A texture an argument buffer or a heap holds is named by no call.
@@ -669,26 +726,28 @@ records as text, and
   write (0, 1, 2, 3 or more), names the first eight (position, texture, user, presents) and counts
   the writes into textures whose storage the backend does not tell. It stops nothing.
 - **Reads of Managed bytes on two copies:** the report's `managed reads on two copies: made-with
-  CLASS, served; stale CLASS, played as recorded` line (`CLASS` `N objects, U uses, first at
-  frame F`, or `none`) counts, from the stream's calls alone and so alike on every commit and
-  device, the GPU's reads of a Managed object's bytes that no announcement took to its GPU copy,
-  as a play that keeps two copies holds them. A Managed object is a buffer of any maker whose
-  options say Managed, a Managed block and its buffers, and a texture over such a buffer or a view
-  of it. A GPU use is a command that names the object, judged at its command buffer's commit: a
-  blit's source range and a copy to the guest's RAM read; a blit's, a fill's and a guest-RAM
-  copy's destination bytes are a GPU write; every other naming reads the whole object, as the
-  stream carries no buffer access. Made-with reads are of the bytes a buffer was made with (a
-  descriptor's `contents`, a no-copy buffer's pages, `newBufferWithBytes:length:options:`'s bytes;
-  bytes that are all zero left out) before a `didModifyRange:` or a GPU write covered them. The
-  player serves them (section 5: the GPU copy starts from them), so the count
-  says how many reads depend on that, not that any is wrong. Stale reads are of bytes an
-  `m2v.write` put in that no `didModifyRange:` announced and no GPU write covered: what the GPU
-  reads there Metal leaves undefined, and the play takes one rule, the GPU copy's bytes
-  as the making and the announcements left them. Where the stream has no identity record, a
-  no-copy buffer's writes before its first use reach its GPU copy (section 5) and are not counted;
-  the line ends `; writes before first use served (no identity record)`. Where the guest device's
-  identity record keeps one copy, the line is `managed reads on two copies: none counted: the
-  stream's identity record keeps one copy`. It stops nothing.
+  CLASS, served; stale CLASS, played as recorded` line (`CLASS` `N objects, U uses, first at frame
+  F`, or `none`) counts, from the stream's calls alone and so alike on every commit and device, the
+  GPU's reads of a Managed object's bytes that no announcement took to its GPU copy, as a play that
+  keeps two copies holds them. A Managed object is a buffer of any maker whose options say Managed,
+  a Managed block and its buffers, and a texture over such a buffer or a view of it. A GPU use is a
+  command that names the object, judged at its command buffer's commit: a blit's source range and a
+  copy to the guest's RAM read; a blit's, a fill's and a guest-RAM copy's destination bytes are a
+  GPU write; every other naming reads the whole object, as the stream carries no buffer access.
+  Made-with reads are of the bytes a buffer was made with (a descriptor's `contents`, a no-copy
+  buffer's pages, `newBufferWithBytes:length:options:`'s bytes; bytes that are all zero left out)
+  before an announcement took them or a GPU write covered them. The player serves them (section 5:
+  the GPU copy starts from them), so the count says how many reads depend on that, not that any is
+  wrong. Stale reads are of bytes an `m2v.write` put in that no announcement took and no GPU write
+  covered: a `didModifyRange:` announces a range, and the first commit of a command buffer whose
+  encoders name the object takes it with the bytes written there by then (an indirect command
+  buffer's command takes it where it is encoded), as the play's two copies take it (the Managed
+  buffers item above); what the GPU reads there Metal leaves undefined, and the play takes one rule,
+  the GPU copy's bytes as the making and the announcements left them. Where the stream has no
+  identity record, a no-copy buffer's writes before its first use reach its GPU copy (section 5) and
+  are not counted; the line ends `; writes before first use served (no identity record)`. Where the
+  guest device's identity record keeps one copy, the line is `managed reads on two copies: none
+  counted: the stream's identity record keeps one copy`. It stops nothing.
 - After each commit, before each write, check and present, and where the program waited, it waits
   for every committed command buffer that can complete: one whose event waits are met by values the
   CPU set or by signals of command buffers that can complete. It never waits on a command buffer
@@ -726,7 +785,8 @@ records as text, and
     offset); a set of the buffer and offset the slot holds is neither. The written words that look like addresses
     (`address_looking_words`) and the 8-byte values at offsets 4 past a multiple of 8 that lie in
     a live range (`misaligned_address_words`), both played as recorded (section 5), but those of
-    the first in a noted buffer's range, moved (`noted_words`), the address
+    the first in a noted buffer's range, moved (`noted_words`), but those written into a buffer
+    reached only as texels (`texel_only_words`, section 5), the address
     arguments (`address_arguments`) and those it moved (`relocated_words`), and the bytes it
     wrote or copied in, `m2v.write`, the copied
     buffers' `contents` and the copies from the guest's RAM (`written_bytes`). A group's calls are those played before it completed:
@@ -758,14 +818,11 @@ records as text, and
   Visibility results play as the runtime's: a pass's `visibilityResultBuffer` and
   `visibilityResultType`, and each `setVisibilityResultMode:offset:` (`[mode, offset]`), whose
   counts the runtime writes into the buffer at the pass's end.
-  `setSamplePositions:count:` plays as the runtime treats it, with no refusal: the runtime's
-  descriptor has no field for it, and every multisample pass rasterizes at Vulkan's standard
-  sample locations, which are Metal's default positions at 1, 2 and 4 samples. The report's
-  `passes at sample positions other than Metal's defaults N` line counts the render encoders the
-  runtime made of a pass whose positions differ from Metal's defaults for the pass's sample count
-  (its attachments'), each coordinate compared as an `f32`, with the first one's frame and call. A
-  set at a sample count whose Metal defaults the player does not hold (any but 1, 2 and 4)
-  counts as differing.
+  `setSamplePositions:count:` sets the runtime's descriptor's `sample_positions`: the pass
+  rasterizes at them on a device that answers `programmableSamplePositionsSupported` yes. A set
+  the runtime refuses, as Metal's validation does or on a device that answers no, ends the play
+  with that refusal at the render encoder; a pass at custom positions the runtime does not build
+  (beside a depth attachment) is a skipped encoder, counted by its gap.
   What the runtime does not build yet it skips and counts, and never fakes:
   - objects: libraries from source, and whatever a call makes of a skipped object
     (`skipped_objects`). A call that makes an object on a skipped receiver or naming a skipped
@@ -789,9 +846,8 @@ records as text, and
   - dispatches whose pipeline state or bound buffer or texture is a skipped object
     (`skipped_dispatches`), and draws whose pipeline state, or a buffer or texture bound to
     either stage, or whose index buffer is one (`skipped_draws`);
-  - render commands the runtime answers with a typed gap, a draw it does not build and a
-    `Boolean` or `Counting` visibility result mode in an `Accumulate` pass among them, and
-    visibility result modes the runtime refuses as Metal's validation does (no visibility result
+  - render commands the runtime answers with a typed gap, a draw it does not build among them,
+    and visibility result modes the runtime refuses as Metal's validation does (no visibility result
     buffer, an offset off a multiple of 8 or past the buffer, at a byte of the buffer's allocation
     off a multiple of 8, or one the encoder took before), whose mode stays as it was
     (`skipped_render_commands`, and a line for each gap, or `Refused(KIND)` for each kind of
@@ -807,7 +863,11 @@ records as text, and
     mapping (`skipped_guest_ram_writes`). `optimizeContentsForGPUAccess:`, a layout hint, plays
     as nothing, and `generateMipmapsForTexture:` as the runtime's `generate_mipmaps`.
 
-  A buffer-to-buffer copy plays as the runtime's (`copy_from_buffer_to_buffer`). The copies
+  A buffer-to-buffer copy plays as the runtime's (`copy_from_buffer_to_buffer`). A copy of whole
+  surfaces between textures (`copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:
+  destinationLevel:sliceCount:levelCount:`) plays as the runtime's region copies
+  (`copy_from_texture`), one for each slice and level, of the source level's whole extent from the
+  origin to the origin. The copies
   between the guest's RAM and a buffer play in the host's form, the one-copy form: one buffer copy a call, in a command buffer of the backend's own on the queue of the
   call's command buffer, through a Shared scratch of the backend's own; the report's `guest RAM`
   line says so. A copy from the guest's RAM gathers its pieces on the CPU into the scratch, laid
@@ -926,10 +986,11 @@ records as text, and
   what that texture reads of the surface (its pixel format, width and height), and every texture
   over a plane a view of that plane's texture at the texture's own index. Once made, the surface
   is waited for at its ready point (`Surface::wait_until_ready`), as the consumer waits before
-  the other API's first write into it. A picture landed
-  (`m2v.externalWriteDone`) is the surface's acquire (`Surface::external_writes_done`). The stream
-  holds no bytes of the pictures (the buffer is Private and another API wrote it), so the play
-  writes none, and no shape, fill or refill stands in for such a buffer. `--video-handle` picks
+  the other API's first write into it. A picture landed (`m2v.externalWriteDone`) is the
+  surface's mark of the other API's writes (`Surface::external_writes_done`); each submission
+  that uses the planes acquires and releases them itself. The stream holds no bytes of the
+  pictures (the buffer is Private and another API wrote it), so the play writes none, and no
+  shape, fill or refill stands in for such a buffer. `--video-handle` picks
   the surface's handle and layout: `dma-buf` (the default, the stream's own) with the layout the
   product passes for a VA-API import (pitch and plane starts multiples of 256, each plane holding
   the coded picture's rows: the luma's height rounded up to 16, the chroma half that), or
@@ -937,19 +998,82 @@ records as text, and
   or `opaque-win32`, an NT handle, the opaque handle of a Windows host, at the opaque fd's layout:
   the runtime lays both opaque handles alike, at the driver's own pitch for each plane's `LINEAR`
   image.
-  The planes ask shader read and write; where the device's image in place lacks storage
-  (`Gap::SurfaceUsage`) they take shader read alone, counted. The formats played so are the
-  two-plane 4:2:0 ones, 8-bit (`420v`, `420f`: R8 and RG8 planes) and 10-bit in 16 (`x420`,
-  `xf20`: R16 and RG16); a buffer whose first texture reads no facts or another format plays as
-  any surface's pages do (above), counted. The report's `video surfaces through the surface call
+  The planes ask shader read and write; where the device's image in place lacks storage the
+  surface takes the copy form (`SurfaceCopy::Usage`). The formats played so are the two-plane
+  4:2:0 ones, 8-bit (`420v`, `420f`: R8 and RG8 planes) and 10-bit in 16 (`x420`, `xf20`: R16
+  and RG16); a buffer whose first texture reads no facts or another format plays as any
+  surface's pages do (above), counted. The report's `video surfaces through the surface call
   (HANDLE): ...` line counts the surfaces made in place and in the copy form (with the runtime's
-  reasons), those whose planes take shader read alone, the textures over their planes, the
-  acquires, the pictures landed in a buffer before its first texture (no surface to acquire) and
-  the buffers played as any surface's pages; the executed counters `video_surfaces_in_place`,
-  `video_surfaces_copied`, `video_surface_textures`, `video_surface_acquires`,
-  `video_pictures_before_surface` and `video_buffers_otherwise` give them by frame, beside the
-  runtime's own `surfaces_in_place`, `surfaces_copied` and `surface_waits` (the ready waits of
-  surfaces made in place), and the gauges add `surface_imports`.
+  reasons), the textures over their planes, the writes marked done, the pictures landed in a
+  buffer before its first texture (no surface to mark) and the buffers played as any surface's
+  pages; the executed counters
+  `video_surfaces_in_place`, `video_surfaces_copied`, `video_surface_textures`,
+  `video_surface_writes_done`, `video_pictures_before_surface` and `video_buffers_otherwise` give
+  them by frame, beside the runtime's own `surfaces_in_place`, `surfaces_copied` and
+  `surface_waits` (the ready waits of surfaces made in place), and the gauges add
+  `surface_imports`.
+
+  An exported surface (section 7) plays as the host made it, through the runtime's surface call:
+  the recorded handle and multiples, or with `--video-handle` that route's handle and multiples
+  (above) with the recorded planes. A surface the runtime refuses (its limit, gap or refusal) is
+  a skipped object, counted by its reason; a handle this host has none of (an NT handle on Unix,
+  an fd on Windows) stops the play, which `--video-handle` avoids. At `m2v.exportSurface` the
+  player waits for the surface's ready point (`Surface::wait_until_ready`). The other API that
+  wrote the pictures where the stream was recorded is not there on replay, so on Linux and macOS
+  a Vulkan device of the player's own, on the runtime's instance and physical device, stands in
+  for it: at the surface's first export it imports the handle, an fd, as one buffer over the whole
+  memory (an opaque fd at the size and memory type it was exported with, in an allocation
+  dedicated to no buffer; a dma-buf into a memory type its fd's query lists, dedicated). Where the
+  driver keeps the stand-in's buffer to a dedicated allocation, an opaque fd's import would have to
+  name a buffer identical to the exporter's, whose create info the export does not give, and where
+  the buffer lists no memory type of the import, it cannot bind it: either is an import the
+  stand-in cannot make, counted with its reason. On Windows nothing stands in for it: the stand-in's writes wait
+  under the validation crate's bounded fence waits, which only Linux and macOS have, so there
+  each landing is counted unwritten with that reason. At `m2v.surfaceWritesDone` the player first waits for every committed command
+  buffer that can complete, as the other API writes a picture after the work before it; then the
+  stand-in copies each plane's rows into the memory at the play's layout (`SurfaceExport::planes`:
+  each plane's first byte and row pitch), or, where the record holds no bytes, fills the whole
+  memory with the landing's number on the surface (from 1) as a byte; releases the memory to the
+  handle's queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf, `VK_QUEUE_FAMILY_EXTERNAL`
+  for an opaque handle); and waits for that work on a fence of its own, bounded as every wait is.
+  Then the player calls `Surface::external_writes_done`. An import or a write the stand-in cannot
+  make is counted with its reason, and the play goes on with that picture unwritten. A player
+  cannot reproduce the other API itself (its device, queue, timing and barriers: the stand-in
+  writes with copies, releases with one barrier and waits, so no picture's writes overlap the
+  runtime's work), a picture whose bytes the stream does not hold, or the layout the recording's
+  device gave the planes: the play's planes lie where this device's runtime puts them, and the
+  stream's bytes are laid out again there.
+
+  The hand-over has no record: the runtime makes it, and its documentation of
+  `Metrics::external_acquires` and `Metrics::external_releases` is the contract. Each
+  `vkQueueSubmit2` whose command buffers or uploads use the surface's memory acquires it at its
+  head and releases it at its end, one each; each submission that carries a surface's making
+  releases what was made once more; `Surface::external_writes_done` records nothing of its own on
+  a surface in place, and in the copy form marks the surface's block changed, so each texture over
+  it takes the block's bytes again in the next submission that uses it. The backend counts by
+  frame what those follow from, among its executed counters: `handover_parts`, the commits whose
+  command buffers name a texture in an exported surface (a plane, a view of one, a pass with one as
+  an attachment, the old video path's textures over a surface's planes; the player waits after each
+  commit, so each is a submission of its own); `handover_makings`, the surfaces whose making a
+  submission carried (at the ready wait, or else the next commit); `handover_landings`, the
+  pictures landed; and `handover_unjudged`, the CPU's uploads into and reads of such textures
+  (`replaceRegion...`, `getBytes...`), whose submissions it does not see. The report's `hand-over
+  against the runtime's contract (acquires = parts, releases = parts + makings): A frames agree, D
+  differ, U not judged` line, where any frame has any of those, compares each frame's
+  `external_acquires` and `external_releases` with the contract's numbers; a frame with an
+  unjudged call is not judged, and where a frame differs the line ends `; the first that differs:
+  frame F acquires A want W, releases R want V`. The count is exact for a surface in place. In the
+  copy form a submission uses the block only where a texture over it owes the block's bytes (after
+  its making or a landing), so a frame that uses one plane in two submissions after one landing
+  differs, and the line says so. The report's `exported surfaces (ROUTE): ...` line counts the
+  surfaces made in place and in the copy form (with the runtime's reasons), those refused (with
+  theirs), the exports, the stand-in's imports, and the landings with the stream's bytes (and
+  those bytes), with the stand-in's pattern and unwritten (with the reasons), and says what stood
+  in for the other API; the executed counters `exported_surfaces_in_place`,
+  `exported_surfaces_copied`, `exported_surfaces_refused`, `exported_exports`,
+  `exported_stand_in_imports`, `exported_landings`, `exported_landings_with_bytes`,
+  `exported_landing_bytes`, `exported_landings_patterned` and `exported_landings_unwritten` give
+  them by frame.
 
   The counts are among its executed counters; a `skipped_` one above zero makes the play no gate
   result, and `report.txt` says so on a `skipped` line. It places buffers of their own, and the GPU
@@ -984,10 +1108,12 @@ records as text, and
   the runtime refuses a pass with no attachment, the one kind they would change. Render encoders
   play `setRenderPipelineState:`, `setDepthStencilState:`, the vertex and fragment stages'
   buffers, offsets, bytes, textures and sampler states, the viewport, scissor, cull mode, winding,
-  blend color and stencil references, the draws (indexed or not, with instance counts, base
-  vertex and base instance), fences and memory barriers (their stages are the runtime's to
-  order). A bind of a range (`withRange:`) of buffers, textures or sampler states plays as the
-  single-slot bind of each, from the range's location, on render and compute encoders alike.
+  blend color and stencil references, the draws (indexed or not, direct with instance counts,
+  base vertex and base instance, or from an indirect buffer), the patch draws (`drawPatches:`
+  and `drawIndexedPatches:`, each direct or from an indirect buffer, with a patch index buffer or
+  nil), fences and memory barriers (their stages are the runtime's to order). A bind of a range
+  (`withRange:`) of buffers, textures or sampler states plays as the single-slot bind of each,
+  from the range's location, on render and compute encoders alike.
   Compute encoders play `setStageInRegion:` (the runtime takes it and it changes nothing a
   dispatch of a kernel without a stage-in argument does, the only kernel it builds) and
   `setImageblockWidth:height:`, whose size the player's pre-pass passes with each dispatch it
@@ -1007,11 +1133,12 @@ sidecar`, `the player's table, stream LABEL` or `no sidecar and no table row`, t
 `device NAME runtime rt buffer alignment N` (the alignment Vulkan's memory requirements give the
 runtime's buffers, `Device::buffer_alignment`), then on a device that keeps a
 device copy of each Managed buffer, `managed digests: ...` (above), then
-`addresses address_looking_words=N misaligned_address_words=N noted_words=N address_arguments=N
-relocated_words=N differing_ids=N: written words play as recorded, the noted ones moved; NOTES`
-(the census of the written words that look like addresses, at a multiple of 8 and 4 past one,
-which play as the stream holds them, and of the first those a noted buffer's range holds, which
-move; the address arguments and those moved; `NOTES` `the stream predates the escape
+`addresses address_looking_words=N misaligned_address_words=N noted_words=N texel_only_words=N
+address_arguments=N relocated_words=N differing_ids=N: written words play as recorded, the noted
+ones moved; NOTES` (the census of the written words that look like addresses, at a multiple of 8
+and 4 past one, which play as the stream holds them, and of the first those a noted buffer's
+range holds, which move, but those in a buffer reached only as texels, which play as recorded
+(section 5); the address arguments and those moved; `NOTES` `the stream predates the escape
 note` where it holds no `m2v.bufferEscaped` record, else `escape notes N`; and the objects
 whose ID differs from the recording's, those of the compute pipeline states' typed gap and of
 the skipped objects aside: any such object makes the play an error, as a word that names it
@@ -1038,20 +1165,39 @@ union of the GPU intervals of the command buffers the frame waited for, where th
 them, which runs beside the rest, then `gpu_longest` and `gpu_longest_cb`, the longest of those
 intervals, one command buffer's, and that command buffer's stream id (the first of equal ones; 0
 and 0 where the runtime gives none); and the backend's gauges then, as they stand, never as growth:
-the runtime's live blocks, buffers, textures, pipelines, kernels, command buffers, timestamp and
-occlusion query pools, spilled bytes, Managed buffers'
+the runtime's live blocks, imports, exports, surface imports, surface buffers, buffers, textures and
+those copied over, samplers, LOD clamp variants, level elements, pipelines, kernels, kernel
+variants and entries, render contents, attachment views, command buffers, descriptor slots,
+events, device samplers, shadows, resolve images, plane stand-ins, timestamp, occlusion and buffer
+set pools, indirect command buffers, releases waiting, handles out, the pipeline cache's bytes,
+spilled bytes, Managed buffers'
 spilled bytes (`managed_spilled_bytes`: the bytes of those whose GPU copy the player placed in a
-spilled Private block) and idle Shared and
-Private bytes the pool keeps, and the bytes
+spilled Private block), the pool's Shared and Private bytes allocated, idle (and the idle ones'
+ages), reserved and reused long, its Private units and their bytes used, the texture blocks'
+bytes and those held, the Private takes' bytes and those held, the textures' own allocations'
+bytes, the staging bytes, the translator's entries and their bytes, and the bytes
 of the blocks the backend holds for the stream by class, `shared_block_bytes` and
-`private_block_bytes`),
+`private_block_bytes`; at the ends of frames 100 and 200, the gauges once they hold still: read
+every 10 ms until no release waits and two reads in a row agree on every kind the gauge records
+below carry, for at most 2 seconds, a wait of the player's own that no frame's time holds, and
+with them the play's own objects of each of those kinds, `buffers_held`, `textures_held`,
+`samplers_held` and `events_held`: the stream's live ones the backend made, and the backend's own
+that stand for them, the CPU copies of Managed buffers played with two (and both copies of a
+released one whose named ranges a command buffer not yet committed that named it, or a texture
+over it, may still take), the asides, the guest RAM copies'
+scratches, the planes' shapes (one texture a plane and shape, which the plane's surface textures
+and their views are views of, kept while one views it, while dirty or while one of its buffer's
+four most recently used that none views, until its buffer's release), the video and exported
+surfaces' planes, and the buffer over its exported block of each in the copy form, which its
+planes are textures over (an exported surface's while it or a plane of it the stream holds
+lives)),
 `devices apart from the guest's: #ID ...` where the stream recorded devices besides the one the
 guest makes its objects on (section 4), `check ID frame F SHA256 match|differs|unrecorded|covered|receiver` (`F` the frame it was read in, the presents played before it), ending `(CPU copy)` or `(device copy, read back)` for a buffer with two copies (above), `id ID RECORDED PLAYED` for each object whose runtime
 gives another `gpuResourceID` than the program saw (both in hex, `PLAYED` `none` where the
 runtime's getter raises), `id ID RECORDED PLAYED word WORD`, as the runtime lays its IDs
 out as [RESOURCE-ID.md](RESOURCE-ID.md) does: there the ID's low word, its index, is compared with
 the recording's, and its high word with `WORD`, the document's own function of the descriptor the
-object was made of (a texture's `TextureWord`, a sampler state's `SamplerWord`), never with the
+object was made of (a texture's `TextureWord`, a texture buffer's `TextureWord::of_texture_buffer` of its format and width, a sampler state's `SamplerWord`), never with the
 recording's high word, which is the recording runtime's own; `covered N: texture writes over other objects of a placement
 heap; C checks they covered not compared; B covers taken off by a binding,
 which may be a read` where a texture write covered
@@ -1088,6 +1234,9 @@ making's wall time, and whether no state of another specialization of the kernel
 function by name, was made before), its `commit lock wait longest N ns` (the runtime's
 `commit_lock_wait_max_nanos`: the longest wait of a commit for the runtime's work lock in the play;
 the executed counter `commit_lock_wait_nanos` gives the waits by frame, summed), its
+`translation at encode longest N ns` (the runtime's `translation_at_encode_max_nanos`: the longest
+translation the play's draws and dispatches waited for on the encoding thread; the executed counter
+`translations_at_encode` gives their count by frame), its
 `loss CALL RESULT` where the device was lost (`Device::loss`: the first loss's call and result,
 then, where the runtime read the driver's fault report, `; fault "DESCRIPTION"` and an
 `; access KIND ADDRESS precision P PLACES`, `; instruction KIND ADDRESS precision P` or
@@ -1160,7 +1309,17 @@ metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace
 `new_texture_zeroed_bytes`, their bytes), each one two plays of one stream at one commit
 on one card gave alike, which the matrix's rule (`scripts/matrix/results.py`) holds equal to the
 base's, failing a play whose base has a record it lacks; a play that did not finish its range
-prints none,
+prints none; where the play ended frame 200 and the backend skipped nothing by then, the matrix's
+gauge records, one line each, `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N` for `F` 100 and
+200 and each kind the program makes one object at a time, `buffers`, `textures`, `samplers` and
+`events`: `N` the runtime's live objects of the kind on the frame's `end` line less the play's own
+(`KIND_held`), what the runtime holds of its own, which the matrix's rule holds equal between the
+two frames, as it holds the harness's gauges between its 100th and 200th runs (an `N` below zero,
+the play holding more than the runtime, is written as it is, which the rule takes for no count);
+the runtime's other kinds follow the program's objects and the work it does with them, not one
+object each, and are not records here (the harness's loops hold those its workloads reach, and the
+matrix holds every kind at zero at the device's drop), nor are the handles out, the releases
+waiting, the Private units or any byte or age gauge,
 then `ok`, `ids: played to the end; N objects' gpuResourceID differ from the recording's` where
 the play ended but objects whose ID the program saw have other IDs in the runtime, or
 `error WHAT`. Where the backend skipped anything, the `skipped` line and the last

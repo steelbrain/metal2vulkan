@@ -103,13 +103,14 @@
 //! simdgroup or quad shuffle, shuffle-xor, relative shuffle, rotation, broadcast by lane, or fill,
 //! [`group::reads_lanes`]) where some lane of its group may not take part ([`partly_live`]) takes
 //! the ballot of the lanes executing it and reads a lane whose bit is clear through the calling
-//! lane, so no shuffle names an invocation outside the shuffle's tangle: SPIR-V makes such a
-//! shuffle's result poison, and a branch or an index that consumes poison is undefined behavior.
-//! What a lane reads in place of one that takes no part is unspecified: a thread reads only from
-//! an active thread (MSL 4.1 section 6.10.2), so the value is not promised. A kernel's simdgroups
-//! are whole there (`subgroup::requirement`), so in a uniform block every lane takes part and the
-//! plain shuffles stand. Outside kernels every such operation takes that form but a fragment's
-//! read within its quad (**Helpers**, below), and on
+//! lane (a `half` simdgroup sum's or product's rounds are clustered reductions, each block's first
+//! lane found by the ballot, `group::half_tree`), so no shuffle names an invocation outside the
+//! shuffle's tangle: SPIR-V makes such a shuffle's result poison, and a branch or an index that
+//! consumes poison is undefined behavior. What a lane reads in place of one that takes no part is
+//! unspecified: a thread reads only from an active thread (MSL 4.1 section 6.10.2), so the value is
+//! not promised. A kernel's simdgroups are whole there (`subgroup::requirement`), so in a uniform
+//! block every lane takes part and the plain shuffles stand. Outside kernels every such operation
+//! takes that form but a fragment's read within its quad (**Helpers**, below), and on
 //! `PartialFragment` a source at or above the subgroup's size, a permanently inactive Metal lane,
 //! is read through the calling lane without the ballot's bit extract or a shuffle naming it.
 //!
@@ -162,7 +163,9 @@
 //! `half` and `bfloat` widened in an `f32`. Moving lanes is exact on the container. A signed
 //! `min`/`max` of a narrow integer sign-extends first; every integer result is masked back to its
 //! width (a product's low bits are its operands' whatever their sign), and a narrow float sum or
-//! product is rounded to its format. Float sums and products record
+//! product is rounded to its format. A `half` simdgroup sum or product is Metal's tree of `half`
+//! operations on every tier, each step rounded (`group::half_tree`, measured); the other float
+//! sums, products and prefix sums and products of a simdgroup record
 //! `PrecisionNote::ReductionOrder`. A `double` needs `shaderSubgroupExtendedTypes`. Metal has no
 //! simdgroup or quad function that moves or combines 64-bit integers, so a call of one is
 //! `InvalidInput` on every profile; a 64-bit mask is not such a value (the ballot's is two words
@@ -1261,10 +1264,14 @@ fn select_group(
         arith::fp_env(cx, call.fmf, form);
     }
     // A float sum's or product's association order is the device's; Metal's measured order is a
-    // pairwise tree over the lanes for the reductions. A quad's reads its lanes on every tier in
-    // Metal's order (measured): a prefix sum or product one by one in lane order, a reduction as
+    // pairwise tree over the lanes for the reductions, which a `half` simdgroup sum or product
+    // takes on every tier (`group::half_tree`). A quad's reads its lanes on every tier in Metal's
+    // order (measured): a prefix sum or product one by one in lane order, a reduction as
     // `(x0 op x1) op (x2 op x3)`.
-    if matches!(arith, Some(GroupArith::FAdd | GroupArith::FMul)) && g.scope != GroupScope::Quad {
+    if matches!(arith, Some(GroupArith::FAdd | GroupArith::FMul))
+        && g.scope != GroupScope::Quad
+        && !group::half_tree(&plan)
+    {
         cx.precision.insert(PrecisionNote::ReductionOrder);
     }
     let simd = &mut cx.families.simd;

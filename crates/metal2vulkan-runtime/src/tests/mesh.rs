@@ -688,7 +688,17 @@ fn native_mesh_cpu_object_and_emitted_mesh_grids_are_independent() {
     }
 }
 
+#[test]
+#[ignore = "CPU Vulkan ICD only; explicitly select isolated lavapipe"]
+fn native_mesh_cpu_attachment_and_unaligned_stage_variants_keep_mesh_metadata() {
+    triangle_variants(false, &[None, Some([1; 3])], true);
+}
+
 fn triangle_modes(classic: bool, modes: &[Option<[u32; 3]>]) {
+    triangle_variants(classic, modes, false);
+}
+
+fn triangle_variants(classic: bool, modes: &[Option<[u32; 3]>], variants: bool) {
     let instance = Instance::new(&[]).expect("Vulkan instance");
     let physical = instance
         .physical_devices()
@@ -734,6 +744,9 @@ fn triangle_modes(classic: bool, modes: &[Option<[u32; 3]>]) {
         "reflection_mesh_fragment"
     }));
     descriptor.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+    if variants {
+        descriptor.color_attachments[1] = descriptor.color_attachments[0];
+    }
     let pipeline = if classic {
         let mut d =
             metal2vulkan::pipeline::RenderPipelineDescriptor::new(function("colored_vertex"));
@@ -787,12 +800,31 @@ fn triangle_modes(classic: bool, modes: &[Option<[u32; 3]>]) {
                 .draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                 .unwrap();
         } else {
-            encoder
-                .set_object_bytes(&floats(&[1., 0., 0., 1.]), 0)
-                .expect("object tint");
-            encoder
-                .set_mesh_bytes(&floats(&[-0.75, -0.75, 0.75, -0.75, 0., 0.75]), 1)
-                .expect("mesh corners");
+            let tint = floats(&[1., 0., 0., 1.]);
+            let corners = floats(&[-0.75, -0.75, 0.75, -0.75, 0., 0.75]);
+            if variants {
+                let binding = |bytes: &[u8]| {
+                    let block = device.take_block(MemoryClass::Shared, 256).unwrap();
+                    let buffer = device.new_buffer(block.id, 0, 128, Some(0)).unwrap();
+                    // SAFETY: this live Shared buffer has 128 bytes and is exclusively host-owned
+                    // until this command commits. Offset four tests the stage's word lowering.
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(
+                            bytes.as_ptr(),
+                            buffer.contents().unwrap().as_ptr().add(4),
+                            bytes.len(),
+                        );
+                    }
+                    buffer
+                };
+                let object = binding(&tint);
+                let mesh = binding(&corners);
+                encoder.set_object_buffer(Some(&object), 4, 0).unwrap();
+                encoder.set_mesh_buffer(Some(&mesh), 4, 1).unwrap();
+            } else {
+                encoder.set_object_bytes(&tint, 0).expect("object tint");
+                encoder.set_mesh_bytes(&corners, 1).expect("mesh corners");
+            }
             if let Some(arguments) = &arguments {
                 encoder
                     .draw_mesh_threadgroups_indirect(arguments, 4, [1; 3], [3, 1, 1])

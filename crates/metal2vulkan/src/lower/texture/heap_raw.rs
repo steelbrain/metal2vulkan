@@ -21,8 +21,7 @@
 //! that plans it ([`plan`]) records `PrecisionNote::DevicePackConversion`, specialized on a
 //! texture the stage's handles can name being held by its raw texels alone
 //! (`SpecKey::HeapRawTextures`, which a plan gives from the command's heap members): the note is
-//! in the module's notes, and a runtime announces it at a draw or dispatch whose command can name
-//! such a texture.
+//! in the module's notes, which `metal2vulkan-runtime` records whole at the state's creation.
 
 use crate::bind::heap::HELD;
 use crate::budget::Meter;

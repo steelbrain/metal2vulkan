@@ -87,9 +87,10 @@ pub enum InputsFrom<'a> {
     /// this vertex descriptor over the attributes the specialized entry reads
     /// (`link::vertex::vertex_fetch_projection_for`), the key's vertex-stage inputs (`VariantKey::lowering_inputs`), the pipeline's
     /// `maxVertexCallStackDepth` (the `u32`), whether the pipeline's fragment function reads
-    /// `[[primitive_id]]` where the device carries it through a varying
+    /// `[[primitive_id]]` where the pipeline carries it through a varying
     /// ([`reads_primitive_id_varying`]). A vertex function writes the primitive ID's varying where
-    /// the device cannot declare a fragment `PrimitiveId` (`LoweringInputs::primitive_id_varying`),
+    /// the device cannot declare a fragment `PrimitiveId`, and a post-tessellation one on every
+    /// device (`LoweringInputs::primitive_id_varying`),
     /// and whether the pipeline state is made for indirect command buffers
     /// (`supportIndirectCommandBuffers`): a vertex function then pulls every attribute it reads
     /// and tests its command against the execution range (`LoweringInputs::indirect_range`).
@@ -372,15 +373,13 @@ pub(crate) fn linked_keys(linked: &LinkedFunctions) -> Vec<LinkedKey<'_>> {
 }
 
 /// The sources of `linked`, in field order.
-fn linked_sources(linked: &LinkedFunctions) -> Result<Vec<LinkedSource<'_>>, Error> {
+fn linked_sources(linked: &LinkedFunctions) -> Vec<LinkedSource<'_>> {
     linked
         .listed()
         .zip(linked_keys(linked))
-        .map(|((_, f), key)| {
-            Ok(LinkedSource {
-                key,
-                bitcode: f.function.bitcode()?,
-            })
+        .map(|((_, f), key)| LinkedSource {
+            key,
+            bitcode: f.function.bitcode(),
         })
         .collect()
 }
@@ -422,9 +421,9 @@ pub(crate) fn dynamic_order<'a>(
     libraries: &'a DynamicLibraries,
 ) -> DynamicOrder<'a> {
     let mut order: Vec<&DynamicLibrary> = libraries.preloaded.iter().collect();
-    let mut queue: VecDeque<&str> = f.library().dependencies().collect();
+    let mut queue: VecDeque<&str> = f.library_dependencies().collect();
     for (_, l) in linked.listed() {
-        queue.extend(l.function.library().dependencies());
+        queue.extend(l.function.library_dependencies());
     }
     for p in &libraries.preloaded {
         queue.extend(p.library().dependencies());
@@ -942,7 +941,7 @@ pub(crate) const KEPT_ENTRY_BYTES: u64 = 64 << 20;
 /// The most module decodes one [`StageEntries`] keeps, whatever their sizes: a render creation's
 /// three stages and one more, which is the window a sweep of states, or a library's entries
 /// compiled in turn, asks over.
-const KEPT_DECODES: usize = 4;
+pub(crate) const KEPT_DECODES: usize = 4;
 
 /// The most bytes of module decodes one [`StageEntries`] keeps: 32 MiB, each decode counted as
 /// the ledger bytes decoding it held. Half the entries' room, and a sixteenth of one
@@ -1064,6 +1063,13 @@ impl StageEntries {
                 k.bytes + k.decode_bytes,
             )
         })
+    }
+
+    /// The plain answers it holds now, which fall as the least recently used go.
+    #[cfg(test)]
+    pub(crate) fn answers_held(&self) -> u64 {
+        let kept = self.kept.lock();
+        kept.as_ref().map_or(0, |k| k.answers.len() as u64)
     }
 
     /// How many module decodes it has read of bitcode, and how many asks copied a decode an
@@ -1648,8 +1654,8 @@ pub(crate) fn primitive_id_varying_on(p: &DeviceProfile) -> bool {
 /// specialized entry (the one `entries` holds, else one made there now under `m`) declares the
 /// parameter, or a `Compiled` stage whose interface reads the varying or Vulkan's `PrimitiveId`
 /// (link refuses the second behind a vertex function that writes the varying). Called only on a
-/// device without a fragment `PrimitiveId` ([`primitive_id_varying_on`]), so no other decodes
-/// anything.
+/// device without a fragment `PrimitiveId` ([`primitive_id_varying_on`]) and behind a
+/// post-tessellation vertex function, so no other pipeline decodes anything for it.
 pub(crate) fn reads_primitive_id_varying(
     fragment: Option<&crate::pipeline::descriptor::StageSource>,
     depth: u32,
@@ -1707,7 +1713,7 @@ fn with_request_shared<'k, T>(
     let source = f.source()?;
     let air_hash = f.info().air_hash;
     let dynamic = dynamic_order(f, linked, libraries);
-    let linked = linked_sources(linked)?;
+    let linked = linked_sources(linked);
     let r = match &source {
         FunctionSource::Metallib(lf) => Request {
             bitcode: lf.bitcode,
@@ -1733,8 +1739,7 @@ fn with_request_shared<'k, T>(
         },
         FunctionSource::Visible => {
             let entries = f
-                .library()
-                .functions()
+                .library_functions()
                 .filter(|i| {
                     !matches!(
                         i.stage,
@@ -2618,7 +2623,7 @@ fn lower_inputs(
     match inputs {
         InputsFrom::Given(i) => Ok(given_inputs(spec, i)),
         // A post-tessellation vertex function pulls every attribute it reads.
-        InputsFrom::Vertex(desc, variant, depth, primitive_id, _)
+        InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect)
             if matches!(spec.ep.stage, AbiStage::Vertex { patch: Some(_) }) =>
         {
             let attributes = crate::lower::tessellation::attributes_read(spec);
@@ -2627,9 +2632,11 @@ fn lower_inputs(
             let mut out = variant.lowering_inputs(crate::pipeline::sym::Stage::Vertex);
             out.vertex_fetch = Some(projection);
             out.max_call_stack_depth = call_stack_input(depth);
-            // A fragment function that reads `[[primitive_id]]` behind it is refused under the
-            // field (`lower::stage_io`).
+            // On every device: Vulkan's `PrimitiveId` behind it is not Metal's (`lower::stage_io`).
             out.primitive_id_varying = primitive_id;
+            // A state made for indirect command buffers tests each evaluation's command against
+            // the execution range, as a plain vertex function tests its vertex's.
+            out.indirect_range = indirect;
             Ok(key::canonical_inputs(&out))
         }
         InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect) => {
@@ -2817,7 +2824,12 @@ fn ordered_entry(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Sp
 }
 
 /// The specialized entry `specialized` ordered for `key` ([`lockstep::order`]), its work weighing
-/// [`weights::LOCKSTEP`].
+/// [`weights::LOCKSTEP`]. Under a key that orders nothing (`OrderKey::orders_nothing`: the identity
+/// domains), a block's last store that begins a run of four word stores in the successor its
+/// branch takes then moves to both successors (`lower::access::quad::sink`). Under a key that
+/// orders, it stays: lockstep pairs only accesses that reach each other on one path, so the store
+/// moved into each way of a branch whose lanes diverge would lose its pairs with the other way's
+/// accesses, and the order the program's store had with them.
 fn order_specialized(
     specialized: Specialized,
     key: OrderKey,
@@ -2830,6 +2842,10 @@ fn order_specialized(
         before,
     } = specialized;
     let spec = m.weighted(weights::LOCKSTEP, |m| lockstep::order(spec, key, m))?;
+    let spec = match key.orders_nothing() {
+        true => crate::lower::access::quad::sink(spec, m)?,
+        false => spec,
+    };
     Ok(Specialized {
         air_hash,
         entry,
@@ -2943,14 +2959,11 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
     } = ordered_entry(r, p, m)?;
     color_inputs_attached(&spec, r.inputs)?;
     let inputs = lower_inputs(&spec, r.inputs, p, m)?;
-    // A partial threadgroups variant runs a direct `dispatchThreads` on subgroups, whose
-    // invocations past the grid it walks: none of the other forms, and no emulated simdgroups. It
-    // is refused first, so the variant asked with another form is refused as itself.
+    // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the
+    // grid it walks: none of the other forms. It is refused first, so the variant asked with
+    // another form is refused as itself.
     if inputs.partial_threadgroups
-        && (inputs.flat_grid
-            || inputs.folded_groups
-            || inputs.replay_bindings
-            || inputs.emulated_simdgroups)
+        && (inputs.flat_grid || inputs.folded_groups || inputs.replay_bindings)
     {
         return Err(Unsupported::not_implemented(Feature::PartialThreadgroups).into());
     }
@@ -3132,6 +3145,11 @@ fn lower_bounded<K>(
         let modes = crate::lower::arith::narrow::controlled_modes(p).unwrap_or_default();
         module.declare_modes(&modes)?;
     }
+    // Those controls without `DenormPreserve` for 16 bits, which the device does not offer: each
+    // `half` they cover is Metal's but a denormal, which the device may flush. Recorded by every
+    // module that declares them so, and by no other.
+    let half_denormals =
+        declares_controls && crate::lower::arith::narrow::flushes_half_denormals(p);
     // An entry whose tangled instructions all stand where their invocations reach them together
     // takes its reconvergence mode only where the module holds one in a loop a back edge re-enters
     // from inside a selection.
@@ -3146,6 +3164,7 @@ fn lower_bounded<K>(
             converts || native_widening || fused,
             PrecisionNote::NativeHalfConversion,
         ),
+        (half_denormals, PrecisionNote::DeviceHalfDenormals),
     ];
     for (recorded, note) in native_half {
         if recorded && !precision.contains(&note) {

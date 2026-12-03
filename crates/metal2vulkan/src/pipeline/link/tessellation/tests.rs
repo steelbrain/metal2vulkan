@@ -109,6 +109,58 @@ fn a_control_point_index_type_binds_its_index_buffer() {
     }
 }
 
+/// Where pointers are device addresses used directly (the identity domains' policy, on each
+/// committed profile with `bufferDeviceAddress` and `shaderInt64`), the control-point indices'
+/// address takes the control stage's push words that hold the factors' instance stride and scale:
+/// a control-point index type beside a per-instance factor step or a factor scale is refused by
+/// that structure (`IndexedPatchFactors`), and each of those without the index type is planned.
+#[test]
+fn indexed_patches_with_instanced_or_scaled_factors_name_their_cause_on_the_address_form() {
+    use crate::device::requirements::VkFeature;
+    use crate::device::{HandleDomain, PointerDomain};
+    use crate::error::TessellationCause;
+    use crate::metal::TessellationFactorStepFunction as Step;
+    let policy = DevicePolicy {
+        pointer_domain: PointerDomain::Identity,
+        handle_domain: HandleDomain::Identity,
+        ..DevicePolicy::RESIDENT_TABLES
+    };
+    let mut tried = 0;
+    for (stem, p) in crate::spirv::testing::committed_profiles().expect("committed profiles") {
+        let enabled = &p.fields().enabled.features;
+        if !enabled.contains(&VkFeature::BufferDeviceAddress)
+            || !enabled.contains(&VkFeature::ShaderInt64)
+        {
+            continue;
+        }
+        let desc = crate::pipeline::testing::description(&stem).unwrap_or_else(|e| panic!("{e}"));
+        let dev = Device::from_queries(desc, policy).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let p = dev.profile();
+        assert!(crate::lower::access::identity(p), "{stem}");
+        for (step, scale) in [
+            (Step::PerInstance, false),
+            (Step::PerPatchAndPerInstance, false),
+            (Step::PerPatch, true),
+        ] {
+            let mut d = TessellationDescriptor {
+                factor_step_function: step,
+                factor_scale_enabled: scale,
+                ..TessellationDescriptor::default()
+            };
+            control_plan(Some(&d), stage(), 1, p)
+                .unwrap_or_else(|e| panic!("{stem}: {step:?}, scale {scale}: {e}"));
+            d.control_point_index_type = TessellationControlPointIndexType::UInt32;
+            assert_eq!(
+                control_plan(Some(&d), stage(), 1, p).err(),
+                Some(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into()),
+                "{stem}: {step:?}, scale {scale}"
+            );
+        }
+        tried += 1;
+    }
+    assert!(tried > 0, "a committed profile takes the identity domains");
+}
+
 /// A factor maximum above the device's generation level needs the level.
 #[test]
 fn the_generation_level_is_refused_typed() {
@@ -149,9 +201,10 @@ fn multiview_tessellation_needs_its_feature() {
     control_plan(None, stage(), 2, &profile("amd-780m-radv")).expect("radv");
 }
 
-/// A fragment stage reading `[[primitive_id]]` behind an evaluation stage is not implemented.
+/// A fragment stage behind an evaluation stage reads `[[primitive_id]]` from the varying the
+/// evaluation stage writes: one compiled to read Vulkan's `PrimitiveId` needs that input.
 #[test]
-fn a_fragment_primitive_id_is_refused() {
+fn a_fragment_primitive_id_builtin_needs_the_varying() {
     let mut fs = crate::pipeline::link::tests::iface(
         crate::pipeline::sym::Stage::Fragment,
         Vec::new(),
@@ -160,10 +213,10 @@ fn a_fragment_primitive_id_is_refused() {
     check_fragment(Some(&fs)).expect("no primitive id");
     check_fragment(None).expect("no fragment stage");
     fs.io.builtins.push(StageBuiltin::PrimitiveId);
-    match check_fragment(Some(&fs)) {
-        Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::Tessellation),
-        other => panic!("{other:?}"),
-    }
+    assert_eq!(
+        check_fragment(Some(&fs)),
+        Err(Error::NeedsInput(crate::error::RuntimeInput::PrimitiveId))
+    );
 }
 
 /// The control stage's push range takes the first 4-aligned gap of its size no stage's range

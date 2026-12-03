@@ -30,6 +30,7 @@
 //! The harness makes no heap and no texture over a buffer on the runtime: a plan with such a
 //! texture is refused ([`Refused`]).
 
+mod churn;
 mod own;
 
 use crate::authored::OwnRow;
@@ -580,6 +581,9 @@ impl crate::ComputeDevice for Device {
                  texture over a buffer on the runtime",
             ),
             TextureSource::View { .. } => return Err("a view is made from its parent".into()),
+            TextureSource::Buffer { .. } => {
+                return Err("a texture buffer is made from its buffer".into());
+            }
         };
         if let Some(refused) = refused {
             return Err(Box::new(Refused(refused.to_owned())));
@@ -603,6 +607,34 @@ impl crate::ComputeDevice for Device {
                 self.device.new_texture(&descriptor, Some(index))
             }),
             None => self.device.new_texture(&descriptor, None).map_err(error),
+        }
+    }
+
+    /// At an index as [`new_texture`](crate::ComputeDevice::new_texture) places a texture.
+    fn new_texture_buffer(
+        &self,
+        buffer: &Buffer,
+        texture: &plan::TexturePlan,
+    ) -> Result<rt::Texture> {
+        let mut descriptor = rt::TextureDescriptor::new(
+            rt::TextureType::TextureBuffer,
+            texture.pixel_format,
+            texture.width,
+            1,
+        );
+        descriptor.usage = texture.usage;
+        descriptor.storage_mode = match texture.storage {
+            Storage::Shared => rt::StorageMode::Shared,
+            Storage::Managed => rt::StorageMode::Managed,
+            Storage::Private => rt::StorageMode::Private,
+        };
+        let row = texture
+            .row_bytes()
+            .ok_or("a texture buffer of an unknown format")?;
+        let made = |index| buffer.buffer.new_texture(&descriptor, index, 0, row);
+        match class(texture.pixel_format, texture.usage) {
+            Some(class) => self.place(class, |index| made(Some(index))),
+            None => made(None).map_err(error),
         }
     }
 
@@ -898,13 +930,20 @@ impl crate::ComputeCommandEncoder<Device> for rt::ComputeCommandEncoder {
     }
 }
 
-/// The gauges the harness reports, by name: every count of an object kind the runtime keeps
-/// live, so the matrix's `@drop` check and its reading between the 100th and 200th runs cover
-/// each kind. The byte and age gauges, which move with load, and the thread ids are left out.
+/// The gauges the harness reports, by name, which the matrix's `@drop` check and its reading
+/// between the 100th and 200th runs cover: the counts of the object kinds a compute workload
+/// makes or reaches (buffers, textures and their levels' elements, samplers, pipeline states and
+/// their compiled contents and variants, command buffers, their timestamp query pools and bound
+/// buffers' descriptor set pools, set 1's slots, memory blocks and events), and the render
+/// contents and attachment views, which none of its workloads makes. The kinds only draws,
+/// passes, surfaces, imports, exports and indirect command buffers make are the churn rows'
+/// besides these (`churn::recorded`). The byte and age gauges, which move with load, and the
+/// thread ids are left out.
 fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
     vec![
         ("buffers", gauges.buffers),
         ("textures", gauges.textures),
+        ("level_elements", gauges.level_elements),
         ("samplers", gauges.samplers),
         ("lod_clamp_variants", gauges.lod_clamp_variants),
         ("pipelines", gauges.pipelines),
@@ -914,6 +953,8 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("render_contents", gauges.render_contents),
         ("attachment_views", gauges.attachment_views),
         ("command_buffers", gauges.command_buffers),
+        ("timestamp_pools", gauges.timestamp_pools),
+        ("buffer_set_pools", gauges.buffer_set_pools),
         ("descriptor_slots", gauges.descriptor_slots),
         ("blocks", gauges.blocks),
         ("events", gauges.events),

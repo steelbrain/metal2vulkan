@@ -94,6 +94,44 @@ fn on(name: &str, bits: u8, b: u32) -> String {
     )
 }
 
+/// `%name` = an opaque `<lanes x i32>` with the bits of `lanes`, each an opaque word ([`oi`])
+/// inserted in turn.
+fn ov(name: &str, lanes: &[u32]) -> String {
+    let n = lanes.len();
+    let mut s = String::new();
+    let mut prev = "zeroinitializer".to_owned();
+    for (i, &b) in lanes.iter().enumerate() {
+        s += &oi(&format!("{name}.{i}"), b);
+        let next = if i + 1 == n {
+            format!("%{name}")
+        } else {
+            format!("%{name}.v{i}")
+        };
+        s += &format!("  {next} = insertelement <{n} x i32> {prev}, i32 %{name}.{i}, i32 {i}\n");
+        prev = next;
+    }
+    s
+}
+
+/// `%r` = the `xor` of the lanes of `<lanes x i32> %v`.
+fn xor_lanes(v: &str, lanes: usize) -> String {
+    let mut s = String::new();
+    for i in 0..lanes {
+        s += &format!("  %{v}.e{i} = extractelement <{lanes} x i32> %{v}, i32 {i}\n");
+    }
+    let mut acc = format!("%{v}.e0");
+    for i in 1..lanes {
+        let next = if i + 1 == lanes {
+            "%r".to_owned()
+        } else {
+            format!("%{v}.x{i}")
+        };
+        s += &format!("  {next} = xor i32 {acc}, %{v}.e{i}\n");
+        acc = next;
+    }
+    s
+}
+
 fn k(name: &'static str, body: String, want: u32) -> Kernel {
     Kernel {
         name,
@@ -667,6 +705,60 @@ fn kernels() -> Vec<Kernel> {
         // 15 * 15 - 100 = 125; 2^32 + 7 saturates at 0xFFFFFFFF.
         125 ^ 0xFFFF_FFFF,
     ));
+    // `mul24` and `mad24` multiply the operands' low 24 bits, zero-extended (`u`) or
+    // sign-extended (`s`), keep the product's low 32 bits and add all 32 bits of the addend, as
+    // the M3 Max answers in and outside the specification's range (validation cases
+    // `int24-products-in-range` and `int24-products-outside-24-bits`). The 32-bit product of the
+    // whole operands answers 0xFD000001 and 0x01800000 for the first two.
+    v.push(k(
+        "mul24_u_takes_the_low_24_bits",
+        format!(
+            "{}{}  %r = call i32 @air.mul24.u.i32(i32 %a, i32 %b)\n",
+            oi("a", 0x01FF_FFFF),
+            oi("b", 0x00FF_FFFF)
+        ),
+        0xFE00_0001,
+    ));
+    v.push(k(
+        "mul24_s_sign_extends_bit_23",
+        format!(
+            "{}{}  %r = call i32 @air.mul24.s.i32(i32 %a, i32 %b)\n",
+            oi("a", 0x0080_0000),
+            oi("b", 0x7F00_0003)
+        ),
+        0xFE80_0000,
+    ));
+    v.push(k(
+        "mad24_u_adds_all_32_bits",
+        format!(
+            "{}{}  %r = call i32 @air.mad24.u.i32(i32 %a, i32 %b, i32 -1)\n",
+            oi("a", 0xFF00_0002),
+            oi("b", 7)
+        ),
+        13,
+    ));
+    // Lanes: (-2)(-1) + 5, 5 * (-2) + 2^31, (-2^23) * 2 + 1, 3 * 2^22 - 1.
+    v.push(k(
+        "mad24_s_v4i32_per_lane",
+        format!(
+            "{}{}  %m = call <4 x i32> @air.mad24.s.v4i32(<4 x i32> %a, <4 x i32> %b, <4 x i32> <i32 5, i32 -2147483648, i32 1, i32 -1>)\n{}",
+            ov("a", &[0x00FF_FFFE, 0x8000_0005, 0x0180_0000, 3]),
+            ov("b", &[0xFFFF_FFFF, 0xFFFF_FFFE, 2, 0x0040_0000]),
+            xor_lanes("m", 4)
+        ),
+        7 ^ 0x7FFF_FFF6 ^ 0xFF00_0001 ^ 0x00BF_FFFF,
+    ));
+    // Lanes: 1 * 2, 0xFFFFFF * 2, 7 * 3.
+    v.push(k(
+        "mul24_u_v3i32_per_lane",
+        format!(
+            "{}{}  %m = call <3 x i32> @air.mul24.u.v3i32(<3 x i32> %a, <3 x i32> %b)\n{}",
+            ov("a", &[0x0100_0001, 0x00FF_FFFF, 7]),
+            ov("b", &[0x0200_0002, 2, 0xFF00_0003]),
+            xor_lanes("m", 3)
+        ),
+        2 ^ 0x01FF_FFFE ^ 21,
+    ));
     v.push(Kernel {
         name: "extract_bits_on_i64",
         body: format!(
@@ -932,6 +1024,11 @@ declare i8 @air.mad_sat.s.i8(i8, i8, i8)
 declare i32 @air.mad_sat.u.i32(i32, i32, i32)
 declare i64 @air.mad_sat.s.i64(i64, i64, i64)
 declare i64 @air.mad_sat.u.i64(i64, i64, i64)
+declare i32 @air.mul24.u.i32(i32, i32)
+declare i32 @air.mul24.s.i32(i32, i32)
+declare i32 @air.mad24.u.i32(i32, i32, i32)
+declare <4 x i32> @air.mad24.s.v4i32(<4 x i32>, <4 x i32>, <4 x i32>)
+declare <3 x i32> @air.mul24.u.v3i32(<3 x i32>, <3 x i32>)
 declare <5 x i64> @llvm.umax.v5i64(<5 x i64>, <5 x i64>)
 declare i64 @air.extract_bits.s.i64(i64, i32, i32)
 declare i32 @air.pack.unorm4x8.v4f32(<4 x float>)
@@ -952,6 +1049,9 @@ declare float @air.convert.f.f32.f.f8e4m3fn(i8)
 declare <2 x float> @air.convert.f.v2f32.f.v2f8e5m2(<2 x i8>)
 declare <4 x float> @air.unpack.snorm.rgb10a2.v4f32(i32)
 declare i32 @air.pack.snorm.rgb10a2.v4f32(<4 x float>)
+declare float @air.mad.f32(float, float, float)
+declare <4 x float> @air.mad.v4f32(<4 x float>, <4 x float>, <4 x float>)
+declare half @air.mad.f16(half, half, half)
 ";
 
 /// `%name` = an opaque `i64` with bits `v`: two opaque words ([`oi`]) put together.
@@ -1626,11 +1726,11 @@ fn fma16_and_marks(words: &[u32]) -> (usize, usize) {
 
 /// On `Device::from_queries`' profile (`HalfFma::Native`) a `half` fused multiply-add is the
 /// device's 16-bit `Fma` wherever the profile computes `half` under the 16-bit float controls
-/// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures): the module computes it on 16-bit
-/// floats with no conversion around it, so no instruction is decorated `NoContraction`, and it
-/// records `PrecisionNote::NativeFma`, as the device's
-/// `float` `Fma` rounded to `half` does where the profile lacks those controls (lavapipe, which
-/// does not keep 16-bit denormals, and vk12-floor, without `shaderFloat16`). The 16-bit `Fma`
+/// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures, and lavapipe's, under them without
+/// 16-bit `DenormPreserve`): the module computes it on 16-bit floats with no conversion around it,
+/// so no instruction is decorated `NoContraction`, and it records `PrecisionNote::NativeFma`, as
+/// the device's `float` `Fma` rounded to `half` does where the profile lacks those controls (the
+/// floor, without `shaderFloat16`). The 16-bit `Fma`
 /// rounds [`half_fma_kernel`]'s sum once on the interpreter, the `float` one twice.
 #[test]
 fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
@@ -1686,7 +1786,12 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
     }
     assert_eq!(
         sixteen,
-        ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"],
+        [
+            "amd-780m-radv",
+            "intel-irisxe-anv",
+            "nvidia-rtx50-linux",
+            "lavapipe"
+        ],
         "the profiles under the 16-bit float controls"
     );
 }
@@ -2555,6 +2660,164 @@ fn float_ops_without_contract_and_reassoc_are_no_contraction() {
                 "{what}: %{add} NoContraction"
             );
             assert_eq!(interpret(&bitcode, kk.name, &p), 0, "{what}: unfused");
+        }
+    }
+}
+
+/// The opcodes of `words` past the header, without the debug instructions that carry names
+/// (`OpSource*`, `OpName`, `OpMemberName`, `OpString`, `OpLine`, `OpNoLine`, `OpModuleProcessed`).
+fn opcodes_without_names(words: &[u32]) -> Vec<u32> {
+    const DEBUG: [u32; 9] = [2, 3, 4, 5, 6, 7, 8, 317, 330];
+    let mut out = Vec::new();
+    let mut i = 5;
+    while i < words.len() {
+        let (len, opcode) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        assert!(len > 0 && i + len <= words.len(), "malformed module");
+        if !DEBUG.contains(&opcode) {
+            out.push(opcode);
+        }
+        i += len;
+    }
+    out
+}
+
+/// OpenCL C's `mad` (`air.mad.f32`, `air.mad.v4f32` and `air.mad.f16`, as Apple's OpenCL compiler
+/// spells it) is its multiply and its addition, each rounded on its own, as the M3 Max answers it.
+/// On every profile each kernel's module holds the instructions of its twin, the same operation
+/// written as an `fmul` and an `fadd` without flags (the same opcodes in the same order), with the
+/// same precision notes; a `float` product is an `OpFMul` and the sum an `OpFAdd`, each decorated
+/// `NoContraction`, with no `Fma`; and the interpreter answers the probe's inputs as the M3 Max
+/// did, 0 where the fused value is not: `(1 + 2^-12)^2 - (1 + 2^-11)` (`2^-24` fused) on `float`
+/// and on each lane of `float4`, and `(1 + 2^-6)^2 - (1 + 2^-5)` (`2^-12` fused) on `half`.
+#[test]
+fn opencl_mad_is_its_multiply_and_its_addition() {
+    let float_in = format!(
+        "{}{}",
+        of("a", 1.0 + 2f32.powi(-12)),
+        of("c", -(1.0 + 2f32.powi(-11)))
+    );
+    let half_in = format!(
+        "{}{}  %ha = fptrunc float %a to half\n  %hc = fptrunc float %c to half\n",
+        of("a", 1.0 + 2f32.powi(-6)),
+        of("c", -(1.0 + 2f32.powi(-5)))
+    );
+    let mut splats = String::new();
+    for v in ["a", "c"] {
+        let mut prev = "undef".to_string();
+        for lane in 0..4 {
+            splats.push_str(&format!(
+                "  %v{v}{lane} = insertelement <4 x float> {prev}, float %{v}, i32 {lane}\n"
+            ));
+            prev = format!("%v{v}{lane}");
+        }
+    }
+    // The four lanes' bits, or'd: 0 where every lane is +0.
+    let mut lanes = String::new();
+    for lane in 0..4 {
+        lanes.push_str(&format!(
+            "  %x{lane} = extractelement <4 x float> %v, i32 {lane}\n  %w{lane} = bitcast float \
+             %x{lane} to i32\n"
+        ));
+    }
+    lanes.push_str("  %o0 = or i32 %w0, %w1\n  %o1 = or i32 %o0, %w2\n  %r = or i32 %o1, %w3\n");
+    let kernel = |name: &'static str, body: String, float: bool| Kernel {
+        name,
+        body,
+        float,
+        want: Some(0),
+        needs: &[],
+        note: None,
+    };
+    let ks = [
+        kernel(
+            "mad_f32",
+            format!("{float_in}  %r = call float @air.mad.f32(float %a, float %a, float %c)\n"),
+            true,
+        ),
+        kernel(
+            "mul_add_f32",
+            format!("{float_in}  %p = fmul float %a, %a\n  %r = fadd float %p, %c\n"),
+            true,
+        ),
+        kernel(
+            "mad_v4f32",
+            format!(
+                "{float_in}{splats}  %v = call <4 x float> @air.mad.v4f32(<4 x float> %va3, <4 \
+                 x float> %va3, <4 x float> %vc3)\n{lanes}"
+            ),
+            false,
+        ),
+        kernel(
+            "mul_add_v4f32",
+            format!(
+                "{float_in}{splats}  %p = fmul <4 x float> %va3, %va3\n  %v = fadd <4 x float> \
+                 %p, %vc3\n{lanes}"
+            ),
+            false,
+        ),
+        kernel(
+            "mad_f16",
+            format!(
+                "{half_in}  %h = call half @air.mad.f16(half %ha, half %ha, half %hc)\n  %r = \
+                 fpext half %h to float\n"
+            ),
+            true,
+        ),
+        kernel(
+            "mul_add_f16",
+            format!(
+                "{half_in}  %p = fmul half %ha, %ha\n  %h = fadd half %p, %hc\n  %r = fpext half \
+                 %h to float\n"
+            ),
+            true,
+        ),
+    ];
+    let Some(bitcode) = assemble("mad", &module(&ks)) else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem, crate::device::DevicePolicy::RESIDENT_TABLES).expect("profile");
+        for pair in ks.chunks(2) {
+            let [mad, twin] = pair else {
+                unreachable!("kernels come in pairs")
+            };
+            let what = format!("{} on {stem}", mad.name);
+            let a = compile(&bitcode, mad.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let t = compile(&bitcode, twin.name, &p).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            let (_, twin_words) =
+                link_and_validate(&t, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert_eq!(
+                opcodes_without_names(&words),
+                opcodes_without_names(&twin_words),
+                "{what}: the twin's instructions"
+            );
+            assert_eq!(a.precision, t.precision, "{what}: the twin's notes");
+            let (khr, _) = results_and_no_contraction(&words, crate::spv::Op::FmaKHR);
+            assert!(
+                khr.is_empty() && glsl_fma_results(&words).is_empty(),
+                "{what}: fused"
+            );
+            if mad.name != "mad_f16" {
+                let (muls, decorated) = results_and_no_contraction(&words, crate::spv::Op::FMul);
+                let (adds, _) = results_and_no_contraction(&words, crate::spv::Op::FAdd);
+                // Every fadd, the inputs' included, carries no flags.
+                assert!(
+                    !muls.is_empty()
+                        && !adds.is_empty()
+                        && muls.iter().chain(&adds).all(|r| decorated.contains(r)),
+                    "{what}: OpFMul {muls:?} and OpFAdd {adds:?}, NoContraction {decorated:?}"
+                );
+            }
+            for k in [mad, twin] {
+                assert_eq!(
+                    interpret(&bitcode, k.name, &p),
+                    0,
+                    "{} on {stem}: unfused",
+                    k.name
+                );
+            }
         }
     }
 }

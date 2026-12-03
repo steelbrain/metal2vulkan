@@ -94,7 +94,7 @@ pub mod variants;
 /// how it decides a match. A change no recorded row can observe (a case kind no earlier executor
 /// ran, or one it refused) needs no bump; its commit says why. The commit that bumps it says what
 /// changed; this comment keeps no history.
-pub const ENGINE_EXECUTOR_ABI: &str = "vulkan-engine-v213";
+pub const ENGINE_EXECUTOR_ABI: &str = "vulkan-engine-v214";
 
 /// One kernel case in the terms the runtime route takes: what this executor supports of an
 /// [`AuthoredCase`] (buffers, device buffer arrays, argument-buffer buffers and textures,
@@ -675,12 +675,12 @@ pub struct RuntimeKernel<'a> {
 /// too), function constants and linked functions, its vertex buffers, its color targets and a depth/stencil
 /// attachment of one aspect, or none (a fragment case's pass of no attachment is the oracle's 1x1
 /// at its samples), layered or not (`RenderCase::render_target_array_length`), the encoder's depth-stencil state, cull mode and winding, and
-/// one direct or indexed draw of primitives or one patch draw with no patch or control-point index
-/// buffer (a post-tessellation vertex function's, its factors bound as the tessellation factor
-/// buffer), observing a buffer, a texture, an argument-buffer member, a color target, the
-/// depth/stencil attachment's aspect or nothing, whose out-of-bounds targets, if any, are attribute
-/// buffers
-/// (`runtime_bounds::drawn` reads their facts). Decided by the case's structure alone:
+/// one direct or indexed draw of primitives or one patch draw (a post-tessellation vertex
+/// function's, its factors bound as the tessellation factor buffer; the case's mapping names no
+/// patch or control-point index buffer, `graphics::patch_draw`), observing a buffer, a texture,
+/// an argument-buffer member, a color target, the depth/stencil attachment's aspect or nothing,
+/// whose out-of-bounds targets, if any, are attribute buffers (`runtime_bounds::drawn` reads their
+/// facts). Decided by the case's structure alone:
 /// every field the mapping fills is named here, so a new one is decided when it is added.
 pub fn runs_render_through_runtime(case: &graphics::RenderCase) -> bool {
     let graphics::RenderCase {
@@ -715,14 +715,7 @@ pub fn runs_render_through_runtime(case: &graphics::RenderCase) -> bool {
             (
                 graphics::Assembly::Primitives(_),
                 DrawCall::Primitives { .. } | DrawCall::Indexed { .. }
-            ) | (
-                graphics::Assembly::Patches { .. },
-                DrawCall::Patches {
-                    patch_index: None,
-                    control_point_index: None,
-                    ..
-                }
-            )
+            ) | (graphics::Assembly::Patches { .. }, DrawCall::Patches { .. })
         )
         && out_of_bounds
             .iter()
@@ -1506,8 +1499,7 @@ fn run_prepared(prepared: &PreparedCase) -> RunAttempt {
         }
         Mapped::Render(_) => RunAttempt::of(Err(NotSupported::NotImplemented(
             "engine candidate: a draw the runtime route does not make: a depth/stencil attachment \
-             of both aspects, a patch draw through a patch or control-point index buffer, or an \
-             out-of-bounds target other than an attribute buffer"
+             of both aspects or an out-of-bounds target other than an attribute buffer"
                 .into(),
         )
         .into())),
@@ -1539,19 +1531,20 @@ pub fn execute_prepared(
         )
         .into());
     }
-    super::validate_host()?;
     let PreparedCase {
         device, checked, ..
     } = prepared;
     let case = &checked.primary.case;
     let store = CorpusStore::new(root);
-    // Only the case's Metal shard is read: every row of the case is there.
+    // Only the case's Metal shard is read: every row of the case is there. Whether the case needs
+    // Metal qualification is the same on every host, so it is answered before the host's own gate.
     let metal = MetalObservation::current(
         store.read_metal_of_case(case)?,
         case,
         metal_environment_id,
         ORACLE_ABI,
     )?;
+    super::validate_host()?;
     // The device half runs in a device worker: a driver fault ends the worker, and comes back as
     // `ExecutorError::DeviceCrash`, never as this process's death.
     let restricted_to = super::requested_restriction();

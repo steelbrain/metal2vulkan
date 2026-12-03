@@ -512,10 +512,11 @@ pub struct PrivateRenderState {
     /// `openGLModeEnabled` (default off): changes nothing Metal draws or reflects, and makes two
     /// states Metal otherwise refuses (`pipeline::private_state`'s docs): a fragment function
     /// writing depth without a depth attachment, its depth going nowhere, and a rasterizing state
-    /// whose vertex function returns `void`, which rasterizes nothing. The runtime answers both,
-    /// the second as the state of the
-    /// descriptor with rasterization disabled; the compile reads it not, and its link refuses a
-    /// rasterizing `void` vertex function whatever the mode
+    /// whose vertex function returns `void`, which runs the vertex function and rasterizes
+    /// nothing. The compile makes both: the second as the descriptor with rasterization disabled
+    /// and no fragment function, which never runs and is not compiled
+    /// ([`Device::compile_render_pipeline`](crate::device::Device::compile_render_pipeline));
+    /// without the mode that state is refused, as Metal refuses it
     /// ([`DescriptorError::RasterizedVoidVertex`](crate::error::DescriptorError::RasterizedVoidVertex)).
     pub open_gl_mode_enabled: bool,
 }

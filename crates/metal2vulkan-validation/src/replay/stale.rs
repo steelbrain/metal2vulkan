@@ -3,14 +3,16 @@
 //! `managed reads` line): counted from the stream's calls alone, so the same on every runtime and
 //! device. Two kinds:
 //!
-//! - **Stale:** bytes an `m2v.write` put into the object that no `didModifyRange:` of it
-//!   announced and no GPU write covered since. Where the stream has no identity record, a no-copy
-//!   Managed buffer's writes before its first use are not stale: its GPU copy takes them (section
-//!   5).
+//! - **Stale:** bytes an `m2v.write` put into the object that no announcement took and no GPU
+//!   write covered since. A `didModifyRange:` announces a range, and the first commit of a command
+//!   buffer whose encoders name the object takes it with the bytes written there by then, as the
+//!   player's two copies take it (section 10); a commit that does not name it takes nothing of it.
+//!   Where the stream has no identity record, a no-copy Managed buffer's writes before its first
+//!   use are not stale: its GPU copy takes them (section 5).
 //! - **Made with:** the bytes a Managed buffer was made with (a descriptor's `contents`, to its
 //!   `zeroFrom` where it is a no-copy one, a no-copy buffer's pages, `newBufferWithBytes:`'s
-//!   bytes; bytes that are all zero left out, as the GPU copy holds zeros there anyway), before a
-//!   `didModifyRange:` or a GPU write covered them. Both runtimes serve them: each GPU copy
+//!   bytes; bytes that are all zero left out, as the GPU copy holds zeros there anyway), before an
+//!   announcement took them or a GPU write covered them. Both runtimes serve them: each GPU copy
 //!   starts from them.
 //!
 //! Stale reads play as recorded on both runtimes, as Metal leaves what the GPU reads there
@@ -22,8 +24,10 @@
 //! object, judged when its command buffer commits: a blit's source range and a copy to the guest's
 //! RAM read; a blit's, a fill's and a guest-RAM copy's destination bytes are a GPU write; every
 //! other naming (a binding, `useResource:`, `synchronizeResource:`, an attachment) reads the whole
-//! object, as the stream carries no buffer access. An indirect command buffer's command is judged
-//! where it is encoded. A command buffer released uncommitted runs nothing.
+//! object, as the stream carries no buffer access. A commit takes the announcements of the objects
+//! its uses name before it judges them. An indirect command buffer's command is judged where it is
+//! encoded, and takes the announcements of the objects it names there. A command buffer released
+//! uncommitted runs nothing.
 
 use super::args::option_sets;
 use super::covers::named;
@@ -95,6 +99,8 @@ pub(super) struct Stale {
     written: HashMap<u64, Vec<(u64, u64)>>,
     /// Each base's bytes it was made with that nothing announced or covered.
     made: HashMap<u64, Vec<(u64, u64)>>,
+    /// Each base's ranges announced that no commit naming it took yet.
+    announced: HashMap<u64, Vec<(u64, u64)>>,
     /// Each open encoder's command buffer.
     encoders: HashMap<u64, u64>,
     /// The indirect command buffers' commands.
@@ -301,11 +307,7 @@ impl Stale {
                     (self.span(call.receiver), range(call.args.first()))
                 {
                     let (start, end) = (span.start + start, span.start.saturating_add(end));
-                    for ranges in [&mut self.written, &mut self.made] {
-                        if let Some(ranges) = ranges.get_mut(&span.base) {
-                            remove(ranges, start, end);
-                        }
-                    }
+                    add(self.announced.entry(span.base).or_default(), start, end);
                 }
                 return;
             }
@@ -342,8 +344,33 @@ impl Stale {
                 self.pending.entry(command_buffer).or_default().extend(uses);
             }
             None => {
+                self.take_announced(&uses);
                 for one in uses {
                     self.judge(one, frame);
+                }
+            }
+        }
+    }
+
+    /// The announcements of the objects `uses` name, taken: the bytes written in their ranges by
+    /// now reach the GPU copy, and the bytes made with there are announced.
+    fn take_announced(&mut self, uses: &[Use]) {
+        if self.announced.is_empty() {
+            return;
+        }
+        for &one in uses {
+            let (Use::Read(object, _) | Use::Write(object, _)) = one;
+            let Some(span) = self.span(object) else {
+                continue;
+            };
+            let Some(announced) = self.announced.remove(&span.base) else {
+                continue;
+            };
+            for (start, end) in announced {
+                for ranges in [&mut self.written, &mut self.made] {
+                    if let Some(ranges) = ranges.get_mut(&span.base) {
+                        remove(ranges, start, end);
+                    }
                 }
             }
         }
@@ -462,10 +489,12 @@ impl Stale {
         );
     }
 
-    /// `command_buffer` committed at frame `frame`: its uses judged, and the buffers it named
-    /// first fresh no more.
+    /// `command_buffer` committed at frame `frame`: the announcements of the objects its uses
+    /// name taken, its uses judged, and the buffers it named first fresh no more.
     pub(super) fn committed(&mut self, command_buffer: u64, frame: u64) {
-        for one in self.pending.remove(&command_buffer).unwrap_or_default() {
+        let uses = self.pending.remove(&command_buffer).unwrap_or_default();
+        self.take_announced(&uses);
+        for one in uses {
             self.judge(one, frame);
         }
         (self.fresh).retain(|_, user| *user != Some(command_buffer));
@@ -477,6 +506,7 @@ impl Stale {
         self.fresh.remove(&object);
         self.written.remove(&object);
         self.made.remove(&object);
+        self.announced.remove(&object);
         self.encoders.remove(&object);
         self.commands.remove(&object);
         self.pending.remove(&object);

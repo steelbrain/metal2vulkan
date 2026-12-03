@@ -405,6 +405,13 @@ fn run_all(args: &Args) -> Result<bool> {
                     for (key, us) in &report.times {
                         println!("M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}");
                     }
+                    for (point, values) in &report.gauges {
+                        for (gauge, value) in values {
+                            println!(
+                                "M2V-MATRIX gauge harness-{runtime}/{name}/{gauge}@{point} {value}"
+                            );
+                        }
+                    }
                 }
                 Some(Err(why)) => {
                     println!("{name}: FAILED: {runtime}: {why}");

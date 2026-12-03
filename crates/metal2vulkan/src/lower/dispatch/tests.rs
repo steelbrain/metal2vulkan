@@ -168,7 +168,7 @@ fn module(dp: &DispatchPlan) -> TypedModule {
         f.load(p, MemAccess::default())
     };
     if dp.partial_groups {
-        let live = decl
+        let (live, _) = decl
             .live(f, &mut region)
             .expect("live")
             .expect("a live flag");

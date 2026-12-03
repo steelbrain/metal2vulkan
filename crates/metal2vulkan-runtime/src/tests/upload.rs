@@ -1,6 +1,6 @@
 //! The upload that goes ahead of later commits: under a device cfg, on every device of the cfg's
 //! kind, with no command buffer committed and nothing waiting on the host but the calls
-//! themselves, but in the last two:
+//! themselves, but in the last three:
 //!
 //! - textures made and released are freed at once: their moves to a home layout wait for a
 //!   submission, and hold nothing until one;
@@ -22,6 +22,8 @@
 //! - two copies into one texture in two uploads of one submission leave the later one's bytes;
 //! - the runtime's own command buffers (an upload, a Managed copy-in, an upload gone alone) are
 //!   counted as they go and timed as they retire;
+//! - a texture's image the upload of its move home holds past the texture's release goes by the
+//!   release's own mark, while a command buffer committed after the release is held;
 //!
 //! and every gauge reads zero after teardown.
 
@@ -589,6 +591,103 @@ mod on_device {
             drop((
                 first, next, event, queue, made, texture, first_out, next_out,
             ));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A texture's image that the upload of its move home holds past the texture's release goes by
+    /// the release's own mark (`crate::memory::Wait`), the commits made by then, not by the
+    /// commits made by the time that upload retires. Each command buffer is of a queue of its own,
+    /// and each fills four bytes of a Shared buffer, so each takes a submission. The first's completed
+    /// handler holds the completion thread. A new Private texture's zeroing upload goes with the
+    /// carrier, the next commit, whose scheduled handler marks the upload taken; the texture, at an
+    /// index, is released then, under the carrier. A later command buffer is held between its close and its
+    /// submission by its scheduled handler, so the last submission made is the later one's and
+    /// cannot complete. Once the completion thread goes on, the carrier's submission retires with
+    /// its upload, and the image goes while the later one is held: the release's mark answers the
+    /// carrier's submission, which completed.
+    #[test]
+    fn every_device_frees_an_image_its_upload_held_past_its_release_by_the_release_s_mark() {
+        use std::sync::mpsc::channel;
+        each_device("upload held image", |name, _, device| {
+            let counters = device.counters();
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, 4096))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let bytes = (device.new_buffer(block.id, 0, 4096, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queues: Vec<_> = (0..3)
+                .map(|_| device.new_command_queue(1).expect("a queue"))
+                .collect();
+            let filling = |queue: &crate::CommandQueue, at: u64| {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                (encoder.fill_buffer(&bytes, 4 * at..4 * at + 4, 0x5a))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                encoder.end_encoding();
+                command_buffer
+            };
+            // The completion thread holds in the first's completed handler until `resume` drops.
+            let (entered, inside) = channel::<()>();
+            let (resume, parked) = channel::<()>();
+            let first = filling(&queues[0], 0);
+            (first.add_completed_handler(move |_| {
+                let _ = entered.send(());
+                let _ = parked.recv();
+            }))
+            .expect("a completed handler");
+            first.commit().expect("a commit");
+            (inside.recv_timeout(PATIENCE)).expect("the first's completed handler");
+            let live = counters.gauges().textures;
+            let cleared = counters.metrics().texture_clear_bytes;
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
+            d.storage_mode = StorageMode::Private;
+            let texture =
+                (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let carrier = filling(&queues[1], 1);
+            let (taken, carried) = channel::<()>();
+            (carrier.add_scheduled_handler(move |_| {
+                let _ = taken.send(());
+            }))
+            .expect("a scheduled handler");
+            carrier.commit().expect("a commit");
+            (carried.recv_timeout(PATIENCE)).expect("the carrier's scheduled handler");
+            let zeroed = counters.metrics().texture_clear_bytes - cleared;
+            assert!(zeroed > 0, "{name}: the carrier's upload zeroes the image");
+            drop(texture);
+            // The later one's scheduled handler holds the submit thread past its close until `go`
+            // drops.
+            let later = filling(&queues[2], 2);
+            let (entered, inside) = channel::<()>();
+            let (go, held) = channel::<()>();
+            (later.add_scheduled_handler(move |_| {
+                let _ = entered.send(());
+                let _ = held.recv();
+            }))
+            .expect("a scheduled handler");
+            later.commit().expect("a commit");
+            (inside.recv_timeout(PATIENCE)).expect("the later's scheduled handler");
+            drop(resume);
+            finished(name, &first);
+            finished(name, &carrier);
+            within("the image under the later submission", || {
+                let gauges = counters.gauges();
+                gauges.releases_waiting == 0 && gauges.textures == live
+            });
+            assert_ne!(
+                later.status(),
+                CommandBufferStatus::Completed,
+                "{name}: the later one is held"
+            );
+            drop(go);
+            finished(name, &later);
+            println!(
+                "upload held image: {name}: an image of {zeroed} zeroed bytes its upload held past \
+                 its release went under a later submission"
+            );
+            drop((first, carrier, later, queues, bytes));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }

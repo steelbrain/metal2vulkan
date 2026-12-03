@@ -186,6 +186,8 @@ impl UlpTable {
 ///   Vulkan does not define without `VK_EXT_depth_range_unrestricted`.
 /// - `StencilOutputOverlap`: unbounded: a sample two fragments of one draw reach stores the OR of
 ///   their stencil outputs where Metal stores the later one, which moves any of its 8 bits.
+/// - `DeviceHalfDenormals`: unbounded: a half denormal the device flushes is a zero where Metal
+///   keeps it, which a later operation can carry to any value (a quotient, a reciprocal's sign).
 /// - `CubeGradientFootprint`: unbounded: Apple's approximate length and truncated level against the
 ///   device's can select another level or filter near a boundary, which changes whole texels, not
 ///   lanes.
@@ -337,7 +339,8 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DeviceOcclusionCount
         | N::VertexSimdgroupGrouping
         | N::RestrictedDepthUpload
-        | N::StencilOutputOverlap => Allowance::Unbounded,
+        | N::StencilOutputOverlap
+        | N::DeviceHalfDenormals => Allowance::Unbounded,
     }
 }
 
@@ -378,14 +381,14 @@ pub enum SumFormat {
 }
 
 /// The census strategies that sum or multiply float lanes in the device's association order
-/// (`PrecisionNote::ReductionOrder`), the format each combines, and the number of terms its
-/// widest sum or product combines: a simdgroup is 32 lanes. A simdgroup float sum or product and a
-/// simdgroup float prefix sum or product (whose last lane combines every lane) are the strategies
-/// that record the note alone, and the census names each by its format; a quad's sums, products and
-/// prefix scans take Metal's order and record none. The matrix and AGX multiply-adds that also
-/// record it record `DeviceArithmetic` with it.
+/// (`PrecisionNote::ReductionOrder`), the format each combines, and the number of terms its widest
+/// sum or product combines: a simdgroup is 32 lanes. A simdgroup float sum or product but a `half`
+/// one, and a simdgroup float prefix sum or product (whose last lane combines every lane), are the
+/// strategies that record the note alone, and the census names each by its format; a `half`
+/// simdgroup sum or product (Metal's tree of rounded `half` operations on every route) and a quad's
+/// sums, products and prefix scans take Metal's order and record none. The matrix and AGX
+/// multiply-adds that also record it record `DeviceArithmetic` with it.
 pub const REDUCTIONS: &[(&str, SumFormat, u32)] = &[
-    ("simd.reduce.fadd.half", SumFormat::Half, 32),
     ("simd.reduce.fadd.bfloat", SumFormat::BFloat, 32),
     ("simd.reduce.fadd.float", SumFormat::Float, 32),
     ("simd.reduce.fadd.double", SumFormat::Double, 32),
@@ -393,7 +396,6 @@ pub const REDUCTIONS: &[(&str, SumFormat, u32)] = &[
     ("simd.scan.fadd.bfloat", SumFormat::BFloat, 32),
     ("simd.scan.fadd.float", SumFormat::Float, 32),
     ("simd.scan.fadd.double", SumFormat::Double, 32),
-    ("simd.reduce.fmul.half", SumFormat::Half, 32),
     ("simd.reduce.fmul.bfloat", SumFormat::BFloat, 32),
     ("simd.reduce.fmul.float", SumFormat::Float, 32),
     ("simd.reduce.fmul.double", SumFormat::Double, 32),

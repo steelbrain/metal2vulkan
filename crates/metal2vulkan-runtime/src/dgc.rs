@@ -22,11 +22,19 @@ pub(crate) const TOKEN_PUSH_CONSTANT: i32 = 1;
 pub(crate) const TOKEN_SEQUENCE_INDEX: i32 = 2;
 pub(crate) const TOKEN_INDEX_BUFFER: i32 = 3;
 pub(crate) const TOKEN_DRAW_INDEXED: i32 = 5;
+pub(crate) const TOKEN_DRAW: i32 = 6;
 /// `VK_INDIRECT_COMMANDS_INPUT_MODE_VULKAN_INDEX_BUFFER_EXT`.
 pub(crate) const INPUT_MODE_VULKAN: u32 = 1;
 /// The stages an execution's commands run: a render pipeline's vertex and fragment stages.
 pub(crate) const STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
     vk::ShaderStageFlags::VERTEX.as_raw() | vk::ShaderStageFlags::FRAGMENT.as_raw(),
+);
+/// The stages an execution of patch draws runs: a tessellation pipeline's vertex, control,
+/// evaluation and fragment stages.
+pub(crate) const PATCH_STAGES: vk::ShaderStageFlags = vk::ShaderStageFlags::from_raw(
+    STAGES.as_raw()
+        | vk::ShaderStageFlags::TESSELLATION_CONTROL.as_raw()
+        | vk::ShaderStageFlags::TESSELLATION_EVALUATION.as_raw(),
 );
 
 /// No Metal counterpart: `VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT`, which ash 0.38
@@ -154,18 +162,19 @@ pub(crate) struct LayoutCreateInfo {
 }
 
 impl LayoutCreateInfo {
-    /// Ordered sequences (no flag) of `tokens` at `stride`, for vertex and fragment stages,
-    /// through `layout`.
+    /// Ordered sequences (no flag) of `tokens` at `stride`, for `stages` ([`STAGES`] or
+    /// [`PATCH_STAGES`]), through `layout`.
     pub(crate) fn new(
         stride: u32,
         layout: vk::PipelineLayout,
         tokens: &[LayoutToken],
+        stages: vk::ShaderStageFlags,
     ) -> LayoutCreateInfo {
         LayoutCreateInfo {
             s_type: structure(6),
             p_next: std::ptr::null(),
             flags: 0,
-            shader_stages: STAGES,
+            shader_stages: stages,
             indirect_stride: stride,
             pipeline_layout: layout,
             token_count: tokens.len() as u32,
@@ -235,11 +244,12 @@ pub(crate) struct CommandsInfo {
 
 impl CommandsInfo {
     /// At most `sequences` sequences of `layout` at `indirect` (`size` bytes), preprocessed into
-    /// `preprocess` (`preprocess_size` bytes), with the inherited `pipeline`: all of them where
-    /// `count` is 0, else as many as the `u32` at device address `count` says, up to `sequences`.
+    /// `preprocess` (`preprocess_size` bytes), with the inherited `pipeline` of `stages` (the
+    /// layout's): all of them where `count` is 0, else as many as the `u32` at device address
+    /// `count` says, up to `sequences`.
     pub(crate) fn new(
         pipeline: &PipelineInfo,
-        layout: u64,
+        (layout, stages): (u64, vk::ShaderStageFlags),
         (indirect, size): (u64, u64),
         (preprocess, preprocess_size): (u64, u64),
         (sequences, count): (u32, u64),
@@ -247,7 +257,7 @@ impl CommandsInfo {
         CommandsInfo {
             s_type: structure(4),
             p_next: <*const PipelineInfo>::cast(pipeline),
-            shader_stages: STAGES,
+            shader_stages: stages,
             execution_set: 0,
             layout,
             indirect_address: indirect,

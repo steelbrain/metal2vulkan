@@ -115,7 +115,7 @@ fn round_mersenne_product(
 /// in `1..=16`, a value the shader may compute): `a` times `scale - 1`, rounded to nearest from
 /// the exact product, ties to even, by the same instructions, so each lane is exact as the
 /// constant scale's is (the split's steps do not depend on `k`'s being constant).
-fn round_scaled_product(
+pub(crate) fn round_scaled_product(
     fb: &mut FunctionBuilder<'_>,
     s: Form,
     a: Value,
@@ -150,7 +150,7 @@ pub(crate) fn unorm8_code(fb: &mut FunctionBuilder<'_>, s: Form, v: Value) -> BR
 }
 
 /// `v` clamped to `[0, 1]` with NaN taken as 0.
-fn clamped(fb: &mut FunctionBuilder<'_>, s: Form, v: Value) -> BResult<Value> {
+pub(crate) fn clamped(fb: &mut FunctionBuilder<'_>, s: Form, v: Value) -> BResult<Value> {
     let is_nan = fb.unary(UnOp::IsNan, v)?;
     let zero = fsplat(fb, s, 0.0)?;
     let v = fb.select(is_nan, zero, v)?;

@@ -131,14 +131,16 @@ impl crate::Device {
                 groups: [[1; 3]; 2],
                 object_lengths: Vec::new(),
             },
+            (0, 0, [0; RENDER_STAGES]),
             sampler_ids,
         )
     }
 
-    fn mesh_render_pipeline_state(
+    pub(super) fn mesh_render_pipeline_state(
         &self,
         descriptor: &MeshPipelineDescriptor,
         shape: MeshShape,
+        (arrays, words, srgb): (u8, u128, [u128; RENDER_STAGES]),
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         let core = self.core();
@@ -157,19 +159,49 @@ impl crate::Device {
             pipeline: core.translator.queried_render_descriptor_key(&render),
             mesh: Some(key(core, descriptor, &shape)),
             required: None,
-            srgb: 0,
-            words: 0,
+            srgb,
+            arrays,
+            words,
         };
         let compiled = match core.kernels.find_render(&cache_key) {
             Some(compiled) => compiled,
             None => {
+                let mut variant = VariantKey::new();
+                for (table, stage) in [Stage::Vertex, Stage::Fragment, Stage::Object, Stage::Mesh]
+                    .into_iter()
+                    .enumerate()
+                {
+                    variant.word_bound_buffers.extend(
+                        (0..BUFFER_SLOTS)
+                            .filter(|&index| words >> (32 * table + index as usize) & 1 == 1)
+                            .map(|index| SlotRef {
+                                stage,
+                                class: SlotClass::Buffer,
+                                index,
+                            }),
+                    );
+                    variant.srgb_storage.extend(
+                        (0..TEXTURE_SLOTS)
+                            .filter(|&index| srgb[table] >> index & 1 == 1)
+                            .map(|index| SlotRef {
+                                stage,
+                                class: SlotClass::Texture,
+                                index,
+                            }),
+                    );
+                }
+                variant.arrayed_fetches =
+                    (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
                 let pipeline = translating(core, || {
-                    core.translator
-                        .compile_mesh_pipeline(descriptor, &Budget::standard())
+                    core.translator.compile_mesh_pipeline_variant(
+                        descriptor,
+                        &variant,
+                        &Budget::standard(),
+                    )
                 })
                 .map_err(Error::translation)?;
                 let compiled =
-                    RenderCompiled::from_pipeline(core, &render, pipeline, Some(&shape))?;
+                    RenderCompiled::from_pipeline(core, &render, pipeline, arrays, Some(&shape))?;
                 core.kernels
                     .keep_render(cache_key, Arc::new(compiled), &core.counters)
             }
@@ -179,7 +211,7 @@ impl crate::Device {
             compiled.numbered.clone(),
             &compiled.constexprs,
             sampler_ids,
-            draw_input,
+            || draw_input(DrawInputCause::ConstexprSampler),
         )?;
         Ok(RenderPipelineState {
             inner: Arc::new(RenderInner {
@@ -240,12 +272,17 @@ impl RenderPipelineState {
         if current == &shape {
             return Ok(self.clone());
         }
-        device.mesh_render_pipeline_state(descriptor, shape, |samplers| {
-            if samplers == self.inner.compiled.numbered.as_slice() {
-                Ok(self.inner.numbered.ids.clone())
-            } else {
-                Err(draw_input())
-            }
-        })
+        device.mesh_render_pipeline_state(
+            descriptor,
+            shape,
+            (self.inner.compiled.draws.arrays, 0, [0; RENDER_STAGES]),
+            |samplers| {
+                if samplers == self.inner.compiled.numbered.as_slice() {
+                    Ok(self.inner.numbered.ids.clone())
+                } else {
+                    Err(draw_input(DrawInputCause::ConstexprSampler))
+                }
+            },
+        )
     }
 }

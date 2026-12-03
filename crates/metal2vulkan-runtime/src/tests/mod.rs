@@ -5,6 +5,7 @@ mod alpha_test;
 mod argument_sampling;
 mod argument_tier;
 mod arrays;
+mod attachment_views;
 mod barycentrics;
 mod bicubic;
 mod bicubic_draw;
@@ -20,8 +21,10 @@ pub(crate) mod command;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod completion_orders;
 mod compute;
+mod copy_cause;
 mod copy_out;
 mod copy_over;
+mod cube_reads;
 mod cube_views;
 mod d3d11;
 mod deep_threadgroups;
@@ -34,11 +37,13 @@ mod depth_stencil_route;
 mod device;
 mod dispatch_tiles;
 mod dma_bufs;
-mod draw;
+pub(crate) mod draw;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod event_values;
 mod export;
 mod exported_overs;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod failed_waits;
 mod fault;
 mod feature_enables;
 mod fence;
@@ -49,19 +54,23 @@ mod float_depth;
 mod floor;
 mod function_tables;
 mod gpu_span;
+mod half_simd_reductions;
 mod hazard;
 mod heap;
 mod heap_alias;
 mod held_loop_reads;
+mod host_in_place;
 mod image_reads;
 mod imageblock;
 mod import;
 mod import_overs;
 mod import_time;
 mod imported_aliases;
+mod in_place_views;
 mod indirect;
 mod interpolation;
 mod kept;
+mod kept_libraries;
 mod kernel_map;
 mod kernel_variants;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -93,6 +102,7 @@ mod opencl_barriers;
 mod opencl_data;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod opencl_kernels;
+mod opencl_lines;
 mod opencl_local;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod opencl_mode;
@@ -104,6 +114,7 @@ mod opengl_mode;
 mod over;
 mod over_aliases;
 mod over_causes;
+mod over_reads;
 mod pass;
 mod patch;
 mod pixel_format_info;
@@ -117,22 +128,28 @@ mod private_arena;
 mod private_sinks;
 mod push_window;
 mod quad_control;
+mod query_only_textures;
 mod raster;
 mod read_write_tier;
 mod readback;
 pub(crate) mod real_size;
 mod real_size_overs;
 mod real_size_renders;
+mod recorders;
+mod reflection_answers;
 mod refusal_basis;
+mod releases_done;
 mod render;
 mod resolve;
 mod ring;
+mod sample_positions;
 mod sampler;
 mod sampling;
 mod set_pools;
 mod shadow;
 mod signed_zeros;
 mod sites;
+mod slot_usage;
 mod small_levels;
 mod spill;
 mod srgb_twin;
@@ -144,6 +161,7 @@ mod state_answers;
 mod stencil_export;
 mod storage_element;
 mod storage_levels;
+mod stored_slot_pointers;
 mod subgroup_sizes;
 mod submit_infos;
 mod surface;
@@ -151,6 +169,7 @@ mod swizzle;
 mod take_split;
 mod texture;
 mod texture_accesses;
+mod texture_buffer_words;
 mod texture_buffers;
 mod times;
 mod translate;
@@ -263,6 +282,37 @@ pub(crate) fn keeps_a_blob(name: &str, device: &crate::Device) -> bool {
         println!("{name}: its pipeline cache data begins with no header, so it keeps no blob");
     }
     kept
+}
+
+/// Whether the driver of `physical` keeps what a pipeline creation compiles in its pipeline
+/// cache: on a device on no cache directory, `make` makes a pipeline, and the cache's data grew.
+/// A driver may keep nothing there, its data staying the header alone, as lavapipe of Mesa 26.0
+/// does: then the runtime has nothing to write to a blob, a stage fill's cache data makes no
+/// pipeline, and this is printed.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+pub(crate) fn keeps_creations(
+    name: &str,
+    physical: &crate::PhysicalDevice,
+    make: impl FnOnce(&crate::Device),
+) -> bool {
+    let device = crate::Device::new(physical, crate::DeviceOptions::default())
+        .unwrap_or_else(|error| panic!("{name}: {error}"));
+    let core = device.core();
+    crate::tests::command::on_device::within("the seed", || core.caches.is_seeded());
+    let len = || {
+        // SAFETY: the device is the caches'.
+        unsafe { core.caches.data(&core.device) }.map_or(0, |data| data.len())
+    };
+    let before = len();
+    make(&device);
+    let after = len();
+    if after <= before {
+        println!(
+            "{name}: its pipeline cache keeps nothing of a creation ({before} bytes of data before \
+             it, {after} after), so it writes no blob"
+        );
+    }
+    after > before
 }
 
 /// Each physical device of the device cfg's kind the loader lists, with its name: CPU devices

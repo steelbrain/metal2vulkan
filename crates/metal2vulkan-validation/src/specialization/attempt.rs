@@ -884,9 +884,9 @@ mod tests {
         replay_specialized(bitcode, entry, constants, &profile, None, None).attempt
     }
 
-    /// `description`'s profile under the resident-table domains, the executor's own context's: the
-    /// inputs the binder supplies (a storage texture's format, a tile function's member formats)
-    /// are theirs, and the identity domains refuse what needs them.
+    /// `description`'s profile under the resident-table domains: the inputs the binder supplies (a
+    /// storage texture's format, a tile function's member formats) are theirs, and the identity
+    /// domains refuse what needs them.
     fn resident_tables(
         description: metal2vulkan::device::DeviceDescription,
     ) -> metal2vulkan::device::DeviceProfile {

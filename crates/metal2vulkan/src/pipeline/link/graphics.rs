@@ -690,6 +690,8 @@ pub fn graphics_state(
         }),
         reads_barycentric_coord: fs.is_some_and(|fs| reads_barycentric_coord(&fs.io)),
         reads_primitive_id: fs.is_some_and(|fs| reads_primitive_id(&fs.io)),
+        // Read from the fragment module's words once it is made (`link::render_state`).
+        interpolates_at_sample: false,
         fragment_writes_memory: fs.is_some_and(|fs| fs.writes_memory),
         // The outputs' writes, once the color attachments are decided.
         color_outputs: 0,
@@ -709,6 +711,41 @@ fn reads_barycentric_coord(io: &StageIo) -> bool {
     io.builtins
         .iter()
         .any(|b| matches!(b, StageBuiltin::BaryCoord { .. }))
+}
+
+/// Whether `words`, a module this crate wrote, statically uses `GLSL.std.450`'s
+/// `InterpolateAtSample` (`GraphicsState::interpolates_at_sample`): an `OpExtInst` of instruction
+/// 77 through the result of the `OpExtInstImport` that names that set. A malformed instruction
+/// ends the walk, and what it read stands.
+pub(crate) fn interpolates_at_sample(words: &[u32]) -> bool {
+    use crate::spv::{GlslStd450Op, Op};
+    // The set's name as an import's literal: its UTF-8 bytes, a NUL and zero padding, packed
+    // little-endian into words.
+    let mut name = b"GLSL.std.450".to_vec();
+    name.resize(name.len() / 4 * 4 + 4, 0);
+    let name: Vec<u32> = (name.as_chunks::<4>().0.iter())
+        .map(|&bytes| u32::from_le_bytes(bytes))
+        .collect();
+    let mut glsl = None;
+    let mut rest = words.get(5..).unwrap_or_default();
+    while let Some(&first) = rest.first() {
+        let count = (first >> 16) as usize;
+        let Some((inst, after)) = rest.split_at_checked(count).filter(|_| count > 0) else {
+            return false;
+        };
+        rest = after;
+        let opcode = first & 0xFFFF;
+        if opcode == Op::ExtInstImport as u32 && inst.get(2..) == Some(&name[..]) {
+            glsl = inst.get(1).copied();
+        } else if opcode == Op::ExtInst as u32
+            && glsl.is_some()
+            && inst.get(3).copied() == glsl
+            && inst.get(4).copied() == Some(GlslStd450Op::InterpolateAtSample as u32)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether a fragment stage of interface `io` reads `[[primitive_id]]`

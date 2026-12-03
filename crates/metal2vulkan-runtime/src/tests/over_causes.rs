@@ -10,7 +10,10 @@
 //! (where the device imports host memory). A copied one moves the totals by its one copy in, its
 //! texels' bytes, its cause's pair and its buffer's memory class's bytes alike, every other
 //! cause's pair and the other class's bytes still; one in place moves nothing. On lavapipe each is
-//! copied for the cause it was made for: pitch (twice), alignment, render reach and host memory.
+//! copied for the cause it was made for: pitch (twice), alignment and render reach. The one over
+//! host memory's import is in place there, a CPU device whose external image query offers its
+//! linear image: its move home's save and write-back, which its make runs, move the restore pair
+//! (`OverCause::HostMemoryRestore`) by two copies and no other.
 //! lavapipe's linear tiling has its optimal tiling's features for every color format (Mesa's
 //! `lvp_formats.c`), so no texture here is copied for a format or usage.
 
@@ -18,8 +21,9 @@ use crate::counters::{Counters, OverCause, OverCopyKind, OVER_COPY_KINDS};
 use crate::{MemoryClass, Metrics, PixelFormat, TextureUsage};
 
 /// Every cause.
-const CAUSES: [OverCause; 12] = [
+const CAUSES: [OverCause; 13] = [
     OverCause::HostMemory,
+    OverCause::HostMemoryRestore,
     OverCause::DmaBuf,
     OverCause::DmaBufs,
     OverCause::Dedicated,
@@ -38,6 +42,10 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
     let m = metrics;
     match cause {
         OverCause::HostMemory => (m.over_copies_host_memory, m.over_copy_bytes_host_memory),
+        OverCause::HostMemoryRestore => (
+            m.over_copies_host_memory_restore,
+            m.over_copy_bytes_host_memory_restore,
+        ),
         OverCause::DmaBuf => (m.over_copies_dma_buf, m.over_copy_bytes_dma_buf),
         OverCause::DmaBufs => (m.over_copies_dma_bufs, m.over_copy_bytes_dma_bufs),
         OverCause::Dedicated => (m.over_copies_dedicated, m.over_copy_bytes_dedicated),
@@ -392,7 +400,24 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
                 let imported = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
                 let usage = TextureUsage::SHADER_READ;
+                let counters = device.counters();
+                let before = counters.metrics();
                 let texture = over(name, &imported, (height, usage), first + 3, (0, pitch));
+                let after = counters.metrics();
+                // In place, its make runs its move home's save and write-back, so that the read
+                // counts none.
+                if texture.copied_over().is_none() {
+                    for (other, (copies, _)) in moved(&before, &after) {
+                        let expected = match other {
+                            OverCause::HostMemoryRestore => 2,
+                            _ => 0,
+                        };
+                        assert_eq!(
+                            copies, expected,
+                            "{name}: host memory's move home: {other:?}"
+                        );
+                    }
+                }
                 let cause = read_once(
                     (name, "host memory"),
                     &device,
@@ -400,7 +425,9 @@ mod on_device {
                     &texture,
                     (height, true, MemoryClass::Shared),
                 );
-                assert_eq!(cause, Some(OverCause::HostMemory), "{name}: host memory");
+                if lavapipe {
+                    assert_eq!(cause, None, "{name}: host memory, in place");
+                }
                 found.push(("host memory", cause));
                 drop((texture, imported, import));
                 wait_until(&device, "the release", || released.load(Ordering::SeqCst));

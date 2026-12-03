@@ -789,6 +789,11 @@ const OBSERVED: &[(&str, &str)] = &[
     ("air.native_exp10.v3f32", "v3f32 (v3f32)"),
     ("air.half_cos.v4f32", "v4f32 (v4f32)"),
     ("air.half_powr.v4f32", "v4f32 (v4f32, v4f32)"),
+    // OpenCL C's `mad(a, b, c)` of `float`, `float4` and `half` (Apple's OpenCL compiler in Metal's
+    // OpenCL mode, macOS 27.0.1, AIR 2.9).
+    ("air.mad.f32", "f32 (f32, f32, f32)"),
+    ("air.mad.v4f32", "v4f32 (v4f32, v4f32, v4f32)"),
+    ("air.mad.f16", "f16 (f16, f16, f16)"),
     // OpenCL C's vector data functions (the same compilers).
     ("air.vload.global.v3i32", "v3i32 (i64, p1)"),
     ("air.vload.constant.v16i8", "v16i8 (i64, p2)"),

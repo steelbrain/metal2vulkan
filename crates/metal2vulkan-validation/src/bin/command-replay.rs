@@ -11,7 +11,8 @@
 //! over, and no judged metric), with
 //! `--video-handle dma-buf|opaque-fd|opaque-win32` telling the runtime the consumer's decoder
 //! route, the handle its video surfaces are made with (a dma-buf unless it says otherwise; an NT
-//! handle, `opaque-win32`, on a Windows host), and
+//! handle, `opaque-win32`, on a Windows host), and where given, the handle and multiples of the
+//! stream's exported surfaces in place of the recorded ones, and
 //! `--gpu-wait-timeout` bounding each device wait (10 s unless it says otherwise; a CPU device's
 //! work can take longer than a GPU's), `--managed`
 //! telling the runtime how the recording device kept Managed buffers where the stream has no
@@ -43,13 +44,27 @@
 //! short, `skipped ...` where the backend skipped what its runtime does not build (such a play is
 //! no gate result), `gaps ...` where it met a typed gap, on the runtime where the play
 //! finished its range and skipped nothing the matrix's judged metrics (`M2V-MATRIX metric
-//! replay-rt/STEM/RANGE/NAME N`, `docs/REPLAY-STREAM.md`, section 10), then `ok`, `ids: ...` or
+//! replay-rt/STEM/RANGE/NAME N`, `docs/REPLAY-STREAM.md`, section 10), where it ended frame 200
+//! and skipped nothing by then its gauge records at frames 100 and 200 (`M2V-MATRIX gauge
+//! replay-rt/STEM/KIND_excess@F N`), then `ok`, `ids: ...` or
 //! `error WHAT`, the skipped line and this one ending `; not a verdict past frame F, call C` where
 //! the backend skipped anything (`F` and `C` the first skip's frame and stream position); a play
 //! that ends where an object's ID differs, the compute pipeline states' typed gap aside, ends
 //! `ids: played to the end; ...`. The exit status is 0 for `ok`, 1 for a play that stopped, 2 for
 //! a harness failure (a bad command line, no device, an unreadable stream or sidecar) and 3 for
 //! `ids`.
+//!
+//! A play also writes progress lines to the standard error, for a caller whose watchdog may end
+//! it: at the end of every tenth frame and of the last frame it plays to,
+//! `progress frame N of M ended at T s`. On SIGTERM (Unix) it writes `progress SIGTERM at T s:
+//! frame N of M ended last` (or `no frame ended`) and stops after the frame then playing ends
+//! (`Player::stopping_on`), as at `--until-frame`, so the play ends at a frame and its device is
+//! torn down as at any end: it then writes `progress stopped after SIGTERM: frame N of M ended
+//! last at T s`, writes no judged metric, ends its report with `stopped SIGTERM after frame N,
+//! short of its range` in place of `ok` or `ids: ...`, and its exit status is 1. A play whose
+//! frame never ends (a call that never returns) is left to the caller's kill. `M` is the play's
+//! last frame (`--until-frame` or the recording range), `the stream's end` where it has none; `T`
+//! is the seconds since the command began.
 //!
 //! With `--state-log FILE`, each pipeline state's make is written as it happens, for a driver that
 //! ends the process inside one: `M2V-STATE begin SEQ THREAD WHAT` before its first driver call,
@@ -102,6 +117,12 @@
 //! `command-replay dump --stream FILE` prints each call record as a line (a blob as its hash),
 //! then `cut SEGMENT OFFSET` where the last segment ends in a record cut short.
 //!
+//! `command-replay snippet video-surfaces --out DIR [--handle dma-buf|opaque-fd|opaque-win32]`
+//! writes the replay matrix's exported-surface snippet (`replay::video_surfaces`, a stream of our
+//! own with our own picture bytes) as `DIR/video-surfaces.0000.m2vr`, its surface of that handle
+//! (a dma-buf on a Unix host unless it says otherwise, an NT handle on a Windows host). The exit
+//! status is 0 where it was written, 2 for a bad command line or a failed write.
+//!
 //! `command-replay shapes --stream FILE` prints, for each selector, how many calls had each shape
 //! of arguments and answers (`Value::shape`: kinds and map keys, no data), most first: what a
 //! stream asks of a player without what it holds.
@@ -112,14 +133,17 @@
 use metal2vulkan_validation::gpu::wait::{parse_wait_timeout, set_wait_timeout, WAIT_TIMEOUT_FLAG};
 use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::replay::{
-    compare_dumps, compare_plays, display_library, judged_records, recording_range, segments,
-    shown_differences, Backend, CommandBufferList, ManagedCopies, NewRuntime, PlayError, Player,
-    RangeSource, RecordingRange, StreamError, StreamReader, Value, VideoHandle,
-    FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
+    compare_dumps, compare_plays, display_library, gauge_records, judged_records, recording_range,
+    segments, shown_differences, Backend, CommandBufferList, ManagedCopies, NewRuntime, PlayError,
+    Player, RangeSource, RecordingRange, StreamError, StreamReader, StreamWriter, Value,
+    VideoHandle, FLAG_COMPLETION_BYTES_RECORDED, RECORDED_RANGES,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 const USAGE: &str = "usage: command-replay play --stream FILE --out DIR --device-type cpu|gpu \
                      --shader-cache DIR [--blobs DIR] \
@@ -131,7 +155,9 @@ const USAGE: &str = "usage: command-replay play --stream FILE --out DIR --device
                      command-replay compare-dumps --a DIR --b DIR\n       \
                      command-replay compare-plays --a REPORT --b REPORT [--frame F]\n       \
                      command-replay dump \
-                     --stream FILE\n       command-replay shapes --stream FILE";
+                     --stream FILE\n       command-replay shapes --stream FILE\n       \
+                     command-replay snippet video-surfaces --out DIR \
+                     [--handle dma-buf|opaque-fd|opaque-win32]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -144,6 +170,9 @@ fn main() {
         Some("compare-dumps") => with_options(&args[1..], &["a", "b"], compare),
         Some("compare-plays") => with_options(&args[1..], &["a", "b"], compare_two_plays),
         Some("shapes") => with_options(&args[1..], &["stream"], shapes),
+        Some("snippet") if args.get(1).map(String::as_str) == Some("video-surfaces") => {
+            with_options(&args[2..], &["out"], write_video_surfaces)
+        }
         _ => {
             eprintln!("{USAGE}");
             2
@@ -415,7 +444,152 @@ impl std::io::Write for ReportFile {
     }
 }
 
+/// The frames the play has ended, for the progress lines (the module's docs).
+static FRAMES_ENDED: AtomicUsize = AtomicUsize::new(0);
+/// The play's last frame, `usize::MAX` where it plays to the stream's end.
+static LAST_FRAME: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// Set on SIGTERM: the play stops after the frame then playing (`Player::stopping_on`).
+static STOP: AtomicBool = AtomicBool::new(false);
+/// When the command began.
+static BEGAN: OnceLock<Instant> = OnceLock::new();
+
+/// The writer of the play's frame lines (`Player::with_frame_lines`): the report's, and at each
+/// frame's end, which the player marks with the one flush it makes a frame, a count of the frames
+/// ended and, at every tenth and at the last, a progress line.
+struct FrameOut<'a> {
+    report: &'a mut ReportFile,
+}
+
+impl std::io::Write for FrameOut<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.report.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let frame = FRAMES_ENDED.fetch_add(1, Relaxed);
+        let last = LAST_FRAME.load(Relaxed);
+        if (frame + 1).is_multiple_of(10) || frame == last {
+            eprintln!(
+                "progress frame {frame} of {} ended at {:.1} s",
+                of_last(),
+                seconds()
+            );
+        }
+        self.report.flush()
+    }
+}
+
+/// The `of M` of a progress line: the play's last frame, or the stream's end.
+fn of_last() -> String {
+    match LAST_FRAME.load(Relaxed) {
+        usize::MAX => "the stream's end".to_owned(),
+        last => last.to_string(),
+    }
+}
+
+/// The seconds since the command began.
+fn seconds() -> f64 {
+    BEGAN
+        .get()
+        .map_or(0.0, |began| began.elapsed().as_secs_f64())
+}
+
+/// The SIGTERM line (the module's docs), written without allocating or locking, as a signal
+/// handler must, and the stop flag set.
+#[cfg(unix)]
+mod sigterm {
+    use super::{FRAMES_ENDED, LAST_FRAME, STOP};
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+    /// The monotonic clock when the command began, in nanoseconds.
+    static BEGAN: AtomicU64 = AtomicU64::new(0);
+
+    /// The monotonic clock in nanoseconds (`clock_gettime` is async-signal-safe).
+    fn monotonic_nanos() -> u64 {
+        let mut t = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: `t` is a timespec to write.
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
+        let seconds = u64::try_from(t.tv_sec).unwrap_or(0);
+        let nanos = u64::try_from(t.tv_nsec).unwrap_or(0);
+        seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
+    }
+
+    /// A line's bytes, built in place.
+    struct Line {
+        bytes: [u8; 160],
+        len: usize,
+    }
+
+    impl Line {
+        fn text(&mut self, text: &[u8]) {
+            for &b in text {
+                if self.len < self.bytes.len() {
+                    self.bytes[self.len] = b;
+                    self.len += 1;
+                }
+            }
+        }
+
+        fn number(&mut self, mut n: u64) {
+            let mut digits = [0u8; 20];
+            let mut at = digits.len();
+            loop {
+                at -= 1;
+                digits[at] = b'0' + (n % 10) as u8;
+                n /= 10;
+                if n == 0 {
+                    break;
+                }
+            }
+            self.text(&digits[at..]);
+        }
+    }
+
+    extern "C" fn on_term(_: libc::c_int) {
+        let mut line = Line {
+            bytes: [0; 160],
+            len: 0,
+        };
+        let tenths = monotonic_nanos().saturating_sub(BEGAN.load(Relaxed)) / 100_000_000;
+        line.text(b"progress SIGTERM at ");
+        line.number(tenths / 10);
+        line.text(b".");
+        line.number(tenths % 10);
+        match FRAMES_ENDED.load(Relaxed) {
+            0 => line.text(b" s: no frame ended"),
+            ended => {
+                line.text(b" s: frame ");
+                line.number(ended as u64 - 1);
+                line.text(b" of ");
+                match LAST_FRAME.load(Relaxed) {
+                    usize::MAX => line.text(b"the stream's end"),
+                    last => line.number(last as u64),
+                }
+                line.text(b" ended last");
+            }
+        }
+        line.text(b"; the play stops at the next frame end\n");
+        STOP.store(true, Relaxed);
+        // SAFETY: write is async-signal-safe; the bytes are the line's own.
+        unsafe { libc::write(2, line.bytes.as_ptr().cast(), line.len) };
+    }
+
+    /// Notes the command's start, and on SIGTERM writes the SIGTERM line and sets the stop flag.
+    pub(super) fn install() {
+        BEGAN.store(monotonic_nanos(), Relaxed);
+        let handler: extern "C" fn(libc::c_int) = on_term;
+        // SAFETY: the handler reads atomics and makes async-signal-safe calls only.
+        unsafe { libc::signal(libc::SIGTERM, handler as libc::sighandler_t) };
+    }
+}
+
 fn play(options: &BTreeMap<String, String>) -> i32 {
+    let _ = BEGAN.set(Instant::now());
+    #[cfg(unix)]
+    sigterm::install();
     let out = PathBuf::from(&options["out"]);
     if let Err(error) = std::fs::create_dir_all(&out) {
         eprintln!("command-replay: {}: {error}", out.display());
@@ -543,8 +717,8 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
         .get("video-handle")
         .map(|name| VideoHandle::parse(name))
     {
-        None => VideoHandle::DmaBuf,
-        Some(Some(handle)) => handle,
+        None => None,
+        Some(Some(handle)) => Some(handle),
         Some(None) => {
             report.line(&format!(
                 "error video-handle: {} is none of dma-buf, opaque-fd and opaque-win32",
@@ -617,7 +791,10 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
                 Some(copies) => backend.with_managed(copies),
                 None => backend,
             };
-            let backend = backend.with_video_handle(video);
+            let backend = match video {
+                Some(handle) => backend.with_video_handle(handle),
+                None => backend,
+            };
             if state_log.is_some() || state_threads > 0 || state_keys.is_some() || state_digests {
                 report.line(&format!(
                     "state makes on {}, {}{}",
@@ -787,7 +964,8 @@ type Presents = (Vec<u64>, PathBuf);
 /// keeping its bytes in the directory given, and on the runtime,
 /// where `judged`
 /// names the stream's first segment, writing the matrix's judged metrics of a play that finished
-/// its range (`judged_records`): the exit status.
+/// its range (`judged_records`) and its gauge records at frames 100 and 200 (`gauge_records`): the
+/// exit status.
 fn run<B: Backend>(
     backend: &mut B,
     reader: &mut StreamReader,
@@ -800,7 +978,11 @@ fn run<B: Backend>(
         bool,
     ),
 ) -> i32 {
-    let player = Player::new(backend).with_frame_lines(&mut *report);
+    LAST_FRAME.store(until.unwrap_or(usize::MAX), Relaxed);
+    let mut frames = FrameOut {
+        report: &mut *report,
+    };
+    let player = (Player::new(backend).with_frame_lines(&mut frames)).stopping_on(&STOP);
     let player = match states_only {
         true => player.states_only(),
         false => player,
@@ -819,6 +1001,16 @@ fn run<B: Backend>(
         false => player.checking_presents(presents).keeping_presents(kept),
     };
     let (played, ended) = player.play(reader);
+    let stopped = STOP.load(Relaxed) && ended.is_ok();
+    if stopped {
+        let last = played.frames.len().checked_sub(1);
+        let last = last.map_or("no frame".to_owned(), |last| format!("frame {last}"));
+        eprintln!(
+            "progress stopped after SIGTERM: {last} of {} ended last at {:.1} s",
+            of_last(),
+            seconds()
+        );
+    }
     let counters = backend.counters();
     // The objects whose ID the program saw that the runtime gives otherwise: a word that names one
     // in the program's memory names something else in the play. The IDs nothing in the play can
@@ -834,11 +1026,13 @@ fn run<B: Backend>(
     };
     report.line(&format!(
         "addresses address_looking_words={} misaligned_address_words={} noted_words={} \
-         address_arguments={} relocated_words={} differing_ids={differing_ids}: written words play \
-         as recorded, the noted ones moved; {notes}",
+         texel_only_words={} address_arguments={} relocated_words={} \
+         differing_ids={differing_ids}: written words play as recorded, the noted ones moved; \
+         {notes}",
         fixed("address_looking_words"),
         fixed("misaligned_address_words"),
         fixed("noted_words"),
+        fixed("texel_only_words"),
         fixed("address_arguments"),
         fixed("relocated_words"),
     ));
@@ -873,12 +1067,24 @@ fn run<B: Backend>(
     if !gaps.is_empty() {
         report.line(&format!("gaps {}", gaps.join(" ")));
     }
-    if let Some(first) = judged {
+    // A play SIGTERM stopped did not finish its range: no judged metric.
+    if let Some(first) = judged.filter(|_| !stopped) {
         for line in judged_records(first, &played, &ended, until) {
+            report.line(&line);
+        }
+        for line in gauge_records(first, &played) {
             report.line(&line);
         }
     }
     match ended {
+        // Stopped at a frame end after SIGTERM (`Player::stopping_on`): no verdict of the range.
+        Ok(()) if stopped => {
+            let last = played.frames.len().saturating_sub(1);
+            report.line(&format!(
+                "stopped SIGTERM after frame {last}, short of its range{note}"
+            ));
+            1
+        }
         // Played to the end, the IDs a shader reads differing from the program's: no fault, hang
         // or refusal, its own status.
         Ok(()) if differing_ids > 0 => {
@@ -898,6 +1104,42 @@ fn run<B: Backend>(
                 PlayError::Stream(_) => 2,
                 _ => 1,
             }
+        }
+    }
+}
+
+/// `snippet video-surfaces`: the exported-surface snippet written as `--out`'s
+/// `video-surfaces.0000.m2vr`; 0 where written, 2 otherwise.
+fn write_video_surfaces(options: &BTreeMap<String, String>) -> i32 {
+    let handle = match options.get("handle").map(|name| VideoHandle::parse(name)) {
+        None if cfg!(windows) => VideoHandle::OpaqueWin32,
+        None => VideoHandle::DmaBuf,
+        Some(Some(handle)) => handle,
+        Some(None) => {
+            eprintln!(
+                "command-replay: --handle {} is none of dma-buf, opaque-fd and opaque-win32",
+                options["handle"]
+            );
+            return 2;
+        }
+    };
+    let dir = PathBuf::from(&options["out"]);
+    let path = dir.join("video-surfaces.0000.m2vr");
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::File::create(&path))
+        .and_then(|file| {
+            let mut writer = StreamWriter::new(std::io::BufWriter::new(file))?;
+            metal2vulkan_validation::replay::video_surfaces(&mut writer, handle)?;
+            writer.finish().map(drop)
+        });
+    match written {
+        Ok(()) => {
+            println!("{}", path.display());
+            0
+        }
+        Err(error) => {
+            eprintln!("command-replay: {}: {error}", path.display());
+            2
         }
     }
 }

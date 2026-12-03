@@ -60,7 +60,7 @@ mod tests;
 /// unchanged version, and its bless records the version. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
-pub const SEMANTICS_VERSION: u32 = 2309;
+pub const SEMANTICS_VERSION: u32 = 2335;
 
 /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
 /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
@@ -70,7 +70,7 @@ pub const SEMANTICS_VERSION: u32 = 2309;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 600;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 605;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
@@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 600;
 /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
 /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
 /// keeps no history.
-pub const RUNTIME_VERSION: u32 = 2552;
+pub const RUNTIME_VERSION: u32 = 2558;
 
 /// Writes a digest as lowercase hex.
 pub(crate) fn write_hex(f: &mut fmt::Formatter<'_>, name: &str, hash: &Hash256) -> fmt::Result {
@@ -349,6 +349,18 @@ pub struct VariantKey {
     /// (`LoweringInputs::region_viewports`, `RuntimeFact::RegionViewports`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub region_viewports: bool,
+    /// Buffer slots bound at a multiple of four below their declared alignment, lowered as
+    /// [`LoweringInputs::word_bound_buffers`](crate::pipeline::LoweringInputs::word_bound_buffers).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub word_bound_buffers: BTreeSet<SlotRef>,
+    /// Write-only texture slots holding an sRGB texture's UNORM twin, encoded as Metal writes it
+    /// ([`LoweringInputs::srgb_storage`](crate::pipeline::LoweringInputs::srgb_storage)).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub srgb_storage: BTreeSet<SlotRef>,
+    /// Fragment color fetches bound to 2D array attachment views, fetched at layer zero
+    /// ([`LoweringInputs::arrayed_fetches`](crate::pipeline::LoweringInputs::arrayed_fetches)).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub arrayed_fetches: BTreeSet<u32>,
 }
 
 impl VariantKey {
@@ -389,6 +401,9 @@ impl VariantKey {
             && self.anisotropic_samplers.is_empty()
             && self.open_cl_lines.is_empty()
             && !self.region_viewports
+            && self.word_bound_buffers.is_empty()
+            && self.srgb_storage.is_empty()
+            && self.arrayed_fetches.is_empty()
     }
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
@@ -408,6 +423,21 @@ impl VariantKey {
         stage: crate::pipeline::sym::Stage,
     ) -> crate::pipeline::LoweringInputs {
         let mut out = crate::pipeline::LoweringInputs::new();
+        out.word_bound_buffers = self
+            .word_bound_buffers
+            .iter()
+            .filter(|s| s.stage == stage)
+            .copied()
+            .collect();
+        out.srgb_storage = self
+            .srgb_storage
+            .iter()
+            .filter(|s| s.stage == stage)
+            .copied()
+            .collect();
+        if stage == crate::pipeline::sym::Stage::Fragment {
+            out.arrayed_fetches = self.arrayed_fetches.clone();
+        }
         out.storage_images = self
             .storage_images
             .iter()

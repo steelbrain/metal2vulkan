@@ -41,6 +41,10 @@ struct StubSide {
     /// The device name the side's venue answers, so a test can hold a venue-scoped ledger row
     /// against one venue and not another.
     device: &'static str,
+    /// The macOS release and build the side stands for (`Side::macos_release`): the oracle's,
+    /// so record mode's logic runs on any Mac, where a test does not move it (`on_release`).
+    #[cfg(target_os = "macos")]
+    release: (&'static str, &'static str),
     made: u32,
 }
 
@@ -52,8 +56,20 @@ impl StubSide {
             notices: Vec::new(),
             refuse: Vec::new(),
             device: "stub",
+            #[cfg(target_os = "macos")]
+            release: (
+                crate::recording::ORACLE_OS_VERSION,
+                crate::recording::ORACLE_OS_BUILD,
+            ),
             made: 0,
         }
+    }
+
+    /// The same side on another macOS release and build.
+    #[cfg(target_os = "macos")]
+    fn on_release(mut self, version: &'static str, build: &'static str) -> Self {
+        self.release = (version, build);
+        self
     }
 
     /// The same side on a venue of another name.
@@ -89,6 +105,11 @@ impl StubSide {
 impl Side for StubSide {
     fn venue(&self) -> Venue {
         venue_named(self.device)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn macos_release(&self) -> (String, String) {
+        (self.release.0.to_owned(), self.release.1.to_owned())
     }
 
     fn library(&mut self, _source: &ShaderSource<'_>) -> Answer<Handle> {
@@ -1028,6 +1049,16 @@ fn one_word_moving_names_its_row_and_index() {
     let printed = replayed.verdict.to_string();
     assert!(printed.contains("row 1"), "{printed}");
     assert!(printed.contains("Metal 3"), "{printed}");
+}
+
+/// Each kind is one precision note's: [`Degradation::note`] takes
+/// [`Degradation::from_precision_note`] back, so a kind's code is its note's
+/// (`PrecisionNote::code`).
+#[test]
+fn every_kind_is_its_notes_kind() {
+    for &kind in Degradation::ALL {
+        assert_eq!(Degradation::from_precision_note(kind.note()), kind);
+    }
 }
 
 /// Every kind a case can name is a precision note's: `docs/API.md` section 9, the catalogue of
@@ -2367,6 +2398,36 @@ fn record_mode_counts_the_outcomes_it_saw_with_their_runs() {
     }
 }
 
+/// Record mode refuses to take an answer on a Mac that is not the oracle the suite names, naming
+/// both, and the host it holds is the side's (`Side::macos_release`): Metal's side reads this
+/// host's, and the stub states the oracle's but here, so the record-mode tests above check record
+/// mode's logic on any Mac, the CI runner's macOS among them.
+#[cfg(target_os = "macos")]
+#[test]
+fn record_mode_refuses_a_host_that_is_not_the_oracle() {
+    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
+    let case = WordsCase::new("words", 2);
+    let mut moved = StubSide::new(words(&[1, 2])).on_release("26.7.2", "25G332");
+    let error = record(&case, &mut moved, 1, Validated::Ran).unwrap_err();
+    assert_eq!(
+        error,
+        RecordError::HostMoved {
+            found: "macOS 26.7.2 (25G332)".to_owned(),
+            named: format!("{ORACLE_CHIP} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})"),
+        }
+    );
+    assert!(
+        format!("{error}").contains("re-record every case"),
+        "{error}"
+    );
+    // The oracle's release on another build is moved too: a recording is keyed by both.
+    let mut rebuilt = StubSide::new(words(&[1, 2])).on_release(ORACLE_OS_VERSION, "26A999");
+    assert!(matches!(
+        record(&case, &mut rebuilt, 1, Validated::Ran),
+        Err(RecordError::HostMoved { .. })
+    ));
+}
+
 #[test]
 fn a_set_diff_prints_what_is_missing_and_what_is_extra() {
     let metal = Transcript::new(vec![Node::leaf(
@@ -2896,10 +2957,16 @@ fn a_carried_answer_taken_on_another_chip_names_it() {
     // - `sample-positions-fewer-*`: the M4's coverage for fewer custom sample positions than the
     //   pass's samples, which stays carried because one position **past** the pass's samples is
     //   measured to end Metal's process, so a record run may not walk that family.
-    const KNOWN: [&str; 3] = [
+    // - `managed-named-*`: an AMD Radeon Pro 5300M's answer for which commit takes a Managed
+    //   buffer's named range to its second copy, which the oracle, keeping one copy, cannot give.
+    // - `sample-positions-8x-*`: the 5300M's resolved texels of the sample positions family's pass
+    //   at 8 samples, which the oracle, rendering no 8 samples, cannot give.
+    const KNOWN: [&str; 5] = [
         "texture-fills-",
         crate::cases::compute_threadgroups::PAST_METALS_LIMIT,
         "sample-positions-fewer-",
+        "managed-named-",
+        "sample-positions-8x-",
     ];
     for family in KNOWN {
         assert!(
@@ -4113,6 +4180,87 @@ fn a_divergence_row_is_held_in_both_directions() {
     let printed = gone.to_string();
     assert!(printed.contains("no longer diverges at"), "{printed}");
     assert!(printed.contains("drop the row"), "{printed}");
+}
+
+/// A row may list more than one answer at its site, with ` | ` between them, for a venue whose
+/// hosts answer the site differently by a property its description does not state: llvmpipe of
+/// one Mesa and LLVM stores the `x3` sites of `fetch-ordered-*-srgb` at 6,304 elements on one
+/// x86-64 AVX-512 host and at 6,496 on others. The row covers each answer it lists and no other,
+/// and is held while the run answers any of them; a row of one answer is held as before.
+#[test]
+fn a_ledger_row_of_two_answers_covers_either_and_no_third() {
+    use crate::known_gaps::{against, parse, Expectation, Now};
+    let case = LedgerCase::new("ledger-two-answers");
+    let recording = recording_of(&case, case.metal(7), 3);
+    let answering = |ours: u32| {
+        let mut side = StubSide::new(words(&[ours]));
+        let row = replay_against(&case, &mut side, &recording).unwrap();
+        let found = against(std::slice::from_ref(&row), &[]);
+        let [Expectation::Unlisted { site, answer, .. }] = found.as_slice() else {
+            panic!("{found:?}");
+        };
+        (row, site.clone(), answer.clone())
+    };
+    let (nine, site, first) = answering(9);
+    let (eight, at, second) = answering(8);
+    let (six, _, third) = answering(6);
+    assert_eq!(at, site);
+    assert!(first != second && second != third && first != third);
+    let row = |answers: &str| {
+        parse(&format!(
+            "{}\t*\tdivergent\t{site}\t{answers}\ta difference this test writes down on purpose\n",
+            case.name()
+        ))
+        .unwrap()
+    };
+
+    // Either listed answer is the row's, so neither run is a surprise.
+    let two = row(&format!("{first} | {second}"));
+    assert_eq!(two.len(), 1, "{two:?}");
+    assert_eq!(against(std::slice::from_ref(&nine), &two), Vec::new());
+    assert_eq!(against(std::slice::from_ref(&eight), &two), Vec::new());
+
+    // A third answer is a new gap, and the row, none of whose answers the run held, looks fixed.
+    let found = against(std::slice::from_ref(&six), &two);
+    assert!(
+        matches!(
+            found.as_slice(),
+            [
+                Expectation::Unlisted { answer, listed: Some(_), .. },
+                Expectation::NoLongerHeld { now: Now::Differs, .. },
+            ] if *answer == third
+        ),
+        "{found:?}"
+    );
+    // A run that no longer diverges reads the row as fixed, whichever answer it listed.
+    let mut fixed = StubSide::new(words(&[7]));
+    let exact = replay_against(&case, &mut fixed, &recording).unwrap();
+    let found = against(std::slice::from_ref(&exact), &two);
+    assert!(
+        matches!(
+            found.as_slice(),
+            [Expectation::NoLongerHeld {
+                now: Now::Matches,
+                ..
+            }]
+        ),
+        "{found:?}"
+    );
+
+    // A row of one answer covers that answer alone, in both directions, as before.
+    let one = row(&first);
+    assert_eq!(against(std::slice::from_ref(&nine), &one), Vec::new());
+    let found = against(std::slice::from_ref(&eight), &one);
+    assert!(
+        matches!(
+            found.as_slice(),
+            [
+                Expectation::Unlisted { answer, .. },
+                Expectation::NoLongerHeld { now: Now::Differs, .. },
+            ] if *answer == second
+        ),
+        "{found:?}"
+    );
 }
 
 /// A divergence never launders a refusal of the same case: the verdict carries both, and the

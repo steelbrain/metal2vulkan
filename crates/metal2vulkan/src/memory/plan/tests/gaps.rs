@@ -187,9 +187,15 @@ fn other_uses_of_a_table_are_not_implemented() {
             body(fb);
             fb.ret(None);
         });
-        refused_feature(plan(&e, &addressed()))
+        match plan(&e, &addressed()) {
+            Err(Error::Unsupported(u)) => (u.feature, u.cause),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
     };
-    let access = Feature::Lowering(LowerFamily::Access);
+    let access = (
+        Feature::Lowering(LowerFamily::Access),
+        Some(Cause::Access(AccessCause::ArgumentTable)),
+    );
     // A store of a pointer into the table.
     assert_eq!(
         refused(&|fb| {

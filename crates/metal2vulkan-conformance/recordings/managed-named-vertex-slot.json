@@ -1,0 +1,239 @@
+{
+  "format": 1,
+  "case": "managed-named-vertex-slot",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "examples/runtime_examples.ll",
+      "entry": "scale_and_offset",
+      "source_sha256": "fbe310c683c1e125803f56d76f76eaceda8d4b7a7f1968715a583b8fad27c7d6"
+    },
+    {
+      "fixture": "examples/runtime_examples.air.ll",
+      "entry": "scale_and_offset",
+      "source_sha256": "579cc33e08cdfb18fdb85de70d8d81983d280dd737b2ed4894483ca0faa6e880"
+    },
+    {
+      "fixture": "ab_pointers.ll",
+      "entry": "ab_address",
+      "source_sha256": "7e51361c89fa9dc5f98df57f99923c3a734abb96253a55bf992370f088c01315"
+    },
+    {
+      "fixture": "ab_pointers.air.ll",
+      "entry": "ab_address",
+      "source_sha256": "1fdd7761a65caebbf70a505edfcb95c4627ae1a8a2ec5eb856adc270f18206a2"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": {
+        "carried": {
+          "from": "an AMD Radeon Pro 5300M measurement under macOS 26.7.1, 8 rounds a reader (jobs 81602 and 81644), which found that a named Managed range reaches the GPU at the first commit whose encoders name the buffer, with its bytes as of that commit, and that a buffer no encoder names keeps the bytes its GPU copy last took",
+          "measured_on": "amd-radeon-pro-5300m"
+        }
+      },
+      "device": "apple-m3-max",
+      "runs": 8,
+      "outcomes": [
+        {
+          "runs": 8,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air:examples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fbe310c683c1e125803f56d76f76eaceda8d4b7a7f1968715a583b8fad27c7d6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:examples",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "579cc33e08cdfb18fdb85de70d8d81983d280dd737b2ed4894483ca0faa6e880"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air:pointers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7e51361c89fa9dc5f98df57f99923c3a734abb96253a55bf992370f088c01315"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed:pointers",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fdd7761a65caebbf70a505edfcb95c4627ae1a8a2ec5eb856adc270f18206a2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "contents:Synced",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "20c32b58f9dbd5416fe908e078a5ba1d76c369e08dc3c9d62c5c4e71ec4c9b05"
+                        }
+                      }
+                    },
+                    {
+                      "name": "contents:Named",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2391a11b1f9ea5ba826528ca3c097c8d2144c199a679efe81e425ec575ee514e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "contents:Later",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a18573742f763887800bcc4744b72900125a1b2c0e4b7a5f7f894aa3f9121d72"
+                        }
+                      }
+                    },
+                    {
+                      "name": "reader",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "af7ad0b82e4819d2859b5a0ef4a1f6f77d03e74795f9bf8595785db2a066ef30"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "examples",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pointers",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "sequence",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "reads",
+                  "observed": {
+                    "value": {
+                      "lines": [
+                        "the bytes as of the reader's commit"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "not_run"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 11.59",
+      "instrument": 240,
+      "times": {
+        "case": "managed-named-vertex-slot",
+        "calls": 0,
+        "in_calls": 0,
+        "on_cpu": 0,
+        "blocked": 0,
+        "elsewhere": 0,
+        "spend": 0,
+        "spend_least": 0,
+        "spend_most": 0,
+        "stopped": "the case forbids running its Metal leg here: the oracle keeps one copy of a Managed buffer (hasUnifiedMemory true), so its run answers what one copy holds, not which commit takes a range to a second copy",
+        "per_call": []
+      }
+    }
+  ]
+}

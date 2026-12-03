@@ -9,11 +9,11 @@ use super::new_runtime::indices::Indices;
 use super::new_runtime::places::Waiting;
 use super::new_runtime::second::merge;
 use super::new_runtime::unwritten::Unwritten;
-use super::new_runtime::{judged_records, Ended};
+use super::new_runtime::{gauge_records, judged_records, Ended};
 use super::pixels::{difference, Shape};
 use super::player::{
-    Backend, Counters, Counts, IdDiffers, Made, PlayError, Player, ReadCopy, Relaid, Report, Shown,
-    TextureWrites, WAIT_COMPLETED,
+    Backend, Counters, Counts, End, IdDiffers, Made, PlayError, Player, ReadCopy, Relaid, Report,
+    Shown, TextureWrites, GAUGE_FRAMES, WAIT_COMPLETED,
 };
 use super::stream::{segments, Call, StreamError, StreamReader, StreamWriter};
 use super::value::{hex, Value};
@@ -578,6 +578,8 @@ struct Kept {
     /// Whether it skips every draw, and the draws it skipped.
     skips_draws: bool,
     skipped: u64,
+    /// The settled reads of its gauges it was asked (`Backend::settled_live`).
+    settled: u64,
     /// The frame and position of each call it was told it plays next.
     located: Vec<(u64, u64)>,
     /// The texture slots each compute pipeline state's kernel writes; one not here answers none.
@@ -718,6 +720,13 @@ impl Backend for Kept {
 
     fn live(&mut self) -> Counters {
         Counters::from([("calls", self.calls.len() as u64)])
+    }
+
+    fn settled_live(&mut self) -> Counters {
+        self.settled += 1;
+        let mut live = self.live();
+        live.insert("settled", self.settled);
+        live
     }
 
     fn recorded_unified_memory(&mut self, unified: bool) {
@@ -898,6 +907,74 @@ fn a_short_play_gives_no_judged_metric() {
     ended.as_ref().unwrap();
     assert_eq!((report.frames.len(), kept.skipped), (2, 1));
     assert_eq!(judged_records(first, &report, &ended, None), none);
+}
+
+/// The player reads the gauges once they hold still at the ends of frames 100 and 200 alone
+/// (`Backend::settled_live`), and every other frame's as they stand.
+#[test]
+fn the_player_settles_the_gauges_at_frames_100_and_200_alone() {
+    let mut kept = Kept::default();
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        for _ in 0..=GAUGE_FRAMES[1] {
+            w.call("m2v.present", 1, 0, &[Value::Nil], &[])?;
+        }
+        Ok(())
+    });
+    ended.as_ref().unwrap();
+    assert_eq!((report.ends.len(), kept.settled), (201, 2));
+    let settled: Vec<(usize, u64)> = (report.ends.iter().enumerate())
+        .filter_map(|(frame, end)| Some((frame, *end.live.get("settled")?)))
+        .collect();
+    assert_eq!(settled, [(100, 1), (200, 2)]);
+}
+
+/// The matrix's gauge records of a play are, at frames 100 and 200, the runtime's objects of each
+/// kind the matrix holds against the play's own less the play's own, under the stream's first
+/// segment's stem (whitespace made `_`): `M2V-MATRIX gauge replay-rt/STEM/KIND_excess@F N`, in the
+/// kinds' order, a kind whose count or the play's the end does not carry left out, and no other
+/// gauge (here `blocks`, `handles_out` and `shadow_bytes`). An excess below zero (the play holding
+/// more than the runtime) is written as it is, which the matrix takes for no count. A play that
+/// ended no frame 200, and one whose backend skipped anything by then, give none.
+#[test]
+fn the_gauge_records_are_the_runtime_s_objects_past_the_play_s_at_frames_100_and_200() {
+    let first = std::path::Path::new("streams/a b.0000.m2vr");
+    let live = |textures: u64, held: u64| {
+        Counters::from([
+            ("textures", textures),
+            ("textures_held", held),
+            ("samplers", 2),
+            ("samplers_held", 2),
+            ("buffers", 5),
+            ("blocks", 2),
+            ("handles_out", 1),
+            ("shadow_bytes", textures * 64),
+        ])
+    };
+    let mut report = Report {
+        ends: vec![End::default(); 201],
+        ..Report::default()
+    };
+    report.ends[100].live = live(9, 6);
+    report.ends[200].live = live(42, 39);
+    let records = [
+        "M2V-MATRIX gauge replay-rt/a_b/textures_excess@100 3",
+        "M2V-MATRIX gauge replay-rt/a_b/samplers_excess@100 0",
+        "M2V-MATRIX gauge replay-rt/a_b/textures_excess@200 3",
+        "M2V-MATRIX gauge replay-rt/a_b/samplers_excess@200 0",
+    ];
+    assert_eq!(gauge_records(first, &report), records);
+    report.first_skip = Some((201, 7));
+    assert_eq!(gauge_records(first, &report), records);
+    report.ends[200].live = live(38, 39);
+    let below = "M2V-MATRIX gauge replay-rt/a_b/textures_excess@200 -1";
+    assert_eq!(gauge_records(first, &report)[2], below);
+    let none: [String; 0] = [];
+    report.first_skip = Some((200, 7));
+    assert_eq!(gauge_records(first, &report), none);
+    report.first_skip = None;
+    report.ends.truncate(200);
+    assert_eq!(gauge_records(first, &report), none);
 }
 
 /// The gauges the runtime's backend reads once its device dropped go out as the matrix's
@@ -1123,6 +1200,59 @@ fn a_word_into_a_buffer_noted_escaped_moves_with_it() {
             w.call("m2v.bufferEscaped", receiver, 0, &note, &[])
         });
         assert!(matches!(ended, Err(PlayError::Invalid(_))), "{ended:?}");
+    }
+}
+
+/// A written word whose value lies in a buffer noted escaped plays as recorded where its target is
+/// a buffer the stream reaches only as texels, through a texture over it: no shader loads an
+/// address from such a buffer, as a load needs the buffer bound, encoded or made resident, and
+/// each of those calls names it. The word is counted apart (`texel_only_words`), not as noted. The
+/// same buffer also named by a bind moves the word, as does one with no texture over it.
+#[test]
+fn a_noted_word_in_a_buffer_reached_only_through_a_texture_over_it_plays_as_recorded() {
+    let noted = BLOCK;
+    let word = |value: u64| value.to_le_bytes().to_vec();
+    for (bound, moved) in [(false, false), (true, true)] {
+        let mut kept = Kept::default();
+        let (report, ended) = played(&mut kept, |w| {
+            w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+            let length = [Value::Uint(0x100), Value::Uint(0)];
+            let made = "newBufferWithLength:options:";
+            w.call(made, 1, 2, &length, &addressed(noted, 0x100))?;
+            w.call("m2v.textureDescriptor", 0, 3, &[map(&[])], &[])?;
+            let over = [Value::Object(3), Value::Uint(0), Value::Uint(0x40)];
+            w.call(
+                "newTextureWithDescriptor:offset:bytesPerRow:",
+                2,
+                4,
+                &over,
+                &[],
+            )?;
+            w.call("m2v.bufferEscaped", 2, 0, &[Value::Uint(0)], &[])?;
+            let into = [Value::Uint(8), Value::Bytes(word(noted + 0x10))];
+            w.call("m2v.write", 2, 0, &into, &[])?;
+            match bound {
+                true => {
+                    let bind = [Value::Object(2), Value::Uint(0), Value::Uint(0)];
+                    w.call("setBuffer:offset:atIndex:", 9, 0, &bind, &[])
+                }
+                false => Ok(()),
+            }
+        });
+        ended.unwrap();
+        // The backend made the noted buffer at 0x1000_0000.
+        let played = match moved {
+            true => word(0x1000_0010),
+            false => word(noted + 0x10),
+        };
+        assert_eq!(kept.writes, [(2, 8, played)], "bound: {bound}");
+        let stream = &report.total.stream;
+        assert_eq!(stream["address_looking_words"], 1, "bound: {bound}");
+        assert_eq!(
+            (stream["noted_words"], stream["texel_only_words"]),
+            (u64::from(moved), u64::from(!moved)),
+            "bound: {bound}"
+        );
     }
 }
 
@@ -1368,6 +1498,7 @@ fn frames_releases_and_splits() {
         ("misaligned_address_words", 0),
         ("address_looking_words", 0),
         ("noted_words", 0),
+        ("texel_only_words", 0),
         ("written_bytes", 0),
         ("address_arguments", 0),
         ("relocated_words", 0),
@@ -1556,6 +1687,7 @@ fn the_stream_fixes_its_calls_commits_encoders_draws_dispatches_blits_and_binds(
             ("misaligned_address_words", 0),
             ("address_looking_words", 0),
             ("noted_words", 0),
+            ("texel_only_words", 0),
             ("written_bytes", 0),
             ("address_arguments", 0),
             ("relocated_words", 0),
@@ -1579,7 +1711,7 @@ fn the_stream_fixes_its_calls_commits_encoders_draws_dispatches_blits_and_binds(
          commits=1 compute_buffer_binds=5 compute_buffer_changes=2 compute_offset_changes=2 \
          dispatches=1 draws=2 encoders=3 misaligned_address_words=0 noted_words=0 \
          relocated_words=0 render_buffer_binds=4 render_buffer_changes=3 render_offset_changes=1 \
-         written_bytes=0 executed submissions=1"
+         texel_only_words=0 written_bytes=0 executed submissions=1"
     );
 }
 
@@ -4090,6 +4222,43 @@ fn a_two_copy_stream_s_managed_reads_are_counted_by_kind() {
         "{:?}",
         report.lines()
     );
+}
+
+/// An announcement is taken at the first commit of a command buffer whose encoders name the
+/// buffer, with the bytes written by then: under a two-copy identity record, a Managed buffer's
+/// zeros announced, a commit that names another buffer, a write with no announcement, then a
+/// commit that binds the buffer reads no stale byte; a second write with no announcement, read
+/// by a second such commit, is stale.
+#[test]
+fn an_announcement_is_taken_at_the_first_commit_that_names_its_buffer() {
+    let mut kept = Kept::default();
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        let identity = [("hasUnifiedMemory", Value::Bool(false))];
+        w.call("m2v.deviceIdentity", 1, 0, &[], &identity)?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        // #3 Managed (MTLResourceStorageModeManaged, 1 << 4), #4 Shared, 4 bytes each.
+        let made = "newBufferWithLength:options:";
+        for (id, options) in [(3, 16), (4, 0)] {
+            w.call(made, 1, id, &[Value::Uint(4), Value::Uint(options)], &[])?;
+        }
+        let write = |w: &mut StreamWriter<File>, byte: u8| {
+            let pairs = [Value::Uint(0), Value::Bytes(vec![byte; 4])];
+            w.call("m2v.write", 3, 0, &pairs, &[])
+        };
+        write(w, 0)?;
+        let whole = map(&[("location", Value::Uint(0)), ("length", Value::Uint(4))]);
+        w.call("didModifyRange:", 3, 0, &[whole], &[])?;
+        bound(w, 10, 11, &[4])?;
+        write(w, 7)?;
+        bound(w, 12, 13, &[3])?;
+        write(w, 8)?;
+        bound(w, 14, 15, &[3])
+    });
+    ended.unwrap();
+    let reads = report.managed_reads;
+    assert_eq!((reads.stale.objects, reads.stale.uses), (1, 1));
+    assert_eq!(reads.stale.first_frame, Some(0));
 }
 
 /// With no identity record, a no-copy Managed buffer's writes before the command buffer that

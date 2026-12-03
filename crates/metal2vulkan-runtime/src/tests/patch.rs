@@ -17,13 +17,27 @@
 //!   range at 0 below the post-tessellation function's window, and the fragment function's fields
 //!   past the range in its block.
 //! - what Metal refuses is refused: a patch draw with a plain state, a plain draw with a patch
-//!   state, a patch draw with no factor buffer and factors at an odd byte. What the runtime does
-//!   not build is a gap: a patch index buffer, a per-instance factor step and an enabled factor
-//!   scale; a control-point index type is the translator's refusal.
+//!   state, a patch draw with no factor buffer, factors at an odd byte, a patch index buffer's
+//!   offset not a multiple of 4, a control-point index buffer's offset not a multiple of its
+//!   index size, and a patch draw whose state's control-point index type does not match it
+//!   (`drawPatches` with one, `drawIndexedPatches` without). What the runtime does not build is a
+//!   gap: a per-instance factor step and an enabled factor scale.
 //! - the user-space instructions a patch draw retires against a plain draw's, printed per draw
 //!   where the kernel offers the counter (Linux), with the build profile and the validation
 //!   layer the device tests load: a patch draw that changes nothing records what a plain draw
 //!   records.
+//! - the owned fixture `engine/tess_draw_bases.ll`'s `draw_bases_after_tessellation`, its state's
+//!   rasterization disabled: each patch of each instance of a draw from a base instance of 3,
+//!   direct and indirect, writes its patch id, its instance id and the draw's base instance.
+//! - the owned fixture `engine/tess_primitive_ids.ll`: a fragment function's `[[primitive_id]]`
+//!   behind a post-tessellation function reads its patch's position in the draw, patch start
+//!   included, in every instance, and under a patch index buffer too, where its `[[patch_id]]`
+//!   is the buffer's word there.
+//! - the owned fixture `engine/tess_indexed_patches.ll`: under each control-point index type
+//!   (`drawPatches` without one, `drawIndexedPatches` with `UInt16` and `UInt32`), with and
+//!   without a patch index buffer, direct and indirect, each patch reads its control points
+//!   through the control-point index buffer, its patch index through the patch index buffer, and
+//!   its factors at its position.
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
@@ -38,11 +52,10 @@ mod on_device {
         Buffers, BLACK, BLUE, GREEN, SIDE,
     };
     use crate::{
-        Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, DrawKind, Error,
-        FunctionDescriptor, Gap, Library, PixelFormat, PrimitiveType, Refusal,
-        RenderPipelineDescriptor, RenderPipelineKind, StageSource, TextureUsage,
+        Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
+        Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, RenderPipelineDescriptor,
+        RenderPipelineKind, StageSource, TextureUsage,
     };
-    use metal2vulkan::error::Feature;
     use metal2vulkan::metal::{
         TessellationControlPointIndexType, TessellationFactorStepFunction,
         TessellationPartitionMode, VertexFormat, VertexStepFunction, Winding,
@@ -461,12 +474,67 @@ BUFFER_META"#;
         });
     }
 
+    /// A control point's attribute on a layout of the `Constant` step function (rate 0) reads the
+    /// layout's one element at the attribute's offset for every control point of every patch, as
+    /// Metal reads it (an Apple M3 Max reads element 0 for each control point): [`patches`] with
+    /// the `half2` that shifts the third control point's x from buffer 2 at offset 4, 8-byte
+    /// elements. Element 0's `half2` there is 0, and element `e`'s is `e` (`e` up to 5, every
+    /// control point of both patches), with 5 at offset 0, so a control point that reads another
+    /// element, or the element's first bytes, moves the first patch off the top half of clip
+    /// space. The patches draw as [`every_device_draws_patches_from_their_factors`]'s.
+    #[test]
+    fn every_device_reads_a_constant_layout_s_one_element_at_each_control_point() {
+        let Some(libraries) = libraries() else {
+            return;
+        };
+        let mut d = patches(&libraries);
+        let v = d.vertex_descriptor.as_mut().expect("a vertex descriptor");
+        v.attributes
+            .insert(1, VertexAttributeDescriptor::new(VertexFormat::Half2, 4, 2));
+        let mut constant = VertexBufferLayoutDescriptor::new(Some(8));
+        constant.step_function = VertexStepFunction::Constant;
+        constant.step_rate = 0;
+        v.layouts.insert(2, constant);
+        // half 0, 1, 2, 3, 4 and 5.
+        let halves: [u16; 6] = [0, 0x3c00, 0x4000, 0x4200, 0x4400, 0x4500];
+        let shifts: Vec<u8> = halves
+            .iter()
+            .flat_map(|h| [FIVE.to_le_bytes(), [0; 2], h.to_le_bytes(), [0; 2]].concat())
+            .collect();
+        each_device("draw_patches_constant_points", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (points, tints, factors) = patch_buffers(&device, &mut buffers);
+            let shifts = buffers.of(&device, &shifts);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+            draw(encoder.set_vertex_buffer(Some(&shifts), 0, 2));
+            draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
+            draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
+            assert_eq!(read(&color, 4), want, "{name}: the texels");
+            println!("{name}: every control point read the Constant layout's one element");
+        });
+    }
+
     /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`
     /// reads `MTLDrawPatchIndirectArguments` (two patches from patch 0, one instance, base
     /// instance 0), 4 bytes into its buffer, as `vkCmdDrawIndirect`'s command, the patch count
     /// the draw's vertex count: the patches draw as
-    /// [`every_device_draws_patches_from_their_factors`]'s. Through a patch index buffer the draw
-    /// is `DrawKind::PatchIndexBuffer`, as a direct one's.
+    /// [`every_device_draws_patches_from_their_factors`]'s.
     #[test]
     fn every_device_draws_patches_from_indirect_arguments() {
         let Some(libraries) = libraries() else {
@@ -496,22 +564,471 @@ BUFFER_META"#;
             draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
             draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
             draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
-            let indexed = encoder.draw_patches_indirect(3, Some((&factors, 0)), &arguments, 4);
-            assert!(
-                matches!(
-                    indexed,
-                    Err(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::PatchIndexBuffer,
-                    }))
-                ),
-                "{name}: a patch index buffer: {indexed:?}"
-            );
             draw(encoder.draw_patches_indirect(3, None, &arguments, 4));
             encoder.end_encoding();
             run(name, &command_buffer);
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: two patches drawn from indirect arguments, the second culled");
+        });
+    }
+
+    /// A post-tessellation function reads the draw's `[[base_instance]]` beside its
+    /// `[[instance_id]]` (the owned fixture `engine/tess_draw_bases.ll`'s
+    /// `draw_bases_after_tessellation`, its state's rasterization disabled): two triangle patches
+    /// of two instances from base instance 3, drawn directly and from
+    /// `MTLDrawPatchIndirectArguments`, every factor 1. Each patch `pid` of instance `iid` writes
+    /// `pid`, `iid`, the base instance and 1 to slot `(iid % 4) * 8 + pid % 8`, as an Apple M3 Max
+    /// writes them (instance ids 3 and 4, base instance 3 for each patch), and no other slot is
+    /// written.
+    #[test]
+    fn every_device_reads_a_patch_draw_s_base_instance_after_tessellation() {
+        let Some(engine) = library(&engine_dir().join("tess_draw_bases.ll")) else {
+            return;
+        };
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            (engine.function("draw_bases_after_tessellation")).expect("the function"),
+        )));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.rasterization_enabled = false;
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        // One in half precision.
+        const ONE: u16 = 0x3c00;
+        let (count, instances, base) = (2u32, 2u32, 3u32);
+        each_device("draw_patches_base_instance", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let factors = buffers.of(
+                &device,
+                &[factors([ONE; 3], ONE), factors([ONE; 3], ONE)].concat(),
+            );
+            let words: Vec<u8> = [count, instances, 0, base]
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect();
+            let arguments = buffers.of(&device, &words);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            for indirect in [false, true] {
+                let out = buffers.of(&device, &[0u8; 32 * 16]);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&out), 0, 0));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+                if indirect {
+                    draw(encoder.draw_patches_indirect(3, None, &arguments, 0));
+                } else {
+                    draw(encoder.draw_patches(3, 0, count, None, instances, base));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let contents = out.contents().expect("a Shared buffer");
+                // SAFETY: the buffer holds 32 slots of four words, which the finished draw wrote
+                // and whose writes reach the host.
+                let words =
+                    unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 32 * 4) };
+                let mut want = [0u32; 32 * 4];
+                for iid in base..base + instances {
+                    for pid in 0..count {
+                        let slot = ((iid % 4) * 8 + pid % 8) as usize;
+                        want[slot * 4..slot * 4 + 4].copy_from_slice(&[pid, iid, base, 1]);
+                    }
+                }
+                assert_eq!(words, want, "{name}: indirect {indirect}: the slots");
+            }
+            println!("{name}: each patch of each instance read the draw's base instance");
+        });
+    }
+
+    /// A fragment function reads `[[primitive_id]]` behind a post-tessellation function (the owned
+    /// fixture `engine/tess_primitive_ids.ll`, into an `RGBA32Uint` target): Metal's value there
+    /// is the patch's position in its draw, patch start included, the same in every instance, for
+    /// every fragment of every triangle the tessellator makes of the patch (an Apple M3 Max, every
+    /// factor 4). One pass draws two patches of two instances from patch 0, then two patches of
+    /// one instance from patch 2. Patch `pid` of instance `iid` covers part of the tile at column
+    /// `pid % 4`, two pixels wide, and row `iid % 2`, four high, writing (`[[primitive_id]]`,
+    /// `pid`, `iid`, 1): every covered texel of each drawn tile holds its patch's position, and
+    /// the tiles no patch draws stay clear. Vulkan's `PrimitiveId` counts a draw's patches from 0
+    /// in each instance, which the second draw's tiles tell apart.
+    #[test]
+    fn every_device_reads_a_patch_s_position_as_its_fragments_primitive_id() {
+        let Some(engine) = library(&engine_dir().join("tess_primitive_ids.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                engine.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("tess_primitive_ids"));
+        d.fragment = Some(function("tess_primitive_ids_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        each_device("draw_patches_primitive_ids", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
+            let factors = buffers.of(&device, &factor_bytes);
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            // Cleared to 0 in every channel: each fragment writes 1 to the last.
+            let mut cleared = pass(&color, None);
+            cleared.color_attachments[0].clear_color = crate::ClearColor::new(0.0, 0.0, 0.0, 0.0);
+            let mut encoder = (command_buffer.render_command_encoder(&cleared))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            draw(encoder.set_render_pipeline_state(&state));
+            draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+            draw(encoder.draw_patches(3, 0, 2, None, 2, 0));
+            draw(encoder.draw_patches(3, 2, 2, None, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let bytes = read(&color, 16);
+            let words: Vec<u32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|w| u32::from_le_bytes(*w))
+                .collect();
+            for column in 0..4u32 {
+                for row in 0..2u32 {
+                    let drawn = column < 2 || row == 0;
+                    let mut covered = 0;
+                    for y in row * 4..row * 4 + 4 {
+                        for x in column * 2..column * 2 + 2 {
+                            let at = 4 * (y * SIDE + x) as usize;
+                            let texel = &words[at..at + 4];
+                            if texel == [0; 4] {
+                                continue;
+                            }
+                            assert!(
+                                drawn,
+                                "{name}: tile ({column}, {row}) at ({x}, {y}): {texel:?}"
+                            );
+                            assert_eq!(
+                                texel,
+                                [column, column, row, 1],
+                                "{name}: tile ({column}, {row}) at ({x}, {y})"
+                            );
+                            covered += 1;
+                        }
+                    }
+                    assert_eq!(
+                        covered > 0,
+                        drawn,
+                        "{name}: tile ({column}, {row}) covered {covered}"
+                    );
+                }
+            }
+            println!("{name}: each patch's fragments read its position as their primitive id");
+        });
+    }
+
+    /// A fragment function's `[[primitive_id]]` behind a post-tessellation function under a patch
+    /// index buffer (the owned fixture `engine/tess_primitive_ids.ll`, as
+    /// [`every_device_reads_a_patch_s_position_as_its_fragments_primitive_id`] draws it): Metal's
+    /// `[[patch_id]]` is the buffer's word at the patch's position, past the buffer's offset, and
+    /// its `[[primitive_id]]` stays the position (an Apple M3 Max, jobs m3-max-80366 and
+    /// m3-max-80398). Two patches of two instances from patch 1, the patch index buffer's words
+    /// past its offset of 4 bytes 9, 3, 0: patch 1 is patch 3 and patch 2 is patch 0. The tile at
+    /// column 3 holds (1, 3, row, 1) and the tile at column 0 (2, 0, row, 1) in both rows; the
+    /// tiles at columns 1 and 2 stay clear. Drawn directly and from
+    /// `MTLDrawPatchIndirectArguments`.
+    #[test]
+    fn every_device_reads_a_patch_s_position_as_its_primitive_id_under_a_patch_index_buffer() {
+        let Some(engine) = library(&engine_dir().join("tess_primitive_ids.ll")) else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                engine.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("tess_primitive_ids"));
+        d.fragment = Some(function("tess_primitive_ids_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        d.tessellation = Some(t);
+        // The patch index of each position past the buffer's first word.
+        let pids = |p: u32| [9, 3, 0][p as usize];
+        each_device("draw_patches_primitive_ids_indexed", |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let factor_bytes: Vec<u8> = (0..4).flat_map(|_| factors([FOUR; 3], FOUR)).collect();
+            let factors = buffers.of(&device, &factor_bytes);
+            let patch_indices = buffers.of(&device, &words(&[7, 9, 3, 0]));
+            let arguments = buffers.of(&device, &words(&[2, 2, 1, 0]));
+            let queue = device.new_command_queue(4).expect("a queue");
+            for indirect in [false, true] {
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut cleared = pass(&color, None);
+                cleared.color_attachments[0].clear_color =
+                    crate::ClearColor::new(0.0, 0.0, 0.0, 0.0);
+                let mut encoder = (command_buffer.render_command_encoder(&cleared))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let draw =
+                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+                let indices = Some((&patch_indices, 4));
+                if indirect {
+                    draw(encoder.draw_patches_indirect(3, indices, &arguments, 0));
+                } else {
+                    draw(encoder.draw_patches(3, 1, 2, indices, 2, 0));
+                }
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let texels: Vec<u32> = (read(&color, 16).as_chunks::<4>().0.iter())
+                    .map(|w| u32::from_le_bytes(*w))
+                    .collect();
+                for column in 0..4u32 {
+                    let position = (1..3).find(|&p| pids(p) == column);
+                    for row in 0..2u32 {
+                        let mut covered = 0;
+                        for y in row * 4..row * 4 + 4 {
+                            for x in column * 2..column * 2 + 2 {
+                                let at = 4 * (y * SIDE + x) as usize;
+                                let texel = &texels[at..at + 4];
+                                if texel == [0; 4] {
+                                    continue;
+                                }
+                                let want = position.map(|p| [p, column, row, 1]);
+                                assert_eq!(
+                                    Some(texel),
+                                    want.as_ref().map(|w| &w[..]),
+                                    "{name}: indirect {indirect}: tile ({column}, {row}) at \
+                                     ({x}, {y})"
+                                );
+                                covered += 1;
+                            }
+                        }
+                        assert_eq!(
+                            covered > 0,
+                            position.is_some(),
+                            "{name}: indirect {indirect}: tile ({column}, {row}) covered {covered}"
+                        );
+                    }
+                }
+            }
+            println!("{name}: each patch's fragments read its position, not its patch index");
+        });
+    }
+
+    /// `engine/tess_indexed_patches.ll`'s `tess_indexed_patches`, its state's rasterization
+    /// disabled: one `float` per control point from buffer 1 through a `PerPatchControlPoint`
+    /// layout, factors per patch under the integer partition, and the control-point index type
+    /// `index_type`.
+    fn indexed_patches(
+        engine: &Library,
+        index_type: TessellationControlPointIndexType,
+    ) -> RenderPipelineDescriptor {
+        let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+            engine
+                .function("tess_indexed_patches")
+                .expect("the function"),
+        )));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        d.rasterization_enabled = false;
+        let mut v = VertexDescriptor::new();
+        v.attributes
+            .insert(0, VertexAttributeDescriptor::new(VertexFormat::Float, 0, 1));
+        let mut points = VertexBufferLayoutDescriptor::new(Some(4));
+        points.step_function = VertexStepFunction::PerPatchControlPoint;
+        v.layouts.insert(1, points);
+        d.vertex_descriptor = Some(v);
+        let mut t = TessellationDescriptor::default();
+        t.factor_step_function = TessellationFactorStepFunction::PerPatch;
+        t.partition_mode = TessellationPartitionMode::Integer;
+        t.max_tessellation_factor = 16;
+        t.control_point_index_type = index_type;
+        d.tessellation = Some(t);
+        d
+    }
+
+    /// The little-endian bytes of `words`.
+    fn words(words: &[u32]) -> Vec<u8> {
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    /// A patch's control points and patch index under a control-point index buffer and a patch
+    /// index buffer, and its factors at its position (the owned fixture
+    /// `engine/tess_indexed_patches.ll` through [`indexed_patches`]), as Metal reads them (an Apple
+    /// M3 Max, jobs m3-max-80366 and m3-max-80398): patch `p` of a draw is patch
+    /// `pid = patchIndexBuffer[patchIndexBufferOffset / 4 + p]`, or `p` without one; its control
+    /// point `j` is element `controlPointIndexBuffer[controlPointIndexBufferOffset / size +
+    /// pid * 3 + j]` of the layout, or `pid * 3 + j` under no index type; and its factors are the
+    /// factor buffer's entry `p`. Three patches of two instances from patch 1 and base instance 3,
+    /// direct and from `MTLDrawPatchIndirectArguments`, under each index type (`drawPatches` for
+    /// none, `drawIndexedPatches` for `UInt16` and `UInt32`, the control-point indices one index
+    /// into their buffer), with and without a patch index buffer (its words past its offset of 4
+    /// bytes 6, 5, 4, 3, 2, 1, 0: position `p` is patch `6 - p`). The layout's element `m` holds
+    /// `100 + m`, the control-point index buffer's index `i` holds `40 - i`, and entries 1 and 4
+    /// of the factors cull. Each patch `pid` of instance `iid` that is drawn writes its three
+    /// control points' values and `iid` to slot `(iid % 2) * 8 + pid % 8`: position 1 is culled
+    /// and positions 2 and 3 drawn, whatever their patch indices, so a patch read its factors at
+    /// its position, and every other slot stays 0.
+    #[test]
+    fn every_device_reads_control_points_and_patch_indices_through_their_index_buffers() {
+        let Some(engine) = library(&engine_dir().join("tess_indexed_patches.ll")) else {
+            return;
+        };
+        use TessellationControlPointIndexType as IndexType;
+        let (start, count, instances, base) = (1u32, 3u32, 2u32, 3u32);
+        // One in half precision.
+        const ONE: u16 = 0x3c00;
+        let culled = |p: u32| p == 1 || p == 4;
+        let want = |index_type: IndexType, indexed_patches: bool| {
+            let mut slots = vec![0f32; 16 * 4];
+            for iid in base..base + instances {
+                for p in (start..start + count).filter(|&p| !culled(p)) {
+                    let pid = if indexed_patches { 6 - p } else { p };
+                    let value = |j: u32| match index_type {
+                        IndexType::None => (100 + pid * 3 + j) as f32,
+                        _ => (100 + 40 - (1 + pid * 3 + j)) as f32,
+                    };
+                    let slot = ((iid % 2) * 8 + pid % 8) as usize;
+                    slots[slot * 4..slot * 4 + 4].copy_from_slice(&[
+                        value(0),
+                        value(1),
+                        value(2),
+                        iid as f32,
+                    ]);
+                }
+            }
+            slots
+        };
+        each_device("draw_indexed_patches", |name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            let factor_bytes: Vec<u8> = (0..8u32)
+                .flat_map(|p| match culled(p) {
+                    true => factors([0, ONE, ONE], ONE),
+                    false => factors([ONE; 3], ONE),
+                })
+                .collect();
+            let factors = buffers.of(&device, &factor_bytes);
+            let points = buffers.of(
+                &device,
+                &floats(&(0..48).map(|m| 100.0 + m as f32).collect::<Vec<_>>()),
+            );
+            let patch_indices = buffers.of(&device, &words(&[99, 6, 5, 4, 3, 2, 1, 0]));
+            let indices: Vec<u32> = (0..41).map(|i| 40 - i).collect();
+            let narrow: Vec<u8> = indices
+                .iter()
+                .flat_map(|&i| (i as u16).to_le_bytes())
+                .collect();
+            let narrow = buffers.of(&device, &narrow);
+            let wide = buffers.of(&device, &words(&indices));
+            let arguments = buffers.of(&device, &words(&[count, instances, start, base]));
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            for index_type in [IndexType::None, IndexType::UInt16, IndexType::UInt32] {
+                let state = state(name, &device, &indexed_patches(&engine, index_type));
+                for indexed_patches in [false, true] {
+                    for indirect in [false, true] {
+                        let out = buffers.of(&device, &[0u8; 16 * 16]);
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder = (command_buffer
+                            .render_command_encoder(&pass(&color, None)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        let draw = |result: Result<(), Error>| {
+                            result.unwrap_or_else(|e| panic!("{name}: {e}"))
+                        };
+                        draw(encoder.set_render_pipeline_state(&state));
+                        draw(encoder.set_vertex_buffer(Some(&out), 0, 0));
+                        draw(encoder.set_vertex_buffer(Some(&points), 0, 1));
+                        draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+                        let patch_indices = indexed_patches.then_some((&patch_indices, 4));
+                        let control_points = match index_type {
+                            IndexType::None => None,
+                            IndexType::UInt16 => Some((&narrow, 2)),
+                            _ => Some((&wide, 4)),
+                        };
+                        match (control_points, indirect) {
+                            (None, false) => draw(encoder.draw_patches(
+                                3,
+                                start,
+                                count,
+                                patch_indices,
+                                instances,
+                                base,
+                            )),
+                            (None, true) => {
+                                draw(encoder.draw_patches_indirect(3, patch_indices, &arguments, 0))
+                            }
+                            (Some(control_points), false) => {
+                                let indices = PatchIndexBuffers {
+                                    patches: patch_indices,
+                                    control_points,
+                                };
+                                draw(encoder.draw_indexed_patches(
+                                    3, start, count, indices, instances, base,
+                                ))
+                            }
+                            (Some(control_points), true) => {
+                                let indices = PatchIndexBuffers {
+                                    patches: patch_indices,
+                                    control_points,
+                                };
+                                draw(
+                                    encoder
+                                        .draw_indexed_patches_indirect(3, indices, &arguments, 0),
+                                )
+                            }
+                        }
+                        encoder.end_encoding();
+                        run(name, &command_buffer);
+                        let contents = out.contents().expect("a Shared buffer");
+                        // SAFETY: the buffer holds 16 slots of four floats, which the finished
+                        // draw wrote and whose writes reach the host.
+                        let got = unsafe {
+                            std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 16 * 4)
+                        };
+                        assert_eq!(
+                            got,
+                            &want(index_type, indexed_patches)[..],
+                            "{name}: {index_type:?}, a patch index buffer {indexed_patches}, \
+                             indirect {indirect}: the slots"
+                        );
+                    }
+                }
+            }
+            println!(
+                "{name}: each patch read its control points and patch index through the index \
+                 buffers and its factors at its position"
+            );
         });
     }
 
@@ -738,7 +1255,11 @@ BUFFER_META"#;
         }
     }
 
-    /// What Metal refuses is refused, and what the runtime does not build is a gap.
+    /// What Metal refuses is refused, and what the runtime does not build is a gap. Metal's
+    /// validation refuses a patch index buffer's offset that is not a multiple of 4, a
+    /// control-point index buffer's offset that is not a multiple of its index size,
+    /// `drawPatches` through a state with a control-point index type and `drawIndexedPatches`
+    /// through one without (an Apple M3 Max, job m3-max-80366), directly and indirectly.
     #[test]
     fn every_device_refuses_the_patch_draws_it_does_not_build() {
         let Some(libraries) = libraries() else {
@@ -771,29 +1292,8 @@ BUFFER_META"#;
                     got.err()
                 );
             }
-            let got =
-                device.new_render_pipeline_state(&indexed, crate::tests::no_constexpr_samplers);
-            assert!(
-                matches!(
-                    &got,
-                    Err(Error::Translation {
-                        error: metal2vulkan::error::Error::Unsupported(u),
-                        functions,
-                    }) if u.feature == Feature::Tessellation
-                        && **functions == ["tess_triangle_points", "tess_fragment"]
-                ),
-                "{name}: a control-point index type: {:?}",
-                got.as_ref().err()
-            );
-            // The error's text names the vertex and the fragment function, in that order.
-            let text = got.err().map(|error| error.to_string()).unwrap_or_default();
-            assert!(
-                text.starts_with(
-                    "the translator made no pipeline of tess_triangle_points, tess_fragment: "
-                ),
-                "{name}: {text}"
-            );
             let patch_state = state(name, &device, &d);
+            let indexed_state = state(name, &device, &indexed);
             let plain_state = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             let (points, tints, factors) = patch_buffers(&device, &mut buffers);
@@ -837,12 +1337,64 @@ BUFFER_META"#;
                 refused(Refusal::PatchDraw),
                 "a plain draw of a patch state",
             );
+            let arguments = buffers.of(&device, &[0u8; 16]);
+            // The factor buffer's bytes as control-point indices from `offset`.
+            let through = |offset| PatchIndexBuffers {
+                patches: None,
+                control_points: (&factors, offset),
+            };
             same(
-                encoder.draw_patches(3, 0, 2, Some((&factors, 0)), 1, 0),
-                Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::PatchIndexBuffer,
-                })),
-                "a patch index buffer",
+                encoder.draw_patches(3, 0, 2, Some((&factors, 2)), 1, 0),
+                refused(Refusal::PatchIndexBufferOffset { offset: 2 }),
+                "a patch index buffer at a byte not a multiple of 4",
+            );
+            same(
+                encoder.draw_patches_indirect(3, Some((&factors, 6)), &arguments, 0),
+                refused(Refusal::PatchIndexBufferOffset { offset: 6 }),
+                "an indirect draw's patch index buffer at a byte not a multiple of 4",
+            );
+            same(
+                encoder.draw_indexed_patches(3, 0, 2, through(0), 1, 0),
+                refused(Refusal::IndexedPatchDrawWithoutIndexType),
+                "an indexed patch draw of a state without a control-point index type",
+            );
+            same(
+                encoder.draw_indexed_patches_indirect(3, through(0), &arguments, 0),
+                refused(Refusal::IndexedPatchDrawWithoutIndexType),
+                "an indirect indexed patch draw of a state without a control-point index type",
+            );
+            encoder
+                .set_render_pipeline_state(&indexed_state)
+                .expect("a state");
+            same(
+                encoder.draw_patches(3, 0, 2, None, 1, 0),
+                refused(Refusal::PatchDrawWithIndexType {
+                    index_type: TessellationControlPointIndexType::UInt16,
+                }),
+                "a patch draw of a state with a control-point index type",
+            );
+            same(
+                encoder.draw_patches_indirect(3, None, &arguments, 0),
+                refused(Refusal::PatchDrawWithIndexType {
+                    index_type: TessellationControlPointIndexType::UInt16,
+                }),
+                "an indirect patch draw of a state with a control-point index type",
+            );
+            same(
+                encoder.draw_indexed_patches(3, 0, 2, through(1), 1, 0),
+                refused(Refusal::ControlPointIndexBufferOffset {
+                    offset: 1,
+                    index_size: 2,
+                }),
+                "control-point indices at a byte not a multiple of their size",
+            );
+            same(
+                encoder.draw_indexed_patches_indirect(3, through(3), &arguments, 0),
+                refused(Refusal::ControlPointIndexBufferOffset {
+                    offset: 3,
+                    index_size: 2,
+                }),
+                "an indirect draw's control-point indices at a byte not a multiple of their size",
             );
             encoder
                 .set_render_pipeline_state(&plain_state)

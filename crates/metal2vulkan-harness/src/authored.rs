@@ -4,7 +4,7 @@
 
 use crate::plan::{
     seeded_words as words, Binding, BufferPlan, Constant, Dispatch, Expect, Filter, Grid, Plan,
-    SamplerPlan, Scaled, Source, TextureExpect, TexturePlan, Values,
+    SamplerPlan, Scaled, Source, TextureExpect, TexturePlan, TextureSource, Values,
 };
 use crate::{Result, Storage};
 use metal2vulkan::metal::{PixelFormat, TextureType, TextureUsage};
@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 40] = [
+pub const WORKLOADS: [Workload; 53] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,
@@ -151,6 +151,30 @@ pub const WORKLOADS: [Workload; 40] = [
         plan: vote_loop,
     },
     Workload {
+        name: "row_tail_224",
+        plan: row_tail_224,
+    },
+    Workload {
+        name: "row_tail_27730",
+        plan: row_tail_27730,
+    },
+    Workload {
+        name: "row_tail_49",
+        plan: row_tail_49,
+    },
+    Workload {
+        name: "row_tail_224_private",
+        plan: row_tail_224_private,
+    },
+    Workload {
+        name: "row_tail_27730_private",
+        plan: row_tail_27730_private,
+    },
+    Workload {
+        name: "row_tail_49_private",
+        plan: row_tail_49_private,
+    },
+    Workload {
         name: "constant_managed",
         plan: constant_managed,
     },
@@ -181,6 +205,34 @@ pub const WORKLOADS: [Workload; 40] = [
     Workload {
         name: "bind_2000",
         plan: bind_2000,
+    },
+    Workload {
+        name: "texel_buffer_r8_write",
+        plan: texel_buffer_r8_write,
+    },
+    Workload {
+        name: "texel_buffer_r8_read",
+        plan: texel_buffer_r8_read,
+    },
+    Workload {
+        name: "texel_buffer_r16_read",
+        plan: texel_buffer_r16_read,
+    },
+    Workload {
+        name: "texel_buffer_rgba16_read",
+        plan: texel_buffer_rgba16_read,
+    },
+    Workload {
+        name: "texel_buffer_bgra8_read",
+        plan: texel_buffer_bgra8_read,
+    },
+    Workload {
+        name: "texel_buffer_b5g6r5_write",
+        plan: texel_buffer_b5g6r5_write,
+    },
+    Workload {
+        name: "texel_buffer_b5g6r5_read",
+        plan: texel_buffer_b5g6r5_read,
     },
 ];
 
@@ -286,10 +338,39 @@ pub enum OwnRow {
     /// command buffers held for room (`Metrics::held_for_room`). Every command buffer is to complete, and
     /// each of B's to end after its signaller, or the row fails.
     TwoQueues,
+    /// The kinds a long-running VM makes and releases all day, made and released together in each
+    /// of 200 iterations: a host memory import with a buffer over it, an exported block with a
+    /// buffer over it, a video surface of each decoder route the device exports (a dma-buf at the
+    /// VA-API layout, the host's opaque handle at NVIDIA's), as the replay player's video
+    /// surfaces are made, with a view of each plane at an index, its buffer and plane 0 kept past
+    /// the surface's release, as an exported surface's plane outlives it; a two-plane `RGBA8Unorm`
+    /// surface of the opaque handle whose plane 0 a pass renders beside another colour attachment
+    /// (a plane stand-in, where the device takes the plane as a linear colour attachment only in
+    /// a pass of planes alone); two render pipeline states; and two targets a pass each draws
+    /// into, then reads through a texture after a memory barrier, a Private one (an attachment
+    /// view, and a shadow on a device without the attachment feedback loop) and one over a Shared
+    /// buffer (a shadow where the device's linear image takes it in place, an image of no feedback
+    /// usage). Its gauges ([`OwnReport::gauges`]) are read settled after the 100th and the 200th
+    /// iterations, and after its device drops.
+    ///
+    /// [`OwnReport::gauges`]: crate::run::OwnReport::gauges
+    ChurnAllDay,
+    /// The other kinds a program makes, made and released together in each of 200 iterations: a
+    /// compute pipeline state of one of 40 contents in turn, more than the device keeps stage
+    /// entries for; a pass that draws under a `Counting` visibility mode into a target of 4
+    /// samples and resolves it into a texture over a Shared buffer (a resolve image, where the
+    /// device's linear image of the texture takes no attachment usage); a texture over a buffer in
+    /// an exported block, which the device holds in an image of its own, read by a blit; a texture
+    /// in a heap of a Shared block, read by a blit, where the device places one; and an indirect
+    /// command buffer, executed whole in a pass of its own with a state made for indirect command
+    /// buffers, its commands as the commit resets them (each drawing nothing).
+    /// Its gauges, with the bytes of the preprocess regions the executions hold, are read as
+    /// [`ChurnAllDay`](Self::ChurnAllDay)'s are.
+    ChurnRest,
 }
 
 /// The rows of one runtime's own.
-pub const OWN_ROWS: [Own; 5] = [
+pub const OWN_ROWS: [Own; 7] = [
     Own {
         name: "idle_frees",
         row: OwnRow::IdleFrees,
@@ -309,6 +390,14 @@ pub const OWN_ROWS: [Own; 5] = [
     Own {
         name: "two_queues",
         row: OwnRow::TwoQueues,
+    },
+    Own {
+        name: "churn_all_day",
+        row: OwnRow::ChurnAllDay,
+    },
+    Own {
+        name: "churn_rest",
+        row: OwnRow::ChurnRest,
     },
 ];
 
@@ -379,6 +468,13 @@ pub fn library_air() -> Result<Vec<u8>> {
 /// `llvm-as`.
 pub fn render_library_air() -> Result<Vec<u8>> {
     assemble("examples/runtime_examples.ll")
+}
+
+/// The indirect command buffers' library's AIR bitcode: the owned fixture
+/// `engine/icb_merged_indexed.ll`, whose `icb_indexed_vertex` and `icb_indexed_fragment` draw
+/// the commands a kernel encodes, assembled by `llvm-as`.
+pub fn icb_library_air() -> Result<Vec<u8>> {
+    assemble("engine/icb_merged_indexed.ll")
 }
 
 /// The public fixture at `file`, LLVM text, assembled by `llvm-as`.
@@ -1178,6 +1274,106 @@ fn vote_loop() -> Plan {
     }
 }
 
+/// Rows of 224 `float`s into a `Shared` buffer, four a thread (`row_tail`): every row starts at a
+/// multiple of 16 bytes, and every thread writes four.
+fn row_tail_224() -> Plan {
+    row_tail("row_tail_224", 224, Storage::Shared, 1)
+}
+
+/// Rows of 27,730 `float`s (2 mod 4) into a `Shared` buffer, four a thread (`row_tail`): every
+/// other row starts at a multiple of 16 bytes, the others 8 past one, and a row's last thread
+/// writes two.
+fn row_tail_27730() -> Plan {
+    row_tail("row_tail_27730", 27_730, Storage::Shared, 1)
+}
+
+/// Rows of 49 `float`s into a `Shared` buffer, four a thread (`row_tail`): one row in four starts at
+/// a multiple of 16 bytes, and a row's last thread writes one.
+fn row_tail_49() -> Plan {
+    row_tail("row_tail_49", 49, Storage::Shared, 1)
+}
+
+/// [`row_tail_224`] into a `Private` buffer, 16 times the threads.
+fn row_tail_224_private() -> Plan {
+    row_tail("row_tail_224_private", 224, Storage::Private, 16)
+}
+
+/// [`row_tail_27730`] into a `Private` buffer, 16 times the threads.
+fn row_tail_27730_private() -> Plan {
+    row_tail("row_tail_27730_private", 27_730, Storage::Private, 16)
+}
+
+/// [`row_tail_49`] into a `Private` buffer, 16 times the threads.
+fn row_tail_49_private() -> Plan {
+    row_tail("row_tail_49_private", 49, Storage::Private, 16)
+}
+
+/// `row_tail` over rows of `w` `float`s: about 381,000 threads times `scale` in threadgroups of
+/// 1,024, as many rows as `ceil(w / 4)` threads a row make of them, each thread reading a `float4`
+/// of a `Private` buffer and writing its lanes from column `4 (i mod threads a row)` of its row of
+/// a buffer of `storage` and about 6.1 MB times `scale` that nothing else writes: the first lane,
+/// then the three, two or one more the row holds.
+fn row_tail(name: &str, w: u32, storage: Storage, scale: u32) -> Plan {
+    const THREADS: u32 = 381_952;
+    let per_row = w.div_ceil(4);
+    let rows = scale * THREADS / per_row;
+    let threads = rows * per_row;
+    let input: Vec<f32> = (words(15, 4 * threads as usize).into_iter())
+        .map(|word| (word & 0xFFFF) as f32)
+        .collect();
+    let mut output = vec![0u32; (rows * w) as usize];
+    for index in 0..threads {
+        let (row, col) = (index / per_row, (index % per_row) << 2);
+        let lanes = (w - col).min(4) as usize;
+        let at = (row * w + col) as usize;
+        let from = 4 * index as usize;
+        for lane in 0..lanes {
+            output[at + lane] = input[from + lane].to_bits();
+        }
+    }
+    let length = (4 * u64::from(rows * w)).next_multiple_of(16);
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![
+            private(float_bytes(&input)),
+            BufferPlan {
+                length,
+                storage,
+                contents: None,
+                modified: None,
+            },
+        ],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "row_tail".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![
+                buffer(0, 0),
+                buffer(1, 1),
+                bytes(2, word_bytes(&[w, per_row])),
+            ],
+            grid: Grid::Threads {
+                threads: [u64::from(threads), 1, 1],
+                per_group: [1024, 1, 1],
+            },
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Words(output),
+        }],
+        textures: Vec::new(),
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
 /// Reads of a 64 KiB table as constants (`constant_reads`): 2^20 threads in threadgroups of 256,
 /// each folding 64 of the table's 4,096 entries into a word, the table `Managed`, and the first
 /// 256 bytes of it written again by the CPU before each run and marked with `didModifyRange:`, as
@@ -1681,5 +1877,206 @@ fn texture_read() -> Plan {
         commit_to_complete: false,
         frames: false,
         scaled: None,
+    }
+}
+
+/// The texels of the texel-buffer workloads: 2^24, one a thread for a write and 16 a thread for a
+/// read.
+const TEXEL_BUFFER_TEXELS: u32 = 1 << 24;
+
+/// A texture buffer (`MTLTextureTypeTextureBuffer`) of `pixel_format` and `usage` over the plan's
+/// buffer 0, of [`TEXEL_BUFFER_TEXELS`] texels.
+fn texel_buffer(pixel_format: PixelFormat, usage: TextureUsage) -> TexturePlan {
+    TexturePlan {
+        texture_type: TextureType::TextureBuffer,
+        pixel_format,
+        width: TEXEL_BUFFER_TEXELS,
+        height: 1,
+        array_length: 1,
+        sample_count: 1,
+        usage,
+        storage: Storage::Private,
+        source: TextureSource::Buffer { buffer: 0 },
+        texels: None,
+        bytes: None,
+    }
+}
+
+/// Writes of an `R8Unorm` texture buffer, one texel a thread (`texel_buffer_write`): each texel
+/// the code its index's hash names, which its value `c / 255` stores. Where a device holds the
+/// format's texels four to a word, neighbouring threads write one word.
+fn texel_buffer_r8_write() -> Plan {
+    let codes: Vec<u8> = (0..TEXEL_BUFFER_TEXELS).map(texel_buffer_code).collect();
+    let stored = (codes.chunks(4))
+        .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
+        .collect();
+    texel_buffer_write("texel_buffer_r8_write", PixelFormat::R8Unorm, stored)
+}
+
+/// The code `texel_buffer_write` writes at texel `i`: its index's hash.
+fn texel_buffer_code(i: u32) -> u8 {
+    (i.wrapping_mul(2_654_435_761) >> 24) as u8
+}
+
+/// Writes of a `B5G6R5Unorm` texture buffer, one texel a thread (`texel_buffer_write`): each
+/// texel's red, green and blue the value `c / 255` of its index's code `c` (the kernel's `float`
+/// product of `c` and `1 / 255`), each channel of `n` bits its value times `2^n - 1` rounded to
+/// nearest even, as Metal writes a normalized channel. A device that holds the format as words
+/// writes two texels to a word, each by two atomics; one that holds it directly, its own view.
+fn texel_buffer_b5g6r5_write() -> Plan {
+    let texels: Vec<u16> = (0..TEXEL_BUFFER_TEXELS)
+        .map(|i| {
+            let value = f64::from(f32::from(texel_buffer_code(i)) * (1.0f32 / 255.0f32));
+            let code = |bits: u32| (value * f64::from((1u32 << bits) - 1)).round_ties_even() as u16;
+            code(5) << 11 | code(6) << 5 | code(5)
+        })
+        .collect();
+    let stored = (texels.chunks(2))
+        .map(|pair| u32::from(pair[0]) | u32::from(pair[1]) << 16)
+        .collect();
+    texel_buffer_write(
+        "texel_buffer_b5g6r5_write",
+        PixelFormat::B5G6R5Unorm,
+        stored,
+    )
+}
+
+/// Writes of a texture buffer of `pixel_format` (`texel_buffer_write`), whose bytes, as words,
+/// are `stored`.
+fn texel_buffer_write(name: &str, pixel_format: PixelFormat, stored: Vec<u32>) -> Plan {
+    let bytes = crate::plan::element_bytes(pixel_format).unwrap_or(4);
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![unset(u64::from(TEXEL_BUFFER_TEXELS) * u64::from(bytes))],
+        textures: vec![texel_buffer(pixel_format, TextureUsage::SHADER_WRITE)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "texel_buffer_write".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![texture(0, 0)],
+            grid: Grid::groups_of_256(u64::from(TEXEL_BUFFER_TEXELS / 256)),
+        }],
+        expect: vec![Expect {
+            buffer: 0,
+            values: Values::Words(stored),
+        }],
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// [`texel_buffer_read`] of `R8Unorm`.
+fn texel_buffer_r8_read() -> Plan {
+    texel_buffer_read("texel_buffer_r8_read", PixelFormat::R8Unorm)
+}
+
+/// [`texel_buffer_read`] of `R16Unorm`.
+fn texel_buffer_r16_read() -> Plan {
+    texel_buffer_read("texel_buffer_r16_read", PixelFormat::R16Unorm)
+}
+
+/// [`texel_buffer_read`] of `RGBA16Unorm`.
+fn texel_buffer_rgba16_read() -> Plan {
+    texel_buffer_read("texel_buffer_rgba16_read", PixelFormat::RGBA16Unorm)
+}
+
+/// [`texel_buffer_read`] of `BGRA8Unorm`.
+fn texel_buffer_bgra8_read() -> Plan {
+    texel_buffer_read("texel_buffer_bgra8_read", PixelFormat::BGRA8Unorm)
+}
+
+/// [`texel_buffer_read`] of `B5G6R5Unorm`.
+fn texel_buffer_b5g6r5_read() -> Plan {
+    texel_buffer_read("texel_buffer_b5g6r5_read", PixelFormat::B5G6R5Unorm)
+}
+
+/// Reads of a texture buffer of `pixel_format` (`R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
+/// `BGRA8Unorm` or `B5G6R5Unorm`), 16 texels a thread (`texel_buffer_sum16`), of seeded bytes: each thread's sum of
+/// its texels' lanes, against the CPU's decode of the bytes (`c / (2^n - 1)` a channel, 1 for a
+/// missing alpha).
+fn texel_buffer_read(name: &str, pixel_format: PixelFormat) -> Plan {
+    let bytes = crate::plan::element_bytes(pixel_format).unwrap_or(4) as usize;
+    let length = TEXEL_BUFFER_TEXELS as usize * bytes;
+    let data: Vec<u8> = (words(29, length / 4).into_iter())
+        .flat_map(u32::to_le_bytes)
+        .collect();
+    let channels = |texel: &[u8]| -> [f64; 4] {
+        let u16_at = |i: usize| f64::from(u16::from_le_bytes([texel[2 * i], texel[2 * i + 1]]));
+        match pixel_format {
+            PixelFormat::R8Unorm => [f64::from(texel[0]) / 255.0, 0.0, 0.0, 1.0],
+            PixelFormat::R16Unorm => [u16_at(0) / 65535.0, 0.0, 0.0, 1.0],
+            PixelFormat::RGBA16Unorm => [0, 1, 2, 3].map(|i| u16_at(i) / 65535.0),
+            // Red in bits 11 to 15, green in 5 to 10, blue in 0 to 4.
+            PixelFormat::B5G6R5Unorm => {
+                let t = u16_at(0) as u32;
+                let field = |shift: u32, bits: u32| {
+                    let max = (1u32 << bits) - 1;
+                    f64::from(t >> shift & max) / f64::from(max)
+                };
+                [field(11, 5), field(5, 6), field(0, 5), 1.0]
+            }
+            // Blue, green, red, alpha in memory.
+            _ => [2, 1, 0, 3].map(|i| f64::from(texel[i]) / 255.0),
+        }
+    };
+    let sums: Vec<f32> = (data.chunks(16 * bytes))
+        .map(|texels| {
+            let total: f64 = texels.chunks(bytes).flat_map(channels).sum();
+            total as f32
+        })
+        .collect();
+    Plan {
+        name: name.to_owned(),
+        library: Source::Authored,
+        buffers: vec![
+            private(data),
+            unset(4 * u64::from(TEXEL_BUFFER_TEXELS / 16)),
+        ],
+        textures: vec![texel_buffer(pixel_format, TextureUsage::SHADER_READ)],
+        dispatches: vec![Dispatch {
+            blits: Vec::new(),
+            function: "texel_buffer_sum16".to_owned(),
+            linked: Vec::new(),
+            constants: Vec::new(),
+            bindings: vec![texture(0, 0), buffer(0, 1)],
+            grid: Grid::groups_of_256(u64::from(TEXEL_BUFFER_TEXELS / 16 / 256)),
+        }],
+        expect: vec![Expect {
+            buffer: 1,
+            values: Values::Floats {
+                values: sums,
+                tolerance: TEXEL_BUFFER_TOLERANCE + 16.0 * narrow_channels(pixel_format),
+            },
+        }],
+        expect_textures: Vec::new(),
+        outputs: Vec::new(),
+        per_command_buffer: None,
+        per_encoder: None,
+        commit_to_complete: false,
+        frames: false,
+        scaled: None,
+    }
+}
+
+/// How far a texel-buffer read's sum may be from the CPU's: 64 values of at most 1, summed in
+/// `float` in the kernel's order.
+const TEXEL_BUFFER_TOLERANCE: f32 = 1.0 / 1024.0;
+
+/// How far a texel of `pixel_format` read through its own view may be from the CPU's in all its
+/// channels together: `PrecisionNote::DeviceTexelConversion`'s recorded bound (docs/API.md), 0.18
+/// of a code for each 5- or 6-bit channel, which a device that widens it by replicating its bits
+/// reaches (ANV, NVIDIA); an 8- or 16-bit code's one `f32` ulp is inside
+/// [`TEXEL_BUFFER_TOLERANCE`]. A sum reads 16 texels.
+fn narrow_channels(pixel_format: PixelFormat) -> f32 {
+    match pixel_format {
+        PixelFormat::B5G6R5Unorm => 0.18 * (2.0 / 31.0 + 1.0 / 63.0),
+        _ => 0.0,
     }
 }

@@ -93,6 +93,12 @@
 //! The unit holds exactly the leaf's bytes, so no byte outside the leaf is read or written, as on
 //! the word path.
 //!
+//! **Tested 16-byte stores**. A memory that stores 16-byte units also answers, for each invocation,
+//! whether the 16 bytes at a byte offset are one such unit ([`WordMem::sixteen`]: a descriptor
+//! slot's `uvec4` view tests the offset, a device address its low word) and stores one there
+//! ([`WordMem::write_sixteen`]). Only four word stores of one block at consecutive words ask
+//! (`lower::access::quad`): no leaf of the AIR's is stored on a test of its offset.
+//!
 //! **Volatile**. A volatile access is the same leaf through a word memory whose [`WordOps`] carry
 //! `volatile`: every word or unit it loads or stores has the `Volatile` memory operand.
 //!
@@ -122,7 +128,7 @@
 use crate::air::ir::{Type, TypeId as AirTypeId, TypeLayouts};
 use crate::air::Entry;
 use crate::device::DeviceProfile;
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, Unsupported};
 use crate::lower::arith::legal::{self, wide_form_on};
 use crate::lower::arith::narrow;
 use crate::lower::arith::ops;
@@ -221,8 +227,9 @@ impl WordOps {
     }
 }
 
-fn not_lowered() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access)).into()
+/// The access family's refusal of the structure `cause` names.
+fn not_lowered(cause: AccessCause) -> Error {
+    Unsupported::access(cause).into()
 }
 
 /// How a leaf is composed from words.
@@ -346,22 +353,24 @@ pub fn leaf_of(
             lanes: u8::try_from(lanes)
                 .ok()
                 .filter(|l| *l > 4)
-                .ok_or_else(not_lowered)?,
+                .ok_or_else(|| not_lowered(AccessCause::AccessType))?,
         },
         None => wide_form_on(e, p, ty)?,
     };
-    let bytes = layouts.store_size(ty).ok_or_else(not_lowered)?;
-    let bytes = u32::try_from(bytes).map_err(|_| not_lowered())?;
+    let bytes = layouts
+        .store_size(ty)
+        .ok_or_else(|| not_lowered(AccessCause::AccessType))?;
+    let bytes = u32::try_from(bytes).map_err(|_| not_lowered(AccessCause::AccessType))?;
     if form.lanes > 1 {
         let lane_bits = match form.held {
             Held::Int { bits, .. } | Held::Wide { bits } => bits,
             Held::Float(f) => f.bits(),
-            Held::Bool => return Err(not_lowered()),
+            Held::Bool => return Err(not_lowered(AccessCause::AccessType)),
         };
         if !matches!(lane_bits, 8 | 16 | 32 | 64)
             || u32::from(lane_bits / 8) * u32::from(form.lanes) != bytes
         {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::AccessType));
         }
     } else {
         let bits = form.bits();
@@ -369,7 +378,7 @@ pub fn leaf_of(
             || bytes > 8
             || (form.held != Held::Bool && u32::from(bits).div_ceil(8) != bytes)
         {
-            return Err(not_lowered());
+            return Err(not_lowered(AccessCause::AccessType));
         }
     }
     // Refuse a non-scalar AIR type that `form_on` accepted (it only accepts scalars and vectors).
@@ -384,7 +393,7 @@ pub fn leaf_of(
                 | Type::Vector { .. }
         )
     ) {
-        return Err(not_lowered());
+        return Err(not_lowered(AccessCause::AccessType));
     }
     let path = if bytes == 16 && align >= 16 && proven >= 16 {
         Path::Vec4
@@ -600,6 +609,23 @@ pub trait WordMem {
         _at: u32,
         _value: Value,
         _align: u32,
+    ) -> BResult<()> {
+        Err(dangling())
+    }
+    /// The test, run by each invocation, of whether the 16 bytes at byte offset `off` are one
+    /// 16-byte unit this memory stores in one access ([`WordMem::write_sixteen`]): a `bool` that
+    /// holds where the unit's index or device address is a multiple of 16. `None` where the memory
+    /// has no such unit.
+    fn sixteen(&mut self, _fb: &mut FunctionBuilder<'_>, _off: Value) -> BResult<Option<Value>> {
+        Ok(None)
+    }
+    /// Store `value`, a `uvec4`, as the 16 bytes at byte offset `off`, where
+    /// [`WordMem::sixteen`]'s test holds.
+    fn write_sixteen(
+        &mut self,
+        _fb: &mut FunctionBuilder<'_>,
+        _off: Value,
+        _value: Value,
     ) -> BResult<()> {
         Err(dangling())
     }

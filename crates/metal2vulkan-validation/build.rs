@@ -174,6 +174,7 @@ fn main() {
         "metal2vulkan/src/metal/format/mod.rs",
         "metal2vulkan/src/metal/format/packed_codes.rs",
         "metal2vulkan/src/metal/format/padded_srgb.rs",
+        "metal2vulkan/src/metal/format/texel_words.rs",
         "metal2vulkan/src/metal/format/word.rs",
         "metal2vulkan/src/metal/generated.rs",
         "metal2vulkan/src/metal/mod.rs",

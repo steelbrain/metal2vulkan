@@ -96,3 +96,44 @@ fn the_widest_pin_rule_picks_each_shuffle_kernel_s_tier_per_profile() {
         }
     }
 }
+
+/// The partial-threadgroups variant (`LoweringInputs::partial_threadgroups`, which a ragged grid's
+/// dispatch runs) of each kernel the rule sends to the `Emulated` tier is made in that tier on each
+/// Intel profile: its census holds the rule's entry and it pins no size.
+#[test]
+fn the_widest_pin_s_emulated_kernels_take_the_partial_threadgroups_variant() {
+    let Some(bc) = fixture() else { return };
+    let library = Library::from_air(&bc).expect("library");
+    let mut inputs = LoweringInputs::new();
+    inputs.partial_threadgroups = true;
+    for stem in [
+        "intel-irisxe-rplp-anv",
+        "intel-irisxe-anv",
+        "intel-uhd770-rpls-anv",
+        "intel-arl-anv",
+    ] {
+        let dev = Device::from_queries(
+            description(stem).expect("committed description"),
+            DevicePolicy::RESIDENT_TABLES,
+        )
+        .expect("device");
+        for form in ["float", "uint"] {
+            for size in LARGE {
+                let name = format!("wps_{form}_{size}");
+                let what = format!("{stem} {name}");
+                let compiled = dev
+                    .compile_function(
+                        &FunctionDescriptor::new(library.function(&name).expect("entry")),
+                        &inputs,
+                        &Budget::standard(),
+                    )
+                    .unwrap_or_else(|e| panic!("{what}: {e}"));
+                assert!(
+                    compiled.strategies().entries.contains_key(WIDEST_PIN),
+                    "{what}: the widest pin's emulated tier"
+                );
+                assert_eq!(compiled.required_subgroup_size(), None, "{what}");
+            }
+        }
+    }
+}

@@ -618,9 +618,10 @@ fn target(resource: OutOfBoundsResource, form: ContainmentForm) -> OutOfBoundsTa
 
 /// The out-of-bounds fixtures (`engine/ob1_*`) compile each target they declare to the form
 /// and mechanism of the inventory on lavapipe, MoltenVK, and the runtime's floor, in both legs: a
-/// descriptor view, a texel buffer, a device address and the arena checked in the shader on every
-/// leg, and an image left to the device's image robustness where enabled. The form is the
-/// compiled structure's: every leg views the `constant` buffer as a storage buffer.
+/// descriptor view, a texel buffer and a device address checked in the shader on every leg, the
+/// arena checked nowhere (no profile checks a threadgroup access), and an image left to the
+/// device's image robustness where enabled. The form is the compiled structure's: every leg views
+/// the `constant` buffer as a storage buffer.
 #[test]
 fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -670,7 +671,7 @@ fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
     let expected = |fixture: &str, _: &str, leg: Leg| -> &str {
         match fixture {
             "ob1_device_address" => "device-address:shader",
-            "ob1_threadgroup" => "arena:shader",
+            "ob1_threadgroup" => "arena:unchecked",
             "ob1_texture" if leg == Leg::RobustnessOff => "image:shader",
             "ob1_texture" => "image:robust2",
             "ob1_texel_buffer" => "texel-buffer:shader",

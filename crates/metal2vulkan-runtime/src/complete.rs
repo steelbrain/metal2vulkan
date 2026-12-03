@@ -40,8 +40,36 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss.
+/// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss, and how long
+/// [`wait_through`] pauses after a failed call before it calls again.
 const LOSS_POLL: Duration = Duration::from_millis(100);
+
+/// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the device
+/// is lost: a loss it reports, or one the runtime has seen, leaves nothing pending (Lost Device:
+/// "a return value of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"), while a failure for want
+/// of memory, or `VK_ERROR_UNKNOWN`, says nothing of what is pending, so the next call comes
+/// [`LOSS_POLL`] later. A failure that lasts on a live device waits as long as it lasts.
+pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk::Result>) {
+    loop {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let failed = (core.fail_waits)
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+        let failed = false;
+        let result = match failed {
+            true => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+            false => wait(),
+        };
+        match result {
+            Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => return,
+            Err(_) if core.work.lock().lost() => return,
+            Err(_) => std::thread::sleep(LOSS_POLL),
+        }
+    }
+}
 
 /// The completion side: what the completion thread has to do, and its two timeline semaphores.
 pub(crate) struct Done {
@@ -73,11 +101,14 @@ struct DoneState {
     waiting: Waiting,
     /// The wake semaphore's last value.
     woken: u64,
+    /// A wake whose signal failed, which the next wake delivers ([`Done::wake`]); cleared as the
+    /// thread next reads the state.
+    owed: bool,
     stop: bool,
     lost: bool,
     /// For the device tests: the values the completion thread's last GPU wait waits for, in its
     /// order: the progress semaphore's where it waits for it, each watched event's next pending
-    /// value, then the wake semaphore's ([`Done::stall`]).
+    /// signal's count, then the wake semaphore's ([`Done::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     waits_for: Vec<u64>,
 }
@@ -127,6 +158,12 @@ enum Item {
     Upload(Upload),
     /// A Managed buffer's copy-in the submission took (`crate::capture`).
     CopyIn(CopyIn),
+    /// A submission with nothing else that retires: a part of a command buffer that goes at an
+    /// event's signal before its last part (`crate::submit`). Its queue counts it in flight, so
+    /// its completion can leave the room the rest of that command buffer waits for
+    /// (`crate::submit::room`), which the submit thread learns only from a completion this thread
+    /// sees ([`Work::completed`](crate::submit::Work::completed)).
+    Part,
 }
 
 impl Done {
@@ -185,6 +222,7 @@ impl Done {
                 fire: Vec::new(),
                 waiting: Waiting::Not,
                 woken: 0,
+                owed: false,
                 stop: false,
                 lost: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -279,6 +317,7 @@ impl Done {
                     Item::Command { .. } => "a command buffer",
                     Item::Upload(_) => "an upload",
                     Item::CopyIn(_) => "a copy-in",
+                    Item::Part => "a command buffer's part",
                 };
                 let reached = match reached_by_wait(device, self.progress, oldest.value) {
                     Ok(reached) => reached.to_string(),
@@ -323,29 +362,57 @@ impl Done {
     }
 
     /// Wakes the completion thread where it waits. With `flight_only` (the change is only more
-    /// work in flight), a thread that already waits for the progress semaphore is left to wait.
-    fn wake(&self, state: &mut DoneState, device: &ash::Device, flight_only: bool) {
+    /// work in flight), a thread that already waits for the progress semaphore is left to wait,
+    /// unless a wake is owed.
+    ///
+    /// `vkSignalSemaphore` fails only for want of memory or with `VK_ERROR_UNKNOWN`, never with a
+    /// loss. A wake whose signal fails leaves the thread in its wait and is owed: the thread stays
+    /// marked waiting on the GPU, so the next wake from any thread, flight-only ones included,
+    /// signals again at a higher value, which the thread's wait also meets. The limit: a failed
+    /// wake that no later wake follows waits for the wait's other semaphores. Where nothing is in
+    /// flight, those are signals of batches that completed; where something is, a listener or an
+    /// end waits for the front batch, a deadlock only where that batch waits on a host signal the
+    /// listener or the end's handlers would give.
+    fn wake(&self, state: &mut DoneState, core: &Core, flight_only: bool) {
         match state.waiting {
             Waiting::Not => return,
-            Waiting::Gpu { progress: true } if flight_only => return,
+            Waiting::Gpu { progress: true } if flight_only && !state.owed => return,
             Waiting::Host => self.changed.notify_one(),
             Waiting::Gpu { .. } => {
                 state.woken += 1;
-                let signal = vk::SemaphoreSignalInfo::default()
-                    .semaphore(self.wake)
-                    .value(state.woken);
-                // SAFETY: only the host signals the semaphore, under this lock, each time higher.
-                // A failure is a loss, which the thread's wait then reports.
-                let _ = unsafe { device.signal_semaphore(&signal) };
+                state.owed = self.signal_wake(core, state.woken).is_err();
+                if state.owed {
+                    return;
+                }
             }
         }
         state.waiting = Waiting::Not;
     }
 
+    /// Signals the wake semaphore to `value`, above every value it was given.
+    fn signal_wake(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if (core.fail_wakes)
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok()
+        {
+            return Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY);
+        }
+        let signal = vk::SemaphoreSignalInfo::default()
+            .semaphore(self.wake)
+            .value(value);
+        // SAFETY: only the host signals the semaphore, under the completion side's lock, each
+        // time higher.
+        unsafe { core.device.signal_semaphore(&signal) }
+    }
+
     /// From the submit thread: a submission passed to `vkQueueSubmit2` (`sent`). Its command
     /// buffers retire in order, each once its own progress value is reached (the submission's,
     /// or where it goes member by member its part's), each ended one with its error; its uploads
-    /// and the copy-ins it took once the submission completes.
+    /// and the copy-ins it took once the submission completes. One with none of these, a command
+    /// buffer's part, is still seen complete ([`Item::Part`]).
     pub(crate) fn submitted(
         &self,
         core: &Core,
@@ -357,8 +424,18 @@ impl Done {
     ) {
         let Sent { value, held } = sent;
         let (held, last) = (held.then_some(value), value);
+        let part = uploads.is_empty() && copy_ins.is_empty() && finished.is_empty();
         let mut state = self.lock();
         let flight_only = watch.is_empty();
+        if part {
+            state.flight.push_back(Retiree {
+                value,
+                held,
+                last,
+                lost: false,
+                item: Item::Part,
+            });
+        }
         for upload in uploads {
             state.flight.push_back(Retiree {
                 value,
@@ -404,7 +481,7 @@ impl Done {
             );
         }
         state.watched.extend(watch);
-        self.wake(&mut state, &core.device, flight_only);
+        self.wake(&mut state, core, flight_only);
     }
 
     /// Command buffers that retire with no submission of their own, each with its error where
@@ -443,14 +520,14 @@ impl Done {
                 state.flight.insert(at, retiree);
             }
         }
-        self.wake(&mut state, &core.device, false);
+        self.wake(&mut state, core, false);
     }
 
     /// A host value of `event` may reach some of its listeners.
     pub(crate) fn fire(&self, core: &Core, event: Arc<EventInner>) {
         let mut state = self.lock();
         state.fire.push(event);
-        self.wake(&mut state, &core.device, false);
+        self.wake(&mut state, core, false);
     }
 
     /// Tells the completion thread to end once nothing is in flight. The submit thread tells it
@@ -461,7 +538,7 @@ impl Done {
     pub(crate) fn stop(&self, core: &Core) {
         let mut state = self.lock();
         state.stop = true;
-        self.wake(&mut state, &core.device, false);
+        self.wake(&mut state, core, false);
     }
 }
 
@@ -472,7 +549,7 @@ pub(crate) fn lose(core: &Core, loss: DeviceLoss) {
     core.work.lose(loss);
     let mut state = core.done.lock();
     state.lost = true;
-    core.done.wake(&mut state, &core.device, false);
+    core.done.wake(&mut state, core, false);
 }
 
 impl Retiree {
@@ -487,6 +564,7 @@ impl Retiree {
                 Item::Command { .. } => "a command buffer",
                 Item::Upload(_) => "an upload",
                 Item::CopyIn(_) => "a copy-in",
+                Item::Part => "a command buffer's part",
             },
             self.value,
             if self.lost { ", lost" } else { "" }
@@ -508,6 +586,7 @@ impl Retiree {
             }
             Item::Upload(upload) => upload.retire(core, end),
             Item::CopyIn(copy_in) => copy_in.retire(core, end),
+            Item::Part => None,
         }
     }
 
@@ -726,12 +805,10 @@ pub(crate) fn run(core: Arc<Core>) {
             }
             let mut index = 0;
             while index < state.watched.len() {
-                let event = &state.watched[index];
-                // Only a value a host wait confirmed is the event's (`EventInner::reached`); a
-                // value read that none confirmed leaves the event watched, and the round's GPU
-                // wait below blocks on its next pending value.
-                let reached = event.reached(event.next_pending()).ok();
-                if event.observe(reached, &mut fire) {
+                // Only a count a host wait confirmed is the event's (`EventInner::take_in`); a
+                // count read that none confirmed leaves the event watched, and the round's GPU
+                // wait below blocks on its next pending signal.
+                if state.watched[index].take_in(&mut fire) {
                     index += 1;
                 } else {
                     state.watched.swap_remove(index);
@@ -890,9 +967,9 @@ pub(crate) fn run(core: Arc<Core>) {
             values.push(value);
         }
         for event in &state.watched {
-            if let Some(value) = event.next_pending() {
+            if let Some(count) = event.next_pending() {
                 semaphores.push(event.semaphore);
-                values.push(value);
+                values.push(count);
             }
         }
         semaphores.push(done.wake);
@@ -914,6 +991,8 @@ pub(crate) fn run(core: Arc<Core>) {
         core.counters.event_read(crate::counters::event_step::WAKE);
         state = done.lock();
         state.waiting = Waiting::Not;
+        // The round reads every change, an owed wake's among them.
+        state.owed = false;
         match result {
             Err(vk::Result::TIMEOUT) | Ok(()) => {}
             Err(result) => {

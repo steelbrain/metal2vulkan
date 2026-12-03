@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use crate::air::ir::{InstId, InstKind, Type, Value};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::Error;
+use crate::error::{AccessCause, Error};
 use crate::lower::select::SelectCx;
 
 use super::{blob, dynamic, pointer};
@@ -150,7 +150,7 @@ pub(super) fn incoming<'c>(cx: &'c SelectCx<'_>, v: Value) -> Result<Option<&'c 
 pub(super) fn fat_refusal(cx: &SelectCx<'_>, i: &Incoming) -> Option<Error> {
     match i.fat {
         Fat::Plain => None,
-        Fat::Refused => Some(super::refuse()),
+        Fat::Refused => Some(super::refuse(AccessCause::PointerJoin)),
         // `blob::is_blob`'s error for a set selection did not read.
         Fat::Unread => Some(cx.invariant("a buffer pointer's root set was not read")),
     }

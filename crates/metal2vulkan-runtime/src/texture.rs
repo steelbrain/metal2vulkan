@@ -9,7 +9,9 @@
 //! where shaders only read it, the attachment layout where only render passes use it. A new image
 //! moves from undefined to home in the upload of the next commit, ahead of every command buffer
 //! committed after [`Device::new_texture`] returns, or ahead of its first copy; nothing
-//! holds it until then, so a texture released first is freed at once.
+//! holds it until then, so a texture released first is freed at once. A heap texture placed over
+//! another resource's bytes is the exception: its first use moves it, in the command stream
+//! (`crate::alias`).
 //!
 //! A texture the runtime places (a new texture of [`Device::new_texture`],
 //! [`Device::new_texture_for_views`] or [`Device::new_managed_texture`]) reads zero until written:
@@ -48,6 +50,7 @@ use crate::device::{lock, Core, Device};
 use crate::error::{
     Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureViewKind,
 };
+use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
@@ -58,6 +61,7 @@ use crate::shadow::{self, Area};
 use crate::staging::Stage;
 use crate::submit::Held;
 use crate::ImportHandle;
+use crate::PlaneLayout;
 use ash::vk;
 use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{self as formats, bicubic_texels_word, FormatEmulation};
@@ -250,10 +254,10 @@ pub(crate) struct TextureInner {
     view: Option<View>,
     /// How the image holds the pixel format, which a pass's clear value follows.
     emulation: FormatEmulation,
-    /// The image views render passes rendered into, one for each level and layer of the image
-    /// (`Texture::attachment`), kept until the texture is gone: at most its levels times its
-    /// slices.
-    attachments: Mutex<Vec<AttachmentView>>,
+    /// The image views render passes rendered into, one for each level, first layer and layer
+    /// count of the image a pass rendered into (`Texture::attachment`), kept until the texture is
+    /// gone or, past [`attachment_bound`], evicted while idle ([`AttachmentViews`]).
+    attachments: Mutex<AttachmentViews>,
     /// Its view of its image's shadow, where a draw may read an attachment through it on a device
     /// without the attachment feedback loop (`crate::shadow`): the sampled view's own type,
     /// mapping and range, and the view once a draw read through it, which its second element
@@ -292,6 +296,9 @@ struct Texels {
     /// The format's storage texel buffers are written through an image declared without a
     /// format ([`TexelForm`]'s `writes`).
     writes: bool,
+    /// It holds its texels as words ([`TexelForm`]'s `words`), counted live
+    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
+    words: bool,
 }
 
 /// A texture's view of its image's shadow (`TextureInner::shadow`).
@@ -324,8 +331,12 @@ impl ShadowView {
     }
 }
 
-/// An image view of one level and layer of a texture's image, for render passes.
-struct AttachmentView {
+/// An image view of one level and layers of a texture's image, for render passes: its texture's
+/// list holds it ([`AttachmentViews`]), and so does each command buffer not yet retired whose pass
+/// rendered into it, from that pass's begin (`crate::kept::ByKind::attachment_views`). A hold is
+/// taken only under the list's lock, so a view the lock finds with the list's count alone is idle,
+/// and stays idle while the lock is held.
+pub(crate) struct AttachmentView {
     level: u32,
     /// Its first layer: a slice, or a 3D image's depth plane.
     layer: u32,
@@ -333,10 +344,72 @@ struct AttachmentView {
     view: vk::ImageView,
 }
 
+impl crate::kept::Handle for Arc<AttachmentView> {
+    /// The view itself.
+    type Kept = Arc<AttachmentView>;
+
+    fn object(&self) -> &Arc<AttachmentView> {
+        self
+    }
+
+    fn address_of(object: &Arc<AttachmentView>) -> usize {
+        Arc::as_ptr(object) as usize
+    }
+}
+
+/// A texture's attachment views, each with the number of the last take that found or made it,
+/// and the number of the next take. At most [`attachment_bound`] of them: a view made past it
+/// first evicts the least recently taken views no command buffer holds, to the reaper, until the
+/// bound has room for it; where command buffers in flight hold every one, it evicts none, so the
+/// list holds the bound and what work not yet retired holds past it.
+#[derive(Default)]
+struct AttachmentViews {
+    views: Vec<(Arc<AttachmentView>, u64)>,
+    takes: u64,
+}
+
+/// The most attachment views `d`'s texture keeps: one for each level and slice a pass renders one
+/// layer of (each depth plane of a 3D texture's levels), and one more a level, a layered pass's
+/// view of its slices. So a cube's faces one by one and its six layered fit, and the views of
+/// other first slices and layer counts take the place of the least recently used.
+fn attachment_bound(d: &TextureDescriptor) -> usize {
+    let levels = d.mipmap_level_count as usize;
+    match d.texture_type {
+        TextureType::Type3D => (0..d.mipmap_level_count)
+            .map(|level| (d.depth >> level).max(1) as usize)
+            .sum(),
+        _ => levels * (slices(d) as usize + 1),
+    }
+}
+
+/// Evicts the least recently taken views of `views` that no command buffer holds, to the reaper,
+/// until `room` or fewer remain or none is idle. Called under the list's lock, so a view it finds
+/// idle stays so ([`AttachmentView`]).
+fn evict_idle(core: &Core, views: &mut Vec<(Arc<AttachmentView>, u64)>, room: usize) {
+    let mut evicted = Vec::new();
+    while views.len() > room {
+        let idle = (views.iter().enumerate())
+            .filter(|(_, (view, _))| Arc::strong_count(view) == 1)
+            .min_by_key(|(_, (_, taken))| *taken)
+            .map(|(at, _)| at);
+        let Some(at) = idle else {
+            break;
+        };
+        evicted.push(views.swap_remove(at).0.view);
+    }
+    if !evicted.is_empty() {
+        core.reaper.give(Job::Free(Free::AttachmentViews(evicted)));
+    }
+}
+
 /// A level and slices of a texture as a render pass attachment ([`Texture::attachment`]).
 pub(crate) struct Attachment {
     /// The image view of the level and layers, every aspect, with the identity swizzle.
     pub(crate) view: vk::ImageView,
+    /// The texture's view, `view`, as its list keeps it: a hold taken under the list's lock,
+    /// which the pass's command buffer keeps until it retires ([`AttachmentView`]). `None` for a
+    /// resolve image's view, which its texture keeps for its life.
+    pub(crate) held: Option<Arc<AttachmentView>>,
     pub(crate) image: vk::Image,
     /// The level and first layer in the image.
     pub(crate) level: u32,
@@ -354,8 +427,9 @@ pub(crate) struct Attachment {
     pub(crate) format: vk::Format,
     /// The image's samples, one bit (`VkSampleCountFlags`).
     pub(crate) samples: vk::SampleCountFlags,
-    /// The image renders as a linear colour attachment alone (`Image::linear_attachment`), so a
-    /// pass renders it only beside other such images ([`Gap::LinearPlanePass`]).
+    /// The image renders as a linear colour attachment alone (`Image::stand_ins`): a pass that
+    /// mixes it with another attachment renders it through its stand-in
+    /// ([`TextureObject::stand_in`]).
     pub(crate) linear: bool,
     /// The image is 3D: a barrier names its one layer ([`barrier_layers`]).
     pub(crate) volume: bool,
@@ -494,35 +568,37 @@ pub(crate) struct Image {
     view_formats: Vec<vk::Format>,
     /// The image is cube-compatible ([`Plan`]'s `cube`), so a cube view takes six of its layers.
     cube: bool,
-    /// A surface plane's `LINEAR` image whose format renders only through
-    /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface`): Vulkan renders it
-    /// as a colour attachment only where every colour attachment of the pass is such an image,
-    /// which a pass's begin holds ([`Gap::LinearPlanePass`]). False for every other image.
-    linear_attachment: bool,
-    /// The layout its move home starts from: undefined; preinitialized for a texture over a buffer
-    /// in place, whose move home keeps the bytes (over a dma-buf's import, the layout of the
-    /// bytes the host wrote, which the move's acquire names, `foreign`). A Direct3D 11 plane's is
-    /// undefined too, the layout it is made in, which its first acquire names
-    /// ([`handed`](Self::handed)).
+    /// Of a surface plane's `LINEAR` image whose format renders only through
+    /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface`), marked: Vulkan
+    /// renders it as a colour attachment only where every colour attachment of the pass is
+    /// `LINEAR`, so a pass that mixes it with another attachment renders or resolves into its
+    /// stand-in instead ([`StandIns`]). `None` for every other image.
+    stand_ins: Option<Box<StandIns>>,
+    /// The layout its move home starts from, the one it is made in: undefined; preinitialized for
+    /// a texture over a buffer in place, whose move home keeps the bytes the host wrote. Over an
+    /// import, undefined, as an image made with external memory info is, and its move home keeps
+    /// the bytes by the import's own means (`imported`, [`homing`](Self::homing)).
     first: vk::ImageLayout,
-    /// A heap texture's image placed over bytes another resource of its heap reaches
-    /// (`crate::alias`): its move home waits for every earlier command's writes. False for every
-    /// other image.
-    over: bool,
-    /// In place over a dma-buf's import (`Device::import_dma_buf`, on Unix): the import's buffer
-    /// and the range of it the image's memory is, which its move home acquires from the foreign
-    /// queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`) in one barrier with the image, so that both
-    /// keep the bytes. `None` for every other image.
-    foreign: Option<(vk::Buffer, u64, u64)>,
+    /// In place over an import's memory: the import's buffer, the range of it the image's memory
+    /// is, and how its move home keeps the bytes there ([`Imported`]). `None` for every other
+    /// image.
+    imported: Option<Imported>,
     /// An upload recorded its move from `first` to `home`. Read and set under the work lock. A
-    /// Direct3D 11 plane, which no upload moves, is set by its first acquire, which moves it from
-    /// `first`, recorded on the submit thread ([`handed`](Self::handed)), or by the consumer's
-    /// report of Direct3D 11's access, after which Vulkan takes it as general
-    /// ([`external_access`](Self::external_access)).
+    /// Direct3D 11 plane is made with it set: it owes no move, as each acquire takes it from the
+    /// general layout ([`handed`](Self::handed)). So is a heap texture's image placed over another
+    /// resource's bytes: its first use moves it, in the command stream (`crate::alias`). An
+    /// exported surface's plane in place is moved by its making's command buffer instead, on the
+    /// submit thread ([`making_move`](Self::making_move)).
     homed: AtomicBool,
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain` and `Source::Managed`); `None` for every other image.
     zero: Option<Zero>,
+    /// The mark of the last release of a texture over it, its own or a view's ([`TextureInner`]'s
+    /// drop): what the work that could reach it through their views and set 1 had committed by
+    /// then. Its release waits for that, not for the commits made by the time its last holder,
+    /// one that kept it for its own work (an upload, a command buffer), let it go once that work
+    /// retired. `None` where no texture let go of it.
+    released: Mutex<Option<memory::Mark>>,
     /// A drawable's image ([`Device::new_drawable_texture`]): whose turn it is between the
     /// consumer's acquires and presents. `None` for every other image.
     drawable: Option<Drawable>,
@@ -597,6 +673,41 @@ impl Drop for Resolved {
     }
 }
 
+/// A marked plane's stand-ins (`Image`'s `stand_ins`): the optimal images a pass that mixes the
+/// plane with another attachment renders or resolves into in its place
+/// ([`TextureObject::stand_in`]), one for each format a pass viewed the plane in, made at the
+/// first such pass, kept for every later one and freed with the plane. So at most one for each
+/// format of the plane's image and its view list, each of the plane's size; the plane stand-ins
+/// gauges count them ([`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins)).
+#[derive(Default)]
+pub(crate) struct StandIns {
+    made: Mutex<Vec<StandIn>>,
+}
+
+/// One stand-in of a marked plane: a 2D optimal image of one level and layer, of the format and
+/// size of the plane's attachment, with the colour attachment and both transfer usages, and its
+/// attachment view.
+struct StandIn {
+    core: Arc<Core>,
+    format: vk::Format,
+    image: vk::Image,
+    backing: Backing,
+    bytes: u64,
+    view: vk::ImageView,
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let free = Free::StandIn {
+            view: self.view,
+            image: self.image,
+            backing: self.backing,
+            bytes: self.bytes,
+        };
+        self.core.pool.release(&self.core, free);
+    }
+}
+
 /// A pass's resolve into a texture's resolve image (`Resolved`): the copy of what it resolved
 /// into the bytes shaders reach of the buffer the texture lies over, at the texture's pitch.
 pub(crate) struct ResolveCopy {
@@ -616,10 +727,19 @@ enum Under {
     Buffer { _buffer: Buffer },
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
     /// handle's allocation it is bound in, or none for a dma-buf's plane on its own import; or
-    /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows).
+    /// a Direct3D 11 texture's plane (`d3d11`, `Device::import_d3d11_surface`, on Windows). Its
+    /// hand-overs name the other API's queue family `family` (`crate::handed`); an exported
+    /// surface's plane's hand over each resource that aliases the surface's memory with it
+    /// (`aliases`, `crate::handed::Aliases`).
     Surface {
         _block: Option<Arc<Block>>,
         d3d11: bool,
+        family: u32,
+        aliases: Option<Arc<Aliases>>,
+        /// An exported surface's plane's place in the surface's memory, which the surface's
+        /// buffer spans from its first byte ([`crate::Surface::buffer`]); `None` for a Direct3D
+        /// 11 plane.
+        laid: Option<PlaneLayout>,
     },
 }
 
@@ -677,6 +797,51 @@ pub(crate) struct Homing {
     pub(crate) buffer: Option<vk::BufferMemoryBarrier2<'static>>,
     /// Where the image is zeroed: its zeroing, its memory's bytes, and its move home after it.
     pub(crate) zero: Option<Zeroing>,
+    /// In place over host memory's import: the save of the range under the image before `first`,
+    /// and its write-back after it.
+    pub(crate) restore: Option<Restoring>,
+}
+
+/// The move home of an image in place over host memory's import ([`Homing`]): the import's range
+/// under the image, `size` bytes of `buffer` from `offset`, copied into `scratch` before the
+/// image's move out of the undefined layout and back after it, each copy counted for `kind` in the
+/// bytes of `class` ([`Counters::over_copied`]). The upload that records it holds `scratch` until
+/// it retires.
+pub(crate) struct Restoring {
+    pub(crate) buffer: vk::Buffer,
+    pub(crate) offset: u64,
+    pub(crate) size: u64,
+    pub(crate) scratch: Arc<Block>,
+    pub(crate) kind: OverCopyKind,
+    pub(crate) class: MemoryClass,
+}
+
+/// An image in place over an import's memory ([`Laid::DmaBuf`], [`Laid::HostMemory`]): the
+/// import's buffer and the range of it the image's memory is, `size` bytes from `offset`, and how
+/// its move home keeps the bytes there.
+pub(crate) struct Imported {
+    buffer: vk::Buffer,
+    offset: u64,
+    size: u64,
+    keep: Keep,
+}
+
+/// How an image made undefined over an import's memory keeps the bytes through its move home.
+enum Keep {
+    /// A dma-buf's one import (`Device::import_dma_buf`, on Unix): the move is the acquire, from
+    /// the foreign queue family (`VK_QUEUE_FAMILY_FOREIGN_EXT`), of the image from the general
+    /// layout and of the range under it, in one barrier, so that both keep the bytes.
+    Acquire,
+    /// Host memory's import (`Device::import_host_memory`), whose memory has no other side to
+    /// acquire from: the move is between a copy of the range into `scratch` and a copy of it back
+    /// ([`Restoring`]). `scratch` is a Private block of the runtime's, taken at the making, which
+    /// the homing takes and its upload then holds; each copy counts for `kind` in the bytes of
+    /// `class`.
+    Restore {
+        scratch: Mutex<Option<Arc<Block>>>,
+        kind: OverCopyKind,
+        class: MemoryClass,
+    },
 }
 
 /// A new image's zeroing in its move home ([`Homing`]).
@@ -744,52 +909,100 @@ impl Zeroing {
 }
 
 impl Image {
-    /// Adds the image to `planes` where it is a Direct3D 11 texture's plane
-    /// (`Device::import_d3d11_surface`, on Windows) not yet there: each `vkQueueSubmit2` that
-    /// reaches such an image hands it over at its start and its end ([`handed`](Self::handed)).
-    pub(crate) fn keep_plane(self: &Arc<Image>, planes: &mut Vec<Arc<Image>>) {
-        if self.d3d11_plane() && !planes.iter().any(|kept| Arc::ptr_eq(kept, self)) {
-            planes.push(Arc::clone(self));
+    /// Adds the image to `handed` where it is a surface's plane in memory another API shares (a
+    /// Direct3D 11 texture's, `Device::import_d3d11_surface` on Windows, or an exported
+    /// surface's in place) not yet there: each `vkQueueSubmit2` part that reaches such an image
+    /// hands it over at its start and its end ([`handed`](Self::handed)).
+    pub(crate) fn keep_handed(self: &Arc<Image>, handed: &mut Vec<Handed>) {
+        if self.surface() {
+            Handed::Image(Arc::clone(self)).keep(handed);
+        }
+    }
+
+    /// The resources that alias its memory, where it is an exported surface's plane in place
+    /// (`crate::handed::Aliases`).
+    pub(crate) fn aliases(&self) -> Option<&Arc<Aliases>> {
+        match &self._under {
+            Some(Under::Surface { aliases, .. }) => aliases.as_ref(),
+            _ => None,
         }
     }
 
     /// Whether it is a Direct3D 11 texture's plane (`Device::import_d3d11_surface`, on Windows).
-    fn d3d11_plane(&self) -> bool {
+    pub(crate) fn d3d11_plane(&self) -> bool {
         matches!(self._under, Some(Under::Surface { d3d11: true, .. }))
     }
 
-    /// A Direct3D 11 plane's hand-over between `VK_QUEUE_FAMILY_EXTERNAL` and the runtime's
-    /// queue family `family`, to the general layout
-    /// (`VUID-VkImageMemoryBarrier-srcQueueFamilyIndex-12332`, `...-dstQueueFamilyIndex-12331`):
-    /// its acquire (`acquire`), made visible to every later command, or its release, after every
-    /// earlier command's writes. The plane's first acquire recorded, where the consumer reported
-    /// no Direct3D 11 access before it ([`external_access`](Self::external_access)), names the
-    /// undefined layout it is made in as its old layout (`VUID-VkImageCreateInfo-pNext-01443`),
-    /// and every later one, and every release, the general layout. Recorded on the submit thread.
+    /// A surface plane's hand-over between the other API's queue family
+    /// (`VK_QUEUE_FAMILY_EXTERNAL`, or `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf's plane) and
+    /// the runtime's queue family `family`, from and to the general layout, the first acquire
+    /// included (for a Direct3D 11 plane, `VUID-VkImageMemoryBarrier-srcQueueFamilyIndex-12332`,
+    /// `...-dstQueueFamilyIndex-12331`): its acquire (`acquire`), made visible to every later
+    /// command, or its release, after every earlier command's writes. Direct3D 11 made its
+    /// planes' memory, so it is the existing owner a first acquire takes it from, in the layout
+    /// Vulkan implies for it outside Vulkan, general (section 12.5.2, Table 17); the undefined
+    /// layout the image is made in is "a placeholder" (section 12.10.1), and naming it would let
+    /// the move discard what Direct3D 11 wrote (section 12.5.1). An exported surface's plane was
+    /// moved to the general layout and released at its making ([`making_move`](Self::making_move)), so its
+    /// every acquire follows a release of its own. Recorded on the submit thread.
     pub(crate) fn handed(&self, family: u32, acquire: bool) -> vk::ImageMemoryBarrier2<'static> {
         let (all, access) = (
             vk::PipelineStageFlags2::ALL_COMMANDS,
             vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE,
         );
-        let old = match acquire && !self.homed.swap(true, Ordering::Relaxed) {
-            true => self.first,
-            false => self.home,
+        let other = match self._under {
+            Some(Under::Surface { family, .. }) => family,
+            _ => vk::QUEUE_FAMILY_EXTERNAL,
         };
         let barrier = vk::ImageMemoryBarrier2::default()
-            .old_layout(old)
+            .old_layout(self.home)
             .new_layout(self.home)
             .image(self.image)
             .subresource_range(whole(self.aspects));
         match acquire {
-            true => (barrier.src_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL))
+            true => (barrier.src_queue_family_index(other))
                 .dst_queue_family_index(family)
                 .dst_stage_mask(all)
                 .dst_access_mask(access),
             false => (barrier.src_queue_family_index(family))
-                .dst_queue_family_index(vk::QUEUE_FAMILY_EXTERNAL)
+                .dst_queue_family_index(other)
                 .src_stage_mask(all)
                 .src_access_mask(vk::AccessFlags2::MEMORY_WRITE),
         }
+    }
+
+    /// An exported surface's plane's move at its making (`crate::handed`), where it is still
+    /// owed: from the undefined layout it is made in to its home layout, general, within the
+    /// runtime's queue family, ahead of every later command, the making's release among them,
+    /// which then names the general layout as its old and new layout, as each later hand-over
+    /// does: a release's layouts are its acquire's (section 7.7.6). Recorded once, in the command
+    /// buffer at the head of the submission that takes its make's upload, over memory rt made
+    /// that no other API has touched yet: the other API's first access waits for that submission
+    /// ([`Surface::wait_until_ready`](crate::Surface::wait_until_ready)), so the move discards
+    /// nothing. `None` where an earlier making moved it. On the submit thread.
+    pub(crate) fn making_move(&self) -> Option<vk::ImageMemoryBarrier2<'static>> {
+        if self.homed.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        let all = vk::PipelineStageFlags2::ALL_COMMANDS;
+        let barrier = vk::ImageMemoryBarrier2::default()
+            .src_stage_mask(all)
+            .dst_stage_mask(all)
+            .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
+            .old_layout(self.first)
+            .new_layout(self.home)
+            .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+            .image(self.image)
+            .subresource_range(whole(self.aspects));
+        Some(barrier)
+    }
+
+    /// For the device tests: its move from the layout it is made in to its home layout is still
+    /// owed.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn owes_home(&self) -> bool {
+        !self.homed.load(Ordering::Relaxed)
     }
 
     /// The image's move from the layout it is made in to its home layout, where no upload has
@@ -797,9 +1010,9 @@ impl Image {
     /// for each acquire, [`Work::home`](crate::submit::Work::home)), with its zeroing between
     /// two moves where it has one ([`Zero`]). Under the work lock.
     pub(crate) fn homing(&self) -> Option<Homing> {
-        // A Direct3D 11 plane moves home in its first acquire, or is general after Direct3D 11's
-        // access ([`handed`](Self::handed)): no upload moves it.
-        if self.d3d11_plane() || self.homed.swap(true, Ordering::Relaxed) {
+        // A surface's plane is moved, where it owes a move, by its making's command buffer
+        // ([`making_move`](Self::making_move)).
+        if self.surface() || self.homed.swap(true, Ordering::Relaxed) {
             return None;
         }
         // A drawable's image moves home at each acquire: from the present layout after a present.
@@ -817,18 +1030,10 @@ impl Image {
             .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
             .image(self.image)
             .subresource_range(whole(self.aspects));
-        // Placed over another resource's bytes, after every earlier command's writes.
-        let (stages, written) = match self.over {
-            true => (
-                vk::PipelineStageFlags2::ALL_COMMANDS,
-                vk::AccessFlags2::MEMORY_WRITE,
-            ),
-            false => (vk::PipelineStageFlags2::NONE, vk::AccessFlags2::NONE),
-        };
         let Some(zero) = self.zero else {
             let first = barrier
-                .src_stage_mask(stages)
-                .src_access_mask(written)
+                .src_stage_mask(vk::PipelineStageFlags2::NONE)
+                .src_access_mask(vk::AccessFlags2::NONE)
                 .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
                 .dst_access_mask(every)
                 .old_layout(first)
@@ -837,31 +1042,73 @@ impl Image {
             // from the other side, in one barrier. Vulkan makes "the contents of the underlying
             // memory accessible" by an acquire, of which the undefined layout the image is made in
             // is "a placeholder" ("the layout specified as part of this transition will be the
-            // true initial layout of the image"): preinitialized, the layout of linear bytes the
-            // host wrote. An acquire of one alone would leave undefined "the contents of any
-            // portion of another resource which aliases memory that is bound to" it.
-            let Some((buffer, offset, size)) = self.foreign else {
+            // true initial layout of the image", section 12.10.1): the general layout, the one a
+            // hand-over of the runtime's names (`crate::handed`), in which a linear image and the
+            // buffer are host-accessible aliases that read the bytes alike (section 12.11). No
+            // image made with external memory info names the preinitialized layout. An acquire of
+            // one alone would leave undefined "the contents of any portion of another resource
+            // which aliases memory that is bound to" it.
+            let Some(imported) = &self.imported else {
                 return Some(Homing {
                     first,
                     buffer: None,
                     zero: None,
+                    restore: None,
                 });
             };
-            let family = self.core.family;
-            let acquire = vk::BufferMemoryBarrier2::default()
-                .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                .dst_access_mask(every)
-                .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
-                .dst_queue_family_index(family)
-                .buffer(buffer)
-                .offset(offset)
-                .size(size);
+            let (buffer, offset, size) = (imported.buffer, imported.offset, imported.size);
+            let Keep::Restore {
+                scratch,
+                kind,
+                class,
+            } = &imported.keep
+            else {
+                let first = first.old_layout(self.home);
+                let family = self.core.family;
+                let acquire = vk::BufferMemoryBarrier2::default()
+                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+                    .dst_access_mask(every)
+                    .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
+                    .dst_queue_family_index(family)
+                    .buffer(buffer)
+                    .offset(offset)
+                    .size(size);
+                return Some(Homing {
+                    first: first
+                        .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
+                        .dst_queue_family_index(family),
+                    buffer: Some(acquire),
+                    zero: None,
+                    restore: None,
+                });
+            };
+            // Over host memory's import, which has no other side to acquire from, the move out of
+            // the undefined layout "may" discard the bytes (Vulkan 1.4, section 7.1.1): it comes
+            // after a copy of the range under the image into the save block and before the copy
+            // of it back (`crate::submit::Upload::home`), so it waits for the save's reads and the
+            // write-back for it, in the submission the make runs and waits for
+            // (`Device::texture`). From then on the image stays general, a host-accessible alias
+            // of the buffer (section 12.11).
+            let Some(scratch) = lock(scratch).take() else {
+                unreachable!(
+                    "an image moves home once, and its move home alone takes its save block"
+                )
+            };
             return Some(Homing {
                 first: first
-                    .src_queue_family_index(vk::QUEUE_FAMILY_FOREIGN_EXT)
-                    .dst_queue_family_index(family),
-                buffer: Some(acquire),
+                    .src_stage_mask(vk::PipelineStageFlags2::COPY)
+                    .dst_stage_mask(vk::PipelineStageFlags2::COPY)
+                    .dst_access_mask(vk::AccessFlags2::TRANSFER_WRITE),
+                buffer: None,
                 zero: None,
+                restore: Some(Restoring {
+                    buffer,
+                    offset,
+                    size,
+                    scratch,
+                    kind: *kind,
+                    class: *class,
+                }),
             });
         };
         // Cleared or copied over in the transfer destination layout, then moved home: the
@@ -890,20 +1137,13 @@ impl Image {
                     .old_layout(transfer)
                     .new_layout(self.home),
             }),
+            restore: None,
         })
     }
 
     /// Whether its move home copies from the zero source ([`Zero::Copy`]).
     pub(crate) fn copies_zeros(&self) -> bool {
         matches!(self.zero, Some(Zero::Copy { .. }))
-    }
-
-    /// A Direct3D 11 plane's access by Direct3D 11 has completed, as the consumer reports it
-    /// ([`Surface::external_writes_done`](crate::Surface::external_writes_done)): Vulkan takes it
-    /// as general from then on (section 12.5.2), so its next acquire names the general layout
-    /// ([`handed`](Self::handed)). On the host alone.
-    pub(crate) fn external_access(&self) {
-        self.homed.store(true, Ordering::Relaxed);
     }
 
     /// Its move home is owed, recorded by the next upload that holds it ([`homing`](Self::homing)):
@@ -918,7 +1158,8 @@ impl Image {
     /// that it and the buffer are aliases that interpret their bytes alike (Vulkan's memory
     /// aliasing); `transfer` for any other image.
     pub(crate) fn copy_layout(&self, transfer: vk::ImageLayout) -> vk::ImageLayout {
-        match self.first == vk::ImageLayout::PREINITIALIZED || self.surface() {
+        let in_place = self.first == vk::ImageLayout::PREINITIALIZED || self.imported.is_some();
+        match in_place || self.surface() {
             true => self.home,
             false => transfer,
         }
@@ -976,12 +1217,12 @@ impl Image {
             usage: plan.usage,
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
-            linear_attachment: false,
+            stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
-            over: false,
             homed: AtomicBool::new(false),
+            released: Mutex::new(None),
             zero: None,
-            foreign: None,
+            imported: None,
             drawable: None,
             _under: None,
         });
@@ -993,6 +1234,9 @@ impl Image {
 
 impl Drop for Image {
     fn drop(&mut self) {
+        let released = (self.released.get_mut())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let free = match self.shadow {
             true => Free::Shadow {
                 image: self.image,
@@ -1005,7 +1249,7 @@ impl Drop for Image {
                 backing: self.backing,
             },
         };
-        self.core.pool.release(&self.core, free);
+        self.core.pool.release_marked(&self.core, free, released);
     }
 }
 
@@ -1069,8 +1313,8 @@ impl Drop for TextureInner {
         let core = &self.core;
         let attachments =
             (self.attachments.get_mut()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !attachments.is_empty() {
-            let views = attachments.drain(..).map(|a| a.view).collect();
+        if !attachments.views.is_empty() {
+            let views = attachments.views.drain(..).map(|(a, _)| a.view).collect();
             core.reaper.give(Job::Free(Free::AttachmentViews(views)));
         }
         // A view's id and image are its parent's, which it keeps.
@@ -1111,6 +1355,9 @@ impl Drop for TextureInner {
         // After its elements: the view goes once nothing reaches it through them.
         if let Body::Texels(texels) = &self.body {
             core.pool.release(core, Free::TexelView(texels.view));
+            if texels.words {
+                core.counters.fall(Gauge::WordTextureBuffers);
+            }
         }
         // Its element is null, or another texture's: its view of the shadow goes before the
         // shadow, which its image holds.
@@ -1131,6 +1378,13 @@ impl Drop for TextureInner {
             if !views.is_empty() {
                 core.pool.release(core, Free::LevelViews(views));
             }
+        }
+        // Last, after its elements and views: its image's release, wherever its last holder lets
+        // it go, waits for the work committed by now and goes after these.
+        if let Body::Image(image) = &self.body {
+            let mark = core.pool.mark();
+            let mut released = lock(&image.released);
+            *released = Some(released.map_or(mark, |earlier| earlier.later(mark)));
         }
     }
 }
@@ -1188,7 +1442,7 @@ impl Device {
         descriptor: &TextureDescriptor,
         index: Option<u32>,
     ) -> Result<Texture, Error> {
-        self.texture(descriptor, Reach::Index(index), Source::Plain)
+        self.texture(descriptor, Reach::Index(index), Source::Plain, None)
     }
 
     /// No Metal counterpart of its own: a texture as [`Device::new_texture`] makes it, of any
@@ -1205,7 +1459,7 @@ impl Device {
     /// Err: as [`Device::new_texture`], but for [`Refusal::TextureIndex`] and
     /// [`Refusal::IndicesNotGranted`].
     pub fn new_texture_for_views(&self, descriptor: &TextureDescriptor) -> Result<Texture, Error> {
-        self.texture(descriptor, Reach::Views, Source::Plain)
+        self.texture(descriptor, Reach::Views, Source::Plain, None)
     }
 
     /// `heapTextureSizeAndAlignWithDescriptor:`: the bytes and alignment a texture of
@@ -1214,24 +1468,63 @@ impl Device {
     /// rounded up to, and the alignment raised to, the device's buffer-image granularity, so that
     /// a buffer placed by the same answers never shares a granularity page with the texture.
     ///
-    /// Err: as [`Device::new_texture`], but for the index and allocation errors;
+    /// The answer is the same for every storage mode: a texture whose image does not take the
+    /// Shared memory type is sized here and refused where it is placed in a Shared heap
+    /// ([`Device::new_heap_texture`]).
+    ///
+    /// A texture buffer ([`TextureType::TextureBuffer`]) has no image: its answer is its texels'
+    /// bytes, the width times a texel's, unrounded, at Metal's alignment of 16, or at the device's
+    /// texel-buffer offset alignment for the format
+    /// ([`Device::minimum_texture_buffer_alignment`]) where that is larger.
+    ///
+    /// Err: as [`Device::new_texture`], but for the index and allocation errors, and, for a
+    /// texture buffer, as [`Buffer::new_texture`], but for the index and the buffer's layout;
     /// [`Gap::HeapTexture`] for an image the device requires an allocation of its own for, or
     /// that does not take the Private memory type.
     pub fn heap_texture_size_and_align(
         &self,
         descriptor: &TextureDescriptor,
     ) -> Result<SizeAndAlign, Error> {
+        if descriptor.texture_type == TextureType::TextureBuffer {
+            return self.heap_texels_fit(descriptor);
+        }
+        let (requirements, dedicated) = self.heap_image_requirements(descriptor)?;
+        let private = MemoryClass::Private;
+        heap_fit(self.core(), descriptor, private, &requirements, dedicated)
+    }
+
+    /// The memory requirements of the device's image of `descriptor`, and whether the device
+    /// requires an allocation of its own for it.
+    ///
+    /// Err: as [`Device::heap_texture_size_and_align`], but for [`Gap::HeapTexture`].
+    fn heap_image_requirements(
+        &self,
+        descriptor: &TextureDescriptor,
+    ) -> Result<(vk::MemoryRequirements, bool), Error> {
         let (shape, plan, _) = self.prepare(descriptor)?;
-        let core = self.core();
         let mut list = plan.format_list();
         let info = image_info(descriptor, &shape, &plan, &mut list);
         let mut dedicated = vk::MemoryDedicatedRequirements::default();
         let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
         let query = vk::DeviceImageMemoryRequirements::default().create_info(&info);
         // SAFETY: the device is live, and `plan` was checked against its image format query.
-        unsafe { (core.device).get_device_image_memory_requirements(&query, &mut needs) };
+        unsafe { (self.core().device).get_device_image_memory_requirements(&query, &mut needs) };
         let requirements = needs.memory_requirements;
-        heap_fit(core, descriptor, &requirements, &dedicated)
+        Ok((
+            requirements,
+            dedicated.requires_dedicated_allocation != vk::FALSE,
+        ))
+    }
+
+    /// For the device tests: whether the device's image of `d` takes the memory type of `class`
+    /// with no allocation of its own, as a texture in a heap of `class` asks.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn heap_image_fits(&self, d: &TextureDescriptor, class: MemoryClass) -> bool {
+        self.heap_image_requirements(d)
+            .is_ok_and(|(requirements, dedicated)| {
+                !dedicated
+                    && requirements.memory_type_bits & (1 << self.core().memory_type(class)) != 0
+            })
     }
 
     /// `minimumLinearTextureAlignmentForPixelFormat:`: the device's linear row rounding, the
@@ -1321,12 +1614,31 @@ impl Device {
     /// encoders' hazard sets, as a heap buffer's do ([`Device::new_heap_buffer`]). The texture
     /// holds the block.
     ///
-    /// Err: as [`Device::new_texture`]; [`Error::NoSuchBlock`] for a block the consumer does not
-    /// hold; [`Gap::HeapTexture`] for a Shared block or an exported one
-    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or as
-    /// [`Device::heap_texture_size_and_align`]; [`Refusal::HeapTexturePlace`] for a heap range
-    /// that leaves its block, or an image that does not fit in the heap at `offset` or is not
-    /// aligned there as the device requires.
+    /// The heap's block is Private or Shared, as Metal's heap is: in either, the image is the
+    /// device's optimal one, bound in the block's memory alike. The host reaches a Shared heap's
+    /// texture as any texture's, through [`Texture::replace_region`] and [`Texture::get_bytes`],
+    /// whose copies go through the GPU; the block's mapping over the image holds the device's own
+    /// layout, which Metal's texture states nothing of. On a discrete device, whose Shared memory
+    /// is system memory, the image's reads and writes cross the device's bus (the crate's README,
+    /// the known gaps of textures).
+    ///
+    /// A texture buffer ([`TextureType::TextureBuffer`]) is made in place in the heap's bytes, as
+    /// Metal's is: a buffer of its texels' bytes is placed at `offset` as
+    /// [`Device::new_heap_buffer`] places one, and the texture buffer is made over it as
+    /// [`Buffer::new_texture`] makes one at the buffer's first byte, its texels laid one after
+    /// another from `offset`. In either heap class, its bytes are the ones the heap's buffers
+    /// placed over them read and write. Where Metal answers its `buffer` with nil, the texture
+    /// buffer is no buffer of the consumer's ([`TextureBacking::Texture`]); the buffer it is
+    /// over counts in [`Gauges::buffers`](crate::Gauges::buffers) while the texture lives.
+    ///
+    /// Err: as [`Device::new_texture`], but for [`Refusal::TextureBufferNotOverBuffer`], a texture
+    /// buffer's errors being [`Buffer::new_texture`]'s; [`Error::NoSuchBlock`] for a block the
+    /// consumer does not hold; [`Gap::HeapTexture`] for an image in an exported block
+    /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or an image the device
+    /// requires an allocation of its own for or that does not take the memory type of the block's
+    /// class (the Private or the Shared type); [`Refusal::HeapTexturePlace`] for a heap range that
+    /// leaves its block, or a texture that does not fit in the heap at `offset` or is not aligned
+    /// there as the device requires ([`Device::heap_texture_size_and_align`]).
     pub fn new_heap_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -1334,8 +1646,11 @@ impl Device {
         heap: HeapRange,
         offset: u64,
     ) -> Result<Texture, Error> {
+        if descriptor.texture_type == TextureType::TextureBuffer {
+            return self.heap_texels(descriptor, Reach::Index(index), heap, offset);
+        }
         let source = self.heap_source(descriptor, heap, offset)?;
-        self.texture(descriptor, Reach::Index(index), source)
+        self.texture(descriptor, Reach::Index(index), source, None)
     }
 
     /// `MTLHeap`'s `newTextureWithDescriptor:offset:`, for a texture reached through its views
@@ -1345,7 +1660,8 @@ impl Device {
     /// views', take the heap's id in the compute encoders' hazard sets, and the texture holds the
     /// block. Where Metal's heap texture has a `gpuResourceID` of its own, this one has none, as
     /// [`Device::new_texture_for_views`] says: shaders reach it through its views
-    /// ([`Texture::new_texture_view`]) alone.
+    /// ([`Texture::new_texture_view`]) alone. A texture buffer is made in the heap's bytes as
+    /// [`Device::new_heap_texture`] makes one; it has no views, so no shader reaches it.
     ///
     /// Err: as [`Device::new_texture_for_views`]; [`Error::NoSuchBlock`], [`Gap::HeapTexture`]
     /// and [`Refusal::HeapTexturePlace`] as [`Device::new_heap_texture`].
@@ -1355,14 +1671,18 @@ impl Device {
         heap: HeapRange,
         offset: u64,
     ) -> Result<Texture, Error> {
+        if descriptor.texture_type == TextureType::TextureBuffer {
+            return self.heap_texels(descriptor, Reach::Views, heap, offset);
+        }
         let source = self.heap_source(descriptor, heap, offset)?;
-        self.texture(descriptor, Reach::Views, source)
+        self.texture(descriptor, Reach::Views, source, None)
     }
 
     /// The source of a texture placed at `offset` in `heap`: the heap's block, which the consumer
-    /// holds and which is a Private block of the pool's memory.
+    /// holds and which is a Private or Shared block of the pool's memory.
     ///
-    /// Err: [`Error::NoSuchBlock`]; [`Gap::HeapTexture`] for a Shared or exported block.
+    /// Err: [`Error::NoSuchBlock`]; [`Gap::HeapTexture`] for an exported block, whose memory is
+    /// dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`).
     fn heap_source(
         &self,
         descriptor: &TextureDescriptor,
@@ -1370,7 +1690,7 @@ impl Device {
         offset: u64,
     ) -> Result<Source<'static>, Error> {
         let block = self.block(heap.block)?;
-        if block.memory.class != MemoryClass::Private || block.memory.own.is_some() {
+        if block.memory.own.is_some() {
             return Err(Error::Unsupported(Gap::HeapTexture {
                 pixel_format: descriptor.pixel_format,
             }));
@@ -1407,7 +1727,12 @@ impl Device {
         }
         let mut d = *descriptor;
         d.storage_mode = StorageMode::Managed;
-        self.texture(&d, Reach::Index(index), Source::Managed(bytes, places))
+        self.texture(
+            &d,
+            Reach::Index(index),
+            Source::Managed(bytes, places),
+            None,
+        )
     }
 
     /// A descriptor's checks, as Metal makes them, and what its texture is made of: the shape,
@@ -1525,12 +1850,12 @@ impl Device {
             usage: swapchain.image_usage,
             view_formats: Vec::new(),
             cube: false,
-            linear_attachment: false,
+            stand_ins: None,
             first: vk::ImageLayout::UNDEFINED,
-            over: false,
             // No move home until the consumer acquires it.
             homed: AtomicBool::new(true),
-            foreign: None,
+            released: Mutex::new(None),
+            imported: None,
             zero: None,
             drawable: Some(Drawable {
                 turn: Mutex::new(Turn::New),
@@ -1575,7 +1900,7 @@ impl Device {
             named: None,
             view: None,
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
         };
@@ -1585,12 +1910,52 @@ impl Device {
         })
     }
 
-    /// A texture of `descriptor`, reached as `reach` says, its image made as `source` says.
+    /// The cause a texture of `d` over `buffer` at `offset`, rows `bytes_per_row` apart, would
+    /// count its copies under, as [`texture`](Self::texture) decides it: its checks
+    /// ([`check_over`]), then its linear image's fit, of the plan with the feedback usage and, where
+    /// that does not fit, without it ([`in_place_fit`]); `None` where it lies in place.
+    fn over_cause(
+        &self,
+        d: &TextureDescriptor,
+        buffer: &Buffer,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Option<OverCause>, Error> {
+        let (shape, mut plan, usage) = self.prepare(d)?;
+        let core = self.core();
+        let laid = match check_over(core, d, &shape, &mut plan, buffer, offset, bytes_per_row)? {
+            Ok(laid) => laid,
+            Err(cause) => return Ok(Some(cause)),
+        };
+        let over = over_bind(
+            core,
+            d,
+            usage,
+            &plan,
+            buffer,
+            (offset, bytes_per_row),
+            Some(laid),
+        );
+        let fit = without_loop_where_unfit(&mut plan, |plan| {
+            // SAFETY: the device is live, and `plan` was checked against its image format query;
+            // the buffer's block is the device's.
+            unsafe { in_place_fit(core, d, &shape, plan, over.bind) }
+        });
+        match fit {
+            Ok(()) => Ok(None),
+            Err(Unmade::Unfit(cause)) => Ok(Some(cause)),
+            Err(Unmade::Failed(error)) => Err(error),
+        }
+    }
+
+    /// A texture of `descriptor`, reached as `reach` says, its image made as `source` says; over
+    /// host memory's import in place, with `fence` around its restore ([`RestoreFence`]).
     fn texture(
         &self,
         descriptor: &TextureDescriptor,
         reach: Reach,
         source: Source<'_>,
+        fence: Option<&mut dyn RestoreFence>,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let (shape, mut plan, usage) = self.prepare(&d)?;
@@ -1613,6 +1978,11 @@ impl Device {
         };
         // Over a buffer in place, the memory its image lies in (`check_over`).
         let mut laid = None;
+        // Where it would not lie in place, whether it is the counted copy or refused.
+        let unplaced = match &source {
+            Source::Over(.., unplaced) => *unplaced,
+            _ => Unplaced::Copy,
+        };
         let (named, first, home) = match &source {
             Source::Plain | Source::Heap(..) => (None, vk::ImageLayout::UNDEFINED, plan.home()),
             Source::Managed(bytes, places) => {
@@ -1624,9 +1994,12 @@ impl Device {
                 };
                 (Some(named), vk::ImageLayout::UNDEFINED, plan.home())
             }
-            Source::Over(buffer, offset, bytes_per_row) => {
+            Source::Over(buffer, offset, bytes_per_row, _) => {
                 let checked =
                     check_over(core, &d, &shape, &mut plan, buffer, *offset, *bytes_per_row)?;
+                if let (Err(cause), Unplaced::Refuse) = (checked, unplaced) {
+                    return Err(Error::Refused(Refusal::TextureNotInPlace { cause }));
+                }
                 laid = checked.ok();
                 let named = Named {
                     buffer: Arc::clone(buffer.object()),
@@ -1647,7 +2020,7 @@ impl Device {
         // A texture the runtime places reads zero until written ([`Zero`]): not one in a heap's
         // memory or over a buffer's bytes.
         let placed = matches!(source, Source::Plain | Source::Managed(..));
-        // Over a dma-buf's import in place, the import's buffer and the image's offset in it.
+        // Over an import in place, the import's buffer and the image's offset in it.
         let mut acquired = None;
         // In place, where its linear image takes the attachment usage for resolves, the bytes
         // from its first texel a resolve into it may reach (`render_reach`).
@@ -1657,6 +2030,7 @@ impl Device {
             Source::Heap(block, heap, offset) => {
                 let bind = Bind::Heap {
                     memory: block.memory.device_memory(),
+                    class: block.memory.class,
                     base: block.memory.base(),
                     block_len: block.memory.len,
                     heap,
@@ -1672,52 +2046,47 @@ impl Device {
             {
                 (Bind::Pooled, None)
             }
-            Source::Over(buffer, offset, bytes_per_row) => {
-                // The bytes shaders reach: a Managed buffer's device copy, where it has one.
-                let (memory, class, at) = match buffer.held() {
-                    (_, Some(copy)) => (copy.memory(), MemoryClass::Private, copy.offset()),
-                    (block, None) => (&block.memory, block.memory.class, buffer.offset()),
-                };
+            Source::Over(buffer, offset, bytes_per_row, _) => {
+                let over = over_bind(
+                    core,
+                    &d,
+                    usage,
+                    &plan,
+                    buffer,
+                    (offset, bytes_per_row),
+                    laid,
+                );
                 // The host reaches the image's memory too: general, from preinitialized, the
-                // layout of bytes the host wrote; over a dma-buf's import, by its acquire
+                // layout of bytes the host wrote. Over an import the image is made with the
+                // import's handle, so undefined (`VUID-VkImageCreateInfo-pNext-01443`), and its
+                // move home keeps the bytes by the import's means: a dma-buf's acquire names the
+                // general layout; host memory's move comes between a save and a write-back
                 // (`Image::homing`).
-                first = vk::ImageLayout::PREINITIALIZED;
                 home = vk::ImageLayout::GENERAL;
-                let (memory_type, handle) = match laid {
-                    Some(Laid::DmaBuf { memory_type }) => {
-                        acquired = Some(memory.range(at + offset));
-                        let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-                        (memory_type, Some(handle))
-                    }
-                    _ => (core.memory_type(class), None),
-                };
-                let rows = u64::from(d.height) * bytes_per_row;
-                let reach = (usage.contains(TextureUsage::RENDER_TARGET))
-                    .then(|| render_reach(rows, buffer.length() - offset));
-                resolve_reach =
-                    (plan.linear_resolves).then(|| render_reach(rows, buffer.length() - offset));
-                let bind = Bind::InPlace {
-                    memory: memory.device_memory(),
-                    base: memory.base(),
-                    memory_type,
-                    handle,
-                    block_len: memory.len,
-                    at: at + offset,
-                    bytes_per_row,
-                    reach,
-                };
+                if let Bind::InPlace { handle: None, .. } = over.bind {
+                    first = vk::ImageLayout::PREINITIALIZED;
+                }
+                (acquired, resolve_reach) = (over.acquired, over.resolve_reach);
                 let under = Under::Buffer {
                     _buffer: buffer.clone(),
                 };
-                (bind, Some(under))
+                (over.bind, Some(under))
             }
         };
-        // SAFETY: the device is live, and `plan` was checked against its image format query; a
-        // heap's or a buffer's block is the device's, and the texture holds it.
-        let mut made = unsafe { make(core, &d, &shape, &plan, bind) };
+        // Where the linear image with the feedback usage does not lie as the texture's bytes do,
+        // the one without it may: a draw then reads it through its shadow (`Plan::linear_loop`).
+        let mut made = without_loop_where_unfit(&mut plan, |plan| {
+            // SAFETY: the device is live, and `plan` was checked against its image format query
+            // (a retry's without the usages its query was asked with first); a heap's or a
+            // buffer's block is the device's, and the texture holds it.
+            unsafe { make(core, &d, &shape, plan, bind) }
+        });
         // Where the device's linear image does not take the texture's layout, an image of its own
-        // that the submissions copy the bytes into and back.
+        // that the submissions copy the bytes into and back, or, asked in place alone, none.
         if let (Err(Unmade::Unfit(cause)), Some(named)) = (&made, &mut named) {
+            if let Unplaced::Refuse = unplaced {
+                return Err(Error::Refused(Refusal::TextureNotInPlace { cause: *cause }));
+            }
             named.form = Form::Copied(*cause);
             (first, home) = (vk::ImageLayout::UNDEFINED, plan.home());
             block = None;
@@ -1727,13 +2096,32 @@ impl Device {
         }
         let (image, backing, bytes, sampled, storage) = made.map_err(|unmade| unmade.error(&d))?;
         // The import's range the image's memory is: its bytes from its place.
-        let foreign = acquired.map(|(buffer, offset)| (buffer, offset, bytes));
+        let imported = acquired.map(|(buffer, offset)| Imported {
+            buffer,
+            offset,
+            size: bytes,
+            keep: match laid {
+                Some(Laid::HostMemory { .. }) => Keep::Restore {
+                    scratch: Mutex::new(None),
+                    kind: OverCopyKind {
+                        cause: OverCause::HostMemoryRestore,
+                        pixel_format: d.pixel_format,
+                        width: d.width,
+                        height: d.height,
+                        usage: d.usage,
+                    },
+                    class: MemoryClass::Shared,
+                },
+                _ => Keep::Acquire,
+            },
+        });
         core.counters.rise(Gauge::Textures);
         // A clear zeroes it in its move home.
         let zero = placed.then(|| Zero::of(&plan, d.mipmap_level_count, &shape));
-        // An image in place over a buffer is the buffer's linear image, of no feedback usage
-        // (`Plan::linear_usage`); any other keeps its home, shader-read-only or general, which a
-        // pass moves it from to the feedback layout and back.
+        // An image in place over a buffer is the buffer's linear image, which keeps its home,
+        // general, as any other keeps its own, shader-read-only or general: a pass moves it from
+        // there to the feedback layout and back where it took the feedback usage
+        // (`Plan::linear_loop`).
         let laid_over = named.as_ref().is_some_and(|n| n.form == Form::InPlace);
         // A pass resolves into a linear image in place where its subresource lies within its
         // own rows and the buffer, as a resolve may write back any byte of it (Vulkan's
@@ -1750,9 +2138,17 @@ impl Device {
                 let layout = unsafe { core.device.get_image_subresource_layout(image, color) };
                 in_reach(layout.size, Some(reach))
             });
-        let attachment_reads = plan.attachment_reads && !laid_over;
-        // On a device without the feedback loop, a draw reads such an image through its shadow.
-        let shadowing = (attachment_reads && !core.feedback_loop).then(|| {
+        // A draw reads such an image through the feedback loop where it took the feedback usage,
+        // on a device with the loop; else through its shadow, where the device makes one for the
+        // linear image in place, as it does for the image of its own of a device without the loop
+        // (`plan`).
+        let looped = match laid_over {
+            true => plan.linear_loop,
+            false => core.feedback_loop,
+        };
+        let attachment_reads =
+            plan.attachment_reads && (looped || !laid_over || plan.shadow_offered(core, &shape));
+        let shadowing = (attachment_reads && !looped).then(|| {
             Box::new(Shadowing {
                 made: (d, shape, plan.shadow()),
                 shadow: Mutex::new(None),
@@ -1768,7 +2164,9 @@ impl Device {
             })
         });
         // A heap's texture's image is placed among its heap's resources, linked with those whose
-        // bytes meet its (`crate::alias`).
+        // bytes meet its (`crate::alias`). Placed over another's bytes, it is unmoved: its first
+        // use in the command stream moves it from undefined, after every command before it, and
+        // no upload does.
         let place = (heap_id.as_ref().zip(heap_at)).map(|(heap, at)| {
             let moved = Moved {
                 image,
@@ -1777,6 +2175,7 @@ impl Device {
             };
             Placement::new(heap, at, at.saturating_add(bytes), Some(moved))
         });
+        let unmoved = place.as_ref().is_some_and(|place| place.unmoved());
         let image = Arc::new(Image {
             core: Arc::clone(core),
             image,
@@ -1800,15 +2199,28 @@ impl Device {
             },
             view_formats: plan.view_formats.clone(),
             cube: plan.cube,
-            linear_attachment: false,
+            stand_ins: None,
             first,
-            over: place.as_ref().is_some_and(|place| place.over()),
-            foreign,
-            homed: AtomicBool::new(false),
+            imported,
+            // Unmoved, it owes the uploads no move (`crate::alias`).
+            homed: AtomicBool::new(unmoved),
+            released: Mutex::new(None),
             zero,
             drawable: None,
             _under: block,
         });
+        // In place over host memory's import, the block its move home saves the bytes under it
+        // in: taken here, on the making's thread, rather than where the upload records the move,
+        // and given back once that upload retires.
+        if let Some(Imported {
+            keep: Keep::Restore { scratch, .. },
+            size,
+            ..
+        }) = &image.imported
+        {
+            let memory = core.take_memory(MemoryClass::Private, *size, Site::Texture)?;
+            *lock(scratch) = Some(Arc::new(Block::new(memory, Arc::clone(core))));
+        }
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
         // The texture's elements of set 1, written as it takes its index; a refusal frees the
         // image as `image` drops.
@@ -1849,7 +2261,7 @@ impl Device {
             named,
             view: None,
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
         };
@@ -1866,7 +2278,46 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        core.work.home(core, texture.inner.imaged())?;
+        // In place over host memory's import, its move home, between the save of the bytes under
+        // it and their write-back, runs in the submit thread's next submission, the runtime's own
+        // or a group's, which the make waits for: Metal's make touches no bytes, and a CPU write to
+        // them once the make returns is the program's, which no later submission, from any queue,
+        // may revert. The submit thread makes that submission, so the make is refused in a
+        // scheduled handler, which runs there.
+        let restored = matches!(
+            texture.inner.imaged().imported,
+            Some(Imported {
+                keep: Keep::Restore { .. },
+                ..
+            })
+        );
+        if restored {
+            crate::command::not_in_scheduled_handler()?;
+        }
+        // The caller's fence, on a restored make alone ([`RestoreFence`]): once the GPU work
+        // already submitted completed, its `before`, ahead of the move home, since a commit from
+        // another thread may carry the upload out as soon as the move is in it; its `after` as
+        // `fenced` drops, once the write-back completed or the make failed after `before`.
+        let fenced = match fence {
+            Some(fence) if restored => {
+                core.done.wait(core, core.work.progress())?;
+                (fence.before())
+                    .map_err(|reason| Error::Refused(Refusal::RestoreFenceRefused { reason }))?;
+                Some(Fenced(fence))
+            }
+            _ => None,
+        };
+        if !unmoved {
+            core.work.home(core, texture.inner.imaged())?;
+        }
+        if texture.inner.imaged().imported.is_some() {
+            core.counters.count(Metric::TexturesInPlaceOverImports);
+        }
+        if restored {
+            let value = core.work.flush();
+            core.done.wait(core, value)?;
+        }
+        drop(fenced);
         // Over a Managed buffer's device copy, its buffer keeps what Metal's Managed events owe it
         // (`crate::over::ManagedOvers`), once the move to its home layout goes ahead of every
         // later commit, a capture's copy in among them.
@@ -1961,6 +2412,14 @@ struct Plan {
     /// extent ([`check_over`]). Its layout is the one it has without it on every venue counted
     /// (`RenderPassKind::ResolveUsage`), so no texture leaves its place for it.
     linear_resolves: bool,
+    /// The linear image of a texture in place over a buffer takes the sampled and feedback usages
+    /// too, so that a draw reads it as an attachment of its own pass through the attachment
+    /// feedback loop, as it reads an image of its own (`attachment_reads`): where the plan reads
+    /// attachments, the device has the loop, its linear tiling's features sample the format and
+    /// its image format query makes the linear image with them at the texture's extent
+    /// ([`check_over`]). Where the image with them does not lie as the texture's bytes do, it is
+    /// made without them, in place, and a draw reads it through its shadow.
+    linear_loop: bool,
 }
 
 impl Plan {
@@ -1974,10 +2433,10 @@ impl Plan {
     }
 
     /// The usage of a linear image of the plan, over a buffer in place: without the feedback
-    /// usage, as no pass moves it to the feedback layout, and without the sampled usage where
-    /// shaders do not read the texture, as a colour render target takes it for attachment reads
-    /// alone; with the colour attachment usage where a pass resolves into it
-    /// (`linear_resolves`).
+    /// usage, and without the sampled usage where shaders do not read the texture, as a colour
+    /// render target takes it for attachment reads alone, but where a draw reads it through the
+    /// attachment feedback loop (`linear_loop`), which takes both; with the colour attachment
+    /// usage where a pass resolves into it (`linear_resolves`).
     fn linear_usage(&self) -> vk::ImageUsageFlags {
         let mut usage = self.usage & !vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         if !self.read {
@@ -1985,6 +2444,10 @@ impl Plan {
         }
         if self.linear_resolves {
             usage |= vk::ImageUsageFlags::COLOR_ATTACHMENT;
+        }
+        if self.linear_loop {
+            usage |=
+                vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         }
         usage
     }
@@ -2031,6 +2494,7 @@ impl Plan {
             attachment_reads: false,
             resolves: false,
             linear_resolves: false,
+            linear_loop: false,
             view_formats: self.view_formats.clone(),
             ..*self
         }
@@ -2045,6 +2509,7 @@ impl Plan {
             storage: false,
             attachment_reads: false,
             linear_resolves: false,
+            linear_loop: false,
             ..self.unextended()
         }
     }
@@ -2243,12 +2708,17 @@ fn check_over(
     // import, in place: the move home acquires the bytes from the foreign queue family, which
     // Vulkan's external resource sharing keeps ("To make the contents of the underlying memory
     // accessible in the destination instance or API, applications must ... Acquire exclusive
-    // ownership"). Over host memory, the copy: Vulkan shares that memory's ownership with the host
-    // ("Importing memory from a host pointer shares ownership of the memory between the host and
-    // the Vulkan implementation"), whose accesses are host accesses, never a release that an
-    // acquire could match. Over several dma-bufs, the copy: the block's buffer is sparse, bound to
-    // many imports. Over an exported block, the copy too: its memory is dedicated to its buffer,
-    // and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
+    // ownership"). Over host memory, in place too on an integrated or CPU device (rule 2's
+    // unified-memory query, Vulkan's device type), restored: Vulkan shares that memory's ownership
+    // with the host ("Importing memory from a host pointer shares ownership of the memory between
+    // the host and the Vulkan implementation"), whose accesses are host accesses, never a release
+    // that an acquire could match, so the move home comes between a save of the bytes and their
+    // write-back, one counted pair in the texture's life, run inside the make (`Image::homing`,
+    // `Device::texture`). On a discrete or virtual device, the copy at each use: its shaders would
+    // read the host's memory across the device's link at each use, slower than the copy (the
+    // crate's README, known gaps of memory blocks). Over several dma-bufs, the copy: the block's
+    // buffer is sparse, bound to many imports. Over an exported block, the copy too: its memory is
+    // dedicated to its buffer, and no image is bound in it (VUID-vkBindImageMemory-memory-10926).
     let laid = match (copy, block.memory.own) {
         (Some(_), _) | (None, None) => Laid::Own,
         (
@@ -2258,6 +2728,13 @@ fn check_over(
                 memory_type,
             }),
         ) if core.exports.foreign => Laid::DmaBuf { memory_type },
+        (
+            None,
+            Some(Own::Import {
+                handle: ImportHandle::HostMemory,
+                memory_type,
+            }),
+        ) if core.unified_memory() => Laid::HostMemory { memory_type },
         (None, Some(own)) => return Ok(Err(memory_cause(own))),
     };
     let spilled = copy.is_none() && block.memory.spilled();
@@ -2295,12 +2772,22 @@ fn check_over(
         plan.linear_resolves = true;
         plan.linear_resolves = fits(linear_extent(core, shape, plan, None));
     }
+    // In place, its linear image takes the sampled and feedback usages where draws read it as an
+    // attachment of its own pass, the device has the attachment feedback loop, its tiling's
+    // features sample the format and the query makes the image with them; else a draw reads it
+    // through its shadow (`Plan::linear_loop`).
+    let sampled = linear.contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE);
+    if !spilled && extent && features && plan.attachment_reads && core.feedback_loop && sampled {
+        plan.linear_loop = true;
+        plan.linear_loop = fits(linear_extent(core, shape, plan, laid.handle()));
+    }
     Ok(if spilled {
         Err(OverCause::Spilled)
     } else if !extent {
-        // A dma-buf's linear image is asked of its external query for the handle.
+        // An import's linear image is asked of its external query for the handle.
         Err(match laid {
             Laid::DmaBuf { .. } => OverCause::DmaBuf,
+            Laid::HostMemory { .. } => OverCause::HostMemory,
             Laid::Own => OverCause::Linear,
         })
     } else if !features {
@@ -2315,6 +2802,8 @@ fn check_over(
 fn memory_cause(own: Own) -> OverCause {
     match own {
         Own::Import { handle, .. } => match handle {
+            // On a discrete or virtual device: in place only on an integrated or CPU one
+            // (`check_over`).
             ImportHandle::HostMemory => OverCause::HostMemory,
             // On a device without the foreign queue family.
             ImportHandle::DmaBuf => OverCause::DmaBuf,
@@ -2337,8 +2826,12 @@ enum Laid {
     Own,
     /// A dma-buf's one import (`Device::import_dma_buf`, on Unix), in its memory type: the image
     /// is made for the dma-buf, undefined, and its move home acquires the bytes from the foreign
-    /// queue family, preinitialized ([`Image::homing`]).
+    /// queue family, from the general layout ([`Image::homing`]).
     DmaBuf { memory_type: u32 },
+    /// Host memory's import (`Device::import_host_memory`), in its memory type: the image is made
+    /// for host memory's handle, undefined, and its move home comes between a save of the bytes
+    /// under it and their write-back ([`Image::homing`]).
+    HostMemory { memory_type: u32 },
 }
 
 impl Laid {
@@ -2347,6 +2840,7 @@ impl Laid {
         match self {
             Laid::Own => None,
             Laid::DmaBuf { .. } => Some(vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT),
+            Laid::HostMemory { .. } => Some(vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT),
         }
     }
 }
@@ -3052,6 +3546,7 @@ fn form(core: &Core, d: &TextureDescriptor, usage: TextureUsage) -> Result<Plan,
         cube: false,
         resolves: false,
         linear_resolves: false,
+        linear_loop: false,
     })
 }
 
@@ -3247,6 +3742,196 @@ unsafe fn make(
     objects
 }
 
+/// Makes `attempt` of `plan`, and where its linear image in place does not lie as the texture's
+/// bytes do with the feedback usage (`Plan::linear_loop`), of the plan without it, as a draw then
+/// reads the texture through its shadow.
+fn without_loop_where_unfit<T>(
+    plan: &mut Plan,
+    mut attempt: impl FnMut(&Plan) -> Result<T, Unmade>,
+) -> Result<T, Unmade> {
+    let made = attempt(plan);
+    if matches!(made, Err(Unmade::Unfit(_))) && plan.linear_loop {
+        plan.linear_loop = false;
+        return attempt(plan);
+    }
+    made
+}
+
+/// The linear image of a texture over a buffer in place, from `info`: linear, of the plan's linear
+/// usage, made preinitialized; made for `handle`, where the memory is an import's
+/// (`VUID-vkBindImageMemory-memory-02989`), through `external`, so undefined
+/// (`VUID-VkImageCreateInfo-pNext-01443`).
+fn linear_info<'a>(
+    info: vk::ImageCreateInfo<'a>,
+    plan: &Plan,
+    handle: Option<vk::ExternalMemoryHandleTypeFlags>,
+    external: &'a mut vk::ExternalMemoryImageCreateInfo<'a>,
+) -> vk::ImageCreateInfo<'a> {
+    let info = info
+        .tiling(vk::ImageTiling::LINEAR)
+        .usage(plan.linear_usage());
+    match handle {
+        Some(handle) => {
+            external.handle_types = handle;
+            info.initial_layout(vk::ImageLayout::UNDEFINED)
+                .push_next(external)
+        }
+        None => info.initial_layout(vk::ImageLayout::PREINITIALIZED),
+    }
+}
+
+/// Why the device's linear image `image` of `bind`, a [`Bind::InPlace`], does not lie as the
+/// texture's bytes do, with its memory `requirements` and an allocation of its own required
+/// (`own`): its rows at another pitch, a render target's subresource past its reach, its place off
+/// its memory alignment, or its other memory requirements (another memory type, an allocation of
+/// its own, a size past the block); `None` where it lies there.
+///
+/// # Safety
+///
+/// `image` is the device's, linear, of one level and layer of a color format.
+unsafe fn unfit(
+    device: &ash::Device,
+    image: vk::Image,
+    requirements: &vk::MemoryRequirements,
+    own: bool,
+    bind: Bind,
+) -> Option<OverCause> {
+    let Bind::InPlace {
+        base,
+        memory_type,
+        block_len,
+        at,
+        bytes_per_row,
+        reach,
+        ..
+    } = bind
+    else {
+        return None;
+    };
+    let color = vk::ImageSubresource {
+        aspect_mask: vk::ImageAspectFlags::COLOR,
+        mip_level: 0,
+        array_layer: 0,
+    };
+    // SAFETY: the caller's contract.
+    let layout = unsafe { device.get_image_subresource_layout(image, color) };
+    let memory_fits = !own
+        && requirements.memory_type_bits & (1 << memory_type) != 0
+        && at
+            .checked_add(requirements.size)
+            .is_some_and(|end| end <= block_len);
+    if layout.offset != 0 || layout.row_pitch != bytes_per_row {
+        Some(OverCause::Pitch)
+    } else if !in_reach(layout.size, reach) {
+        Some(OverCause::RenderReach)
+    } else if !(base + at).is_multiple_of(requirements.alignment) {
+        Some(OverCause::Alignment)
+    } else if !memory_fits {
+        Some(OverCause::ImageMemory)
+    } else {
+        None
+    }
+}
+
+/// Why the device's linear image of `bind`, a [`Bind::InPlace`], does not lie as the texture's
+/// bytes do, as [`make`] finds it ([`unfit`]): the image is made as `make` makes it, read and
+/// destroyed, never bound. `Ok` where it lies there.
+///
+/// # Safety
+///
+/// As [`make`].
+unsafe fn in_place_fit(
+    core: &Core,
+    d: &TextureDescriptor,
+    shape: &Shape,
+    plan: &Plan,
+    bind: Bind,
+) -> Result<(), Unmade> {
+    let Bind::InPlace { handle, .. } = bind else {
+        return Ok(());
+    };
+    let device = &core.device;
+    let mut list = plan.format_list();
+    let mut external = vk::ExternalMemoryImageCreateInfo::default();
+    let info = linear_info(
+        image_info(d, shape, plan, &mut list),
+        plan,
+        handle,
+        &mut external,
+    );
+    // SAFETY: the caller's contract: the device makes such an image.
+    let image =
+        unsafe { device.create_image(&info, None) }.map_err(Error::vulkan("vkCreateImage"))?;
+    let mut dedicated = vk::MemoryDedicatedRequirements::default();
+    let mut needs = vk::MemoryRequirements2::default().push_next(&mut dedicated);
+    let of = vk::ImageMemoryRequirementsInfo2::default().image(image);
+    // SAFETY: the image is the device's.
+    unsafe { device.get_image_memory_requirements2(&of, &mut needs) };
+    let requirements = needs.memory_requirements;
+    let own = dedicated.requires_dedicated_allocation != vk::FALSE;
+    // SAFETY: the image is the device's, linear, of one level and layer of a color format (a
+    // texture over a buffer's, `over_texel`).
+    let cause = unsafe { unfit(device, image, &requirements, own, bind) };
+    // SAFETY: nothing else holds the image, which is bound to nothing.
+    unsafe { device.destroy_image(image, None) };
+    match cause {
+        Some(cause) => Err(Unmade::Unfit(cause)),
+        None => Ok(()),
+    }
+}
+
+/// A texture over a buffer in place, as [`over_bind`] lays it.
+struct OverBind {
+    bind: Bind,
+    /// Over an import (a dma-buf's one import, or host memory's), the import's buffer and the
+    /// image's offset in it: the range its move home keeps.
+    acquired: Option<(vk::Buffer, u64)>,
+    /// Where its linear image takes the attachment usage for resolves, the bytes from its first
+    /// texel a resolve into it may reach ([`render_reach`]).
+    resolve_reach: Option<u64>,
+}
+
+/// Where a texture of `d` and `usage` over `buffer` at `offset`, rows `bytes_per_row` apart, lies
+/// in place in the memory `laid` names ([`check_over`]): its linear image's [`Bind::InPlace`] in
+/// the bytes shaders reach, a Managed buffer's device copy where it has one, in the memory type
+/// of their memory, or the import's type and for its handle over a dma-buf's import.
+fn over_bind(
+    core: &Core,
+    d: &TextureDescriptor,
+    usage: TextureUsage,
+    plan: &Plan,
+    buffer: &Buffer,
+    (offset, bytes_per_row): (u64, u64),
+    laid: Option<Laid>,
+) -> OverBind {
+    let (memory, class, at) = match buffer.held() {
+        (_, Some(copy)) => (copy.memory(), MemoryClass::Private, copy.offset()),
+        (block, None) => (&block.memory, block.memory.class, buffer.offset()),
+    };
+    let (memory_type, handle, acquired) = match laid {
+        Some(laid @ (Laid::DmaBuf { memory_type } | Laid::HostMemory { memory_type })) => {
+            (memory_type, laid.handle(), Some(memory.range(at + offset)))
+        }
+        _ => (core.memory_type(class), None, None),
+    };
+    let rows = u64::from(d.height) * bytes_per_row;
+    let reach = render_reach(rows, buffer.length() - offset);
+    OverBind {
+        bind: Bind::InPlace {
+            memory: memory.device_memory(),
+            base: memory.base(),
+            memory_type,
+            handle,
+            block_len: memory.len,
+            at: at + offset,
+            bytes_per_row,
+            reach: (usage.contains(TextureUsage::RENDER_TARGET)).then_some(reach),
+        },
+        acquired,
+        resolve_reach: plan.linear_resolves.then_some(reach),
+    }
+}
+
 /// Where shaders reach a texture the device makes.
 enum Reach {
     /// At its own index, given exactly where its usage reaches shaders.
@@ -3263,11 +3948,23 @@ enum Source<'a> {
     Managed(&'a Buffer, &'a [BytesPlace]),
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
-    /// A buffer, the texture's offset in it and its rows' pitch.
-    Over(&'a Buffer, u64, u64),
+    /// A buffer, the texture's offset in it, its rows' pitch, and what the making does where the
+    /// device's linear image does not take it.
+    Over(&'a Buffer, u64, u64, Unplaced),
+}
+
+/// What [`Device::texture`] does with a texture over a buffer that it would not make in place.
+#[derive(Clone, Copy)]
+enum Unplaced {
+    /// It makes the counted copy, an image of its own ([`Form::Copied`]):
+    /// [`Buffer::new_texture`].
+    Copy,
+    /// It refuses ([`Refusal::TextureNotInPlace`]): [`Buffer::new_texture_in_place`].
+    Refuse,
 }
 
 /// Where [`make`] binds the image.
+#[derive(Clone, Copy)]
 enum Bind {
     /// A place in a texture block, or memory of its own.
     Pooled,
@@ -3286,10 +3983,11 @@ enum Bind {
         bytes_per_row: u64,
         reach: Option<u64>,
     },
-    /// `offset` in `heap`, whose block of `block_len` bytes lies at `base` in the allocation
-    /// `memory`.
+    /// `offset` in `heap`, whose block of `block_len` bytes and of the memory class `class` lies
+    /// at `base` in the allocation `memory`.
     Heap {
         memory: vk::DeviceMemory,
+        class: MemoryClass,
         base: u64,
         block_len: u64,
         heap: HeapRange,
@@ -3327,21 +4025,21 @@ fn image_info<'a, 'b: 'a>(
     }
 }
 
-/// A heap texture's size and alignment from its image's `requirements`: rounded to the device's
-/// buffer-image granularity, so that no buffer shares a granularity page with the image.
+/// A heap texture's size and alignment from its image's `requirements`, in a heap of `class`:
+/// rounded to the device's buffer-image granularity, so that no buffer shares a granularity page
+/// with the image. `dedicated`: the device requires an allocation of its own for the image.
 ///
 /// Err: [`Gap::HeapTexture`] where the image requires an allocation of its own or does not take
-/// the Private memory type.
+/// the memory type of `class`.
 fn heap_fit(
     core: &Core,
     d: &TextureDescriptor,
+    class: MemoryClass,
     requirements: &vk::MemoryRequirements,
-    dedicated: &vk::MemoryDedicatedRequirements,
+    dedicated: bool,
 ) -> Result<SizeAndAlign, Error> {
-    let private = 1 << core.memory_type(MemoryClass::Private);
-    if dedicated.requires_dedicated_allocation != vk::FALSE
-        || requirements.memory_type_bits & private == 0
-    {
+    let taken = 1 << core.memory_type(class);
+    if dedicated || requirements.memory_type_bits & taken == 0 {
         return Err(Error::Unsupported(Gap::HeapTexture {
             pixel_format: d.pixel_format,
         }));
@@ -3378,21 +4076,7 @@ impl Made {
         let info = image_info(d, shape, plan, &mut list);
         let mut external = vk::ExternalMemoryImageCreateInfo::default();
         let info = match bind {
-            Bind::InPlace { handle, .. } => {
-                let info = info
-                    .tiling(vk::ImageTiling::LINEAR)
-                    .usage(plan.linear_usage());
-                match handle {
-                    // Made for the import's handle (`VUID-vkBindImageMemory-memory-02989`), so
-                    // undefined (`VUID-VkImageCreateInfo-pNext-01443`).
-                    Some(handle) => {
-                        external = external.handle_types(handle);
-                        info.initial_layout(vk::ImageLayout::UNDEFINED)
-                            .push_next(&mut external)
-                    }
-                    None => info.initial_layout(vk::ImageLayout::PREINITIALIZED),
-                }
-            }
+            Bind::InPlace { handle, .. } => linear_info(info, plan, handle, &mut external),
             Bind::Pooled | Bind::Heap { .. } => info,
         };
         let started = crate::host_time();
@@ -3424,52 +4108,26 @@ impl Made {
             false => None,
         };
         let (backing, memory, offset) = if let Bind::InPlace {
-            memory,
-            base,
-            memory_type,
-            handle: _,
-            block_len,
-            at,
-            bytes_per_row,
-            reach,
+            memory, base, at, ..
         } = bind
         {
-            let color = vk::ImageSubresource {
-                aspect_mask: vk::ImageAspectFlags::COLOR,
-                mip_level: 0,
-                array_layer: 0,
-            };
+            let own = dedicated.requires_dedicated_allocation != vk::FALSE;
             // SAFETY: the image is the device's, linear, of one level and layer of a color format.
-            let layout = unsafe { device.get_image_subresource_layout(image, color) };
-            let memory_fits = dedicated.requires_dedicated_allocation == vk::FALSE
-                && bits & (1 << memory_type) != 0
-                && at
-                    .checked_add(requirements.size)
-                    .is_some_and(|end| end <= block_len);
-            let unfit = if layout.offset != 0 || layout.row_pitch != bytes_per_row {
-                Some(OverCause::Pitch)
-            } else if !in_reach(layout.size, reach) {
-                Some(OverCause::RenderReach)
-            } else if !(base + at).is_multiple_of(requirements.alignment) {
-                Some(OverCause::Alignment)
-            } else if !memory_fits {
-                Some(OverCause::ImageMemory)
-            } else {
-                None
-            };
-            if let Some(cause) = unfit {
+            if let Some(cause) = unsafe { unfit(device, image, &requirements, own, bind) } {
                 return Err(Unmade::Unfit(cause));
             }
             (Backing::InBlock, memory, base + at)
         } else if let Bind::Heap {
             memory,
+            class,
             base,
             block_len,
             heap,
             offset,
         } = bind
         {
-            let fit = heap_fit(core, d, &requirements, &dedicated)?;
+            let dedicated = dedicated.requires_dedicated_allocation != vk::FALSE;
+            let fit = heap_fit(core, d, class, &requirements, dedicated)?;
             let refused = Error::Refused(Refusal::HeapTexturePlace {
                 offset,
                 size: fit.size,
@@ -3834,6 +4492,13 @@ impl Transfer {
 }
 
 impl TextureInner {
+    /// Whether it is a texture buffer held as words
+    /// (`metal2vulkan::metal::format::texel_buffer_form`), for which a draw or dispatch that binds
+    /// it where a function reaches it runs its words twin.
+    pub(crate) fn held_as_words(&self) -> bool {
+        matches!(&self.body, Body::Texels(texels) if texels.words)
+    }
+
     /// Checks a copy of `region` of `level` and `slice` with `len` bytes, rows `bytes_per_row`
     /// and images `bytes_per_image` apart. `None` for an empty region, which copies nothing.
     fn copy(
@@ -3945,7 +4610,7 @@ impl TextureInner {
         let image = self.imaged();
         let own = image.first == vk::ImageLayout::UNDEFINED
             && !image.surface()
-            && image.foreign.is_none();
+            && image.imported.is_none();
         let Some(level) = placed.level.checked_sub(self.base()[0]) else {
             return false;
         };
@@ -4287,6 +4952,18 @@ impl Texture {
         let named = (self.inner.named.as_ref()).filter(|named| named.form == Form::Managed)?;
         let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
         Some((bytes, &named.places))
+    }
+
+    /// Of a texture buffer ([`Buffer::new_texture`] of a [`TextureType::TextureBuffer`]): a
+    /// handle of the buffer whose bytes its texels are, and its first texel's offset there. `None`
+    /// for any other texture.
+    pub(crate) fn texel_buffer(&self) -> Option<(Buffer, u64)> {
+        if !matches!(self.inner.body, Body::Texels(_)) {
+            return None;
+        }
+        let named = self.inner.named.as_ref()?;
+        let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
+        Some((bytes, named.places[0].offset))
     }
 
     /// Of a texture over a Managed buffer that keeps a device copy ([`Buffer::new_texture`], in
@@ -4655,7 +5332,7 @@ impl Texture {
                 extended,
             }),
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
         };
@@ -4721,7 +5398,9 @@ impl Texture {
     /// argument buffer or any bytes it reads as an ID, reads element 0 of set 1's texture arrays,
     /// the null descriptor, as Metal's nil texture: zeros, sizes of 0, and writes dropped. A bind
     /// of a texture reached through its views alone to a function's texture slot is refused
-    /// ([`Refusal::TextureWithoutIndex`]); nothing refuses its ID written into bytes.
+    /// ([`Refusal::TextureWithoutIndex`]); a texture no shader reaches binds, and a dispatch or
+    /// draw whose function uses its slot is [`Refusal::TextureUsageAtSlot`]; nothing refuses its
+    /// ID written into bytes.
     pub fn gpu_resource_id(&self) -> ResourceId {
         TextureObject::gpu_resource_id(self)
     }
@@ -4985,9 +5664,9 @@ impl Texture {
     }
 
     /// The image's bytes of `region` of `level` and `slice`, as [`Texture::get_bytes`] reads them
-    /// from a texture without named bytes, once a commit has taken the Managed buffers' named
-    /// ranges (`crate::capture`) and the uploads not yet submitted have run: for the tests of one
-    /// with them.
+    /// from a texture without named bytes, once a commit whose encoder declares the texture has
+    /// taken the named ranges of the buffer it lies over (`crate::capture`) and the uploads not yet
+    /// submitted have run: for the tests of one with them.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn image_bytes(
         &self,
@@ -5001,7 +5680,9 @@ impl Texture {
         let core = &self.inner.core;
         let queue = self.device.new_command_queue(1)?;
         let command_buffer = queue.command_buffer()?;
-        command_buffer.record_for_test(&[], |_, _| {})?;
+        let mut encoder = command_buffer.compute_command_encoder(crate::DispatchType::Serial)?;
+        encoder.use_resource(crate::Resource::Texture(self), crate::ResourceUsage::READ)?;
+        encoder.end_encoding();
         command_buffer.commit()?;
         command_buffer.wait_until_completed()?;
         drop((command_buffer, queue));
@@ -5025,6 +5706,11 @@ impl Texture {
             [Held::Texture(Arc::clone(inner.imaged()))],
             // SAFETY: as in `replace_region`.
             |device, command| unsafe {
+                // An unmoved heap texture moves from undefined before the copy
+                // (`crate::alias`).
+                if let Some(place) = inner.placement() {
+                    crate::alias::host_read(core, command, place);
+                }
                 let region = copy.buffer_image_copy(stage.offset(), 0, 0);
                 inner.record(
                     device,
@@ -5272,7 +5958,7 @@ pub(crate) trait TextureObject {
     /// `level` and the `layers` slices from `slice` of the texture as a render pass attachment:
     /// the image view of that one level and those layers of its image (a 2D view of one layer, a
     /// 2D array view of more), every aspect, with the identity swizzle, made at the first pass
-    /// that renders into it and kept with the texture. A 3D texture's attachment, where the
+    /// that renders into it and kept with the texture, within its bound ([`AttachmentViews`]). A 3D texture's attachment, where the
     /// attachment takes a depth plane (`plane`, a color attachment's `depthPlane`) and the pass
     /// renders one layer, is that plane of the level: a 2D view of the plane, which its image's
     /// 2D-array compatibility gives (`Plan::flags`); `plane` is read of no other type, as Metal
@@ -5401,6 +6087,7 @@ pub(crate) trait TextureObject {
         };
         let attachment = Attachment {
             view,
+            held: None,
             image,
             level: 0,
             layer: 0,
@@ -5421,6 +6108,77 @@ pub(crate) trait TextureObject {
             texel,
         };
         Ok((attachment, Some(copy)))
+    }
+
+    /// The stand-in of the texture's marked plane image for its attachment `a`, of `a`'s format
+    /// and its level's size, and the stand-in's attachment view: the optimal image a pass that
+    /// mixes the plane with another attachment renders or resolves into in the plane's place
+    /// (`crate::pass`), made at the first such pass in that format (counted in
+    /// [`Gauges::plane_stand_ins`](crate::Gauges::plane_stand_ins) and its bytes), kept with the
+    /// plane for every later one and freed with it ([`StandIns`]).
+    ///
+    /// Err: what a 2D Private render target of the texture's pixel format and that size refuses
+    /// as [`Device::new_texture`] makes it; [`Gap::RenderPass`] of [`RenderPassKind::TextureType`]
+    /// where that render target's image is of another format than the attachment's;
+    /// [`Error::Vulkan`] where its image or view cannot be made.
+    fn stand_in(&self, a: &Attachment) -> Result<(vk::ImageView, vk::Image), Error> {
+        let object = self.object();
+        let stand_ins = (object.image_of())
+            .and_then(|image| image.stand_ins.as_deref())
+            .expect("a stand-in is asked only of a marked plane's attachment");
+        let mut made = lock(&stand_ins.made);
+        if let Some(kept) = made.iter().find(|kept| kept.format == a.format) {
+            return Ok((kept.view, kept.image));
+        }
+        let pixel_format = object.descriptor.pixel_format;
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, pixel_format, a.extent[0], a.extent[1]);
+        d.usage = TextureUsage::RENDER_TARGET;
+        d.storage_mode = StorageMode::Private;
+        let (shape, usage) = own_checks(&d)?;
+        let core = &object.core;
+        // A stand-in is rendered, resolved into and copied alone: it takes no sampled or storage
+        // view, which `make` makes where the plan has one.
+        let plan = Plan {
+            sampled: None,
+            storage: false,
+            twin: None,
+            ..plan(core, &d, usage, &shape)?
+        };
+        if plan.format != a.format {
+            return Err(Error::Unsupported(Gap::RenderPass {
+                kind: RenderPassKind::TextureType,
+            }));
+        }
+        // SAFETY: the device is live, and the plan was checked against its image format query.
+        let (image, backing, bytes, _, _) = unsafe { make(core, &d, &shape, &plan, Bind::Pooled) }
+            .map_err(|unmade| unmade.error(&d))?;
+        core.counters.rise(Gauge::PlaneStandIns);
+        core.counters.rise_by(Gauge::PlaneStandInBytes, bytes);
+        let mut stand_in = StandIn {
+            core: Arc::clone(core),
+            format: plan.format,
+            image,
+            backing,
+            bytes,
+            view: vk::ImageView::null(),
+        };
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let identity = vk::ComponentMapping::default();
+        let kind = vk::ImageViewType::TYPE_2D;
+        // SAFETY: the image is bound, 2D of one level and layer, of the plan's format, with the
+        // attachment usage that a render target's plan gives it; a refusal frees it as
+        // `stand_in` drops.
+        stand_in.view = unsafe { image_view(core, image, kind, a.format, identity, range, None) }?;
+        let kept = (stand_in.view, stand_in.image);
+        made.push(stand_in);
+        Ok(kept)
     }
 
     /// `level` and the `layers` slices from `slice` of the texture, or a 3D texture's depth plane
@@ -5491,14 +6249,19 @@ pub(crate) trait TextureObject {
                 }))
             }
         };
-        let mut views = lock(&self.object().attachments);
-        let kept = (views.iter())
-            .find(|a| a.level == level_in_image && a.layer == first && a.layers == layers)
-            .map(|a| a.view);
-        let view = match kept {
-            Some(view) => view,
+        let mut kept = lock(&self.object().attachments);
+        let take = kept.takes;
+        kept.takes += 1;
+        let found = (kept.views.iter_mut())
+            .find(|(a, _)| a.level == level_in_image && a.layer == first && a.layers == layers);
+        let held = match found {
+            Some((held, taken)) => {
+                *taken = take;
+                Arc::clone(held)
+            }
             None => {
                 let core = &self.object().core;
+                evict_idle(core, &mut kept.views, attachment_bound(d).saturating_sub(1));
                 let range = vk::ImageSubresourceRange {
                     aspect_mask: image.aspects,
                     base_mip_level: level_in_image,
@@ -5527,17 +6290,20 @@ pub(crate) trait TextureObject {
                     )
                 }?;
                 core.counters.rise(Gauge::AttachmentViews);
-                views.push(AttachmentView {
+                let held = Arc::new(AttachmentView {
                     level: level_in_image,
                     layer: first,
                     layers,
                     view,
                 });
-                view
+                kept.views.push((Arc::clone(&held), take));
+                held
             }
         };
+        drop(kept);
         Ok(Attachment {
-            view,
+            view: held.view,
+            held: Some(held),
             image: image.image,
             level: level_in_image,
             layer,
@@ -5548,7 +6314,7 @@ pub(crate) trait TextureObject {
             extent: [(d.width >> level).max(1), (d.height >> level).max(1)],
             format: self.object().format,
             samples: vk::SampleCountFlags::from_raw(d.sample_count),
-            linear: image.linear_attachment,
+            linear: image.stand_ins.is_some(),
         })
     }
 
@@ -5758,16 +6524,22 @@ pub(crate) trait TextureObject {
         })
     }
 
-    /// What holds its texels: a buffer's bytes for a texture buffer and a texture over a buffer,
-    /// else what holds its image; a view's are its parent's.
+    /// What holds its texels: a buffer's bytes for a texture buffer and a texture over a buffer
+    /// (in place or through the image the runtime copies them into), else what holds its image; a
+    /// Managed texture's are its image's, the bytes the consumer names being a copy beside it, as
+    /// Metal answers a Managed texture's `buffer` with nil; a heap's own texture buffer's are its
+    /// heap's, as Metal answers its `buffer` with nil too; a view's are its parent's.
     fn backing(&self) -> TextureBacking {
         let inner = match &self.object().view {
             Some(view) => &view.parent,
             None => self.object(),
         };
-        match (&inner.named, &inner.body) {
-            (Some(_), _) | (None, Body::Texels(_)) => TextureBacking::Buffer,
-            (None, Body::Image(image)) => match (&image._under, image.backing) {
+        let over_buffer = (inner.named.as_ref()).is_some_and(|named| named.form != Form::Managed);
+        match &inner.body {
+            Body::Texels(_) if inner.heap.is_some() => TextureBacking::Texture,
+            _ if over_buffer => TextureBacking::Buffer,
+            Body::Texels(_) => TextureBacking::Buffer,
+            Body::Image(image) => match (&image._under, image.backing) {
                 (Some(Under::Buffer { .. }), _) => TextureBacking::Buffer,
                 (Some(Under::Surface { d3d11: true, .. }), _) => TextureBacking::D3d11,
                 (Some(Under::Surface { .. }), _) => TextureBacking::SurfacePlane,
@@ -5780,6 +6552,16 @@ pub(crate) trait TextureObject {
     /// Whether it reads through a swizzle other than each channel's own.
     fn swizzled(&self) -> bool {
         TextureInner::reads(self.object()) != TextureSwizzleChannels::DEFAULT
+    }
+
+    /// The usage a function's use of it at a texture slot asks of it
+    /// (`crate::pipeline::slot_usage`, [`Refusal::TextureUsageAtSlot`]): its descriptor's, Metal's
+    /// unknown usage as the four uses Metal answers for it. A view's descriptor reports its base
+    /// texture's usage, a view made with a swizzle included, whose write runs and stores the
+    /// texels unswizzled (the runtime's known gap of swizzles), where Metal answers such a view's
+    /// usage as `ShaderRead` and `PixelFormatView` alone and its validation stops the write.
+    fn metal_usage(&self) -> TextureUsage {
+        usage_taken(&self.object().descriptor)
     }
 
     /// Its level count as a function's `get_num_mip_levels` of a storage texture and the bounds of
@@ -5872,6 +6654,27 @@ pub(crate) trait TextureObject {
         })
     }
 
+    /// Of an exported surface's plane in place (and its views), where its texels lie in
+    /// `buffer`'s bytes, where `buffer` is on the surface's memory, which the plane's image
+    /// aliases ([`crate::Surface::buffer`]); `None` for any other texture or buffer.
+    fn rows_in(&self, buffer: &impl BufferObject) -> Option<Rows> {
+        let image = self.object().image_of()?;
+        let Some(Under::Surface {
+            aliases: Some(aliases),
+            laid: Some(laid),
+            ..
+        }) = &image._under
+        else {
+            return None;
+        };
+        let (buffer, offset) = buffer.surface_range(aliases, laid.offset)?;
+        Some(Rows {
+            buffer,
+            offset,
+            pitch: laid.row_pitch,
+        })
+    }
+
     /// Where its image's memory lies in the bytes commands reach a block the consumer holds
     /// through, which other resources there may share: in place over a buffer, from its first
     /// texel ([`in_place`](Self::in_place)); placed in a heap ([`Device::new_heap_texture`]),
@@ -5913,6 +6716,12 @@ pub(crate) trait TextureObject {
         (self.object().named.as_ref()).is_some_and(|named| {
             matches!(named.form, Form::Copied(_)) && named.buffer.held().1.is_none()
         })
+    }
+
+    /// The buffer it lies over, in any form: a texture made over a buffer, a view of one, a
+    /// texture buffer. An encoder that names it names that buffer (`crate::capture::Names`).
+    fn over_buffer(&self) -> Option<&Arc<BufferInner>> {
+        self.object().named.as_ref().map(|named| &named.buffer)
     }
 
     /// Of a texture over a Managed buffer's device copy in an image of its own, which Metal's
@@ -5970,6 +6779,15 @@ pub(crate) trait TextureObject {
         Some((&named.buffer, copy))
     }
 
+    /// For the device tests: the attachment views it keeps, each its level and first layer in the
+    /// image and its layer count, in no order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    fn attachment_views(&self) -> Vec<(u32, u32, u32)> {
+        (lock(&self.object().attachments).views.iter())
+            .map(|(a, _)| (a.level, a.layer, a.layers))
+            .collect()
+    }
+
     /// For the device tests: the bytes its image's memory requirements name.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     fn image_size(&self) -> u64 {
@@ -6013,6 +6831,53 @@ impl TextureObject for Arc<TextureInner> {
     }
 }
 
+/// No Metal counterpart: Metal's make of a texture over a buffer touches no bytes, so Metal has
+/// no span to fence. The caller's seam on the one make that saves and writes back a buffer's
+/// bytes: a texture in place over host memory's import, on an integrated or CPU device
+/// ([`Buffer::new_texture`]). Vulkan makes that image undefined and lets its move home discard
+/// the bytes, so the make saves the bytes under the image into a block of the runtime's, moves
+/// the image, and writes them back. A host write to those bytes between the save and the
+/// write-back is lost, and a host read of them then may see them undefined. Vulkan documents no
+/// form that keeps a host pointer import's bytes without the write-back: an acquire keeps them
+/// only after a release by their other owner (Vulkan 1.4, sections 12.10.1 and 7.7.6), and the
+/// other owner of host memory is the host, whose accesses Vulkan leaves to host access
+/// synchronization alone (section 11.2.6).
+///
+/// [`Buffer::new_texture_fenced`] and [`Buffer::new_texture_in_place_fenced`] take one. On a make
+/// that restores, on the make's thread and in this order, the make waits for the GPU work already
+/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and
+/// the write-back, to the upload of the next commit, has that upload go at once in the submit
+/// thread's next submission (its own, or a group's, ahead of the group's command buffers), waits
+/// for that submission, and calls [`after`](Self::after). Every save, move and write-back of the
+/// make lies between the two calls, so a caller that fences its host writers there loses no
+/// write to those bytes; a caller with no such writer gives no fence. A make that restores
+/// nothing (any other buffer, a discrete or virtual device, the counted copy, a texture buffer)
+/// calls neither, and so does a refusal ahead of the restore
+/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make
+/// is the same with a fence or without one.
+pub trait RestoreFence {
+    /// Opens the span: the runtime records the save only after this returns `Ok`. `Err(reason)`
+    /// refuses the make ([`Refusal::RestoreFenceRefused`] with `reason`): nothing is saved, moved
+    /// or written back, no texture is made, and [`after`](Self::after) is not called, so this
+    /// call undoes whatever it began before refusing.
+    fn before(&mut self) -> Result<(), &'static str>;
+    /// Closes the span, once the write-back completed and is visible to the host. It is called
+    /// on every exit of the make once [`before`](Self::before) returned `Ok`: the texture made,
+    /// the make failed after it ([`Error::Quiesced`], [`Error::Vulkan`] where the device is lost
+    /// before the submission completes), or a panic unwinding through the make.
+    fn after(&mut self);
+}
+
+/// A restored make's fence once its `before` returned `Ok`: its `after` is called as this drops,
+/// on every exit of the make from there.
+struct Fenced<'f>(&'f mut dyn RestoreFence);
+
+impl Drop for Fenced<'_> {
+    fn drop(&mut self) {
+        self.0.after();
+    }
+}
+
 impl Buffer {
     /// `newTextureWithDescriptor:offset:bytesPerRow:`, at `index` as for
     /// [`Device::new_texture`]: a texture whose texels are the buffer's bytes from `offset`,
@@ -6042,13 +6907,32 @@ impl Buffer {
     /// under it, in one barrier, which keeps the bytes (Vulkan's external resource sharing),
     /// counted in [`Metrics::external_acquires`](crate::Metrics::external_acquires).
     ///
+    /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
+    /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
+    /// image query takes a linear image made for host memory's handle (importable, compatible and
+    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory,
+    /// and moved home once, inside the make, between a copy of the bytes under it into a block of
+    /// the runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
+    /// discard them. The make has them go at once, in the submit thread's next submission (the
+    /// runtime's own, or a group's, ahead of its command buffers), after the GPU work already
+    /// submitted, and returns once it completed: one pair of copies in the texture's life,
+    /// counted in
+    /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
+    /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
+    /// another thread while the make runs may be lost, and a host read of them then may see them
+    /// undefined; one before the make or after it returns holds. A caller that can have such a
+    /// writer makes the texture with [`Buffer::new_texture_fenced`], and the runtime calls the
+    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A
+    /// texture in place over either import counts in
+    /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
+    ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off
     /// its memory alignment, a format or usage its linear tiling lacks, memory that spilled, a
-    /// render target whose advertised subresource passes its rows or the buffer, a dma-buf's
-    /// import the external query or the foreign queue family does not take), over a buffer in
-    /// host memory's import ([`Device::import_host_memory`]: Vulkan shares that memory's
-    /// ownership with the host, and an image for it is made undefined, a layout whose move keeps
-    /// no bytes), over a buffer in an import over several dma-bufs
+    /// render target whose advertised subresource passes its rows or the buffer, an import the
+    /// external query does not take, a dma-buf's on a device without the foreign queue family,
+    /// host memory's on a discrete or virtual device, whose shaders would read it across the
+    /// device's link at each use),
+    /// over a buffer in an import over several dma-bufs
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
     /// texture is an optimal image of its own, which the device copies the bytes shaders reach
@@ -6066,16 +6950,22 @@ impl Buffer {
     /// Its offset is a multiple of [`Device::minimum_texture_buffer_alignment`], and its
     /// `bytesPerRow`, which no texel reads past its one row, is at least that row. Its storage
     /// mode is the buffer's. A view of it ([`Texture::new_texture_view`]) is
-    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a blit's copy of it, and a
-    /// pass that renders into it, is a gap too, while [`Texture::replace_region`] and
-    /// [`Texture::get_bytes`] write and read its bytes in the buffer.
+    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`]; a pass that renders into it is
+    /// a gap too, while [`Texture::replace_region`] and [`Texture::get_bytes`] write and read its
+    /// bytes in the buffer, and a blit's copy between it and a buffer or another texture copies
+    /// them as bytes of the buffer
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
+    /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)).
     ///
     /// Err: as [`Device::new_texture`]; [`Refusal::BufferTextureLayout`] for rows that are not a
     /// whole number of texels apart or are closer than a row, an offset that is not a whole
     /// number of texels, or texels past the buffer; [`Gap::TextureOverBuffer`] for a texture
     /// other than 2D of one level, sample and slice, or of a format of other than one color texel
     /// an element, or whose first texel in the bytes shaders reach is not a whole number of
-    /// texels in. Of a texture buffer: what Metal refuses of its descriptor
+    /// texels in; [`Refusal::InScheduledHandler`] in a scheduled handler for a texture in place
+    /// over host memory's import, whose make waits for a submission of the submit thread, and
+    /// [`Error::Vulkan`] where the device is lost before that submission completes. Of a texture
+    /// buffer: what Metal refuses of its descriptor
     /// ([`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`] for a height or depth
     /// other than 1, [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
     /// [`Refusal::TextureLevelCount`], [`Refusal::TextureSwizzleWithWrites`]);
@@ -6095,7 +6985,153 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
-        self.texture_over(descriptor, Reach::Index(index), offset, bytes_per_row)
+        let reach = Reach::Index(index);
+        self.texture_over(
+            descriptor,
+            reach,
+            (offset, bytes_per_row),
+            Unplaced::Copy,
+            None,
+        )
+    }
+
+    /// `newTextureWithDescriptor:offset:bytesPerRow:`, as [`Buffer::new_texture`] makes it, with
+    /// the caller's `fence` around the save and write-back of a texture in place over host
+    /// memory's import ([`RestoreFence`]). On that make alone the runtime calls the fence's
+    /// `before` ahead of the image's move home and its `after` once the write-back completed,
+    /// both on this thread; on any other make neither is called, and the make is `new_texture`'s.
+    /// Metal's make touches no bytes, so Metal has no such span and nothing to fence.
+    ///
+    /// Err: as [`Buffer::new_texture`]; [`Refusal::RestoreFenceRefused`] where the fence's
+    /// `before` refuses the make.
+    pub fn new_texture_fenced(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+        fence: &mut dyn RestoreFence,
+    ) -> Result<Texture, Error> {
+        let reach = Reach::Index(index);
+        let rows = (offset, bytes_per_row);
+        self.texture_over(descriptor, reach, rows, Unplaced::Copy, Some(fence))
+    }
+
+    /// `newTextureWithDescriptor:offset:bytesPerRow:`, a texture made from a buffer, in place
+    /// alone: [`Buffer::new_texture`] where it makes the texture in place, the device's linear
+    /// image bound in the buffer's own bytes, and a refusal where it would make the counted copy,
+    /// an image of its own that the device copies the bytes into and back. The one decision is
+    /// `new_texture`'s own, made by the same code: its queries, its layout and, over host
+    /// memory's import, rule 2's unified-memory query (the device's type). A texture buffer
+    /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied, and is
+    /// made as `new_texture` makes it. Metal makes every texture over a buffer in place; a
+    /// consumer that keeps a texture of its own where the runtime would copy asks with this call,
+    /// and asks [`Buffer::texture_copy_cause`] for the same answer without making a texture.
+    ///
+    /// `index` is the texture's own, given exactly where shaders reach it, as `new_texture` takes
+    /// it; or `None`, for any usage, where shaders reach the texture through its views alone, as
+    /// they reach one [`Device::new_texture_for_views`] makes: each view
+    /// ([`Texture::new_texture_view`]) takes an index and elements of set 1 of its own. Where
+    /// Metal gives every texture made from a buffer a `gpuResourceID` of its own, a texture made
+    /// with `None` has none: its [`Texture::gpu_resource_id`] answers index 0, which a shader reads
+    /// as Metal's nil texture, and where its usage reaches shaders, a bind of it to a function's
+    /// texture slot is refused ([`Refusal::TextureWithoutIndex`]). The consumer answers the
+    /// program through a view at the program's index. A texture buffer made with `None` takes no
+    /// view ([`Gap::TextureView`]), so no shader reaches it.
+    ///
+    /// Err: as [`Buffer::new_texture`], but that `None` is never [`Refusal::TextureIndex`];
+    /// [`Refusal::TextureNotInPlace`], naming the cause its copies would count under
+    /// ([`OverCause`]), where `new_texture` would make the counted copy: another pitch, an offset
+    /// off the linear image's memory alignment, a format or usage the linear tiling lacks, memory
+    /// that spilled, a render target whose advertised subresource passes its rows or the buffer,
+    /// an import the external query does not take, a dma-buf's on a device without the foreign
+    /// queue family, host memory's on a discrete or virtual device, an import over several
+    /// dma-bufs, and an exported block. Such a refusal makes no texture and counts no copy. In
+    /// place over host memory's import, the make runs and waits for its restore as
+    /// `new_texture`'s does, refused in a scheduled handler as there.
+    pub fn new_texture_in_place(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Texture, Error> {
+        let reach = match index {
+            Some(_) => Reach::Index(index),
+            None => Reach::Views,
+        };
+        self.texture_over(
+            descriptor,
+            reach,
+            (offset, bytes_per_row),
+            Unplaced::Refuse,
+            None,
+        )
+    }
+
+    /// `newTextureWithDescriptor:offset:bytesPerRow:` in place alone, as
+    /// [`Buffer::new_texture_in_place`] makes it, with the caller's `fence` around the save and
+    /// write-back of a texture in place over host memory's import ([`RestoreFence`]), as
+    /// [`Buffer::new_texture_fenced`] calls it: on that make alone, on this thread; a refusal of
+    /// the texture as not in place calls neither of the fence's methods. Metal's make touches no
+    /// bytes, so Metal has no such span and nothing to fence.
+    ///
+    /// Err: as [`Buffer::new_texture_in_place`]; [`Refusal::RestoreFenceRefused`] where the
+    /// fence's `before` refuses the make.
+    pub fn new_texture_in_place_fenced(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+        fence: &mut dyn RestoreFence,
+    ) -> Result<Texture, Error> {
+        let reach = match index {
+            Some(_) => Reach::Index(index),
+            None => Reach::Views,
+        };
+        let rows = (offset, bytes_per_row);
+        self.texture_over(descriptor, reach, rows, Unplaced::Refuse, Some(fence))
+    }
+
+    /// No Metal counterpart, as Metal makes every texture over a buffer in place: whether
+    /// [`Buffer::new_texture`] of `descriptor` at `offset`, rows `bytes_per_row` apart, over this
+    /// buffer makes the texture in place, answered as `new_texture` decides it: `None` where it
+    /// does, else the cause its copies count under ([`OverCause`], one of
+    /// [`Metrics::over_copies`](crate::Metrics::over_copies)'s causes), from the device's queries
+    /// and its layout. The call makes and destroys one unbound linear image to read the device's
+    /// layout (two, where the first, made for a draw's reads through the attachment feedback loop,
+    /// does not lie in place), the image `new_texture` would bind; it makes no texture, binds
+    /// nothing and records nothing. The answer is a prediction that holds for the life of the
+    /// buffer's block: the same call over the same buffer answers the same, `new_texture` makes
+    /// the form it answers, and [`Buffer::new_texture_in_place`] makes the texture where it answers
+    /// `None` and refuses for the cause it answers elsewhere. A texture buffer
+    /// (`MTLTextureTypeTextureBuffer`), a view of the buffer's bytes, is never copied: `None`, its
+    /// descriptor unchecked.
+    ///
+    /// Most causes come from the device's queries of the descriptor alone (its pixel format, usage
+    /// and size) and the kind of memory the buffer's bytes lie in (an import's or export's kind,
+    /// or a block of the runtime's own), never from the buffer or its place: [`OverCause::HostMemory`], [`OverCause::DmaBuf`],
+    /// [`OverCause::DmaBufs`], [`OverCause::Dedicated`], [`OverCause::Surface`],
+    /// [`OverCause::Linear`] and [`OverCause::LinearFeatures`]. Where one of them is the answer, a
+    /// texture of that descriptor over any buffer of that kind of memory is copied, so a caller may
+    /// keep the answer per descriptor and kind of memory and import no further buffer to ask it
+    /// again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
+    /// [`OverCause::RenderReach`] and [`OverCause::ImageMemory`] depend on the buffer and its
+    /// place.
+    ///
+    /// Err: as [`Buffer::new_texture`], but for its index's refusals.
+    pub fn texture_copy_cause(
+        &self,
+        descriptor: &TextureDescriptor,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Option<OverCause>, Error> {
+        let d = self.over_descriptor(descriptor);
+        if d.texture_type == TextureType::TextureBuffer {
+            return Ok(None);
+        }
+        self.device().over_cause(&d, self, offset, bytes_per_row)
     }
 
     /// A surface plane's texture over this buffer, as [`Buffer::new_texture`] makes it, but that
@@ -6112,16 +7148,38 @@ impl Buffer {
             Some(_) => Reach::Index(index),
             None => Reach::Views,
         };
-        self.texture_over(descriptor, reach, offset, bytes_per_row)
+        self.texture_over(
+            descriptor,
+            reach,
+            (offset, bytes_per_row),
+            Unplaced::Copy,
+            None,
+        )
     }
 
+    /// A texture of `descriptor` over this buffer at `offset`, rows `bytes_per_row` apart,
+    /// reached as `reach` says; where it would not lie in place, as `unplaced` says; where it
+    /// lies in place over host memory's import, with `fence` around its restore. A texture buffer
+    /// restores nothing.
     fn texture_over(
         &self,
         descriptor: &TextureDescriptor,
         reach: Reach,
-        offset: u64,
-        bytes_per_row: u64,
+        (offset, bytes_per_row): (u64, u64),
+        unplaced: Unplaced,
+        fence: Option<&mut dyn RestoreFence>,
     ) -> Result<Texture, Error> {
+        let d = self.over_descriptor(descriptor);
+        if d.texture_type == TextureType::TextureBuffer {
+            return (self.device()).texel_texture(&d, reach, self, offset, bytes_per_row, false);
+        }
+        let over = Source::Over(self, offset, bytes_per_row, unplaced);
+        self.device().texture(&d, reach, over, fence)
+    }
+
+    /// `descriptor` of a texture over this buffer: of the buffer's storage mode, whatever the
+    /// descriptor's.
+    fn over_descriptor(&self, descriptor: &TextureDescriptor) -> TextureDescriptor {
         let mut d = *descriptor;
         d.storage_mode = match self.held() {
             (_, Some(_)) => StorageMode::Managed,
@@ -6130,13 +7188,7 @@ impl Buffer {
                 MemoryClass::Private => StorageMode::Private,
             },
         };
-        if d.texture_type == TextureType::TextureBuffer {
-            return self
-                .device()
-                .texel_texture(&d, reach, self, offset, bytes_per_row);
-        }
-        let over = Source::Over(self, offset, bytes_per_row);
-        self.device().texture(&d, reach, over)
+        d
     }
 }
 
@@ -6176,8 +7228,10 @@ struct TexelForm {
     format: vk::Format,
     /// A texel's bytes.
     bytes: u32,
-    /// The translator's `TextureWord` of the format, with each channel's own swizzle.
-    word: u32,
+    /// The bytes of one element of its view: a texel's, or a word's where it is held as words.
+    element: u32,
+    /// How it holds its texels as words, where it does (`metal::format::texel_buffer_words`).
+    words: Option<formats::TexelWords>,
     /// The format's storage texel buffers are written through an image declared without a
     /// format.
     writes: bool,
@@ -6186,40 +7240,118 @@ struct TexelForm {
     reads: bool,
 }
 
-/// What a texture buffer of `pf` holds on the device of `core`: a format the device holds
-/// directly, of one color texel an element, whose buffer features hold both the uniform and the
-/// storage texel buffer, as its one view is of a buffer of both usages and its format takes both
-/// (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`).
+/// What a texture buffer of `pf` holds on the device of `core`, as
+/// `metal::format::texel_buffer_form` decides for the device: the format's own view, of one color
+/// texel an element, which the device holds directly as a uniform texel buffer, a storage texel
+/// buffer and a storage texel buffer written without a format, as its one view is of a buffer of
+/// both usages and its format takes both (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`);
+/// else words, a view of `R32_UINT`, which Vulkan requires as both texel buffers, whose texels
+/// shaders convert, and whose storage element is declared with that format, so neither its writes
+/// nor its reads ask a format's bits for a storage texel buffer without a format; else, for a
+/// format with no word layout, its own view of the two texel buffers alone, whose write without a
+/// format a dispatch then refuses ([`TexelForm`]'s `writes`).
 ///
-/// Err: [`Gap::TextureFormat`] for any other.
+/// Err: [`Gap::TextureFormat`] for any other format.
 fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
-    let word = TextureWord::of(pf, TextureSwizzleChannels::DEFAULT)
-        .ok_or_else(gap)?
-        .0;
+    TextureWord::of(pf, TextureSwizzleChannels::DEFAULT).ok_or_else(gap)?;
     let profile = core.translator.profile();
-    let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-    let mapping =
-        formats::vk_format(pf, &formats::texture_usages(pf, usage), profile).map_err(|_| gap())?;
-    let block = mapping.format.block().ok_or_else(gap)?;
-    let format: vk::Format = mapping.format.into();
-    let supports = |use_| profile.supports_format(mapping.format, use_);
-    let color = block.depth.is_none() && block.stencil.is_none();
-    if mapping.emulation != FormatEmulation::Direct
-        || !color
-        || formats::block_extent(pf).is_some()
-        || !supports(FormatUsage::UniformTexelBuffer)
-        || !supports(FormatUsage::StorageTexelBuffer)
-    {
-        return Err(gap());
+    match formats::texel_buffer_form(pf, profile).ok_or_else(gap)? {
+        formats::TexelBufferForm::Words(words) => Ok(TexelForm {
+            format: words.element_format().into(),
+            bytes: words.bytes,
+            element: words.element_bytes(),
+            words: Some(words),
+            writes: true,
+            reads: true,
+        }),
+        formats::TexelBufferForm::View(format) => {
+            let block = format.block().ok_or_else(gap)?;
+            let supports = |use_| profile.supports_format(format, use_);
+            Ok(TexelForm {
+                format: format.into(),
+                bytes: block.size,
+                element: block.size,
+                words: None,
+                writes: supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
+                reads: supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
+            })
+        }
     }
-    Ok(TexelForm {
-        format,
-        bytes: block.size,
-        word,
-        writes: supports(FormatUsage::StorageTexelBufferWriteWithoutFormat),
-        reads: supports(FormatUsage::StorageTexelBufferReadWithoutFormat),
-    })
+}
+
+/// The usage a texture buffer of `d` takes, where `d` is Metal's texture buffer: a width of texels
+/// in one row, level, sample and slice, read through each channel's own swizzle.
+///
+/// Err: [`Refusal::TextureZeroExtent`], [`Refusal::TextureExtentForType`],
+/// [`Refusal::TextureArrayLength`], [`Refusal::TextureSampleCount`],
+/// [`Refusal::TextureLevelCount`] and [`Refusal::TextureSwizzleWithWrites`] for any other;
+/// [`Gap::TextureBufferSwizzle`] for a swizzle of a texture buffer shaders only read.
+fn texel_shape(d: &TextureDescriptor) -> Result<TextureUsage, Error> {
+    let refused = |refusal| Err(Error::Refused(refusal));
+    if d.width == 0 || d.height == 0 || d.depth == 0 {
+        return refused(Refusal::TextureZeroExtent);
+    }
+    if d.height != 1 || d.depth != 1 {
+        return refused(Refusal::TextureExtentForType);
+    }
+    if d.array_length != 1 {
+        return refused(Refusal::TextureArrayLength {
+            array_length: d.array_length,
+        });
+    }
+    if d.sample_count != 1 {
+        return refused(Refusal::TextureSampleCount {
+            sample_count: d.sample_count,
+        });
+    }
+    if d.mipmap_level_count != 1 {
+        return refused(Refusal::TextureLevelCount {
+            levels: d.mipmap_level_count,
+            max: 1,
+        });
+    }
+    let usage = usage_taken(d);
+    if d.swizzle != TextureSwizzleChannels::DEFAULT {
+        if usage.intersects(TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET) {
+            return refused(Refusal::TextureSwizzleWithWrites);
+        }
+        // Metal applies it to the reads, which no buffer view maps and no resource ID carries.
+        return Err(Error::Unsupported(Gap::TextureBufferSwizzle {
+            pixel_format: d.pixel_format,
+        }));
+    }
+    Ok(usage)
+}
+
+/// The elements of the view of a texture buffer of `d`'s width in `form`: its texels, or where
+/// `form` holds the format as words, whole words, the last holding its padding texels
+/// (`TextureWord::of_texture_buffer`), and two a texel of eight bytes; no more than the device's
+/// `maxTexelBufferElements`.
+///
+/// Err: [`Limit::TextureSize`] for a wider one, naming the widest in texels.
+fn texel_width(core: &Core, d: &TextureDescriptor, form: &TexelForm) -> Result<u32, Error> {
+    let max = core.texels.max_elements;
+    let elements = match form.words {
+        Some(words) => words.elements(d.width).map(|(n, _)| n),
+        None => Some(d.width),
+    };
+    match elements {
+        Some(n) if n <= max => Ok(n),
+        _ => {
+            let max_width = match form.words {
+                Some(words) if words.wide() => max / 2,
+                Some(words) => max.saturating_mul(words.texels_per_word()),
+                None => max,
+            };
+            Err(Error::Limit(Limit::TextureSize {
+                extent: [d.width, 1, 1],
+                layers: 1,
+                max_extent: [max_width, 1, 1],
+                max_layers: 1,
+            }))
+        }
+    }
 }
 
 impl Device {
@@ -6243,11 +7375,71 @@ impl Device {
     ) -> Result<u64, Error> {
         let core = self.core();
         let form = texel_form(core, pixel_format)?;
-        Ok(core.texels.alignment(u64::from(form.bytes)))
+        Ok(core.texels.alignment(u64::from(form.element)))
+    }
+
+    /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
+    /// times a texel's, unrounded, at Metal's alignment of 16, or at the device's texel-buffer
+    /// offset alignment for the format ([`Device::minimum_texture_buffer_alignment`]) where that
+    /// is larger. No Vulkan call is made.
+    ///
+    /// Err: as [`Buffer::new_texture`] of the descriptor, but for the index and the buffer's
+    /// layout.
+    fn heap_texels_fit(&self, d: &TextureDescriptor) -> Result<SizeAndAlign, Error> {
+        let core = self.core();
+        texel_shape(d)?;
+        let form = texel_form(core, d.pixel_format)?;
+        texel_width(core, d, &form)?;
+        let texel = u64::from(form.bytes);
+        Ok(SizeAndAlign {
+            size: u64::from(d.width) * texel,
+            align: core.texels.alignment(texel).max(16),
+        })
+    }
+
+    /// A heap's own texture buffer of `descriptor` at `offset` in `heap`, reached as `reach` says
+    /// ([`Device::new_heap_texture`]): a buffer of its texels' bytes placed there as
+    /// [`Device::new_heap_buffer`] places one, and the texture buffer over the buffer's bytes from
+    /// their first as [`Buffer::new_texture`] makes one, which takes the heap's id and the
+    /// buffer's placement in it.
+    ///
+    /// Err: as [`Device::heap_texture_size_and_align`] and [`Buffer::new_texture`];
+    /// [`Error::NoSuchBlock`]; [`Refusal::HeapTexturePlace`] for a heap range that leaves its
+    /// block, or texels that do not fit in the heap at `offset` or are not aligned there as
+    /// [`Device::heap_texture_size_and_align`] answers.
+    fn heap_texels(
+        &self,
+        descriptor: &TextureDescriptor,
+        reach: Reach,
+        heap: HeapRange,
+        offset: u64,
+    ) -> Result<Texture, Error> {
+        let fit = self.heap_texels_fit(descriptor)?;
+        let block = self.block(heap.block)?;
+        let at = heap.offset.checked_add(offset);
+        let fits = (heap.offset.checked_add(heap.len)).is_some_and(|end| end <= block.memory.len)
+            && offset
+                .checked_add(fit.size)
+                .is_some_and(|end| end <= heap.len)
+            && at.is_some_and(|at| (block.memory.base() + at).is_multiple_of(fit.align));
+        if !fits {
+            return Err(Error::Refused(Refusal::HeapTexturePlace {
+                offset,
+                size: fit.size,
+                align: fit.align,
+                heap_len: heap.len,
+            }));
+        }
+        let bytes = self.new_heap_buffer(heap, offset, fit.size)?;
+        let d = bytes.over_descriptor(descriptor);
+        self.texel_texture(&d, reach, &bytes, 0, fit.size, true)
     }
 
     /// A texture buffer of `descriptor` over `buffer`'s bytes from `offset`, reached as `reach`
     /// says, as [`Buffer::new_texture`] makes it: one buffer view of the bytes shaders reach.
+    /// Where `heaps` (a heap's own, [`Device::new_heap_texture`]), it takes the buffer's heap and
+    /// placement as its own, and so has no buffer of the consumer's
+    /// ([`TextureBacking::Texture`]).
     fn texel_texture(
         &self,
         descriptor: &TextureDescriptor,
@@ -6255,43 +7447,12 @@ impl Device {
         buffer: &Buffer,
         offset: u64,
         bytes_per_row: u64,
+        heaps: bool,
     ) -> Result<Texture, Error> {
         let d = *descriptor;
         let core = self.core();
         let refused = |refusal| Err(Error::Refused(refusal));
-        // Metal's texture buffer: a width of texels in one row, level, sample and slice.
-        if d.width == 0 || d.height == 0 || d.depth == 0 {
-            return refused(Refusal::TextureZeroExtent);
-        }
-        if d.height != 1 || d.depth != 1 {
-            return refused(Refusal::TextureExtentForType);
-        }
-        if d.array_length != 1 {
-            return refused(Refusal::TextureArrayLength {
-                array_length: d.array_length,
-            });
-        }
-        if d.sample_count != 1 {
-            return refused(Refusal::TextureSampleCount {
-                sample_count: d.sample_count,
-            });
-        }
-        if d.mipmap_level_count != 1 {
-            return refused(Refusal::TextureLevelCount {
-                levels: d.mipmap_level_count,
-                max: 1,
-            });
-        }
-        let usage = usage_taken(&d);
-        if d.swizzle != TextureSwizzleChannels::DEFAULT {
-            if usage.intersects(TextureUsage::SHADER_WRITE | TextureUsage::RENDER_TARGET) {
-                return refused(Refusal::TextureSwizzleWithWrites);
-            }
-            // Metal applies it to the reads, which no buffer view maps and no resource ID carries.
-            return Err(Error::Unsupported(Gap::TextureBufferSwizzle {
-                pixel_format: d.pixel_format,
-            }));
-        }
+        let usage = texel_shape(&d)?;
         let index = match reach {
             Reach::Index(index) if reached(d.pixel_format, usage) != index.is_some() => {
                 return refused(Refusal::TextureIndex { index });
@@ -6300,7 +7461,7 @@ impl Device {
             Reach::Views => None,
         };
         let form = texel_form(core, d.pixel_format)?;
-        let alignment = core.texels.alignment(u64::from(form.bytes));
+        let alignment = core.texels.alignment(u64::from(form.element));
         if !offset.is_multiple_of(alignment) {
             return refused(Refusal::TextureBufferAlignment {
                 pixel_format: d.pixel_format,
@@ -6317,18 +7478,16 @@ impl Device {
                 len,
             });
         }
-        let max = core.texels.max_elements;
-        if d.width > max {
-            return Err(Error::Limit(Limit::TextureSize {
-                extent: [d.width, 1, 1],
-                layers: 1,
-                max_extent: [max, 1, 1],
-                max_layers: 1,
-            }));
-        }
-        // The bytes shaders reach: a Managed buffer's device copy, where it has one.
+        let elements = texel_width(core, &d, &form)?;
+        let range = match form.words {
+            Some(_) => u64::from(elements) * u64::from(form.element),
+            None => row,
+        };
+        // The bytes shaders reach: a Managed buffer's device copy, where it has one. A view of
+        // words ends on the word after the last texel's, inside the buffer's block.
         let (of, base) = buffer.device_range();
-        if !(base + offset).is_multiple_of(alignment) {
+        let tail = buffer.device_tail();
+        if !(base + offset).is_multiple_of(alignment) || offset + range > tail {
             return Err(Error::Unsupported(Gap::TextureOverBuffer {
                 pixel_format: d.pixel_format,
             }));
@@ -6337,10 +7496,10 @@ impl Device {
             .buffer(of)
             .format(form.format)
             .offset(base + offset)
-            .range(row);
+            .range(range);
         // SAFETY: the buffer is the device's, of both texel-buffer usages, whose format features
-        // the format holds (`texel_form`); the range lies in its bytes, at the alignment both
-        // usages take, its texels no more than `maxTexelBufferElements`.
+        // the format holds (`texel_form`); the range lies in its block's bytes, at the alignment
+        // both usages take, its elements no more than `maxTexelBufferElements`.
         let view = unsafe { core.device.create_buffer_view(&info, None) }
             .map_err(Error::vulkan("vkCreateBufferView"))?;
         core.counters.rise(Gauge::Textures);
@@ -6379,8 +7538,13 @@ impl Device {
         if index.is_some() && elements[1] {
             buffer.address_out();
         }
+        let object = buffer.object();
+        let (heap, place) = match heaps {
+            true => (object.heap().cloned(), object.placement().cloned()),
+            false => (None, None),
+        };
         let named = Named {
-            buffer: Arc::clone(buffer.object()),
+            buffer: Arc::clone(object),
             places: vec![BytesPlace {
                 offset,
                 bytes_per_row,
@@ -6395,6 +7559,7 @@ impl Device {
                 view,
                 elements,
                 writes: form.writes,
+                words: form.words.is_some(),
             }),
             format: form.format,
             storage_reads: form.reads,
@@ -6406,17 +7571,24 @@ impl Device {
                 block: [1, 1],
             }),
             index,
-            word: form.word,
+            word: TextureWord::of_texture_buffer(d.pixel_format, d.width)
+                .ok_or(Error::Unsupported(Gap::TextureFormat {
+                    pixel_format: d.pixel_format,
+                }))?
+                .0,
             id: core.ids.take(),
-            heap: None,
-            place: None,
+            heap,
+            place,
             named: Some(named),
             view: None,
             emulation: FormatEmulation::Direct,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow: None,
             levels: Mutex::new(None),
         };
+        if form.words.is_some() {
+            core.counters.rise(Gauge::WordTextureBuffers);
+        }
         Ok(Texture {
             inner: Arc::new(inner),
             device: self.clone(),
@@ -6486,13 +7658,19 @@ pub(crate) struct SurfaceImage {
     pub(crate) view_formats: Vec<vk::Format>,
     pub(crate) block: Option<Arc<Block>>,
     /// A Direct3D 11 texture's (`Device::import_d3d11_surface`, on Windows): no upload moves its
-    /// image, made undefined: its first acquire moves it to the general layout, or Vulkan takes
-    /// it as general after Direct3D 11's access (section 12.5.2, [`Image::handed`]).
+    /// image, made undefined as a placeholder; each acquire takes it from the general layout,
+    /// the layout Vulkan implies for it outside Vulkan (section 12.5.2, [`Image::handed`]).
     pub(crate) d3d11: bool,
+    /// The other API's queue family, which its hand-overs name (`crate::handed`):
+    /// `VK_QUEUE_FAMILY_EXTERNAL`, or `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf's plane.
+    pub(crate) family: u32,
     /// The image is `LINEAR` and its format renders only through
     /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` (`crate::surface::Query::plane`):
-    /// the image is marked ([`Image`]'s `linear_attachment`).
+    /// the image is marked ([`Image`]'s `stand_ins`).
     pub(crate) linear_attachment: bool,
+    /// An exported surface's plane's place in the surface's memory; `None` for a Direct3D 11
+    /// plane.
+    pub(crate) laid: Option<PlaneLayout>,
 }
 
 /// Destroys a surface plane's image not wrapped in a texture, and frees its own import.
@@ -6532,12 +7710,14 @@ impl Device {
     }
 
     /// The texture of a surface plane's image, at `index` as for [`Device::new_texture`]: its
-    /// home layout general, from undefined in the next upload, which goes ahead of every command
-    /// buffer committed after the make, or, a Direct3D 11 texture's, from undefined in its first
-    /// acquire or general after Direct3D 11's access ([`Image::handed`]). Its format is the
+    /// home layout general, from undefined at its making, which the surface's make owes the
+    /// submission that takes its upload ([`Image::making_move`]), or, a Direct3D 11 texture's, general
+    /// as each acquire takes it, with no move ([`Image::handed`]). Its format is the
     /// descriptor's, a view of the image's own where they differ. The texture holds the image,
     /// which its drop frees with its memory. It takes `unit`'s id in the hazard sets, the
-    /// surface's ([`HeapId::unit`]).
+    /// surface's ([`HeapId::unit`]). An exported surface's plane in place takes the surface's
+    /// `aliases`, which the caller joins it to (`crate::handed::Aliases`); a Direct3D 11 plane
+    /// none.
     ///
     /// Err: [`Refusal::TextureIndex`]; [`Gap::SurfaceUsage`] for a usage the texture's uses ask
     /// that the image lacks; [`Error::Vulkan`] where a view cannot be made; what the texture's
@@ -6548,6 +7728,7 @@ impl Device {
         index: Option<u32>,
         made: SurfaceImage,
         unit: Arc<HeapId>,
+        aliases: Option<Arc<Aliases>>,
     ) -> Result<Texture, Error> {
         let core = self.core();
         let d = *descriptor;
@@ -6629,18 +7810,21 @@ impl Device {
             usage: made.usage,
             view_formats: made.view_formats,
             cube: false,
-            linear_attachment: made.linear_attachment,
+            stand_ins: made.linear_attachment.then(Box::default),
             first: vk::ImageLayout::UNDEFINED,
-            over: false,
-            // A Direct3D 11 plane's move from undefined is its first acquire's, or its access by
-            // Direct3D 11 makes it general: no upload moves it (`Image::handed`).
-            homed: AtomicBool::new(false),
-            foreign: None,
+            // A Direct3D 11 plane owes no move: each acquire takes it from the general layout
+            // (`Image::handed`). An exported one's is its making's (`Image::making_move`).
+            homed: AtomicBool::new(general),
+            released: Mutex::new(None),
+            imported: None,
             zero: None,
             drawable: None,
             _under: Some(Under::Surface {
                 _block: made.block,
                 d3d11: general,
+                family: made.family,
+                aliases,
+                laid: made.laid,
             }),
         });
         let shadow = ShadowView::of(&image, &plan, index, shape.view_type, whole);
@@ -6651,8 +7835,8 @@ impl Device {
                 let element = sampled.filter(|_| plan.read).map(|view| (view, home));
                 let looped = sampled.filter(|_| image.looped());
                 // SAFETY: the texture's views are live; its image is in its home layout whenever
-                // work uses it: the upload that moves it goes ahead of that work, or its acquire
-                // does, or it is general after the other API's access.
+                // work uses it: its making's command buffer moves it ahead of that work, or its
+                // acquire takes it general.
                 let owner = unsafe {
                     (core.arrays).place_texture(
                         &core.device,
@@ -6683,7 +7867,7 @@ impl Device {
             named: None,
             view: None,
             emulation: plan.emulation,
-            attachments: Mutex::new(Vec::new()),
+            attachments: Mutex::default(),
             shadow,
             levels: Mutex::new(None),
         };
@@ -6691,15 +7875,9 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        // For the device tests: the plane's texture apart from its move home, which takes the work
-        // lock ([`crate::surface::steps`]).
+        // For the device tests: the plane's texture ([`crate::surface::steps`]).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         crate::surface::steps::mark("plane texture");
-        if !general {
-            core.work.home(core, texture.inner.imaged())?;
-        }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        crate::surface::steps::mark("plane home");
         Ok(texture)
     }
 }
@@ -6710,10 +7888,19 @@ impl Texture {
         Arc::clone(self.inner.imaged())
     }
 
-    /// Adds its image to `planes` where it is a Direct3D 11 plane's ([`Image::keep_plane`]).
-    pub(crate) fn keep_plane(&self, planes: &mut Vec<Arc<Image>>) {
+    /// Adds to `handed` what of it lies in memory another API shares (`crate::handed`): its
+    /// image, where it is a surface's plane ([`Image::keep_handed`]), or the exported block of
+    /// the buffer it lies over, where it is a texture over a buffer in one, whose copies in and
+    /// back read and write that block.
+    pub(crate) fn keep_handed(&self, handed: &mut Vec<Handed>) {
         if let Some(image) = self.inner.image_of() {
-            image.keep_plane(planes);
+            image.keep_handed(handed);
+        }
+        if let Some(buffer) = self.inner.over() {
+            let (block, _) = buffer.held();
+            if block.memory.handed_family().is_some() {
+                Handed::Block(Arc::clone(block)).keep(handed);
+            }
         }
     }
 }

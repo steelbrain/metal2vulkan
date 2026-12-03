@@ -396,6 +396,9 @@ fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
         let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
         let (a, plan, module) =
             compile_kept(&bc, name, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        // A slot's first byte has the biased offset 0x80000000: the address takes it into its
+        // low word and the carry into its high word, never as a 64-bit add of a constant.
+        assert!(super::engine_handles::count(&a, crate::spv::Op::IAddCarry as u16) > 0);
         assert!(a.interface.descriptors.is_empty(), "{stem}");
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
@@ -564,6 +567,72 @@ fn a_texture_buffer_is_the_texel_buffer_element_its_resource_id_names() {
             used.sort();
             used.dedup();
             assert_eq!(used, bindings, "{stem} {entry}");
+        }
+    }
+}
+
+/// A read through a sampler of a texture buffer slot (`kernel_read_through`'s `rt_buffer`,
+/// `rt_buffer_ow` and `rt_arg_buffer`) compiles under the identity domains on each profile and
+/// passes L3: where the profile holds some format's texture buffers as words it reads one through
+/// the words' read routine, its index addressed by its sampler's state against their width
+/// (`lower::texture::words`); on a profile that holds none so it plans no routine. One of the
+/// profiles holds some so.
+#[test]
+fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
+    let Some(bc) = assemble("kernel_read_through") else {
+        return;
+    };
+    let mut holding = 0;
+    for stem in PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let held = crate::metal::format::texel_buffer_word_codes(&p) != 0;
+        holding += usize::from(held);
+        for entry in ["rt_buffer", "rt_buffer_ow", "rt_arg_buffer"] {
+            let (a, plan, _) =
+                compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+            let routines = &plan.families.texture.words.routines;
+            assert_eq!(!routines.is_empty(), held, "{stem} {entry}: {routines:?}");
+        }
+    }
+    assert!(holding > 0, "no profile holds a format as words");
+}
+
+/// `a8r_buffers`' `a8r_buffer_write` with its texel narrowed to two lanes
+/// (`air.write_texture_buffer_1d.v2f32`), which no MSL spells: a colour texture's write takes four.
+fn two_lane_write() -> String {
+    "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
+target triple = \"air64_v28-apple-macosx26.0.0\"\n\n\
+define void @tb_write_two(ptr addrspace(1) %0, ptr addrspace(2) noundef \"air-buffer-no-alias\" %1, i32 noundef %2) {\n\
+  %4 = load <2 x float>, ptr addrspace(2) %1, align 8\n\
+  tail call void @air.write_texture_buffer_1d.v2f32(ptr addrspace(1) %0, i32 %2, <2 x float> %4, i32 2)\n\
+  ret void\n\
+}\n\n\
+declare void @air.write_texture_buffer_1d.v2f32(ptr addrspace(1), i32, <2 x float>, i32)\n\n\
+!air.kernel = !{!0}\n!air.version = !{!5}\n!air.language_version = !{!6}\n\
+!0 = !{ptr @tb_write_two, !1, !2}\n!1 = !{}\n!2 = !{!3, !4, !7}\n\
+!3 = !{i32 0, !\"air.texture\", !\"air.location_index\", i32 0, i32 1, !\"air.write\", !\"air.arg_type_name\", !\"texture_buffer<float, write>\", !\"air.arg_name\", !\"t\"}\n\
+!4 = !{i32 1, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.address_space\", i32 2, !\"air.arg_type_size\", i32 8, !\"air.arg_type_align_size\", i32 8, !\"air.arg_type_name\", !\"float2\", !\"air.arg_name\", !\"color\"}\n\
+!7 = !{i32 2, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"g\"}\n\
+!5 = !{i32 2, i32 8, i32 0}\n!6 = !{!\"Metal\", i32 4, i32 0, i32 0}\n"
+        .to_string()
+}
+
+/// A texture buffer's write of fewer than four lanes ([`two_lane_write`]), which the words do not
+/// build, is refused on each profile, whether or not it holds a format's texture buffers as words:
+/// the AIR front end takes a colour texture's write of four lanes alone, so the call is an
+/// unknown intrinsic (`Feature::UnknownIntrinsic`), and the words never meet one.
+#[test]
+fn a_texture_buffer_write_of_two_lanes_is_refused_on_every_profile() {
+    let Some(bc) = assemble_text("tb_write_two", &two_lane_write()) else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        match compile(&bc, "tb_write_two", &p) {
+            Err(Error::Unsupported(u)) if u.feature == Feature::UnknownIntrinsic => {}
+            Err(e) => panic!("{stem}: another refusal: {e:?}"),
+            Ok(_) => panic!("{stem}: a texture buffer's write of two lanes compiled"),
         }
     }
 }
@@ -3294,6 +3363,81 @@ fn a_partial_threadgroups_variant_answers_the_edge_threadgroups_of_a_ragged_grid
         };
         let got = run(&module, &cfg, res).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(got.buffers[0], want, "{stem}");
+    }
+}
+
+/// The emulated simdgroup tier's partial-threadgroups variant: `neighbour` (a threadgroup
+/// barrier between a store and a neighbour's load, and a `simd_sum`) over a ragged grid of 100
+/// threads in threadgroups of 48, its region flagged `NONUNIFORM`, so its threadgroups run 48, 48
+/// and 4 threads: the second's second simdgroup has 16 lanes, the third's one simdgroup 4. Each
+/// thread reads its neighbour modulo its threadgroup's threads and sums its simdgroup's lanes
+/// among them; the 44 invocations past the grid walk to each exchange and store nothing. The
+/// tier is lavapipe's own (a compute subgroup of 8 on `lavapipe`, 4 on `gate-lavapipe`) and the
+/// emulated variant's on `moltenvk-m3` (`LoweringInputs::emulated_simdgroups`).
+#[test]
+fn an_emulated_partial_threadgroup_exchanges_among_metal_s_threads() {
+    let Some(bc) = assemble_text(
+        "emulated_partial",
+        &super::engine_partial_threadgroups::neighbour(true),
+    ) else {
+        return;
+    };
+    const L: u32 = 48;
+    const GRID: u32 = 100;
+    const FILL: u32 = 0xdead_beef;
+    let groups = GRID.div_ceil(L);
+    let words = (groups * L) as usize;
+    let mut want: Vec<u32> = vec![FILL; words];
+    for (pos, word) in want.iter_mut().enumerate().take(GRID as usize) {
+        let (group, t) = (pos as u32 / L, pos as u32 % L);
+        let n = L.min(GRID - group * L);
+        let got = 3 * ((t + 1) % n) + 1;
+        let first = t & !31;
+        let sum: u32 = (first..n.min(first + 32)).sum();
+        *word = n << 24 | got << 12 | sum;
+    }
+    let want: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
+    for (stem, emulated) in [
+        ("lavapipe", false),
+        ("gate-lavapipe", false),
+        ("moltenvk-m3", true),
+    ] {
+        let mut inputs = LowerInputs::new();
+        inputs.partial_threadgroups = true;
+        inputs.emulated_simdgroups = emulated;
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let a =
+            compile_with(&bc, "neighbour", &p, &inputs).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        let (plan, module) = typed_module_with(&bc, "neighbour", &p, &inputs)
+            .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        for fact in ["SimdgroupEmulation", "PartialThreadgroups"] {
+            assert!(
+                (plan.facts.iter()).any(|f| f.name() == fact),
+                "{stem}: {fact} in {:?}",
+                plan.facts
+            );
+        }
+        let mut region = region_bytes([0; 3], [GRID, 1, 1], [L, 1, 1]).expect("packs");
+        region[28..32].copy_from_slice(&NONUNIFORM.to_le_bytes());
+        for order in [Order::Forward, Order::Reverse] {
+            let res = Resources {
+                buffers: vec![Buffer {
+                    slot: None,
+                    address: Some(OUT),
+                    bytes: FILL.to_le_bytes().repeat(words),
+                }],
+                push: grid_push(&plan, (OUT, 4 * words), region),
+                spec: local_size(L),
+            };
+            let cfg = Config {
+                workgroups: [groups, 1, 1],
+                order,
+                ..Config::default()
+            };
+            let got = run(&module, &cfg, res).unwrap_or_else(|e| panic!("{stem} {order:?}: {e}"));
+            assert_eq!(got.buffers[0], want, "{stem} {order:?}");
+        }
     }
 }
 

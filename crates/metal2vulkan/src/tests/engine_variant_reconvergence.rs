@@ -28,6 +28,7 @@ use crate::device::requirements::VkFeature;
 use crate::device::{Device, DevicePolicy, DeviceProfile};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::artifact::{PrecisionNote, Reconvergence};
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::Stage;
 use crate::pipeline::testing::{
     compile_with, engine_dir, link_and_validate, llvm_assemble, AssembleError,
@@ -108,8 +109,9 @@ fn assemble(name: &str, text: &str) -> Option<Vec<u8>> {
 }
 
 /// The simdgroup barrier's plain module is `Guaranteed` with no note on every committed profile;
-/// its partial-threadgroups variant is too where the profile has maximal reconvergence, and
-/// records `ImplementationDefined` with `DeviceReconvergence` where it does not.
+/// its partial-threadgroups variant is too where the profile has maximal reconvergence or emulates
+/// its simdgroups (`RuntimeFact::SimdgroupEmulation`: its predicated walk runs no subgroup
+/// operation), and records `ImplementationDefined` with `DeviceReconvergence` where neither holds.
 #[test]
 fn a_simdgroup_barrier_s_variant_is_guaranteed_only_under_maximal_reconvergence() {
     let ll = engine_dir().join("a27_a4_simdgroup_barrier.air.ll");
@@ -138,7 +140,9 @@ fn a_simdgroup_barrier_s_variant_is_guaranteed_only_under_maximal_reconvergence(
         };
         let guaranteed = (Reconvergence::Guaranteed, false);
         assert_eq!(state(&plain), guaranteed, "{stem}: the plain module");
-        if p.fields().subgroup.maximal_reconvergence {
+        let emulated =
+            (variant.facts.iter()).any(|f| matches!(f, RuntimeFact::SimdgroupEmulation { .. }));
+        if p.fields().subgroup.maximal_reconvergence || emulated {
             assert_eq!(state(&variant), guaranteed, "{stem}: the variant");
             with += 1;
         } else {

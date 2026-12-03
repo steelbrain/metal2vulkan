@@ -13,7 +13,9 @@
 //!   in one exportable allocation that holds no buffer. Each image's own tiling holds what the
 //!   device's optimal image of its format has for its usage ([`held_usage`]); one that renders
 //!   through `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV` alone ([`linear_alone`]) is
-//!   marked, and renders only in a pass of such images (`Gap::LinearPlanePass`).
+//!   marked: it renders in place in a pass of such images, and through its stand-in, an optimal
+//!   image of the runtime's, in a pass that mixes it with another attachment
+//!   (`crate::pass::StandIn`).
 //! - **The copy form.** The surface is an exported block ([`Device::new_exported_block`]) and
 //!   each plane's texture is a texture over a buffer in it ([`Buffer::new_texture`]), an optimal
 //!   image the submissions copy the bytes into and back (`crate::over`). The answer names why
@@ -22,17 +24,19 @@
 //! Both forms lay the planes alike: one pitch for every plane, and each plane at an exact start.
 
 use crate::block::Block;
-use crate::buffer::{Buffer, BufferObject};
+use crate::buffer::Buffer;
 #[cfg(unix)]
 use crate::counters::Gauge;
 use crate::counters::{Metric, Part};
 use crate::device::{lock, Core, Device};
-use crate::error::{Error, Gap, Limit, Refusal};
+#[cfg(windows)]
+use crate::error::Gap;
+use crate::error::{Error, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
+use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
 use crate::memory;
-use crate::submit::Held;
-use crate::texture::{Backing, SurfaceImage, Texture, TextureDescriptor, TextureObject};
+use crate::texture::{Backing, SurfaceImage, Texture, TextureDescriptor};
 use crate::times::host_time;
 use ash::vk;
 use std::sync::atomic::AtomicU64;
@@ -100,6 +104,42 @@ const IN_PLACE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 
 /// `DRM_FORMAT_MOD_LINEAR`.
 const MOD_LINEAR: u64 = 0;
+
+/// The tiling of a plane's image in place, in memory another API writes in place: linear, whose
+/// texel layout the subresource layout states and which Vulkan takes as a host-accessible alias
+/// in the general layout (section 12.11). No value names `VK_IMAGE_TILING_OPTIMAL`, and
+/// [`make_image`], the one maker of such an image, takes its tiling from this type alone, so no
+/// path places an optimal image in that memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum InPlaceTiling {
+    /// `VK_IMAGE_TILING_LINEAR`: an opaque handle's planes.
+    Linear,
+    /// `VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT` of `DRM_FORMAT_MOD_LINEAR` alone: a dma-buf's
+    /// planes.
+    DrmLinear,
+}
+
+impl InPlaceTiling {
+    /// For the tests: every value.
+    #[cfg(test)]
+    pub(crate) const ALL: [InPlaceTiling; 2] = [InPlaceTiling::Linear, InPlaceTiling::DrmLinear];
+
+    /// The tiling `handle`'s planes take in place.
+    pub(crate) fn of(handle: ExportHandle) -> InPlaceTiling {
+        match handle {
+            ExportHandle::DmaBuf => InPlaceTiling::DrmLinear,
+            _ => InPlaceTiling::Linear,
+        }
+    }
+
+    /// Its Vulkan tiling.
+    pub(crate) fn vk(self) -> vk::ImageTiling {
+        match self {
+            InPlaceTiling::Linear => vk::ImageTiling::LINEAR,
+            InPlaceTiling::DrmLinear => vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
+        }
+    }
+}
 
 /// A plane's image in place, as `Query::plane` finds it.
 struct PlaneImage {
@@ -198,6 +238,13 @@ pub enum SurfaceCopy {
     },
     /// No memory type holds every plane's image.
     MemoryType,
+    /// The plane's format in the handle's tiling lacks a usage the plane's texture asks that the
+    /// optimal tiling holds (`ShaderWrite`'s storage, for one), or the image is not exportable
+    /// and importable as the handle with it (`vkGetPhysicalDeviceImageFormatProperties2`).
+    Usage {
+        /// The plane's index.
+        plane: usize,
+    },
 }
 
 /// No Metal counterpart: what [`Device::new_exported_surface`] gives the consumer to pass to the
@@ -221,9 +268,11 @@ pub struct Surface {
     handle: Option<ExportHandle>,
     planes: Vec<Texture>,
     kind: Kind,
-    /// In place, where the planes' moves to the general layout complete
-    /// ([`Surface::wait_until_ready`]); `None` in the copy form, whose images the other API
-    /// never reaches, and for a Direct3D 11 import, whose images are general as imported.
+    /// Where its making completes, the point the other API's first access waits for
+    /// ([`Surface::wait_until_ready`]): in place, its planes' ([`Work::create`]); in the copy
+    /// form, its block's. `None` for a Direct3D 11 import, which Direct3D 11 made.
+    ///
+    /// [`Work::create`]: crate::submit::Work::create
     ready: Option<Arc<AtomicU64>>,
 }
 
@@ -246,6 +295,9 @@ struct View {
     /// The memory's length, the export's size.
     len: u64,
     state: Mutex<ViewState>,
+    /// The planes' images and, once made, the buffer, which alias the memory: a part hands over
+    /// each of them that lives with any one (`crate::handed::Aliases`).
+    aliases: Arc<Aliases>,
 }
 
 /// What an in-place surface's buffer is made on, until it is made.
@@ -341,12 +393,9 @@ impl Query<'_> {
         }
     }
 
-    /// The tiling the handle's planes take in place.
+    /// The tiling the handle's planes take in place ([`InPlaceTiling`]).
     fn tiling(&self) -> vk::ImageTiling {
-        match self.handle {
-            ExportHandle::DmaBuf => vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
-            _ => vk::ImageTiling::LINEAR,
-        }
+        InPlaceTiling::of(self.handle).vk()
     }
 
     /// The external memory features of an image of `format`, `usage` and view-format `list`
@@ -400,6 +449,14 @@ impl Query<'_> {
     /// opaque handle, the `DRM_FORMAT_MOD_LINEAR` modifier's for a dma-buf, none where the device
     /// lists no such modifier for the format), and in the optimal tiling.
     fn features(&self, format: vk::Format) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2) {
+        let (tilings, optimal) = self.tilings(format);
+        (tilings.of(InPlaceTiling::of(self.handle)), optimal)
+    }
+
+    /// The format features of `format` in the two tilings of a plane's image in place
+    /// ([`TilingFeatures`]; the modifier's are asked for a dma-buf alone, none for an opaque
+    /// handle), and in the optimal tiling.
+    fn tilings(&self, format: vk::Format) -> (TilingFeatures, vk::FormatFeatureFlags2) {
         let mut three = vk::FormatProperties3::default();
         let mut properties = vk::FormatProperties2::default().push_next(&mut three);
         // SAFETY: `physical` is `instance`'s, which is Vulkan 1.3.
@@ -412,7 +469,8 @@ impl Query<'_> {
         };
         let (linear, optimal) = (three.linear_tiling_features, three.optimal_tiling_features);
         if self.handle != ExportHandle::DmaBuf {
-            return (linear, optimal);
+            let modifier = vk::FormatFeatureFlags2::empty();
+            return (TilingFeatures { linear, modifier }, optimal);
         }
         let mut list = vk::DrmFormatModifierPropertiesList2EXT::default();
         let mut properties = vk::FormatProperties2::default().push_next(&mut list);
@@ -441,22 +499,16 @@ impl Query<'_> {
             )
         };
         let written = list.drm_format_modifier_count as usize;
-        let own = (entries.iter().take(written))
+        let modifier = (entries.iter().take(written))
             .find(|entry| entry.drm_format_modifier == MOD_LINEAR)
             .map_or(vk::FormatFeatureFlags2::empty(), |entry| {
                 entry.drm_format_modifier_tiling_features
             });
-        (own, optimal)
+        (TilingFeatures { linear, modifier }, optimal)
     }
 
-    /// The plane's image in place; `Err` with the copy form's reason, or the gap of a usage the
-    /// plan asks that the tiling lacks.
-    fn plane(
-        &self,
-        at: usize,
-        plan: &PlanePlan,
-        pixel_format: crate::PixelFormat,
-    ) -> Result<Result<PlaneImage, SurfaceCopy>, Error> {
+    /// The plane's image in place; `Err` with the copy form's reason.
+    fn plane(&self, at: usize, plan: &PlanePlan) -> Result<PlaneImage, SurfaceCopy> {
         let wanted = IN_PLACE_USAGE | vk::ImageUsageFlags::STORAGE | plan.usage;
         let (own, optimal) = self.features(plan.format);
         let held = held_usage(wanted, own, optimal, self.tiling(), self.linear_attachments);
@@ -464,62 +516,96 @@ impl Query<'_> {
             .filter(|&bit| self.external(plan.format, bit, &[]).is_some())
             .fold(vk::ImageUsageFlags::empty(), |all, bit| all | bit);
         if !offered.contains(IN_PLACE_USAGE) {
-            return Ok(Err(SurfaceCopy::Tiling { plane: at }));
+            return Err(SurfaceCopy::Tiling { plane: at });
         }
-        let missing = plan.usage & !offered;
-        if !missing.is_empty() {
-            return Err(Error::Unsupported(Gap::SurfaceUsage {
-                pixel_format,
-                missing: missing.as_raw(),
-            }));
-        }
-        let samples = |format: vk::Format| {
-            let mut props = vk::FormatProperties2::default();
-            // SAFETY: `physical` is `instance`'s.
-            unsafe {
-                (self.instance).get_physical_device_format_properties2(
-                    self.physical,
-                    format,
-                    &mut props,
-                )
-            };
-            (props.format_properties.linear_tiling_features)
-                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE)
-        };
-        let mut list: Vec<vk::Format> = (plan.view_formats.iter().copied())
-            .filter(|&format| samples(format))
-            .collect();
-        if list.len() < 2 {
-            list.clear();
-        }
+        usage_verdict(at, plan.usage, offered)?;
+        let tiling = InPlaceTiling::of(self.handle);
+        let mut list = view_list(&plan.view_formats, tiling, |format| self.tilings(format).0);
         let features = match self.external(plan.format, offered, &list) {
             Some(features) => features,
             None => {
                 list.clear();
                 match self.external(plan.format, offered, &list) {
                     Some(features) => features,
-                    None => return Ok(Err(SurfaceCopy::Tiling { plane: at })),
+                    None => return Err(SurfaceCopy::Tiling { plane: at }),
                 }
             }
         };
-        if let Err(reason) = tiling_verdict(at, offered, features) {
-            return Ok(Err(reason));
-        }
+        tiling_verdict(at, offered, features)?;
         let alone = linear_alone(offered, own);
         let looped = offered | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         let keeps = |features| tiling_verdict(at, looped, features).is_ok();
         if plan.looped && self.external(plan.format, looped, &list).is_some_and(keeps) {
-            return Ok(Ok(PlaneImage {
+            return Ok(PlaneImage {
                 usage: looped,
                 list,
                 linear: alone,
-            }));
+            });
         }
-        Ok(Ok(PlaneImage {
+        Ok(PlaneImage {
             usage: offered,
             list,
             linear: alone,
-        }))
+        })
+    }
+}
+
+/// A format's features in the two tilings a plane's image in place takes ([`InPlaceTiling`]): its
+/// `LINEAR` tiling's (`VkFormatProperties3::linearTilingFeatures`), and its
+/// `DRM_FORMAT_MOD_LINEAR` modifier's (`drmFormatModifierTilingFeatures`; none where the device
+/// lists no such modifier for the format).
+#[derive(Clone, Copy)]
+pub(crate) struct TilingFeatures {
+    pub(crate) linear: vk::FormatFeatureFlags2,
+    pub(crate) modifier: vk::FormatFeatureFlags2,
+}
+
+impl TilingFeatures {
+    /// The features of an image of `tiling`.
+    pub(crate) fn of(self, tiling: InPlaceTiling) -> vk::FormatFeatureFlags2 {
+        match tiling {
+            InPlaceTiling::Linear => self.linear,
+            InPlaceTiling::DrmLinear => self.modifier,
+        }
+    }
+}
+
+/// The view-format list of a plane's image in place in `tiling`: each of the plan's `formats`
+/// whose features in that tiling (`features`) sample, as a view's format features are its
+/// format's in its image's own tiling (Vulkan 12.6.1: a `LINEAR` image's, the format's
+/// `linearTilingFeatures`; a modifier image's, the format's `drmFormatModifierTilingFeatures` of
+/// the image's modifier); none where fewer than two remain, as a list of one format is the
+/// image's own.
+pub(crate) fn view_list(
+    formats: &[vk::Format],
+    tiling: InPlaceTiling,
+    features: impl Fn(vk::Format) -> TilingFeatures,
+) -> Vec<vk::Format> {
+    let list: Vec<vk::Format> = (formats.iter().copied())
+        .filter(|&format| {
+            features(format)
+                .of(tiling)
+                .contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE)
+        })
+        .collect();
+    match list.len() {
+        0 | 1 => Vec::new(),
+        _ => list,
+    }
+}
+
+/// Plane `at`'s verdict on its usage: in place where the usage its image in place holds and
+/// exports (`offered`) has each bit its texture asks (`asked`), else the copy form, whose texture
+/// over the block's buffer is an optimal image of that usage ([`SurfaceCopy::Usage`]).
+pub(crate) fn usage_verdict(
+    at: usize,
+    asked: vk::ImageUsageFlags,
+    offered: vk::ImageUsageFlags,
+) -> Result<(), SurfaceCopy> {
+    if offered.contains(asked) {
+        Ok(())
+    } else {
+        Err(SurfaceCopy::Usage { plane: at })
     }
 }
 
@@ -569,7 +655,8 @@ pub(crate) fn held_usage(
 /// renders as a linear colour attachment alone: it renders, and `own` lacks the plain colour
 /// attachment feature, so [`held_usage`] held it through
 /// `VK_FORMAT_FEATURE_2_LINEAR_COLOR_ATTACHMENT_BIT_NV`. Such an image is marked: a pass renders
-/// it only beside other such images (`Gap::LinearPlanePass`).
+/// it in place only beside other such images, and through its stand-in otherwise
+/// (`crate::pass::StandIn`).
 pub(crate) fn linear_alone(usage: vk::ImageUsageFlags, own: vk::FormatFeatureFlags2) -> bool {
     usage.contains(vk::ImageUsageFlags::COLOR_ATTACHMENT)
         && !own.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT)
@@ -657,9 +744,10 @@ struct Made {
 }
 
 /// Makes a plane's image of `format`, `usage` and view-format `list`, external as `handle`, in
-/// `tiling`: for a dma-buf, `DRM_FORMAT_MOD_LINEAR` with the implicit list where `at` is `None`,
-/// else the explicit layout at `at` (offset, pitch). Its requirements and its subresource layout
-/// come with it. Timed in [`Metrics::image_creates`](crate::Metrics::image_creates).
+/// the handle's [`InPlaceTiling`]: for a dma-buf, `DRM_FORMAT_MOD_LINEAR` with the implicit list
+/// where `at` is `None`, else the explicit layout at `at` (offset, pitch). Its requirements and
+/// its subresource layout come with it. Timed in
+/// [`Metrics::image_creates`](crate::Metrics::image_creates).
 ///
 /// # Safety
 ///
@@ -671,7 +759,8 @@ unsafe fn make_image(
     handle: ExportHandle,
     at: Option<(u64, u64)>,
 ) -> Result<Made, vk::Result> {
-    let dma = handle == ExportHandle::DmaBuf;
+    let tiling = InPlaceTiling::of(handle);
+    let dma = tiling == InPlaceTiling::DrmLinear;
     let modifiers = [MOD_LINEAR];
     let mut implicit =
         vk::ImageDrmFormatModifierListCreateInfoEXT::default().drm_format_modifiers(&modifiers);
@@ -688,12 +777,9 @@ unsafe fn make_image(
         .plane_layouts(&layouts);
     let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(handle.vk());
     let mut formats = vk::ImageFormatListCreateInfo::default().view_formats(list);
-    let (tiling, aspect) = match dma {
-        true => (
-            vk::ImageTiling::DRM_FORMAT_MODIFIER_EXT,
-            vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
-        ),
-        false => (vk::ImageTiling::LINEAR, vk::ImageAspectFlags::COLOR),
+    let aspect = match dma {
+        true => vk::ImageAspectFlags::MEMORY_PLANE_0_EXT,
+        false => vk::ImageAspectFlags::COLOR,
     };
     let mut info = vk::ImageCreateInfo::default()
         .image_type(vk::ImageType::TYPE_2D)
@@ -706,7 +792,7 @@ unsafe fn make_image(
         .mip_levels(1)
         .array_layers(1)
         .samples(vk::SampleCountFlags::TYPE_1)
-        .tiling(tiling)
+        .tiling(tiling.vk())
         .usage(usage)
         .sharing_mode(vk::SharingMode::EXCLUSIVE)
         // An external image is made undefined (`VUID-VkImageCreateInfo-pNext-01443`).
@@ -799,23 +885,26 @@ impl Device {
     /// **Form.** In place where the device's queries and the images made hold the layout exactly
     /// (the crate's guide says what each handle asks); else the copy form, whose reason the
     /// answer names, laid alike at the tightest pitch the multiples allow. Decided at the make.
-    /// The call makes no submission and waits for nothing: each plane's image in place moves to
-    /// the general layout in the runtime's submission that carries the next commit, and the other
-    /// API's first write into the memory waits for it ([`Surface::wait_until_ready`]), which has
-    /// it go at once where none has. Each form counts in
+    /// The call makes no submission and waits for nothing. The memory is the runtime's until its
+    /// making: in place, each plane's image moves out of the undefined layout to the general one
+    /// and is released to the other API's queue family in one barrier, and in the copy form the
+    /// block's buffer is released, at the head of the runtime's submission that carries the next
+    /// commit, ahead of every command buffer committed after the make. The other API's first
+    /// access waits for that submission ([`Surface::wait_until_ready`]), which has it go at once
+    /// where none has. Each form counts in
     /// [`Metrics::surfaces_in_place`](crate::Metrics::surfaces_in_place) or
     /// [`Metrics::surfaces_copied`](crate::Metrics::surfaces_copied).
     ///
     /// **Views.** A plane's image in place lists, for views of another format, the formats of the
     /// texture's own list that its tiling samples, and none where the device refuses that list:
-    /// a view of another format the image does not list is [`Gap::TextureView`] of
+    /// a view of another format the image does not list is
+    /// [`Gap::TextureView`](crate::Gap::TextureView) of
     /// [`TextureViewKind::SurfacePixelFormat`](crate::TextureViewKind::SurfacePixelFormat).
     ///
     /// Err: [`Refusal::SurfacePlanes`] for no plane, more than four, or a multiple of 0;
     /// [`Limit::NoExport`] and [`Limit::ExportType`] as for [`Device::new_exported_block`];
-    /// what [`Buffer::new_texture`] refuses of a plane's descriptor and layout; [`Gap::SurfaceUsage`]
-    /// for a usage a plane asks that its image in place lacks; [`Limit::BlockLen`] past the
-    /// device's longest allocation; [`Limit::MemoryAllocations`]; [`Error::Vulkan`];
+    /// what [`Buffer::new_texture`] refuses of a plane's descriptor and layout; [`Limit::BlockLen`]
+    /// past the device's longest allocation; [`Limit::MemoryAllocations`]; [`Error::Vulkan`];
     /// [`Error::Quiesced`].
     pub fn new_exported_surface(
         &self,
@@ -869,7 +958,10 @@ impl Device {
         // may: a draw then reads such a plane as an attachment of its own pass through its shadow.
         let laid = matches!(
             in_place_made,
-            Ok(_) | Err(SurfaceCopy::Tiling { .. } | SurfaceCopy::NoModifier)
+            Ok(_)
+                | Err(SurfaceCopy::Tiling { .. }
+                    | SurfaceCopy::Usage { .. }
+                    | SurfaceCopy::NoModifier)
         );
         if !laid && plans.iter().any(|plan| plan.looped) {
             let plain: Vec<PlanePlan> = (plans.iter())
@@ -885,10 +977,13 @@ impl Device {
             Err(reason) => return self.copy_form(spec, &plans, multiple, reason),
         };
         let unit = HeapId::unit(core);
+        let aliases = Arc::new(Aliases::default());
         let mut planes = Vec::with_capacity(count);
         let mut images = made.images.into_iter();
         for (plane, image) in spec.planes.iter().zip(images.by_ref()) {
-            match self.surface_texture(&plane.descriptor, plane.index, image, Arc::clone(&unit)) {
+            let unit = Arc::clone(&unit);
+            let aliased = Some(Arc::clone(&aliases));
+            match self.surface_texture(&plane.descriptor, plane.index, image, unit, aliased) {
                 Ok(texture) => planes.push(texture),
                 Err(error) => {
                     for image in images {
@@ -900,16 +995,23 @@ impl Device {
             }
         }
         step!("textures");
-        // The images move to the general layout in the next commit's submission, which the make
-        // does not wait for: the consumer waits for it on its own thread
-        // (`Surface::wait_until_ready`).
-        let ready = Some(core.work.ready_point());
+        // The images move to the general layout and go to the other API in the next commit's
+        // submission, which the make does not wait for: the consumer waits for it on its own
+        // thread (`Surface::wait_until_ready`).
+        let images: Vec<Handed> = (planes.iter())
+            .map(|texture| Handed::Image(texture.held_image()))
+            .collect();
+        for image in &images {
+            aliases.join(image);
+        }
+        let ready = Some(core.work.create(core, &images)?);
         step!("ready point");
         core.counters.count(Metric::SurfacesInPlace);
         let view = View {
             unit,
             len: made.export.size,
             state: Mutex::new(ViewState::Source(made.source)),
+            aliases,
         };
         let surface = Surface {
             device: self.clone(),
@@ -959,12 +1061,13 @@ impl Device {
                 row_pitch: pitch,
             })
             .collect();
+        let ready = block.ready();
         let surface = Surface {
             device: self.clone(),
             handle: Some(spec.handle),
             planes,
             kind: Kind::Copy(block, buffer),
-            ready: None,
+            ready,
         };
         let export = SurfaceExport {
             export,
@@ -998,13 +1101,9 @@ impl Device {
                 usage,
                 list,
                 linear,
-            } = match query.plane(at, plan, plane.descriptor.pixel_format) {
-                Ok(Ok(found)) => found,
-                Ok(Err(reason)) => return copy(made, reason),
-                Err(error) => {
-                    destroy(device, made);
-                    return Err(error);
-                }
+            } = match query.plane(at, plan) {
+                Ok(found) => found,
+                Err(reason) => return copy(made, reason),
             };
             alone.push(linear);
             step!("queries");
@@ -1099,8 +1198,14 @@ impl Device {
             memory_type: index,
         };
         let source = Source::Opaque(Arc::clone(&block), spec.handle, index);
-        let images = (made.into_iter().zip(alone))
-            .map(|(m, linear)| SurfaceImage {
+        let planes: Vec<PlaneLayout> = (starts.iter())
+            .map(|&offset| PlaneLayout {
+                offset,
+                row_pitch: pitch,
+            })
+            .collect();
+        let images = (made.into_iter().zip(alone).zip(&planes))
+            .map(|((m, linear), &laid)| SurfaceImage {
                 image: m.image,
                 backing: Backing::InBlock,
                 bytes: m.needs.size,
@@ -1109,13 +1214,9 @@ impl Device {
                 view_formats: m.list,
                 block: Some(Arc::clone(&block)),
                 d3d11: false,
+                family: spec.handle.family(),
                 linear_attachment: linear,
-            })
-            .collect();
-        let planes = (starts.iter())
-            .map(|&offset| PlaneLayout {
-                offset,
-                row_pitch: pitch,
+                laid: Some(laid),
             })
             .collect();
         Ok(Ok(InPlace {
@@ -1150,7 +1251,7 @@ impl Device {
                 usage,
                 list,
                 linear,
-            } = match query.plane(at, plan, plane.descriptor.pixel_format)? {
+            } = match query.plane(at, plan) {
                 Ok(found) => found,
                 Err(reason) => return Ok(Err(reason)),
             };
@@ -1390,8 +1491,15 @@ impl Device {
         };
         free_block();
         step!("export");
+        let planes: Vec<PlaneLayout> = (starts.iter())
+            .map(|&offset| PlaneLayout {
+                offset,
+                row_pitch: pitch,
+            })
+            .collect();
         let imports = imported.into_iter().zip(sizes);
-        for ((m, (memory, size)), (_, _, linear)) in made.into_iter().zip(imports).zip(chosen) {
+        let made = made.into_iter().zip(imports).zip(chosen).zip(&planes);
+        for (((m, (memory, size)), (_, _, linear)), &laid) in made {
             images.push(SurfaceImage {
                 image: m.image,
                 backing: Backing::Import(memory, size),
@@ -1401,7 +1509,9 @@ impl Device {
                 view_formats: m.list,
                 block: None,
                 d3d11: false,
+                family: spec.handle.family(),
                 linear_attachment: linear,
+                laid: Some(laid),
             });
         }
         let export = Export {
@@ -1409,12 +1519,6 @@ impl Device {
             size: len,
             memory_type: index,
         };
-        let planes = (starts.iter())
-            .map(|&offset| PlaneLayout {
-                offset,
-                row_pitch: pitch,
-            })
-            .collect();
         Ok(Ok(InPlace {
             images,
             export,
@@ -1430,17 +1534,17 @@ impl Surface {
         &self.planes
     }
 
+    /// For the device tests: its ready point's progress value, 0 until the submission that takes
+    /// its making's upload sets it; `None` without one.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn ready_for_test(&self) -> Option<u64> {
+        (self.ready.as_ref()).map(|ready| ready.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
     /// The handle an exported surface's memory is shared through; `None` for an import of
     /// Direct3D 11 textures (`Device::import_d3d11_surface`, on Windows).
     pub fn handle(&self) -> Option<ExportHandle> {
         self.handle
-    }
-
-    /// The other API's queue family, which the surface's acquires and releases name: the
-    /// export's handle's, and `VK_QUEUE_FAMILY_EXTERNAL` for an import of Direct3D 11 textures.
-    pub(crate) fn family(&self) -> u32 {
-        self.handle
-            .map_or(vk::QUEUE_FAMILY_EXTERNAL, ExportHandle::family)
     }
 
     /// The surface of Direct3D 11 textures' `planes`, each in memory of its own
@@ -1454,34 +1558,6 @@ impl Surface {
             kind: Kind::Imported,
             ready: None,
         }
-    }
-
-    /// The copy form's buffer, over the whole block; `None` in place.
-    pub(crate) fn copied(&self) -> Option<&Buffer> {
-        match &self.kind {
-            Kind::Copy(_, buffer) => Some(buffer),
-            Kind::InPlace(_) => None,
-            #[cfg(windows)]
-            Kind::Imported => None,
-        }
-    }
-
-    /// The buffer in place, where [`buffer`](Self::buffer) has made it.
-    pub(crate) fn made_buffer(&self) -> Option<Buffer> {
-        match &self.kind {
-            Kind::InPlace(view) => match &*lock(&view.state) {
-                ViewState::Made(buffer) => Some(buffer.clone()),
-                ViewState::Source(_) => None,
-            },
-            Kind::Copy(..) => None,
-            #[cfg(windows)]
-            Kind::Imported => None,
-        }
-    }
-
-    /// Whether the surface is `core`'s.
-    pub(crate) fn is_of(&self, core: &Arc<Core>) -> bool {
-        Arc::ptr_eq(self.device.core(), core)
     }
 
     /// An IOSurface-backed buffer's counterpart (`MTLBuffer.h` speaks of a buffer "backed by an
@@ -1501,20 +1577,21 @@ impl Surface {
     /// memory type the planes' imports took, which the call attempts only where the fd's query
     /// and the buffer's memory requirements list that type. Either counts in
     /// [`Gauges::surface_buffers`](crate::Gauges::surface_buffers) while it lives, a dma-buf's
-    /// also in [`Gauges::surface_imports`](crate::Gauges::surface_imports). The first call also
-    /// records the buffer's acquire from the other API's queue family, as
-    /// [`external_writes_done`](Self::external_writes_done) records the planes', into the upload
-    /// that goes ahead of every command buffer committed after it, counted in
-    /// [`Metrics::external_acquires`](crate::Metrics::external_acquires); from then each
-    /// [`external_writes_done`](Self::external_writes_done) acquires the buffer with the planes,
-    /// and each [`release_surface_to_external`](crate::BlitCommandEncoder::release_surface_to_external)
-    /// releases it with them. In the copy form the buffer is the block's, which the planes are
-    /// textures over, so the planes' copies carry the bytes between them.
+    /// also in [`Gauges::surface_imports`](crate::Gauges::surface_imports). The call records
+    /// nothing: the buffer is in memory the other API owns between the runtime's submissions,
+    /// and, as the planes are, it is acquired from the other API's queue family at the head of
+    /// each `vkQueueSubmit2` that uses it and released to it at that submission's end
+    /// ([`Metrics::external_acquires`](crate::Metrics::external_acquires),
+    /// [`Metrics::external_releases`](crate::Metrics::external_releases)). In the copy form the
+    /// buffer is the block's, which the planes are textures over, so the planes' copies carry the
+    /// bytes between them.
     ///
     /// **Order.** The surface, its planes (and their views) and its buffer are one resource in
     /// the runtime's ordering of reads and writes, as a heap's resources are: a write through the
     /// buffer is ordered before a later read through a plane, and the reverse, as two uses of one
-    /// texture are.
+    /// texture are. A blit copy between the buffer and a plane in place takes the plane's rows at
+    /// their place in the buffer
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)).
     ///
     /// **Basis.** Vulkan makes the buffer and the planes aliases of the surface's memory
     /// (section 12.11, Memory Aliasing): "A range of a VkDeviceMemory allocation is aliased if it
@@ -1546,8 +1623,8 @@ impl Surface {
     /// more than its length, or require an allocation of its own;
     /// [`Limit::NoImport`] for a dma-buf on a device whose buffers import
     /// none; [`Error::Fd`]; [`Limit::MemoryAllocations`]; [`Limit::BlockIds`]; [`Error::Vulkan`]
-    /// where the buffer, its import, its binding or the upload's command buffer cannot be made.
-    /// A refused call makes nothing, and a later call tries again.
+    /// where the buffer, its import or its binding cannot be made. A refused call makes nothing,
+    /// and a later call tries again.
     pub fn buffer(&self) -> Result<Buffer, Error> {
         let view = match &self.kind {
             Kind::Copy(_, buffer) => return Ok(buffer.clone()),
@@ -1565,7 +1642,7 @@ impl Surface {
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        let block = match source {
+        let mut block = match source {
             Source::Opaque(under, handle, index) => {
                 // SAFETY: the allocation is the opaque handle's surface allocation, of type
                 // `index`, exportable as the surface's handle.
@@ -1574,19 +1651,10 @@ impl Surface {
             #[cfg(unix)]
             Source::DmaBuf(fd, index) => crate::import::surface_import(core, fd, view.len, *index)?,
         };
+        // The buffer aliases the planes' memory: a part hands them over together.
+        block.aliases = Some(Arc::clone(&view.aliases));
         let block = Arc::new(block);
-        let (raw, _) = block.memory.range(0);
-        let acquire = [acquire(self.family(), core.family, raw)];
-        let held = [Held::Block(Arc::clone(&block))];
-        core.work.upload(core, None, held, |device, command| {
-            let dependency = vk::DependencyInfo::default().buffer_memory_barriers(&acquire);
-            // SAFETY: the upload's command buffer is recording, under the work lock; the buffer
-            // spans the surface's memory, which the upload holds, and a dma-buf's foreign family
-            // is enabled.
-            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
-        })?;
-        core.counters.count(Metric::UploadBarriers);
-        core.counters.count(Metric::ExternalAcquires);
+        view.aliases.join(&Handed::Block(Arc::clone(&block)));
         let unit = Some(Arc::clone(&view.unit));
         let buffer = self.device.buffer(block, 0, view.len, None, None, unit);
         *state = ViewState::Made(buffer.clone());
@@ -1597,15 +1665,16 @@ impl Surface {
     /// the calling thread, the consumer's own. Metal has no such wait: an IOSurface's planes are
     /// ready as it is made.
     ///
-    /// In place, each plane's image moves out of the undefined layout into the general one in
-    /// the runtime's first submission after the make, which
-    /// [`Device::new_exported_surface`] does not wait for; that move may discard what the memory
-    /// holds, so the other API's first write into the memory comes after it. The call returns
-    /// once that submission has completed, and has it go at once where it is not yet made. The
-    /// runtime's own commands need no such wait: the move goes ahead of every command buffer
-    /// committed after the make. In the copy form, whose planes' images the other API never
-    /// reaches, and for a Direct3D 11 import (`Device::import_d3d11_surface`, on Windows), whose
-    /// images are general as imported, the call returns at once. Each call in place counts in
+    /// The surface is the runtime's until its making, in the runtime's first submission after the
+    /// make, which [`Device::new_exported_surface`] does not wait for: in place, each plane's
+    /// image moves out of the undefined layout into the general one, a move that may discard
+    /// what the memory holds, and is released to the other API's queue family; in the copy form,
+    /// the block's buffer is released ([`Block::wait_until_ready`]). So the other API's first
+    /// access of the memory comes after that submission. The call returns once it has completed,
+    /// and has it go at once where it is not yet made. The runtime's own commands need no such
+    /// wait: the making goes ahead of every command buffer committed after the make. For a
+    /// Direct3D 11 import (`Device::import_d3d11_surface`, on Windows), which Direct3D 11 made,
+    /// the call returns at once. Each call that waits counts in
     /// [`Metrics::surface_waits`](crate::Metrics::surface_waits), with its time and the
     /// submissions it waited for.
     ///
@@ -1620,113 +1689,34 @@ impl Surface {
         if core.closed() {
             return Err(Error::Quiesced);
         }
-        // The progress reached is read before `ready_value` can wake the submit thread: a
-        // submission it then makes, the moves' among them, cannot have completed by the read, so
-        // it is counted.
-        let began = host_time();
-        // SAFETY: the progress semaphore is the device's, live while the core is.
-        let reached = unsafe { core.device.get_semaphore_counter_value(core.done.progress) }
-            .map_err(Error::vulkan("vkGetSemaphoreCounterValue"))?;
-        let value = core.work.ready_value(ready);
-        core.done.wait(core, value)?;
-        let waited = host_time().saturating_sub(began);
-        core.counters
-            .surface_wait(waited, value.saturating_sub(reached));
+        let (waited, submissions) = core.work.wait_ready(core, ready)?;
+        core.counters.surface_wait(waited, submissions);
         Ok(())
     }
 
-    /// No Metal counterpart: the other API's accesses of this surface are done, and the
-    /// runtime's commands may now read and write its planes, as
-    /// [`Block::external_writes_done`] is for a block. The consumer calls it once the other API's
-    /// work that accessed the surface (work that wrote it, or that read it after a release) has
+    /// No Metal counterpart: the other API's writes into this surface are done, and the
+    /// runtime's commands may now read its planes, as [`Block::external_writes_done`] is for a
+    /// block. The consumer calls it once the other API's work that wrote the surface has
     /// completed, and before it commits the command buffers that use the surface.
     ///
-    /// In place, the call records each plane's image's acquire from the other API's queue
-    /// family (`VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf, `VK_QUEUE_FAMILY_EXTERNAL` for an
-    /// opaque handle), the general layout kept, and the surface's buffer's where
-    /// [`buffer`](Self::buffer) has made it, into the upload that goes ahead of every command
-    /// buffer committed after it: one barrier of the planes and the buffer, counted in
-    /// [`Metrics::external_acquires`](crate::Metrics::external_acquires). In the copy form it is
-    /// the block's acquire, and the submissions copy the bytes into the planes' images. The
-    /// contract is the block's. For a Direct3D 11 import (`Device::import_d3d11_surface`, on
-    /// Windows) the call records nothing and makes no GPU work: each `vkQueueSubmit2` that uses
-    /// its planes acquires them itself
-    /// ([`Metrics::d3d11_plane_submissions`](crate::Metrics::d3d11_plane_submissions)), and the
-    /// call marks each plane accessed by Direct3D 11, on the host, so each acquire from then on
-    /// names the general layout, which Vulkan takes such a plane to be in after external access
-    /// (section 12.5.2). The consumer calls it after every Direct3D 11 access, before committing
-    /// the command buffers that use the planes: without it, a plane's first acquire names the
-    /// undefined layout it is made in, which may discard what Direct3D 11 wrote (section
-    /// 12.5.1).
+    /// In the copy form it is the block's call: the planes' images take the block's bytes again
+    /// before their next use. In place, and for a Direct3D 11 import
+    /// (`Device::import_d3d11_surface`, on Windows), the call records nothing and changes
+    /// nothing: each `vkQueueSubmit2` that uses the planes, or the buffer, acquires them from the
+    /// other API's queue family at its head, the general layout kept, and releases them to it at
+    /// its end ([`Metrics::external_acquires`](crate::Metrics::external_acquires),
+    /// [`Metrics::external_releases`](crate::Metrics::external_releases)), so what the other API
+    /// wrote is kept whether the call comes before or after the commit.
     ///
-    /// Err: [`Refusal::InScheduledHandler`] in a scheduled handler; [`Error::Quiesced`]; and
-    /// [`Error::Vulkan`] where the upload's command buffer cannot be made.
+    /// Err: in the copy form, what [`Block::external_writes_done`] returns.
     pub fn external_writes_done(&self) -> Result<(), Error> {
-        if let Kind::Copy(block, _) = &self.kind {
-            return block.external_writes_done();
+        match &self.kind {
+            Kind::Copy(block, _) => block.external_writes_done(),
+            Kind::InPlace(_) => Ok(()),
+            #[cfg(windows)]
+            Kind::Imported => Ok(()),
         }
-        // Each `vkQueueSubmit2` that uses a Direct3D 11 import's planes acquires them itself; the
-        // call marks them accessed, so each acquire from now on names the general layout.
-        if self.handle.is_none() {
-            for texture in &self.planes {
-                texture.held_image().external_access();
-            }
-            return Ok(());
-        }
-        crate::command::not_in_scheduled_handler()?;
-        let core = self.device.core();
-        if core.closed() {
-            return Err(Error::Quiesced);
-        }
-        let images: Vec<_> = self.planes.iter().map(Texture::held_image).collect();
-        let family = self.family();
-        let acquires: Vec<vk::ImageMemoryBarrier2<'static>> = (self.planes.iter())
-            .map(|texture| {
-                vk::ImageMemoryBarrier2::default()
-                    .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-                    .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-                    .old_layout(vk::ImageLayout::GENERAL)
-                    .new_layout(vk::ImageLayout::GENERAL)
-                    .src_queue_family_index(family)
-                    .dst_queue_family_index(core.family)
-                    .image(texture.image())
-                    .subresource_range(texture.whole())
-            })
-            .collect();
-        let buffer = self.made_buffer();
-        let buffers: Vec<vk::BufferMemoryBarrier2<'static>> = (buffer.iter())
-            .map(|buffer| acquire(family, core.family, buffer.device_range().0))
-            .collect();
-        let held = std::array::from_fn::<_, { MAX_PLANES + 1 }, _>(|at| match &buffer {
-            Some(buffer) if at == MAX_PLANES => Held::Block(Arc::clone(buffer.held().0)),
-            _ => Held::Texture(Arc::clone(&images[at % images.len()])),
-        });
-        core.work.upload(core, None, held, |device, command| {
-            let dependency = vk::DependencyInfo::default()
-                .image_memory_barriers(&acquires)
-                .buffer_memory_barriers(&buffers);
-            // SAFETY: the upload's command buffer is recording, under the work lock; it holds the
-            // images, which are in the general layout, and the buffer's memory, and a dma-buf's
-            // foreign family is enabled.
-            unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
-        })?;
-        core.counters.count(Metric::UploadBarriers);
-        core.counters.count(Metric::ExternalAcquires);
-        Ok(())
     }
-}
-
-/// The acquire of a surface's buffer `buffer` from the other API's queue family `from` to the
-/// runtime's `to`, made visible to every later command.
-fn acquire(from: u32, to: u32, buffer: vk::Buffer) -> vk::BufferMemoryBarrier2<'static> {
-    vk::BufferMemoryBarrier2::default()
-        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .dst_access_mask(vk::AccessFlags2::MEMORY_READ | vk::AccessFlags2::MEMORY_WRITE)
-        .src_queue_family_index(from)
-        .dst_queue_family_index(to)
-        .buffer(buffer)
-        .offset(0)
-        .size(vk::WHOLE_SIZE)
 }
 
 /// The flags every allocation of a dma-buf surface's memory takes: device addresses, which its

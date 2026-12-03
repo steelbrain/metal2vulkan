@@ -76,7 +76,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::air::abi::{AbiHandle, AbiInt, Access as AbiAccess, ParamBinding, ParamRole};
 use crate::air::ir::{AddrSpace, Body, GlobalId, InstId, InstKind, Type, Value};
 use crate::air::Entry;
-use crate::error::{Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported};
+use crate::error::{
+    AccessCause, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
+};
 use crate::memory::leaf::k32;
 use crate::memory::views::{self, View};
 use crate::pipeline::sym::ImageAccess;
@@ -237,7 +239,7 @@ pub fn candidates(
         return r;
     }
     let Some(Repr::Handle { class: c, cands }) = mp.repr(v) else {
-        return Err(not_implemented(Feature::Lowering(LowerFamily::Access)));
+        return Err(Unsupported::access(AccessCause::PointerForm).into());
     };
     if c != class {
         return Err(not_implemented(Feature::HandleAsPointer));
@@ -677,7 +679,7 @@ fn loaded_member(
             _ => None,
         });
     if !matches!(space, Some(AddrSpace::Device | AddrSpace::Constant)) {
-        return Err(not_implemented(Feature::Lowering(LowerFamily::Access)));
+        return Err(Unsupported::access(AccessCause::HandleUse).into());
     }
     let at = located(e, mp, body, ptr, align, 0)?;
     Ok(LoadedMember {

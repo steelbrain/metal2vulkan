@@ -43,6 +43,12 @@ pub const ORACLE_CHIP: &str = "apple-m3-max";
 /// recordings say which chip they came from rather than implying the oracle's.
 pub const APPLE_M4: &str = "apple-m4";
 
+/// The discrete Mac GPU two families' carried answers were measured on: the Managed-buffer family's
+/// table ([`crate::cases::managed_naming`]), as the oracle keeps one copy of a Managed buffer and
+/// this one two, and the sample positions family's rows at 8 samples
+/// ([`crate::cases::sample_positions`]), as the oracle renders no 8 samples and this one does.
+pub const AMD_RADEON_PRO_5300M: &str = "amd-radeon-pro-5300m";
+
 /// The macOS release this round records on, as macOS names it.
 pub const ORACLE_OS_VERSION: &str = "27.0.1";
 

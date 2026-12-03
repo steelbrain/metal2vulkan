@@ -189,7 +189,6 @@ fn derive_fields(desc: &DeviceDescription, policy: &DevicePolicy) -> ProfileFiel
         shared_int64_atomics: has(VkFeature::ShaderSharedInt64Atomics),
         vertex_stores_and_atomics: has(VkFeature::VertexPipelineStoresAndAtomics),
         fragment_stores_and_atomics: has(VkFeature::FragmentStoresAndAtomics),
-        zero_initialize_workgroup_memory: has(VkFeature::ShaderZeroInitializeWorkgroupMemory),
     };
     let images = ImageCaps {
         storage_read_without_format: has(VkFeature::ShaderStorageImageReadWithoutFormat),

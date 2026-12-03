@@ -103,6 +103,13 @@ checks that its log holds exactly that message. A test process opens one instanc
 the variables are set before it starts a thread: run the tests one at a time per process (nextest
 does; libtest's runner with `--test-threads=1`).
 
+The replay player's device tests (`metal2vulkan-validation`'s `replay::rt_replay`, Linux and macOS)
+run under the same layer, through the helper the candidate runs use (`candidate::LayerOn`), at its
+settings (errors and warnings, synchronization validation on, no message limit): each test's pipeline cache directory (`ScratchCache`) puts the layer over
+the process's instances while it lives, each device the test opens must name an active validation
+tool, and when the cache goes, after the test's devices, any message in the log fails the test.
+`METAL2VULKAN_TEST_UNVALIDATED` does not reach them: they need the layer.
+
 On a machine that has no layer, `METAL2VULKAN_TEST_UNVALIDATED=1` (off unless the value is `1`)
 runs the device tests without it: the helper enables nothing, every device must then list no
 validation tool, no layer message is checked, the test of the layer's log skips, and each test
@@ -276,7 +283,7 @@ changes the harness sets the base for the next.
 |---|---|---|
 | `metric` | A deterministic count per frame or per command buffer: submissions, passes, barriers, bytes copied, pipelines created; and the replay player's totals of a play (`replay-rt/STREAM/RANGE/NAME`, [REPLAY-STREAM.md](REPLAY-STREAM.md) section 10), each one two plays of one stream at one commit on one card gave alike, printed only by a play that finished its range and skipped nothing | It is larger than the base's; a replay total, when it differs from the base's either way, or when the base has it and the leg does not (`EQUAL_METRICS`) |
 | `instructions` | User-space CPU instructions per draw or per dispatch, and per harness run, the p50 over the row's timed runs: the whole process's (`harness-<runtime>/<row>/per_run`), and where the runtime names its threads, theirs with the harness's thread (`.../own_per_run`) and the rest, a driver's own threads (`.../others_per_run`) | It is more than 1% over the base's; the harness's counts are judged by the instructions gate instead (below) |
-| `gauge` | Live objects of one resource kind, the key ending in the point it was read at: `@100` and `@200` (loop iterations), `@drop` (after the device dropped) | `@drop` is not 0, or `@200` differs from `@100`; for the memory pool's `blocks`, which frees allocations an earlier workload left idle once the most bytes in use over its window falls and the device is quiet for 20 ms, only `@200` over `@100` |
+| `gauge` | Live objects of one resource kind, the key ending in the point it was read at: `@100` and `@200` (loop iterations: the harness's 100th and 200th runs, its churn rows' 100th and 200th iterations (`harness-RUNTIME/churn_all_day/KIND`, `harness-RUNTIME/churn_rest/KIND`, each iteration making and releasing every kind of its group), and a play's frames 100 and 200, where a play's record is the runtime's objects of a kind the program makes one at a time past the play's own, `replay-rt/STREAM/KIND_excess`, [REPLAY-STREAM.md](REPLAY-STREAM.md) section 10), `@drop` (after the device dropped) | `@drop` is not 0, or `@200` differs from `@100`; for the memory pool's `blocks`, which frees allocations an earlier workload left idle once the most bytes in use over its window falls and the device is quiet for 20 ms, only `@200` over `@100` |
 | `time` | A duration in microseconds: what a program waits on in a harness workload's run, timed on the host: for the frame rows (`frame`, `frame_5cb`), their throughput, two runs in flight, from one run's last completed handler to the next's, and their latency from idle as rows of their own (`<row>_from_idle`), one run in flight, from its first commit to its last completed handler; for another workload that times its command buffers, its last command buffer's commit-to-complete time (the others' lateness is a column of the harness's table and no record), else the host wall time a run adds (a run's GPU time is a record of its own, `harness-gpu-<runtime>/<row>`, parked here) | Only as a cross-GPU outlier: its ratio to the base's is more than 1.25 times the median of that ratio over at least 3 GPUs. A leg with such an outlier of a harness row's time has its harness timed once more after every leg is in, and an outlier fails the leg only where both passes agree |
 | `size` | The size a harness row whose size follows the device ran at (`long_4cb`) | Never: it says what work the row's times measured |
 | `locks` | The lock budget's locked instructions per million added commands (`lock_budget/draw`, `lock_budget/bound_draw`, `lock_budget/dispatch`; rt's `tests::locks`), the whole process's in user space, on a node whose matrix setup names its CPU's event in `M2V_LOCK_EVENT` (`cpu_core/r21d0`, `r1e25`) | The test fails past 0.25 per added command, on every node alike; on a node whose setup names the event, a GPU leg missing any of the three fails; elsewhere each budget test passes counting nothing and prints `M2V-MATRIX uncounted lock_budget/<key>`, which the leg's line shows as `not counted` |
@@ -530,7 +537,9 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `not_supported{uncontained:variant ...}` naming the one that differs. The facts are the identity
   domains' (`DevicePolicy`): a buffer reached through a pointer loaded from an argument buffer is
   the address the pointer holds, which nothing checks (the runtime's README states it), so such a
-  case is refused as `not_supported{uncontained:unchecked loaded_pointer}`, and an argument
+  case is refused as `not_supported{uncontained:unchecked loaded_pointer}`; threadgroup memory,
+  whose accesses no profile checks (one past it is undefined, as in Metal), is refused the same
+  way as `not_supported{uncontained:unchecked threadgroup}`; and an argument
   buffer's texture array is the descriptor arrays its resource ids' masked indices read
   (`resource-id:shader`), a read past it a texel of a bound texture or zero. Each buffer target,
   and the buffer a texture-buffer target is made over, sits between guards of its declared reach
@@ -580,11 +589,10 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `not_supported{uncontained:unchecked vertex_input}`. A rasterization-disabled vertex case renders
   into the oracle's 1x1 `R8Unorm` attachment, and a fragment case of no attachment into the
   oracle's pass of none: `renderTargetWidth` and `renderTargetHeight` 1, `defaultRasterSampleCount`
-  the case's samples. A depth/stencil attachment of both aspects, a patch draw through a patch or
-  control-point index buffer, or an out-of-bounds target other than an attribute buffer is refused
-  `not_supported{executor_not_implemented}`: the runtime route makes no such draw. A vertex
-  buffer's dynamic stride carries `dynamic_vertex_stride` and a fragment
-  function's imageblock `fragment_imageblock`, each the runtime's limit. An indexed
+  the case's samples. A depth/stencil attachment of both aspects or an out-of-bounds target other
+  than an attribute buffer is refused `not_supported{executor_not_implemented}`: the runtime
+  route makes no such draw. A vertex buffer's dynamic stride carries `dynamic_vertex_stride` and a
+  fragment function's imageblock `fragment_imageblock`, each the runtime's limit. An indexed
   draw past its index buffer, which the runtime refuses as Metal's validation does
   (`Refusal::IndexBufferOffset`), carries `index_buffer_past_end`, and a depth/stencil attachment
   of both aspects, the oracle's two textures, which the runtime renders into in no one pass yet

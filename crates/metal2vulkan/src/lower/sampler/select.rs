@@ -2245,8 +2245,7 @@ fn select_one(
     };
     // A pixel sampler's coordinate reaches the device's sampler over the level-0 size, whose
     // texels at a texel edge or a filter step's edge are the device's arithmetic's on that
-    // coordinate (`pixel_note`). An argument buffer's sampler records a note of its own, which the
-    // runtime announces only while a bound state can need it.
+    // coordinate (`pixel_note`). An argument buffer's sampler records a note of its own.
     let when = pixel_note(pixel, position);
     let note = match pixel {
         Pixel::Heap(_) => PrecisionNote::ArgumentPixelSamplerScaling,
@@ -2480,8 +2479,7 @@ fn clamps_reference(
 /// - An argument buffer's sampler ([`PrecisionNote::ArgumentPixelSamplerScaling`]): always, since
 ///   its word, which the specialized module cannot read, may state pixel coordinates (through a
 ///   linear filter, where its sample's position is [`PixelPosition::TexelByWord`], whose nearest
-///   centre's `floor` the note records too: `centre_denormals`); the runtime announces it only
-///   while such a state lives.
+///   centre's `floor` the note records too: `centre_denormals`).
 fn pixel_note(pixel: Pixel, position: PixelPosition) -> Vec<crate::lower::select::NoteClause> {
     use crate::lower::select::NoteClause;
     match (pixel, position) {
@@ -2519,9 +2517,8 @@ fn pixel_note(pixel: Pixel, position: PixelPosition) -> Vec<crate::lower::select
 ///   sampler's `s` or `t` mode parts them (`NoteOn::BoundSampler`, the word the plan gives at each
 ///   draw or dispatch, which no pipeline's key carries);
 /// - an argument buffer's sampler's ([`PixelPosition::TexelByWord`]): never here, its table entry's
-///   word deciding it where no specialization can; `PrecisionNote::ArgumentPixelSamplerScaling`,
-///   which the runtime announces only while a state of pixel coordinates lives, records it
-///   (`pixel_note`).
+///   word deciding it where no specialization can; `PrecisionNote::ArgumentPixelSamplerScaling`
+///   records it (`pixel_note`).
 fn centre_denormals(
     pixel: Pixel,
     position: PixelPosition,

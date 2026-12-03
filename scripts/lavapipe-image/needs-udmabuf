@@ -1,0 +1,9 @@
+# What needs a dma-buf export, which lavapipe makes through /dev/udmabuf. Where the lavapipe
+# image's containers get no /dev/udmabuf, `lavapipe-image nextest` skips each test and
+# `lavapipe-image replay` each case named here, and says so in the log. Measured by a run without
+# the node: each of these fails there, and passes with it.
+test metal2vulkan-validation replay::rt_replay::a_video_surface_is_waited_for_at_its_ready_point_once
+case surface-textures-420v-luma-r8
+case surface-textures-420v-chroma-rg8
+case surface-textures-x420-luma-r16
+case surface-textures-x420-chroma-rg16

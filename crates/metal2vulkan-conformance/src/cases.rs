@@ -118,6 +118,7 @@ pub mod int_attributes;
 pub mod layered_targets;
 pub mod level_sizes;
 pub mod library_facts;
+pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
 pub mod mesh_commands;
@@ -184,6 +185,7 @@ pub mod sparse_heaps;
 pub mod sparse_mappings;
 pub mod sparse_tiles;
 pub mod srgb_fetch;
+pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
@@ -590,6 +592,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(sparse_mappings::all());
     cases.extend(command_buffer_facts::all());
     cases.extend(empty_command_buffers::all());
+    cases.extend(managed_naming::all());
     cases.extend(fresh_contents::all());
     cases.extend(sample_positions::all());
     cases.extend(
@@ -615,6 +618,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(srgb_storage_writes::SrgbStorageWrites));
+    cases.push(Box::new(
+        srgb_storage_fragment_writes::SrgbStorageFragmentWrites,
+    ));
     cases.extend(norm_storage_writes::NormStorageWrites::all());
     cases.extend(texel_swizzles::all());
     for case in swizzled_storage::all() {

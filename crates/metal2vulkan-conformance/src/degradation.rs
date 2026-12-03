@@ -1,5 +1,6 @@
 //! The degrade-notice codes the suite's cases name: `metal2vulkan-degrade-<kind>`, one per kind,
-//! and the kind each of the runtime's precision notes announces as.
+//! each its precision note's code as the translator states it (`PrecisionNote::code`), and the
+//! kind each of the runtime's precision notes announces as.
 //!
 //! A case loosens a field by naming a code ([`crate::allowance`]), and the comparison holds it
 //! there only where the run announced that code. The runtime's side announces the codes of
@@ -11,170 +12,172 @@ use metal2vulkan::pipeline::PrecisionNote;
 /// A kind of degrade notice, by its code ([`Degradation::code`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Degradation {
-    /// `metal2vulkan-degrade-device-rounded-resolve`.
+    /// [`PrecisionNote::DeviceRoundedResolve`].
     DeviceRoundedResolve,
-    /// `metal2vulkan-degrade-device-reconvergence`.
+    /// [`PrecisionNote::DeviceReconvergence`].
     DeviceReconvergence,
-    /// `metal2vulkan-degrade-simdgroup-access-order`.
+    /// [`PrecisionNote::SimdgroupAccessOrder`].
     SimdgroupAccessOrder,
-    /// `metal2vulkan-degrade-device-filtered-mipmaps`.
+    /// [`PrecisionNote::DeviceFilteredMipmaps`].
     DeviceFilteredMipmaps,
-    /// `metal2vulkan-degrade-capped-lod-bias`.
+    /// [`PrecisionNote::CappedLodBias`].
     CappedLodBias,
-    /// `metal2vulkan-degrade-snorm-minimum-kept`.
+    /// [`PrecisionNote::SnormMinimumKept`].
     SnormMinimumKept,
-    /// `metal2vulkan-degrade-shared-exponent-kept`.
+    /// [`PrecisionNote::SharedExponentKept`].
     SharedExponentKept,
-    /// `metal2vulkan-degrade-compressed-texel-decode`.
+    /// [`PrecisionNote::CompressedTexelDecode`].
     CompressedTexelDecode,
-    /// `metal2vulkan-degrade-depth-denormals`.
+    /// [`PrecisionNote::DepthDenormals`].
     DepthDenormals,
-    /// `metal2vulkan-degrade-f16-fma-double-rounding`.
+    /// [`PrecisionNote::F16FmaDoubleRounding`].
     F16FmaDoubleRounding,
-    /// `metal2vulkan-degrade-f16-int-conv-double-rounding`.
+    /// [`PrecisionNote::F16IntConvDoubleRounding`].
     F16IntConvDoubleRounding,
-    /// `metal2vulkan-degrade-grad-from-bias`.
+    /// [`PrecisionNote::GradFromBias`].
     GradFromBias,
-    /// `metal2vulkan-degrade-device-transcendentals`.
+    /// [`PrecisionNote::DeviceTranscendentals`].
     DeviceTranscendentals,
-    /// `metal2vulkan-degrade-reduction-order`.
+    /// [`PrecisionNote::ReductionOrder`].
     ReductionOrder,
-    /// `metal2vulkan-degrade-device-denormals`.
+    /// [`PrecisionNote::DeviceDenormals`].
     DeviceDenormals,
-    /// `metal2vulkan-degrade-pixel-sampler-scaling`.
+    /// [`PrecisionNote::PixelSamplerScaling`].
     PixelSamplerScaling,
-    /// `metal2vulkan-degrade-device-arithmetic`.
+    /// [`PrecisionNote::DeviceArithmetic`].
     DeviceArithmetic,
-    /// `metal2vulkan-degrade-device-signed-zero-inf-nan`.
+    /// [`PrecisionNote::DeviceSignedZeroInfNan`].
     DeviceSignedZeroInfNan,
-    /// `metal2vulkan-degrade-device-ray-intersection`.
+    /// [`PrecisionNote::DeviceRayIntersection`].
     DeviceRayIntersection,
-    /// `metal2vulkan-degrade-fast-math-rewrites`.
+    /// [`PrecisionNote::FastMathRewrites`].
     FastMathRewrites,
-    /// `metal2vulkan-degrade-tessellation-winding`.
+    /// [`PrecisionNote::TessellationWinding`].
     TessellationWinding,
-    /// `metal2vulkan-degrade-tessellation-fractional-spacing`.
+    /// [`PrecisionNote::TessellationFractionalSpacing`].
     TessellationFractionalSpacing,
-    /// `metal2vulkan-degrade-tessellation-factor-edge-cases`.
+    /// [`PrecisionNote::TessellationFactorEdgeCases`].
     TessellationFactorEdgeCases,
-    /// `metal2vulkan-degrade-tessellation-factor-scale`.
+    /// [`PrecisionNote::TessellationFactorScale`].
     TessellationFactorScale,
-    /// `metal2vulkan-degrade-tessellation-factor-instance`.
+    /// [`PrecisionNote::TessellationFactorInstance`].
     TessellationFactorInstance,
-    /// `metal2vulkan-degrade-fp8-value`.
+    /// [`PrecisionNote::Fp8Value`].
     Fp8Value,
-    /// `metal2vulkan-degrade-multisample-position`.
+    /// [`PrecisionNote::MultisamplePosition`].
     MultisamplePosition,
-    /// `metal2vulkan-degrade-bicubic-filter-arithmetic`.
+    /// [`PrecisionNote::BicubicFilterArithmetic`].
     BicubicFilterArithmetic,
-    /// `metal2vulkan-degrade-sparse-residency`.
+    /// [`PrecisionNote::SparseResidency`].
     SparseResidency,
-    /// `metal2vulkan-degrade-device-nan-encoding`.
+    /// [`PrecisionNote::DeviceNanEncoding`].
     DeviceNanEncoding,
-    /// `metal2vulkan-degrade-restricted-depth-range`.
+    /// [`PrecisionNote::RestrictedDepthRange`].
     RestrictedDepthRange,
-    /// `metal2vulkan-degrade-cube-gradient-footprint`.
+    /// [`PrecisionNote::CubeGradientFootprint`].
     CubeGradientFootprint,
-    /// `metal2vulkan-degrade-half-texel-conversion`.
+    /// [`PrecisionNote::HalfTexelConversion`].
     HalfTexelConversion,
-    /// `metal2vulkan-degrade-srgb-texel-decode`.
+    /// [`PrecisionNote::SrgbTexelDecode`].
     SrgbTexelDecode,
-    /// `metal2vulkan-degrade-function-storage-assumed`.
+    /// [`PrecisionNote::FunctionStorageAssumed`].
     FunctionStorageAssumed,
-    /// `metal2vulkan-degrade-quads-counted-before-discard`.
+    /// [`PrecisionNote::QuadsCountedBeforeDiscard`].
     QuadsCountedBeforeDiscard,
-    /// `metal2vulkan-degrade-view-base-texel-offset`.
+    /// [`PrecisionNote::ViewBaseTexelOffset`].
     ViewBaseTexelOffset,
-    /// `metal2vulkan-degrade-device-color-conversion`.
+    /// [`PrecisionNote::DeviceColorConversion`].
     DeviceColorConversion,
-    /// `metal2vulkan-degrade-device-interpolation`.
+    /// [`PrecisionNote::DeviceInterpolation`].
     DeviceInterpolation,
-    /// `metal2vulkan-degrade-device-interpolation-offset`.
+    /// [`PrecisionNote::DeviceInterpolationOffset`].
     DeviceInterpolationOffset,
-    /// `metal2vulkan-degrade-extrapolated-interpolation`.
+    /// [`PrecisionNote::ExtrapolatedInterpolation`].
     ExtrapolatedInterpolation,
-    /// `metal2vulkan-degrade-quads-split-by-clipping`.
+    /// [`PrecisionNote::QuadsSplitByClipping`].
     QuadsSplitByClipping,
-    /// `metal2vulkan-degrade-fragment-simdgroup-grouping`.
+    /// [`PrecisionNote::FragmentSimdgroupGrouping`].
     FragmentSimdgroupGrouping,
-    /// `metal2vulkan-degrade-blended-write-rounding`.
+    /// [`PrecisionNote::BlendedWriteRounding`].
     BlendedWriteRounding,
-    /// `metal2vulkan-degrade-rotated-blend-rounding`.
+    /// [`PrecisionNote::RotatedBlendRounding`].
     RotatedBlendRounding,
-    /// `metal2vulkan-degrade-linked-sampler-numbering`.
+    /// [`PrecisionNote::LinkedSamplerNumbering`].
     LinkedSamplerNumbering,
-    /// `metal2vulkan-degrade-argument-pixel-sampler-scaling`.
+    /// [`PrecisionNote::ArgumentPixelSamplerScaling`].
     ArgumentPixelSamplerScaling,
-    /// `metal2vulkan-degrade-half-output-precision`.
+    /// [`PrecisionNote::HalfOutputPrecision`].
     HalfOutputPrecision,
-    /// `metal2vulkan-degrade-anisotropic-filter`.
+    /// [`PrecisionNote::AnisotropicFilter`].
     AnisotropicFilter,
-    /// `metal2vulkan-degrade-device-anisotropic-filter`.
+    /// [`PrecisionNote::DeviceAnisotropicFilter`].
     DeviceAnisotropicFilter,
-    /// `metal2vulkan-degrade-device-point-size`.
+    /// [`PrecisionNote::DevicePointSize`].
     DevicePointSize,
-    /// `metal2vulkan-degrade-clipped-coverage-split`.
+    /// [`PrecisionNote::ClippedCoverageSplit`].
     ClippedCoverageSplit,
-    /// `metal2vulkan-degrade-looped-sample-outputs`.
+    /// [`PrecisionNote::LoopedSampleOutputs`].
     LoopedSampleOutputs,
-    /// `metal2vulkan-degrade-half-output-fast-math-blend`.
+    /// [`PrecisionNote::HalfOutputFastMathBlend`].
     HalfOutputFastMathBlend,
-    /// `metal2vulkan-degrade-device-sampling`.
+    /// [`PrecisionNote::DeviceSampling`].
     DeviceSampling,
-    /// `metal2vulkan-degrade-native-transcendentals`.
+    /// [`PrecisionNote::NativeTranscendentals`].
     NativeTranscendentals,
-    /// `metal2vulkan-degrade-native-division`.
+    /// [`PrecisionNote::NativeDivision`].
     NativeDivision,
-    /// `metal2vulkan-degrade-native-fma`.
+    /// [`PrecisionNote::NativeFma`].
     NativeFma,
-    /// `metal2vulkan-degrade-device-texel-conversion`.
+    /// [`PrecisionNote::DeviceTexelConversion`].
     DeviceTexelConversion,
-    /// `metal2vulkan-degrade-device-vertex-conversion`.
+    /// [`PrecisionNote::DeviceVertexConversion`].
     DeviceVertexConversion,
-    /// `metal2vulkan-degrade-native-half-conversion`.
+    /// [`PrecisionNote::NativeHalfConversion`].
     NativeHalfConversion,
-    /// `metal2vulkan-degrade-native-half-quantize`.
+    /// [`PrecisionNote::NativeHalfQuantize`].
     NativeHalfQuantize,
-    /// `metal2vulkan-degrade-native-nan-encoding`.
+    /// [`PrecisionNote::NativeNanEncoding`].
     NativeNanEncoding,
-    /// `metal2vulkan-degrade-native-min-max`.
+    /// [`PrecisionNote::NativeMinMax`].
     NativeMinMax,
-    /// `metal2vulkan-degrade-native-dot`.
+    /// [`PrecisionNote::NativeDot`].
     NativeDot,
-    /// `metal2vulkan-degrade-native-mix`.
+    /// [`PrecisionNote::NativeMix`].
     NativeMix,
-    /// `metal2vulkan-degrade-device-pack-conversion`.
+    /// [`PrecisionNote::DevicePackConversion`].
     DevicePackConversion,
-    /// `metal2vulkan-degrade-tessellation-triangle-order`.
+    /// [`PrecisionNote::TessellationTriangleOrder`].
     TessellationTriangleOrder,
-    /// `metal2vulkan-degrade-unmeasured-group-speculation`.
+    /// [`PrecisionNote::UnmeasuredGroupSpeculation`].
     UnmeasuredGroupSpeculation,
-    /// `metal2vulkan-degrade-device-sample-level`.
+    /// [`PrecisionNote::DeviceSampleLevel`].
     DeviceSampleLevel,
-    /// `metal2vulkan-degrade-coverage-reads-rounded-alpha`.
+    /// [`PrecisionNote::CoverageReadsRoundedAlpha`].
     CoverageReadsRoundedAlpha,
-    /// `metal2vulkan-degrade-device-alpha-coverage`.
+    /// [`PrecisionNote::DeviceAlphaCoverage`].
     DeviceAlphaCoverage,
-    /// `metal2vulkan-degrade-unordered-fetch-within-draw`.
+    /// [`PrecisionNote::UnorderedFetchWithinDraw`].
     UnorderedFetchWithinDraw,
-    /// `metal2vulkan-degrade-native-logic-operation`.
+    /// [`PrecisionNote::NativeLogicOperation`].
     NativeLogicOperation,
-    /// `metal2vulkan-degrade-device-depth-bias`.
+    /// [`PrecisionNote::DeviceDepthBias`].
     DeviceDepthBias,
-    /// `metal2vulkan-degrade-swizzled-opaque-black-border`.
+    /// [`PrecisionNote::SwizzledOpaqueBlackBorder`].
     SwizzledOpaqueBlackBorder,
-    /// `metal2vulkan-degrade-device-line-rasterization`.
+    /// [`PrecisionNote::DeviceLineRasterization`].
     DeviceLineRasterization,
-    /// `metal2vulkan-degrade-device-fragment-runs`.
+    /// [`PrecisionNote::DeviceFragmentRuns`].
     DeviceFragmentRuns,
-    /// `metal2vulkan-degrade-device-occlusion-count`.
+    /// [`PrecisionNote::DeviceOcclusionCount`].
     DeviceOcclusionCount,
-    /// `metal2vulkan-degrade-vertex-simdgroup-grouping`.
+    /// [`PrecisionNote::VertexSimdgroupGrouping`].
     VertexSimdgroupGrouping,
-    /// `metal2vulkan-degrade-restricted-depth-upload`.
+    /// [`PrecisionNote::RestrictedDepthUpload`].
     RestrictedDepthUpload,
-    /// `metal2vulkan-degrade-stencil-output-overlap`.
+    /// [`PrecisionNote::StencilOutputOverlap`].
     StencilOutputOverlap,
+    /// [`PrecisionNote::DeviceHalfDenormals`].
+    DeviceHalfDenormals,
 }
 
 impl Degradation {
@@ -262,135 +265,103 @@ impl Degradation {
         Degradation::VertexSimdgroupGrouping,
         Degradation::RestrictedDepthUpload,
         Degradation::StencilOutputOverlap,
+        Degradation::DeviceHalfDenormals,
     ];
 
-    /// The kind's code, `metal2vulkan-degrade-<kind>`.
+    /// The kind's code, `metal2vulkan-degrade-<kind>`: its precision note's, which the translator
+    /// states ([`PrecisionNote::code`]).
     pub const fn code(self) -> &'static str {
+        self.note().code()
+    }
+
+    /// The precision note the kind is: [`Degradation::from_precision_note`] taken back.
+    pub const fn note(self) -> PrecisionNote {
         match self {
-            Degradation::DeviceRoundedResolve => "metal2vulkan-degrade-device-rounded-resolve",
-            Degradation::DeviceReconvergence => "metal2vulkan-degrade-device-reconvergence",
-            Degradation::SimdgroupAccessOrder => "metal2vulkan-degrade-simdgroup-access-order",
-            Degradation::DeviceFilteredMipmaps => "metal2vulkan-degrade-device-filtered-mipmaps",
-            Degradation::CappedLodBias => "metal2vulkan-degrade-capped-lod-bias",
-            Degradation::SnormMinimumKept => "metal2vulkan-degrade-snorm-minimum-kept",
-            Degradation::SharedExponentKept => "metal2vulkan-degrade-shared-exponent-kept",
-            Degradation::CompressedTexelDecode => "metal2vulkan-degrade-compressed-texel-decode",
-            Degradation::DepthDenormals => "metal2vulkan-degrade-depth-denormals",
-            Degradation::F16FmaDoubleRounding => "metal2vulkan-degrade-f16-fma-double-rounding",
-            Degradation::F16IntConvDoubleRounding => {
-                "metal2vulkan-degrade-f16-int-conv-double-rounding"
-            }
-            Degradation::GradFromBias => "metal2vulkan-degrade-grad-from-bias",
-            Degradation::DeviceTranscendentals => "metal2vulkan-degrade-device-transcendentals",
-            Degradation::ReductionOrder => "metal2vulkan-degrade-reduction-order",
-            Degradation::DeviceDenormals => "metal2vulkan-degrade-device-denormals",
-            Degradation::PixelSamplerScaling => "metal2vulkan-degrade-pixel-sampler-scaling",
-            Degradation::DeviceArithmetic => "metal2vulkan-degrade-device-arithmetic",
-            Degradation::DeviceSignedZeroInfNan => {
-                "metal2vulkan-degrade-device-signed-zero-inf-nan"
-            }
-            Degradation::DeviceRayIntersection => "metal2vulkan-degrade-device-ray-intersection",
-            Degradation::FastMathRewrites => "metal2vulkan-degrade-fast-math-rewrites",
-            Degradation::TessellationWinding => "metal2vulkan-degrade-tessellation-winding",
+            Degradation::DeviceRoundedResolve => PrecisionNote::DeviceRoundedResolve,
+            Degradation::DeviceReconvergence => PrecisionNote::DeviceReconvergence,
+            Degradation::SimdgroupAccessOrder => PrecisionNote::SimdgroupAccessOrder,
+            Degradation::DeviceFilteredMipmaps => PrecisionNote::DeviceFilteredMipmaps,
+            Degradation::CappedLodBias => PrecisionNote::CappedLodBias,
+            Degradation::SnormMinimumKept => PrecisionNote::SnormMinimumKept,
+            Degradation::SharedExponentKept => PrecisionNote::SharedExponentKept,
+            Degradation::CompressedTexelDecode => PrecisionNote::CompressedTexelDecode,
+            Degradation::DepthDenormals => PrecisionNote::DepthDenormals,
+            Degradation::F16FmaDoubleRounding => PrecisionNote::F16FmaDoubleRounding,
+            Degradation::F16IntConvDoubleRounding => PrecisionNote::F16IntConvDoubleRounding,
+            Degradation::GradFromBias => PrecisionNote::GradFromBias,
+            Degradation::DeviceTranscendentals => PrecisionNote::DeviceTranscendentals,
+            Degradation::ReductionOrder => PrecisionNote::ReductionOrder,
+            Degradation::DeviceDenormals => PrecisionNote::DeviceDenormals,
+            Degradation::PixelSamplerScaling => PrecisionNote::PixelSamplerScaling,
+            Degradation::DeviceArithmetic => PrecisionNote::DeviceArithmetic,
+            Degradation::DeviceSignedZeroInfNan => PrecisionNote::DeviceSignedZeroInfNan,
+            Degradation::DeviceRayIntersection => PrecisionNote::DeviceRayIntersection,
+            Degradation::FastMathRewrites => PrecisionNote::FastMathRewrites,
+            Degradation::TessellationWinding => PrecisionNote::TessellationWinding,
             Degradation::TessellationFractionalSpacing => {
-                "metal2vulkan-degrade-tessellation-fractional-spacing"
+                PrecisionNote::TessellationFractionalSpacing
             }
-            Degradation::TessellationFactorEdgeCases => {
-                "metal2vulkan-degrade-tessellation-factor-edge-cases"
-            }
-            Degradation::TessellationFactorScale => {
-                "metal2vulkan-degrade-tessellation-factor-scale"
-            }
-            Degradation::TessellationFactorInstance => {
-                "metal2vulkan-degrade-tessellation-factor-instance"
-            }
-            Degradation::Fp8Value => "metal2vulkan-degrade-fp8-value",
-            Degradation::MultisamplePosition => "metal2vulkan-degrade-multisample-position",
-            Degradation::BicubicFilterArithmetic => {
-                "metal2vulkan-degrade-bicubic-filter-arithmetic"
-            }
-            Degradation::SparseResidency => "metal2vulkan-degrade-sparse-residency",
-            Degradation::DeviceNanEncoding => "metal2vulkan-degrade-device-nan-encoding",
-            Degradation::RestrictedDepthRange => "metal2vulkan-degrade-restricted-depth-range",
-            Degradation::CubeGradientFootprint => "metal2vulkan-degrade-cube-gradient-footprint",
-            Degradation::HalfTexelConversion => "metal2vulkan-degrade-half-texel-conversion",
-            Degradation::SrgbTexelDecode => "metal2vulkan-degrade-srgb-texel-decode",
-            Degradation::FunctionStorageAssumed => "metal2vulkan-degrade-function-storage-assumed",
-            Degradation::QuadsCountedBeforeDiscard => {
-                "metal2vulkan-degrade-quads-counted-before-discard"
-            }
-            Degradation::ViewBaseTexelOffset => "metal2vulkan-degrade-view-base-texel-offset",
-            Degradation::DeviceColorConversion => "metal2vulkan-degrade-device-color-conversion",
-            Degradation::DeviceInterpolation => "metal2vulkan-degrade-device-interpolation",
-            Degradation::DeviceInterpolationOffset => {
-                "metal2vulkan-degrade-device-interpolation-offset"
-            }
-            Degradation::ExtrapolatedInterpolation => {
-                "metal2vulkan-degrade-extrapolated-interpolation"
-            }
-            Degradation::QuadsSplitByClipping => "metal2vulkan-degrade-quads-split-by-clipping",
-            Degradation::FragmentSimdgroupGrouping => {
-                "metal2vulkan-degrade-fragment-simdgroup-grouping"
-            }
-            Degradation::BlendedWriteRounding => "metal2vulkan-degrade-blended-write-rounding",
-            Degradation::RotatedBlendRounding => "metal2vulkan-degrade-rotated-blend-rounding",
-            Degradation::LinkedSamplerNumbering => "metal2vulkan-degrade-linked-sampler-numbering",
-            Degradation::ArgumentPixelSamplerScaling => {
-                "metal2vulkan-degrade-argument-pixel-sampler-scaling"
-            }
-            Degradation::HalfOutputPrecision => "metal2vulkan-degrade-half-output-precision",
-            Degradation::AnisotropicFilter => "metal2vulkan-degrade-anisotropic-filter",
-            Degradation::DeviceAnisotropicFilter => {
-                "metal2vulkan-degrade-device-anisotropic-filter"
-            }
-            Degradation::DevicePointSize => "metal2vulkan-degrade-device-point-size",
-            Degradation::ClippedCoverageSplit => "metal2vulkan-degrade-clipped-coverage-split",
-            Degradation::LoopedSampleOutputs => "metal2vulkan-degrade-looped-sample-outputs",
-            Degradation::HalfOutputFastMathBlend => {
-                "metal2vulkan-degrade-half-output-fast-math-blend"
-            }
-            Degradation::DeviceSampling => "metal2vulkan-degrade-device-sampling",
-            Degradation::NativeTranscendentals => "metal2vulkan-degrade-native-transcendentals",
-            Degradation::NativeDivision => "metal2vulkan-degrade-native-division",
-            Degradation::NativeFma => "metal2vulkan-degrade-native-fma",
-            Degradation::DeviceTexelConversion => "metal2vulkan-degrade-device-texel-conversion",
-            Degradation::DeviceVertexConversion => "metal2vulkan-degrade-device-vertex-conversion",
-            Degradation::NativeHalfConversion => "metal2vulkan-degrade-native-half-conversion",
-            Degradation::NativeHalfQuantize => "metal2vulkan-degrade-native-half-quantize",
-            Degradation::NativeNanEncoding => "metal2vulkan-degrade-native-nan-encoding",
-            Degradation::NativeMinMax => "metal2vulkan-degrade-native-min-max",
-            Degradation::NativeDot => "metal2vulkan-degrade-native-dot",
-            Degradation::NativeMix => "metal2vulkan-degrade-native-mix",
-            Degradation::DevicePackConversion => "metal2vulkan-degrade-device-pack-conversion",
-            Degradation::TessellationTriangleOrder => {
-                "metal2vulkan-degrade-tessellation-triangle-order"
-            }
-            Degradation::UnmeasuredGroupSpeculation => {
-                "metal2vulkan-degrade-unmeasured-group-speculation"
-            }
-            Degradation::DeviceSampleLevel => "metal2vulkan-degrade-device-sample-level",
-            Degradation::CoverageReadsRoundedAlpha => {
-                "metal2vulkan-degrade-coverage-reads-rounded-alpha"
-            }
-            Degradation::DeviceAlphaCoverage => "metal2vulkan-degrade-device-alpha-coverage",
-            Degradation::UnorderedFetchWithinDraw => {
-                "metal2vulkan-degrade-unordered-fetch-within-draw"
-            }
-            Degradation::NativeLogicOperation => "metal2vulkan-degrade-native-logic-operation",
-            Degradation::DeviceDepthBias => "metal2vulkan-degrade-device-depth-bias",
-            Degradation::SwizzledOpaqueBlackBorder => {
-                "metal2vulkan-degrade-swizzled-opaque-black-border"
-            }
-            Degradation::DeviceLineRasterization => {
-                "metal2vulkan-degrade-device-line-rasterization"
-            }
-            Degradation::DeviceFragmentRuns => "metal2vulkan-degrade-device-fragment-runs",
-            Degradation::DeviceOcclusionCount => "metal2vulkan-degrade-device-occlusion-count",
-            Degradation::VertexSimdgroupGrouping => {
-                "metal2vulkan-degrade-vertex-simdgroup-grouping"
-            }
-            Degradation::RestrictedDepthUpload => "metal2vulkan-degrade-restricted-depth-upload",
-            Degradation::StencilOutputOverlap => "metal2vulkan-degrade-stencil-output-overlap",
+            Degradation::TessellationFactorEdgeCases => PrecisionNote::TessellationFactorEdgeCases,
+            Degradation::TessellationFactorScale => PrecisionNote::TessellationFactorScale,
+            Degradation::TessellationFactorInstance => PrecisionNote::TessellationFactorInstance,
+            Degradation::Fp8Value => PrecisionNote::Fp8Value,
+            Degradation::MultisamplePosition => PrecisionNote::MultisamplePosition,
+            Degradation::BicubicFilterArithmetic => PrecisionNote::BicubicFilterArithmetic,
+            Degradation::SparseResidency => PrecisionNote::SparseResidency,
+            Degradation::DeviceNanEncoding => PrecisionNote::DeviceNanEncoding,
+            Degradation::RestrictedDepthRange => PrecisionNote::RestrictedDepthRange,
+            Degradation::CubeGradientFootprint => PrecisionNote::CubeGradientFootprint,
+            Degradation::HalfTexelConversion => PrecisionNote::HalfTexelConversion,
+            Degradation::SrgbTexelDecode => PrecisionNote::SrgbTexelDecode,
+            Degradation::FunctionStorageAssumed => PrecisionNote::FunctionStorageAssumed,
+            Degradation::QuadsCountedBeforeDiscard => PrecisionNote::QuadsCountedBeforeDiscard,
+            Degradation::ViewBaseTexelOffset => PrecisionNote::ViewBaseTexelOffset,
+            Degradation::DeviceColorConversion => PrecisionNote::DeviceColorConversion,
+            Degradation::DeviceInterpolation => PrecisionNote::DeviceInterpolation,
+            Degradation::DeviceInterpolationOffset => PrecisionNote::DeviceInterpolationOffset,
+            Degradation::ExtrapolatedInterpolation => PrecisionNote::ExtrapolatedInterpolation,
+            Degradation::QuadsSplitByClipping => PrecisionNote::QuadsSplitByClipping,
+            Degradation::FragmentSimdgroupGrouping => PrecisionNote::FragmentSimdgroupGrouping,
+            Degradation::BlendedWriteRounding => PrecisionNote::BlendedWriteRounding,
+            Degradation::RotatedBlendRounding => PrecisionNote::RotatedBlendRounding,
+            Degradation::LinkedSamplerNumbering => PrecisionNote::LinkedSamplerNumbering,
+            Degradation::ArgumentPixelSamplerScaling => PrecisionNote::ArgumentPixelSamplerScaling,
+            Degradation::HalfOutputPrecision => PrecisionNote::HalfOutputPrecision,
+            Degradation::AnisotropicFilter => PrecisionNote::AnisotropicFilter,
+            Degradation::DeviceAnisotropicFilter => PrecisionNote::DeviceAnisotropicFilter,
+            Degradation::DevicePointSize => PrecisionNote::DevicePointSize,
+            Degradation::ClippedCoverageSplit => PrecisionNote::ClippedCoverageSplit,
+            Degradation::LoopedSampleOutputs => PrecisionNote::LoopedSampleOutputs,
+            Degradation::HalfOutputFastMathBlend => PrecisionNote::HalfOutputFastMathBlend,
+            Degradation::DeviceSampling => PrecisionNote::DeviceSampling,
+            Degradation::NativeTranscendentals => PrecisionNote::NativeTranscendentals,
+            Degradation::NativeDivision => PrecisionNote::NativeDivision,
+            Degradation::NativeFma => PrecisionNote::NativeFma,
+            Degradation::DeviceTexelConversion => PrecisionNote::DeviceTexelConversion,
+            Degradation::DeviceVertexConversion => PrecisionNote::DeviceVertexConversion,
+            Degradation::NativeHalfConversion => PrecisionNote::NativeHalfConversion,
+            Degradation::NativeHalfQuantize => PrecisionNote::NativeHalfQuantize,
+            Degradation::NativeNanEncoding => PrecisionNote::NativeNanEncoding,
+            Degradation::NativeMinMax => PrecisionNote::NativeMinMax,
+            Degradation::NativeDot => PrecisionNote::NativeDot,
+            Degradation::NativeMix => PrecisionNote::NativeMix,
+            Degradation::DevicePackConversion => PrecisionNote::DevicePackConversion,
+            Degradation::TessellationTriangleOrder => PrecisionNote::TessellationTriangleOrder,
+            Degradation::UnmeasuredGroupSpeculation => PrecisionNote::UnmeasuredGroupSpeculation,
+            Degradation::DeviceSampleLevel => PrecisionNote::DeviceSampleLevel,
+            Degradation::CoverageReadsRoundedAlpha => PrecisionNote::CoverageReadsRoundedAlpha,
+            Degradation::DeviceAlphaCoverage => PrecisionNote::DeviceAlphaCoverage,
+            Degradation::UnorderedFetchWithinDraw => PrecisionNote::UnorderedFetchWithinDraw,
+            Degradation::NativeLogicOperation => PrecisionNote::NativeLogicOperation,
+            Degradation::DeviceDepthBias => PrecisionNote::DeviceDepthBias,
+            Degradation::SwizzledOpaqueBlackBorder => PrecisionNote::SwizzledOpaqueBlackBorder,
+            Degradation::DeviceLineRasterization => PrecisionNote::DeviceLineRasterization,
+            Degradation::DeviceFragmentRuns => PrecisionNote::DeviceFragmentRuns,
+            Degradation::DeviceOcclusionCount => PrecisionNote::DeviceOcclusionCount,
+            Degradation::VertexSimdgroupGrouping => PrecisionNote::VertexSimdgroupGrouping,
+            Degradation::RestrictedDepthUpload => PrecisionNote::RestrictedDepthUpload,
+            Degradation::StencilOutputOverlap => PrecisionNote::StencilOutputOverlap,
+            Degradation::DeviceHalfDenormals => PrecisionNote::DeviceHalfDenormals,
         }
     }
 
@@ -481,6 +452,7 @@ impl Degradation {
             PrecisionNote::VertexSimdgroupGrouping => Degradation::VertexSimdgroupGrouping,
             PrecisionNote::RestrictedDepthUpload => Degradation::RestrictedDepthUpload,
             PrecisionNote::StencilOutputOverlap => Degradation::StencilOutputOverlap,
+            PrecisionNote::DeviceHalfDenormals => Degradation::DeviceHalfDenormals,
         }
     }
 }

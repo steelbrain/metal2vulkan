@@ -1,4 +1,4 @@
-//! Metal runtime routines as plain AIR.
+//! Metal runtime routines, OpenCL C's `mad`, and `mul24` and `mad24`, as plain AIR.
 //!
 //! Apple's compiler emits MSL's `frexp` and `ilogb` as calls to routines its backend defines at
 //! pipeline creation, `___metal_frexp_<T>_pthread<I>(T x, thread I *e)` and
@@ -30,10 +30,25 @@
 //!
 //! Runtime-compiled source keeps `float` denormals (`frexp(0x1p-149) = (0.5, -148)`): what it
 //! compiles to is not this routine, which AIR the translator receives calls by name.
+//!
+//! **OpenCL C's `mad`.** [`expand`] also replaces each `air.mad` call ([`MathFn::Mad`]) by its
+//! product, an `fmul` of `a` and `b`, and the `fadd` of that product and `c`, in `T`'s shape and
+//! with no fast-math flags, whatever the call's own: each is rounded on its own and neither is
+//! fused, as the M3 Max answers `mad` (`intrinsics::math`'s module doc). Lowering takes them as it
+//! takes any such pair.
+//!
+//! **`mul24` and `mad24`.** [`expand`] replaces each `air.mul24` and `air.mad24` call
+//! ([`MathFn::Mul24`], [`MathFn::Mad24`]) by the 32-bit `mul` of its operands' low 24 bits, each
+//! zero-extended (`and` with `0xffffff`) for `u` or sign-extended (`shl` and then `ashr` by 8) for
+//! `s`, and for `mad24` the 32-bit `add` of that product and `c`, in `T`'s shape, each wrapping (no
+//! `nsw` or `nuw`). That is the specification's wording, "only the low 24 bits perform the
+//! multiplication" (MSL section 6.4, Table 6.2), and the M3 Max's answer for every operand
+//! measured, inside the range where the specification defines the product and outside it
+//! (`intrinsics::math`'s module doc).
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::intrinsics::{AirIntrinsic, Elem, Math, MathFn};
+use crate::intrinsics::{AirIntrinsic, Elem, Math, MathFn, Sign};
 use crate::ir::{
     BinOp, Block, Body, Call, Callee, CastOp, Const, FastMath, Idx, Inst, InstId, InstKind,
     IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
@@ -41,10 +56,36 @@ use crate::ir::{
 
 use super::rewrite::invariant;
 
+/// What a call [`expand`] replaces computes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Frexp,
+    Ilogb,
+    Mad,
+    /// `mul24`, `signed` for `s`.
+    Mul24 {
+        signed: bool,
+    },
+    /// `mad24`, `signed` for `s`.
+    Mad24 {
+        signed: bool,
+    },
+}
+
+impl Kind {
+    /// The call's operand count.
+    fn arity(self) -> usize {
+        match self {
+            Kind::Frexp | Kind::Ilogb | Kind::Mul24 { .. } => 2,
+            Kind::Mad | Kind::Mad24 { .. } => 3,
+        }
+    }
+}
+
 /// The routine a call is, and its value type's lanes and element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Routine {
-    frexp: bool,
+    kind: Kind,
     half: bool,
     lanes: u32,
 }
@@ -61,19 +102,28 @@ fn routine(kind: &InstKind) -> Option<(Routine, &Call)> {
     else {
         return None;
     };
-    let frexp = match f {
-        MathFn::Frexp => true,
-        MathFn::Ilogb => false,
+    let kind = match f {
+        MathFn::Frexp => Kind::Frexp,
+        MathFn::Ilogb => Kind::Ilogb,
+        MathFn::Mad => Kind::Mad,
+        MathFn::Mul24(s) => Kind::Mul24 {
+            signed: s == Sign::Signed,
+        },
+        MathFn::Mad24(s) => Kind::Mad24 {
+            signed: s == Sign::Signed,
+        },
         _ => return None,
     };
-    let half = match ty.elem {
-        Elem::F16 => true,
-        Elem::F32 => false,
+    let half = match (kind, ty.elem) {
+        (Kind::Mul24 { .. } | Kind::Mad24 { .. }, Elem::I32) => false,
+        (Kind::Mul24 { .. } | Kind::Mad24 { .. }, _) => return None,
+        (_, Elem::F16) => true,
+        (_, Elem::F32) => false,
         _ => return None,
     };
     Some((
         Routine {
-            frexp,
+            kind,
             half,
             lanes: ty.lanes,
         },
@@ -267,12 +317,72 @@ impl Sink<'_> {
         Ok(())
     }
 
+    /// `mad(a, b, c)`: the product, then the sum, each with no fast-math flags; the last
+    /// instruction is the sum.
+    fn mad(&mut self, r: Routine, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<(), Error> {
+        let ty = self.shaped(if r.half { Type::Half } else { Type::Float }, m)?;
+        let product = self.push(
+            ty,
+            InstKind::BinOp {
+                op: BinOp::FMul,
+                flags: IntFlags::NONE,
+                fmf: FastMath::NONE,
+                a,
+                b,
+            },
+            m,
+        )?;
+        self.push(
+            ty,
+            InstKind::BinOp {
+                op: BinOp::FAdd,
+                flags: IntFlags::NONE,
+                fmf: FastMath::NONE,
+                a: product,
+                b: c,
+            },
+            m,
+        )?;
+        Ok(())
+    }
+
+    /// `x`'s low 24 bits as an `i32`: zero-extended, or sign-extended where `signed`.
+    fn low24(&mut self, x: Value, signed: bool, m: &mut Meter) -> Result<Value, Error> {
+        if !signed {
+            return self.bin_k(BinOp::And, x, 0x00ff_ffff, m);
+        }
+        let high = self.bin_k(BinOp::Shl, x, 8, m)?;
+        self.bin_k(BinOp::AShr, high, 8, m)
+    }
+
+    /// `mul24(a, b)`, and `mad24(a, b, c)` where `c` is given: the 32-bit product of the
+    /// operands' low 24 bits, then its 32-bit sum with `c`, each wrapping; the last instruction is
+    /// the result (the module docs).
+    fn int24(
+        &mut self,
+        signed: bool,
+        [a, b]: [Value; 2],
+        c: Option<Value>,
+        m: &mut Meter,
+    ) -> Result<(), Error> {
+        let a = self.low24(a, signed, m)?;
+        let b = self.low24(b, signed, m)?;
+        let product = self.bin(BinOp::Mul, a, b, m)?;
+        if let Some(c) = c {
+            self.bin(BinOp::Add, product, c, m)?;
+        }
+        Ok(())
+    }
+
     /// The instructions of call `r` with operands `args`; the last is the call's result.
     fn emit(&mut self, r: Routine, args: &[Value], m: &mut Meter) -> Result<(), Error> {
-        match (r.frexp, args) {
-            (true, [x, p]) => self.frexp(r, *x, *p, m),
-            (false, [x, _mode]) => self.ilogb(r, *x, m),
-            _ => Err(invariant("a runtime routine's call without its operands")),
+        match (r.kind, args) {
+            (Kind::Frexp, [x, p]) => self.frexp(r, *x, *p, m),
+            (Kind::Ilogb, [x, _mode]) => self.ilogb(r, *x, m),
+            (Kind::Mad, [a, b, c]) => self.mad(r, [*a, *b, *c], m),
+            (Kind::Mul24 { signed }, [a, b]) => self.int24(signed, [*a, *b], None, m),
+            (Kind::Mad24 { signed }, [a, b, c]) => self.int24(signed, [*a, *b], Some(*c), m),
+            _ => Err(invariant("a replaced call without its operands")),
         }
     }
 }
@@ -285,14 +395,18 @@ fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32
         parts,
         lanes: r.lanes,
     };
-    let any = Value::Inst(InstId::new(0));
-    s.emit(r, &[any, any], m)?;
+    let any = [Value::Inst(InstId::new(0)); 3];
+    let args = any
+        .get(..r.kind.arity())
+        .ok_or_else(|| invariant("a routine of more operands than three"))?;
+    s.emit(r, args, m)?;
     let len = scratch.insts.len();
     scratch.release(m);
     u32::try_from(len).map_err(|_| invariant("routine length"))
 }
 
-/// Replace every `frexp` and `ilogb` routine call of `body` by its answer (the module docs).
+/// Replace every `frexp` and `ilogb` routine call and every `mad`, `mul24` and `mad24` call of
+/// `body` by its answer (the module docs).
 pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Result<Body, Error> {
     if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
         return Ok(body);

@@ -17,8 +17,8 @@
 //! - What Metal refuses is refused, the encoder's mode unchanged: a mode with no visibility result
 //!   buffer, at an offset off a multiple of 8 or past the buffer, at an offset the encoder took
 //!   before, and at a byte of the buffer's allocation off a multiple of 8.
-//! - A mode in an `Accumulate` pass is `DrawKind::AccumulatedVisibilityResults`, counted, and the
-//!   buffer keeps its bytes.
+//! - An `Accumulate` pass writes what a `Reset` pass writes: each mode's count in place of its
+//!   word (docs/API.md, accepted differences).
 //! - While a mode's query counts the draws, a memory barrier after a draw that wrote memory, and a
 //!   draw that reads its pass's attachment through a texture, which would end the rendering, are
 //!   `DrawKind::VisibilityResultInterrupt`, counted; the same commands after a mode set and
@@ -360,10 +360,12 @@ mod on_device {
         });
     }
 
-    /// A `Boolean` or `Counting` mode in an `Accumulate` pass is not built, and counted; the pass
-    /// draws, and the buffer keeps its bytes.
+    /// An `Accumulate` pass writes what a `Reset` pass of the same modes and draws writes, on
+    /// every device, each mode taken: `Counting` and `Boolean` write the samples their draws pass
+    /// in place of the word, a mode with no draw writes 0, and an offset no mode took keeps its
+    /// bytes.
     #[test]
-    fn every_device_refuses_an_accumulated_mode_and_counts_it() {
+    fn every_device_writes_an_accumulate_pass_s_results_as_a_reset_pass_writes_them() {
         let Some(library) = examples() else {
             return;
         };
@@ -372,50 +374,52 @@ mod on_device {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = triangles(&device, &mut buffers);
-            let visibility = buffers.of(&device, &[0xaa; 16]);
+            let kinds = [
+                VisibilityResultType::Reset,
+                VisibilityResultType::Accumulate,
+            ];
+            let results: Vec<Buffer> = (kinds.iter())
+                .map(|_| buffers.of(&device, &[0xaa; 32]))
+                .collect();
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
                 TextureUsage::RENDER_TARGET,
             );
             let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-            let before = counters.metrics().accumulated_visibility_refused;
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut d = pass(&color, None);
-            d.visibility_result_buffer = Some(visibility.clone());
-            d.visibility_result_type = VisibilityResultType::Accumulate;
-            let mut e = (command_buffer.render_command_encoder(&d))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            ok(e.set_render_pipeline_state(&state));
-            ok(e.set_vertex_buffer(Some(&positions), 0, 0));
-            ok(e.set_vertex_buffer(Some(&colors), 0, 1));
-            for mode in [
-                VisibilityResultMode::Boolean,
-                VisibilityResultMode::Counting,
-            ] {
-                assert_eq!(
-                    text(e.set_visibility_result_mode(mode, 0)),
-                    gap(DrawKind::AccumulatedVisibilityResults),
-                    "{name}: {mode:?}"
-                );
+            for (kind, visibility) in kinds.iter().zip(&results) {
+                let mut d = pass(&color, None);
+                d.visibility_result_buffer = Some(visibility.clone());
+                d.visibility_result_type = *kind;
+                let mut e = (command_buffer.render_command_encoder(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(e.set_render_pipeline_state(&state));
+                ok(e.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(e.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(e.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
+                ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+                ok(e.set_visibility_result_mode(VisibilityResultMode::Boolean, 8));
+                ok(e.draw_primitives(PrimitiveType::Triangle, TOP, 3, 1, 0));
+                ok(e.set_visibility_result_mode(VisibilityResultMode::Counting, 16));
+                ok(e.set_visibility_result_mode(VisibilityResultMode::Disabled, 0));
+                ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
+                e.end_encoding();
             }
-            ok(e.set_visibility_result_mode(VisibilityResultMode::Disabled, 0));
-            ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
-            e.end_encoding();
             run(name, &command_buffer);
+            let reset = words(&results[0], 4);
             assert_eq!(
-                counters.metrics().accumulated_visibility_refused - before,
-                2,
-                "{name}: the refusals counted"
+                reset,
+                [64, 32, 0, UNWRITTEN],
+                "{name}: the Reset pass's words"
             );
             assert_eq!(
-                words(&visibility, 2),
-                [UNWRITTEN; 2],
-                "{name}: the buffer's bytes"
+                words(&results[1], 4),
+                reset,
+                "{name}: the Accumulate pass's words"
             );
-            println!("{name}: an accumulated mode refused and counted");
+            println!("{name}: an Accumulate pass wrote {reset:x?}, as a Reset pass");
         });
     }
 

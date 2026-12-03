@@ -29,7 +29,7 @@ use metal2vulkan::pipeline::{
     ComputePipelineMetalInfo, FunctionDescriptor, GraphicsState, PipelineInterface, PipelineLayout,
     PrecisionNote, Reconvergence, RenderPipeline, RenderPipelineDescriptor, RuntimeDependency,
     SpecializationLayout, StageEntries, StageInputDescriptor, StageModule, StageSource,
-    TileRenderPipelineDescriptor, VertexDescriptor, VertexInputState,
+    TessellationDescriptor, TileRenderPipelineDescriptor, VertexDescriptor, VertexInputState,
 };
 use metal2vulkan::repro::{shell_join, ReproBundle, ReproDevice};
 use metal2vulkan::{vk, Budget};
@@ -66,6 +66,9 @@ options:
                            metal2vulkan::pipeline::StageInputDescriptor)
   --vertex-descriptor FILE a render pipeline's vertex descriptor (the JSON form of
                            metal2vulkan::pipeline::VertexDescriptor)
+  --tessellation FILE      a post-tessellation vertex function's tessellation state (the JSON
+                           form of metal2vulkan::pipeline::TessellationDescriptor; default: none,
+                           which is Metal's default state)
   --color-format I:FORMAT  pixel format of color attachment I (repeatable), a Metal pixel format
                            name (RGBA8Unorm, ...); with a kernel, compiles a tile pipeline
   --depth-format FORMAT    the depth attachment's pixel format
@@ -80,9 +83,10 @@ options:
 "#;
 
 /// The options that name a descriptor file, and the name of its copy in a repro bundle.
-const DESCRIPTOR_FILES: [(&str, &str); 2] = [
+const DESCRIPTOR_FILES: [(&str, &str); 3] = [
     ("--stage-input", "stage-input.json"),
     ("--vertex-descriptor", "vertex-descriptor.json"),
+    ("--tessellation", "tessellation.json"),
 ];
 
 /// The device the command compiles for, as its file reads: a Khronos profiles document
@@ -121,6 +125,7 @@ struct Args {
     constants: Vec<(String, FunctionConstantValue)>,
     stage_input: Option<String>,
     vertex_descriptor: Option<String>,
+    tessellation: Option<String>,
     color_formats: BTreeMap<usize, PixelFormat>,
     depth_format: Option<PixelFormat>,
     stencil_format: Option<PixelFormat>,
@@ -318,6 +323,7 @@ fn compile(args: &Args, device: &Device, library: &Library) -> Result<Compiled, 
     let stage = function.info().stage;
     let render_options = args.fragment.is_some()
         || args.vertex_descriptor.is_some()
+        || args.tessellation.is_some()
         || args.depth_format.is_some()
         || args.stencil_format.is_some()
         || args.raster_samples.is_some()
@@ -387,6 +393,10 @@ fn compile(args: &Args, device: &Device, library: &Library) -> Result<Compiled, 
             }
             descriptor.vertex_descriptor = match &args.vertex_descriptor {
                 Some(path) => Some(read_json::<VertexDescriptor>(path)?),
+                None => None,
+            };
+            descriptor.tessellation = match &args.tessellation {
+                Some(path) => Some(read_json::<TessellationDescriptor>(path)?),
                 None => None,
             };
             for (&index, &format) in &args.color_formats {
@@ -760,6 +770,7 @@ fn parse_args(args: &[String]) -> Args {
             }
             "--stage-input" => parsed.stage_input = Some(value()),
             "--vertex-descriptor" => parsed.vertex_descriptor = Some(value()),
+            "--tessellation" => parsed.tessellation = Some(value()),
             "--color-format" => {
                 let spec = value();
                 let (index, format) = spec
@@ -1016,7 +1027,11 @@ impl Bundle<'_> {
         let mut bundle = ReproBundle::new(repro_input_name(self.input), self.source)
             .file(device_name, device_bytes.to_vec())
             .options(device_options);
-        let descriptors = [&self.args.stage_input, &self.args.vertex_descriptor];
+        let descriptors = [
+            &self.args.stage_input,
+            &self.args.vertex_descriptor,
+            &self.args.tessellation,
+        ];
         for (path, (_, name)) in descriptors.into_iter().zip(DESCRIPTOR_FILES) {
             // A descriptor file that cannot be read is the failure the bundle records: its replay
             // reads the missing copy and fails the same way.

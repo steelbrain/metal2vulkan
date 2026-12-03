@@ -29,15 +29,24 @@
 //! where such loads read it is written as `(BLOB_ROOT, offset)`. A store whose group's loads read
 //! an encoding other than the one it writes is refused.
 //!
-//! Not implemented (`Unsupported{Lowering(Access), NotImplemented}`): a heap texture handle, a
-//! constant pointer other than null, a threadgroup global's address, or a blob-form constant
-//! global's address, a store whose slot group's loads read two encodings, and atomic cell accesses.
+//! **Unread slots**. A store whose slot group holds no load needs no encoding: no load reads the
+//! slot, through any copy of it either, and nothing else reaches a forwarding cell's pointer
+//! bytes. An alloca whose address escapes (into memory, a call, an integer or an aggregate) is
+//! open, as is one whose pointer slot a data access or a copy other than a slot copy meets, unless
+//! it is a pool, which holds arena pointers alone, each of which a cell encodes
+//! (`memory::provenance::cells`). A pointer no cell encodes (a heap texture or sampler handle, the
+//! constants below) stored there writes nothing.
+//!
+//! Not implemented (`Unsupported{Lowering(Access), NotImplemented}`), where a load reads the slot:
+//! a heap texture or sampler handle, a constant pointer other than null, a threadgroup global's
+//! address, or a blob-form constant global's address; and a store whose slot group's loads read
+//! two encodings, and atomic cell accesses.
 
 use std::collections::BTreeMap;
 
 use crate::air::ir::{Align, CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::{tree_bytes, Meter};
-use crate::error::Error;
+use crate::error::{AccessCause, Error};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -130,6 +139,8 @@ pub enum CellStrategy {
     /// An `inttoptr` of a pointer word read from a forwarding cell: the word, which holds the
     /// pointer's lowered representation.
     Word(ValueId),
+    /// A store of a pointer no cell encodes into a slot no load reads: nothing.
+    Unread,
 }
 
 impl CellStrategy {
@@ -147,6 +158,7 @@ impl CellStrategy {
             CellStrategy::Store(a) => CellStrategy::Store(v(a)),
             CellStrategy::Bits => CellStrategy::Bits,
             CellStrategy::Word(w) => CellStrategy::Word(w),
+            CellStrategy::Unread => CellStrategy::Unread,
         }
     }
 
@@ -157,6 +169,7 @@ impl CellStrategy {
             CellStrategy::Store(_) => "access.cell.store",
             CellStrategy::Bits => "access.cell.bits",
             CellStrategy::Word(_) => "access.cell.word",
+            CellStrategy::Unread => "access.cell.unread",
         }
     }
 
@@ -164,7 +177,7 @@ impl CellStrategy {
     pub fn words(&self) -> u32 {
         match self {
             CellStrategy::Load(a) | CellStrategy::Store(a) => a.access.words(),
-            CellStrategy::Bits | CellStrategy::Word(_) => 0,
+            CellStrategy::Bits | CellStrategy::Word(_) | CellStrategy::Unread => 0,
         }
     }
 }
@@ -186,7 +199,7 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
         Repr::Handle { cands, .. }
             if cx.memory.roots(cands).binary_search(&Root::Dynamic).is_ok() =>
         {
-            return Err(refuse())
+            return Err(refuse(AccessCause::PointerCell))
         }
         Repr::Handle { .. }
         | Repr::TgPtr
@@ -199,7 +212,7 @@ fn encoding(cx: &SelectCx<'_>, v: Value) -> Result<Option<Encoding>, Error> {
         Repr::PrivPtr(PrivForm::Typed(_))
         | Repr::TgTyped(_)
         | Repr::ConstPtr(_)
-        | Repr::PayloadPtr => return Err(refuse()),
+        | Repr::PayloadPtr => return Err(refuse(AccessCause::PointerCell)),
     }))
 }
 
@@ -259,14 +272,14 @@ fn constant(cx: &SelectCx<'_>, v: Value) -> Result<(Encoding, CellValue), Error>
         _ if local::home_of(cx, v) == Some(Home::Arena(Arena::Threadgroup)) => {
             match local::local_ptr(cx, v, Home::Arena(Arena::Threadgroup))? {
                 LocalPtr::Offset(o) => Ok((Encoding::Word, CellValue::Offset(o))),
-                LocalPtr::Value(_) => Err(refuse()),
+                LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
             }
         }
         Some(Const::GlobalAddr(_)) if blob::is_blob(cx, v)? => match blob::blob_ptr(cx, v)? {
             LocalPtr::Offset(o) => Ok((Encoding::Word, CellValue::Offset(o))),
-            LocalPtr::Value(_) => Err(refuse()),
+            LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
         },
-        _ => Err(refuse()),
+        _ => Err(refuse(AccessCause::ConstantOperand)),
     }
 }
 
@@ -344,22 +357,27 @@ pub fn plan_reads(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     Ok(())
 }
 
+/// The encodings the loads of cell store `at`'s slot group read; `None` when the group holds no
+/// load, so nothing reads what the store writes (module doc, **Unread slots**).
+fn group_reads(cx: &SelectCx<'_>, at: InstId) -> Result<Option<Reads>, Error> {
+    let group = cx
+        .memory
+        .cells
+        .group(at)
+        .ok_or_else(|| cx.invariant("a cell store without a slot group"))?;
+    Ok(cx.families.access.cell_reads.get(&group).copied())
+}
+
 /// The encoding and value store `at` writes: its pointer's own (`own`) when every load of its
-/// slot group reads that, a blob pointer as `(BLOB_ROOT, offset)` when they all read a fat
-/// pointer, and zeros whatever they read.
+/// slot group reads that or none reads it, a blob pointer as `(BLOB_ROOT, offset)` when they all
+/// read a fat pointer, and zeros whatever they read.
 fn agree(
     cx: &SelectCx<'_>,
     at: InstId,
     val: Value,
     own: (Encoding, CellValue),
 ) -> Result<(Encoding, CellValue), Error> {
-    let group = cx
-        .memory
-        .cells
-        .group(at)
-        .ok_or_else(|| cx.invariant("a cell store without a slot group"))?;
-    let Some(reads) = cx.families.access.cell_reads.get(&group).copied() else {
-        // No load reads the slot.
+    let Some(reads) = group_reads(cx, at)? else {
         return Ok(own);
     };
     let (enc, value) = own;
@@ -369,7 +387,7 @@ fn agree(
     if enc == Encoding::Word && reads.only(Encoding::Pair) && blob::is_blob(cx, val)? {
         return Ok((Encoding::Pair, CellValue::Blob(blob::blob_ptr(cx, val)?)));
     }
-    Err(refuse())
+    Err(refuse(AccessCause::PointerCell))
 }
 
 /// Select the cell strategy of `inst`: a plain load or store of a pointer that provenance
@@ -443,11 +461,19 @@ pub fn select(
                 v => *v,
             };
             let own = match val {
-                Value::Const(_) => constant(cx, val)?,
-                v => match encoding(cx, v)? {
-                    Some(enc) => (enc, CellValue::Value(operand(cx, v)?)),
-                    None => return Ok(None),
+                Value::Const(_) => constant(cx, val),
+                v => match encoding(cx, v) {
+                    Ok(Some(enc)) => operand(cx, v).map(|x| (enc, CellValue::Value(x))),
+                    Ok(None) => return Ok(None),
+                    Err(e) => Err(e),
                 },
+            };
+            // A pointer no cell encodes, stored where no load reads it, writes nothing.
+            let own = match own {
+                Err(Error::Unsupported(_)) if group_reads(cx, at)?.is_none() => {
+                    return Ok(Some(CellStrategy::Unread));
+                }
+                own => own?,
             };
             let (enc, value) = agree(cx, at, val, own)?;
             CellStrategy::Store(CellAccess {
@@ -456,7 +482,7 @@ pub fn select(
             })
         }
         // An atomic cell access (a volatile one is selected as the plain one).
-        _ => return Err(refuse()),
+        _ => return Err(refuse(AccessCause::AtomicMemory)),
     }))
 }
 
@@ -484,7 +510,7 @@ pub fn emit(
             };
             local::emit_access(cx, fb, &a.access, Some(v))?;
         }
-        CellStrategy::Bits => {}
+        CellStrategy::Bits | CellStrategy::Unread => {}
         CellStrategy::Word(w) => {
             let x = cx.operand(fb, *w)?;
             cx.define(vid, x);
@@ -518,7 +544,7 @@ mod tests {
         let mut r = Reads::default();
         assert!(r.add(Ok(Some(Encoding::Word))).is_ok());
         assert!(r.only(Encoding::Word));
-        assert!(r.add(Err(refuse())).is_ok());
+        assert!(r.add(Err(refuse(AccessCause::PointerCell))).is_ok());
         assert!(
             !r.only(Encoding::Word),
             "a refused load reads no cell encoding"

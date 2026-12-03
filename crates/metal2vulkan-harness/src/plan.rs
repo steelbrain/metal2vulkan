@@ -232,6 +232,23 @@ impl TexturePlan {
         if width == 0 || height == 0 || slices == 0 {
             return Some(format!("its size {width}x{height}x{slices} is empty"));
         }
+        let over_buffer = matches!(self.source, TextureSource::Buffer { .. });
+        if over_buffer || self.texture_type == TextureType::TextureBuffer {
+            let moved = texels_move || self.texels.is_some() || self.bytes.is_some();
+            let one_row = (height, slices, self.sample_count) == (1, 1, 1);
+            if !(over_buffer && self.texture_type == TextureType::TextureBuffer && one_row)
+                || moved
+                || self.row_bytes().is_none()
+            {
+                return Some(
+                    "a texture buffer is a view of a plan buffer's bytes of a format whose \
+                     element size the harness knows, one row of one slice and sample, whose \
+                     texels the buffer's contents hold"
+                        .to_owned(),
+                );
+            }
+            return None;
+        }
         match (self.texture_type, slices, self.sample_count) {
             (TextureType::Type2D, 1, 1) | (TextureType::Type2DArray, _, 1) => {}
             (TextureType::Type2DMultisample, 1, 2..) => {
@@ -320,6 +337,13 @@ pub enum TextureSource {
     /// `newTextureWithDescriptor:offset:bytesPerRow:` of a buffer of its own, of its storage
     /// mode, at offset 0, its rows `minimumLinearTextureAlignmentForPixelFormat:` apart: 2D.
     OverBuffer,
+    /// `newTextureWithDescriptor:offset:bytesPerRow:` of the plan's buffer `buffer`, by index, at
+    /// offset 0, its row its width's bytes: a texture buffer (`MTLTextureTypeTextureBuffer`), a
+    /// view of the buffer's bytes, of the buffer's storage.
+    Buffer {
+        /// The buffer, by index.
+        buffer: usize,
+    },
     /// `newTextureViewWithPixelFormat:textureType:levels:slices:` of an earlier texture of the
     /// plan, `parent` by index: its format, its one level, and its slices from `slice`, as many
     /// as the view's array length. The view's format, extent, usage and storage are its parent's.
@@ -336,10 +360,11 @@ pub enum TextureSource {
 pub fn element_bytes(pixel_format: PixelFormat) -> Option<u32> {
     use PixelFormat as F;
     Some(match pixel_format {
-        F::R16Unorm => 2,
+        F::R8Unorm => 1,
+        F::R16Unorm | F::B5G6R5Unorm => 2,
         F::R32Uint | F::RG16Unorm | F::RGBA8Unorm | F::RGBA8UnormSRGB | F::RGBA8Uint => 4,
         F::BGRA8Unorm => 4,
-        F::RGBA16Float => 8,
+        F::RGBA16Float | F::RGBA16Unorm => 8,
         F::RGBA32Float => 16,
         _ => return None,
     })
@@ -907,6 +932,17 @@ impl Plan {
                 .any(|expect| expect.texture == i);
             if let Some(problem) = texture.problem(expected) {
                 return Err(format!("{name}: texture {i}: {problem}").into());
+            }
+            if let TextureSource::Buffer { buffer } = texture.source {
+                let fits = (self.buffers.get(buffer).zip(texture.row_bytes()))
+                    .is_some_and(|(b, row)| row <= b.length);
+                if !fits {
+                    return Err(format!(
+                        "{name}: texture {i} views buffer {buffer}, which the plan lacks or \
+                         which is shorter than its texels"
+                    )
+                    .into());
+                }
             }
         }
         let known = |buffer: usize| buffer < self.buffers.len();

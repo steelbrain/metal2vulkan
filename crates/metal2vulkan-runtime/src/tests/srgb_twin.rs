@@ -17,7 +17,24 @@
 //!   texture, lowers nothing; filled past a cap of 2, the map holds 2, and a variant it forgot
 //!   is lowered again at its kernel's next dispatch onto a twin (on a device whose textures have
 //!   their twins' storage views). It prints the translation time of the float kernel's state and
-//!   of its variant.
+//!   of its variant;
+//! - a draw whose vertex or fragment function writes such a texture at a slot it does not read
+//!   runs the render state's sRGB variant: through the owned fixture `fpv_srgb_draw_storage`'s
+//!   `fpv_srgb_fragment_write` and `fpv_srgb_fragment_write_half` behind `fpv_srgb_cover`'s one
+//!   triangle over a [`WIDTH`] by 1 `RGBA8Unorm` attachment, and its `fpv_srgb_vertex_write` of
+//!   [`WIDTH`] points with rasterization off, each state's notes hold
+//!   `PrecisionNote::DevicePackConversion` from its creation, the texture's bytes hold the encode
+//!   as a kernel's do, and the variant is lowered once, at the state's first draw onto a twin
+//!   (`Metrics::translations_at_encode` rises by one), the draw onto the other format's twin and
+//!   one onto an `RGBA8Unorm` texture lowering nothing; where the texture has no twin's storage
+//!   view the draw is `Gap::StorageElement` of slot 0, `StorageElementCase::Absent`. It prints,
+//!   per device and function, the variant's make and the largest distance from the MSL encode;
+//! - a render state's sRGB variant is kept in the device's map of contents beside its content:
+//!   filled past a cap of 2 by another state's content and variant, the map holds 2, and a variant
+//!   it forgot is lowered again at its state's next draw onto a twin (on a device whose textures
+//!   have their twins' storage views); with the device dropped every render content is gone (the
+//!   gauges' settle in `each_device`). It prints the translation time of the float fragment
+//!   writer's state and of its variant.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
@@ -27,10 +44,11 @@ mod on_device {
     use crate::tests::draw::on_device::Buffers;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        FunctionDescriptor, Gap, IndexClass, Library, PixelFormat, PrecisionNote, Region,
-        StageSource, StorageElementCase, StorageMode, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState, Device,
+        DispatchType, Error, FunctionDescriptor, Gap, IndexClass, Library, LoadAction, PixelFormat,
+        PrecisionNote, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StageSource, StorageElementCase, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
@@ -53,15 +71,20 @@ mod on_device {
         ),
     ];
 
-    /// The fixture's library, or None where `llvm-as` is missing.
+    /// The kernels' fixture's library, or None where `llvm-as` is missing.
     fn library() -> Option<Library> {
-        match llvm_assemble(&engine_dir().join("fpv_srgb_storage.ll")) {
+        fixture("fpv_srgb_storage")
+    }
+
+    /// The library of the owned fixture `name`, or None where `llvm-as` is missing.
+    fn fixture(name: &str) -> Option<Library> {
+        match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
                 eprintln!("SKIPPED: {why}");
                 None
             }
-            Err(error) => panic!("fpv_srgb_storage.ll: {error:?}"),
+            Err(error) => panic!("{name}.ll: {error:?}"),
         }
     }
 
@@ -293,6 +316,7 @@ mod on_device {
             let counters = device.counters();
             let entries = || counters.gauges().kernel_entries;
             let lowered = || counters.metrics().translations;
+            let at_encode = || counters.metrics().translations_at_encode;
             let nanos = || counters.metrics().translation_nanos;
             let mut buffers = Buffers::new(&device);
             let width = buffers.of(&device, &WIDTH.to_le_bytes());
@@ -304,9 +328,10 @@ mod on_device {
                 (dispatch(&device, state, texture, &values, &width))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             };
-            let (start, begun) = (lowered(), nanos());
+            let (start, begun, encoded) = (lowered(), nanos(), at_encode());
             run(&float, &rgba);
             let (each, variant) = (lowered() - start, nanos() - begun);
+            assert_eq!(at_encode() - encoded, 1, "{name}: one make at encode");
             assert!(
                 each > 0,
                 "{name}: the variant lowered at its first dispatch"
@@ -314,6 +339,7 @@ mod on_device {
             run(&float, &bgra);
             run(&float, &unorm);
             assert_eq!(lowered() - start, each, "{name}: one variant, kept");
+            assert_eq!(at_encode() - encoded, 1, "{name}: a reuse makes nothing");
             assert_eq!(entries(), 2, "{name}: the state's content and its variant");
             // The half kernel's content and its variant fill the map past its cap: the float
             // kernel's content goes, then its variant.
@@ -336,6 +362,259 @@ mod on_device {
                 "{name}: one sRGB variant a kernel, kept in a map of 2 filled past its cap, a \
                  forgotten one lowered again; fpv_srgb_write's state took {plain} ns of \
                  translation, its sRGB variant {variant} ns"
+            );
+        });
+    }
+
+    /// The draw fixture's functions: each fragment writer drawn behind the cover, and the vertex
+    /// writer alone with rasterization off.
+    const DRAWN: [(&str, Option<&str>); 3] = [
+        ("fpv_srgb_cover", Some("fpv_srgb_fragment_write")),
+        ("fpv_srgb_cover", Some("fpv_srgb_fragment_write_half")),
+        ("fpv_srgb_vertex_write", None),
+    ];
+
+    /// The state of `vertex` with `fragment`, or with rasterization off where there is none, over
+    /// one `RGBA8Unorm` colour attachment.
+    fn render_state(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        (vertex, fragment): (&str, Option<&str>),
+    ) -> RenderPipelineState {
+        let function = |entry| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(entry).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function(vertex));
+        d.fragment = fragment.map(function);
+        d.rasterization_enabled = fragment.is_some();
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+            .unwrap_or_else(|error| panic!("{name}: {vertex} + {fragment:?}: {error}"))
+    }
+
+    /// One draw of `state` into a [`WIDTH`] by 1 `RGBA8Unorm` attachment, with `texture` at slot
+    /// 0, `values` at buffer 0 and `width` at buffer 1 of the function that writes (the fragment
+    /// function where `fragment`, else the vertex function): the cover's triangle, or [`WIDTH`]
+    /// points; committed and finished, the encoder's answer.
+    fn draw(
+        device: &Device,
+        (state, fragment): (&RenderPipelineState, bool),
+        texture: &Texture,
+        values: &Buffer,
+        width: &Buffer,
+    ) -> Result<(), Error> {
+        let mut td = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, 1);
+        td.usage = TextureUsage::RENDER_TARGET;
+        td.storage_mode = StorageMode::Private;
+        let attachment = (device.new_texture_for_views(&td)).expect("an attachment");
+        let mut d = RenderPassDescriptor::default();
+        let c = &mut d.color_attachments[0];
+        c.texture = Some(attachment);
+        c.load_action = LoadAction::Clear;
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = (command_buffer.render_command_encoder(&d)).expect("an encoder");
+        encoder.set_render_pipeline_state(state).expect("the state");
+        let drawn = match fragment {
+            true => {
+                encoder
+                    .set_fragment_texture(Some(texture), 0)
+                    .expect("a texture");
+                encoder
+                    .set_fragment_buffer(Some(values), 0, 0)
+                    .expect("a buffer");
+                encoder
+                    .set_fragment_buffer(Some(width), 0, 1)
+                    .expect("a buffer");
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+            }
+            false => {
+                encoder
+                    .set_vertex_texture(Some(texture), 0)
+                    .expect("a texture");
+                encoder
+                    .set_vertex_buffer(Some(values), 0, 0)
+                    .expect("a buffer");
+                encoder
+                    .set_vertex_buffer(Some(width), 0, 1)
+                    .expect("a buffer");
+                encoder.draw_primitives(PrimitiveType::Point, 0, WIDTH, 1, 0)
+            }
+        };
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished("sRGB draws", &command_buffer);
+        assert_eq!(command_buffer.error(), None);
+        drawn
+    }
+
+    #[test]
+    fn every_device_draws_an_8_bit_srgb_texture_through_its_unorm_twin_encoded() {
+        let Some(library) = fixture("fpv_srgb_draw_storage") else {
+            return;
+        };
+        each_device("sRGB draws", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let textures: Vec<Texture> = (FORMATS.iter().enumerate())
+                .map(|(at, &(format, ..))| texture(name, &device, format, 1 + at as u32))
+                .collect();
+            let unorm = texture(name, &device, PixelFormat::RGBA8Unorm, 3);
+            let counters = device.counters();
+            let at_encode = || counters.metrics().translations_at_encode;
+            let mut buffers = Buffers::new(&device);
+            let width = buffers.of(&device, &WIDTH.to_le_bytes());
+            for functions in DRAWN {
+                let (vertex, fragment) = functions;
+                let writer = fragment.unwrap_or(vertex);
+                let state = render_state(name, &device, &library, functions);
+                let (bytes, taken) = written(writer);
+                let values = buffers.of(&device, &bytes);
+                let made = at_encode();
+                let mut off = 0.0f64;
+                let mut twins = 0;
+                for (texture, (format, _, order)) in textures.iter().zip(FORMATS) {
+                    let drawn = draw(
+                        &device,
+                        (&state, fragment.is_some()),
+                        texture,
+                        &values,
+                        &width,
+                    );
+                    match (texture.encodes(), drawn) {
+                        (true, Ok(())) => twins += 1,
+                        (
+                            false,
+                            Err(Error::Unsupported(Gap::StorageElement {
+                                slot: Some(0),
+                                pixel_format,
+                                case: StorageElementCase::Absent,
+                                ..
+                            })),
+                        ) if pixel_format == format => {
+                            println!("{name}: {format:?}: {writer}: no twin, refused");
+                            continue;
+                        }
+                        (encodes, other) => {
+                            panic!("{name}: {format:?}: {writer}, a twin {encodes}: {other:?}")
+                        }
+                    }
+                    let mut stored = vec![0; WIDTH as usize * 4];
+                    let region = Region {
+                        origin: [0; 3],
+                        size: [WIDTH, 1, 1],
+                    };
+                    let pitch = u64::from(WIDTH) * 4;
+                    (texture.get_bytes(&mut stored, pitch, pitch, region, 0, 0))
+                        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    for (i, value) in taken.iter().enumerate() {
+                        for (channel, &byte) in order.iter().enumerate() {
+                            let want = code(value[channel], channel == 3);
+                            let got = f64::from(stored[i * 4 + byte]);
+                            assert!(
+                                (got - want).abs() <= 1.0,
+                                "{name}: {format:?}: {writer}: texel {i} channel {channel}: \
+                                 {value:?} stored {got}, the encode {want}"
+                            );
+                            off = off.max((got - want).abs());
+                        }
+                    }
+                }
+                // The plain texture draws through the state's own content.
+                (draw(
+                    &device,
+                    (&state, fragment.is_some()),
+                    &unorm,
+                    &values,
+                    &width,
+                ))
+                .unwrap_or_else(|error| panic!("{name}: RGBA8Unorm: {writer}: {error}"));
+                assert!(
+                    (state.precision_notes()).contains(&PrecisionNote::DevicePackConversion),
+                    "{name}: {writer}: the note"
+                );
+                let makes = at_encode() - made;
+                assert_eq!(
+                    makes,
+                    u64::from(twins > 0),
+                    "{name}: {writer}: one variant made at the first draw onto a twin, kept"
+                );
+                if twins > 0 {
+                    println!(
+                        "{name}: {writer}: drawn through the render state's sRGB variant onto \
+                         {twins} twins ({makes} make at encode), every code within {off} of the \
+                         MSL encode"
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn every_device_keeps_a_render_states_srgb_variant_in_the_bounded_map_of_contents() {
+        let Some(library) = fixture("fpv_srgb_draw_storage") else {
+            return;
+        };
+        each_device("sRGB draw variants", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let [rgba, bgra] =
+                [0, 1].map(|at| texture(name, &device, FORMATS[at].0, 1 + at as u32));
+            if !(rgba.encodes() && bgra.encodes()) {
+                println!("{name}: a texture without its twin's storage view; nothing to keep");
+                return;
+            }
+            let unorm = texture(name, &device, PixelFormat::RGBA8Unorm, 3);
+            device.core().kernels.set_cap(2);
+            let counters = device.counters();
+            let entries = || counters.gauges().kernel_entries;
+            let at_encode = || counters.metrics().translations_at_encode;
+            let nanos = || counters.metrics().translation_nanos;
+            let mut buffers = Buffers::new(&device);
+            let width = buffers.of(&device, &WIDTH.to_le_bytes());
+            let values = buffers.of(&device, &written("fpv_srgb_fragment_write").0);
+            let fragment = |writer| ("fpv_srgb_cover", Some(writer));
+            let begun = nanos();
+            let float = render_state(name, &device, &library, fragment("fpv_srgb_fragment_write"));
+            let plain = nanos() - begun;
+            let run = |state: &RenderPipelineState, texture: &Texture| {
+                (draw(&device, (state, true), texture, &values, &width))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            };
+            let (begun, encoded) = (nanos(), at_encode());
+            run(&float, &rgba);
+            let variant = nanos() - begun;
+            assert_eq!(at_encode() - encoded, 1, "{name}: one make at encode");
+            run(&float, &bgra);
+            run(&float, &unorm);
+            assert_eq!(at_encode() - encoded, 1, "{name}: a reuse makes nothing");
+            assert_eq!(entries(), 2, "{name}: the state's content and its variant");
+            // The half writer's content and its variant fill the map past its cap: the float
+            // writer's content goes, then its variant.
+            let half = render_state(
+                name,
+                &device,
+                &library,
+                fragment("fpv_srgb_fragment_write_half"),
+            );
+            run(&half, &rgba);
+            assert_eq!(at_encode() - encoded, 2, "{name}: the half variant made");
+            assert_eq!(entries(), 2, "{name}: the map holds its cap");
+            run(&float, &rgba);
+            assert_eq!(
+                at_encode() - encoded,
+                3,
+                "{name}: a forgotten variant made again"
+            );
+            assert_eq!(entries(), 2, "{name}: the map holds its cap");
+            drop((float, half, rgba, bgra, unorm));
+            println!(
+                "{name}: one sRGB variant a render state, kept in a map of 2 filled past its cap, \
+                 a forgotten one made again at its next draw; fpv_srgb_fragment_write's state \
+                 took {plain} ns of translation, its sRGB variant {variant} ns"
             );
         });
     }

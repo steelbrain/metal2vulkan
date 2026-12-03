@@ -93,7 +93,7 @@ pub fn record(
             reason: reason.to_owned(),
         });
     }
-    check_host()?;
+    check_host(&*side)?;
     let inputs = case.inputs().map_err(|why| RecordError::Case {
         case: case.name().to_owned(),
         why,
@@ -213,21 +213,12 @@ fn add(outcomes: &mut Vec<Outcome>, transcript: Transcript) {
     }
 }
 
-/// Refuse to record on a host that is not the oracle the suite names.
+/// Refuse to record on a host that is not the oracle the suite names: `side`'s macOS release and
+/// build ([`Side::macos_release`]).
 #[cfg(target_os = "macos")]
-fn check_host() -> Result<(), RecordError> {
-    let read = |flag: &str| {
-        std::process::Command::new("/usr/bin/sw_vers")
-            .arg(flag)
-            .output()
-            .ok()
-            .filter(|output| output.status.success())
-            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            .unwrap_or_default()
-    };
+fn check_host(side: &dyn Side) -> Result<(), RecordError> {
     use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
-    let version = read("-productVersion");
-    let build = read("-buildVersion");
+    let (version, build) = side.macos_release();
     if version == ORACLE_OS_VERSION && build == ORACLE_OS_BUILD {
         return Ok(());
     }
@@ -237,8 +228,24 @@ fn check_host() -> Result<(), RecordError> {
     })
 }
 
+/// This host's macOS release and build, as `sw_vers -productVersion` and `-buildVersion` answer
+/// them; each empty where it does not answer.
+#[cfg(target_os = "macos")]
+pub(crate) fn sw_vers() -> (String, String) {
+    let read = |flag: &str| {
+        std::process::Command::new("/usr/bin/sw_vers")
+            .arg(flag)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .unwrap_or_default()
+    };
+    (read("-productVersion"), read("-buildVersion"))
+}
+
 /// There is no Metal to record from off macOS.
 #[cfg(not(target_os = "macos"))]
-fn check_host() -> Result<(), RecordError> {
+fn check_host(_side: &dyn Side) -> Result<(), RecordError> {
     Err(RecordError::NoMetal)
 }

@@ -37,6 +37,7 @@ mod fence;
 mod fill;
 pub mod floor;
 mod function_table;
+mod handed;
 mod hazard;
 mod host_bytes;
 mod import;
@@ -51,6 +52,7 @@ mod pass;
 mod pipeline;
 mod pixel_format_info;
 mod places;
+mod positions;
 mod queue;
 mod readback;
 mod reaper;
@@ -86,9 +88,10 @@ pub use depth_stencil::DepthStencilState;
 pub use device::{Device, DeviceOptions, RawDevice};
 pub use encoder::{ComputeCommandEncoder, Dispatch, DispatchType, Resource, ResourceUsage};
 pub use error::{
-    DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit, LinearPlanePassKind,
-    PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind, StageGap,
-    StageInKind, StorageElementCase, TextureBacking, TextureViewKind,
+    DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit,
+    PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
+    SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
+    TextureViewKind,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
@@ -153,10 +156,12 @@ pub use pass::{
 };
 pub use pipeline::{ComputePipelineState, DispatchVariant};
 pub use pixel_format_info::{PixelFormatInfo, TextureLevelInfo, TextureLevelQuery};
+pub use positions::SamplePosition;
 pub use queue::CommandQueue;
 pub use render::RenderPipelineState;
 pub use render_encoder::{
-    IndexBuffer, RenderCommandEncoder, ScissorRect, Viewport, VisibilityResultMode,
+    IndexBuffer, PatchIndexBuffers, RenderCommandEncoder, ScissorRect, Viewport,
+    VisibilityResultMode,
 };
 pub use sampler::SamplerState;
 pub use stage::{serve_stage, StageBreach, StageFill, StageRequest, StageSpans};
@@ -164,6 +169,7 @@ pub use surface::{
     PlaneLayout, PlaneSpec, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
 };
 pub use texture::{
-    BytesPlace, HeapRange, Region, SizeAndAlign, StorageMode, Texture, TextureDescriptor,
+    BytesPlace, HeapRange, Region, RestoreFence, SizeAndAlign, StorageMode, Texture,
+    TextureDescriptor,
 };
 pub use times::{host_time, HOST_DOMAIN};

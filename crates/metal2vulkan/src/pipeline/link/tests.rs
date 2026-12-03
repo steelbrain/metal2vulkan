@@ -1375,6 +1375,53 @@ fn varyings_pack_into_components_when_the_limits_need_it() {
     }
 }
 
+/// A post-tessellation vertex function's outputs are an evaluation shader's, so they must fit
+/// `maxTessellationEvaluationOutputComponents / 4` locations (the Vulkan specification's table of
+/// shader input and output locations), not the vertex limit. Three four-component varyings, which
+/// no packing shares, take three locations: they link where the evaluation limit holds them and
+/// the vertex limit does not, and are refused naming the evaluation limit where it does not.
+#[test]
+fn an_evaluation_stage_s_outputs_fit_the_evaluation_output_limit() {
+    let mut p = profile("moltenvk-m3");
+    let f4 = io_ty(IoNumeric::Float, 4);
+    let names = ["a", "b", "c"];
+    let outputs = names.iter().map(|&n| varying(n, f4, None)).collect();
+    let inputs = names.iter().map(|&n| varying(n, f4, SMOOTH)).collect();
+    let mut es = io_stage(Stage::Vertex, stage_io(vec![], outputs));
+    es.interface.tessellation = Some(crate::pipeline::interface::TessellationStage::new(
+        crate::pipeline::interface::PatchDomain::Triangle,
+        3,
+    ));
+    let fs = io_stage(Stage::Fragment, stage_io(inputs, vec![]));
+    p.edit(|x| {
+        x.limits.max_vertex_output_components = 2 * 4;
+        x.limits.max_tessellation_evaluation_output_components = 3 * 4;
+        x.limits.max_fragment_input_components = 3 * 4;
+    });
+    let placed = varyings::assign(&[&es, &fs], &p).expect("within the evaluation limit");
+    for (n, &name) in names.iter().enumerate() {
+        assert_eq!(placed[&key(name)], (n as u32, 0), "{name}");
+    }
+    p.edit(|x| {
+        x.limits.max_vertex_output_components = 3 * 4;
+        x.limits.max_tessellation_evaluation_output_components = 2 * 4;
+    });
+    match varyings::assign(&[&es, &fs], &p) {
+        Err(Error::Unsupported(u)) => {
+            assert_eq!(u.feature, Feature::InterfaceComponents);
+            assert_eq!(
+                u.needs,
+                crate::error::Needs::AnyOf(vec![vec![Capability::Limit {
+                    limit: VkLimit::MaxTessellationEvaluationOutputComponents,
+                    required: 12,
+                    available: 8
+                }]])
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Link packs as little as the limits need. When packing the unread vertex outputs is enough, the
 /// varyings the fragment stage reads keep whole locations at component 0 (no interpolated input
 /// shares a location), and only the vertex module's unread outputs need a relocatable `Component`.

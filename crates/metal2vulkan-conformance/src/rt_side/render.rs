@@ -456,9 +456,9 @@ impl RtSide<'_> {
             VisibilityResultType::Reset => rt::VisibilityResultType::Reset,
             VisibilityResultType::Accumulate => rt::VisibilityResultType::Accumulate,
         };
-        if !pass.positions.is_empty() {
-            return Err(Failure::unavailable("setSamplePositions:count:"));
-        }
+        descriptor.sample_positions = (pass.positions.iter())
+            .map(|p| rt::SamplePosition::new(p.x, p.y))
+            .collect();
         let mut encoder = (command_buffer.render_command_encoder(&descriptor)).map_err(of_rt)?;
         let encoded = (pass.steps.iter()).try_for_each(|step| self.step(&mut encoder, step));
         encoder.end_encoding();
@@ -764,6 +764,35 @@ impl RtSide<'_> {
                     None => None,
                 };
                 (encoder.draw_patches(
+                    *control_points,
+                    *first,
+                    *count,
+                    indices,
+                    *instances,
+                    *base_instance,
+                ))
+                .map_err(of_rt)
+            }
+            RenderStep::DrawIndexedPatches {
+                control_points,
+                first,
+                count,
+                patch_indices,
+                patch_index_offset,
+                control_point_indices,
+                control_point_index_offset,
+                instances,
+                base_instance,
+            } => {
+                let patches = match patch_indices {
+                    Some(held) => Some((buffer(*held)?, *patch_index_offset)),
+                    None => None,
+                };
+                let indices = rt::PatchIndexBuffers {
+                    patches,
+                    control_points: (buffer(*control_point_indices)?, *control_point_index_offset),
+                };
+                (encoder.draw_indexed_patches(
                     *control_points,
                     *first,
                     *count,

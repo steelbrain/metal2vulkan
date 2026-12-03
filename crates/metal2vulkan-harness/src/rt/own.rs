@@ -27,7 +27,7 @@
 //! handler. A's thread commits while its queue has room for a command buffer, so its backlog
 //! stays full throughout.
 
-use super::error;
+use super::{churn, error};
 use crate::authored::OwnRow;
 use crate::run::OwnReport;
 use crate::Result;
@@ -114,16 +114,27 @@ const SMALL_LEN: u64 = 4096;
 const FRAME: Duration = Duration::from_micros(16_667);
 const FRAMES: u32 = 60;
 
-/// `row` on a device of its own on `physical`.
+/// `row` on a device of its own on `physical`. A row that records gauges records them once more
+/// after the device dropped, through its counters, which outlive it.
 pub(super) fn run(physical: &rt::PhysicalDevice, row: OwnRow) -> Result<OwnReport> {
     let device = rt::Device::new(physical, rt::DeviceOptions::default()).map_err(error)?;
-    match row {
+    let counters = device.counters();
+    let mut report = match row {
         OwnRow::IdleFrees => idle_frees(&device, false),
         OwnRow::IdleFreesUnderCommits => idle_frees(&device, true),
         OwnRow::ExportSubmitCost => export_submit_cost(&device),
         OwnRow::ReleasesUnderWork => releases_under_work(&device),
         OwnRow::TwoQueues => two_queues(&device),
+        OwnRow::ChurnAllDay => churn::all_day(&device),
+        OwnRow::ChurnRest => churn::rest(&device),
+    }?;
+    if !report.gauges.is_empty() {
+        drop(device);
+        report
+            .gauges
+            .push(("drop", churn::recorded(counters.gauges())));
     }
+    Ok(report)
 }
 
 /// The two-queue row ([`OwnRow::TwoQueues`]): its part with unrelated work, then its part in
@@ -197,7 +208,11 @@ fn two_queues(device: &rt::Device) -> Result<OwnReport> {
             signalled.held,
         ),
     ];
-    Ok(OwnReport { lines, times })
+    Ok(OwnReport {
+        lines,
+        times,
+        gauges: Vec::new(),
+    })
 }
 
 /// What a part of the two-queue row measured, in microseconds: each of B's command buffers'
@@ -533,6 +548,7 @@ fn releases_under_work(device: &rt::Device) -> Result<OwnReport> {
     Ok(OwnReport {
         lines: vec![line],
         times: Vec::new(),
+        gauges: Vec::new(),
     })
 }
 
@@ -630,6 +646,7 @@ fn idle_frees(device: &rt::Device, commits: bool) -> Result<OwnReport> {
     Ok(OwnReport {
         lines: vec![line],
         times: Vec::new(),
+        gauges: Vec::new(),
     })
 }
 
@@ -655,6 +672,7 @@ fn export_submit_cost(device: &rt::Device) -> Result<OwnReport> {
         return Ok(OwnReport {
             lines: vec!["exports no handle: nothing timed".to_owned()],
             times: Vec::new(),
+            gauges: Vec::new(),
         });
     };
     drop(export);
@@ -720,6 +738,7 @@ fn export_submit_cost(device: &rt::Device) -> Result<OwnReport> {
             "{handle:?}: a submit takes {none:.3} us with no export and {live:.3} us with {EXPORTS} live"
         )],
         times: vec![("none", none), ("exports_64", live)],
+        gauges: Vec::new(),
     })
 }
 

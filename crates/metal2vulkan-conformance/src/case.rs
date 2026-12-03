@@ -20,8 +20,8 @@ use crate::transcript::{Node, NodeName, Observed, Sites, Transcript, Value};
 use crate::verdict::device_gap_of;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
-    AttributeFormat, BindingAccess, CompareFunction, IndexType, PixelFormat, RenderStages,
-    SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
+    AttributeFormat, BindingAccess, CompareFunction, IndexType, IndirectCommandType, PixelFormat,
+    RenderStages, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
     SamplerReductionMode, StepFunction,
 };
 
@@ -715,10 +715,11 @@ pub struct Venue {
     pub lossless_compression: bool,
     /// For a CPU implementation (`DeviceKind::Cpu`), the host's widest vector instruction set
     /// ([`host_vector_isa`]), which its shader compiler targets; `None` for a GPU. The device's
-    /// name and driver do not carry it, and its answers follow it: one llvmpipe build (Mesa 26.2.6,
-    /// LLVM 23.1.4) stored a code from Metal's at 6,496 texels of `fetch-ordered-rgba8unorm-srgb`'s
-    /// `x3` on a host with AVX-512 (a Ryzen 7 7840HS) and at 6,304 on one with AVX2 alone (an
-    /// i9-13900H).
+    /// name and driver do not carry it. Answers can also part by a finer property of the host than
+    /// this: llvmpipe of Mesa 26.2.4 and LLVM 23.1.1 stored a code from Metal's at 6,304 texels of
+    /// `fetch-ordered-rgba8unorm-srgb`'s `x3` on the x86-64 AVX-512 runner of one CI run and at
+    /// 6,496 on those of two others, so the ledger's row there lists both answers
+    /// ([`crate::known_gaps::KnownGap::answers`]).
     pub host: Option<String>,
 }
 
@@ -786,6 +787,16 @@ pub fn host_vector_isa() -> String {
 pub trait Side {
     /// Where the side runs.
     fn venue(&self) -> Venue;
+
+    /// The macOS release and build the side runs on, as `sw_vers -productVersion` and
+    /// `-buildVersion` answer them on this host (empty where it does not answer): what record mode
+    /// holds against the oracle the suite names before it takes an answer
+    /// ([`crate::record::record`]). Every side runs on its host's; a test's stub states the one it
+    /// stands for.
+    #[cfg(target_os = "macos")]
+    fn macos_release(&self) -> (String, String) {
+        crate::record::sw_vers()
+    }
 
     /// A library of the shader's AIR, from whichever of its forms the side reads
     /// ([`ShaderSource`]).
@@ -2155,6 +2166,22 @@ pub trait Side {
         Err(Failure::unavailable("empty_command_buffers"))
     }
 
+    /// The sequence of [`crate::managed_naming`] with `way`'s reader, made of `libraries`: a
+    /// Managed buffer's contents synced, named and passed by a commit that does not name the
+    /// buffer, then written again after the reader is encoded, and the reader's command buffer
+    /// committed. Answers the bytes the reader wrote ([`crate::managed_naming::Way::reads`]). A
+    /// side whose device keeps one copy of a Managed buffer answers a reader that reaches the
+    /// buffer through its address alone with the venue's gap: the row asks what the device's
+    /// second copy holds.
+    fn managed_naming(
+        &mut self,
+        way: crate::managed_naming::Way,
+        libraries: crate::managed_naming::Libraries,
+    ) -> Answer<Vec<u8>> {
+        let _ = (way, libraries);
+        Err(Failure::unavailable("managed_naming"))
+    }
+
     /// A command queue's limit on uncompleted command buffers, by the probe both sides run
     /// ([`crate::queue_slots`]): the queue is made with `max` as its
     /// `maxCommandBufferCount` (`newCommandQueue` where `max` is `None`), and at most `cap` command
@@ -3159,9 +3186,9 @@ pub struct FragmentFilled {
 }
 
 /// One execution of a kernel-encoded indirect command buffer over a range a buffer holds, which
-/// the GPU writes first: the one shape of indirect command buffer both sides build, indexed
-/// triangle draws that inherit the pipeline state and bind their own buffers, encoded by a
-/// kernel through the buffer's `gpuResourceID`.
+/// the GPU writes first: the one shape of indirect command buffer both sides build, plain or
+/// indexed triangle draws or plain or indexed patch draws that inherit the pipeline state and bind
+/// their own buffers, encoded by a kernel through the buffer's `gpuResourceID`.
 #[derive(Clone, Copy, Debug)]
 pub struct EncodedRange<'a> {
     /// The library of the kernel and of the drawing functions.
@@ -3174,6 +3201,8 @@ pub struct EncodedRange<'a> {
     pub buffers: &'a [Handle],
     /// The commands the indirect command buffer holds, which the kernel's threads encode.
     pub commands: u32,
+    /// The buffer's `commandTypes`: one kind alone, the kind the kernel encodes.
+    pub command_types: IndirectCommandType,
     /// `maxVertexBufferBindCount` and `maxFragmentBufferBindCount`.
     pub bind_counts: [u32; 2],
     /// The pipeline the commands inherit: these vertex and fragment functions over one color
@@ -3181,6 +3210,11 @@ pub struct EncodedRange<'a> {
     pub vertex: &'a str,
     pub fragment: &'a str,
     pub format: PixelFormat,
+    /// That pipeline's `vertexDescriptor` and tessellation state, where the case states them (a
+    /// post-tessellation vertex function that reads control points under a control-point index
+    /// type); `None` leaves Metal's defaults.
+    pub vertex_layout: Option<crate::render::VertexLayout<'a>>,
+    pub tessellation: Option<crate::render::TessellationState>,
     /// The target's extent in texels, cleared to zero, and the row pitch of its read-back.
     pub size: [u32; 2],
     pub row_pitch: u32,

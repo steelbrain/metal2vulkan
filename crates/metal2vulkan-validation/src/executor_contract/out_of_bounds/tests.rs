@@ -111,7 +111,7 @@ fn the_read_rule_follows_the_mechanism_not_the_case() {
             assert_eq!(rule(form, medium, Check::Shader, true), ReadRule::Zero);
         }
     }
-    // A device address and the arena are checked in the shader whatever the leg.
+    // A device address is checked in the shader whatever the leg.
     assert_eq!(
         rule(F::BufferAtomic, Medium::DeviceAddress, Check::Robust2, true),
         ReadRule::Zero
@@ -1172,5 +1172,72 @@ fn a_bound_kernel_s_storage_view_is_contained_by_robust_buffer_access_2() {
             ReadRule::Zero,
             "{what}"
         );
+    }
+}
+
+/// Threadgroup memory is checked nowhere: no profile checks a threadgroup access (docs/API.md,
+/// "Threadgroup memory": one past the memory is undefined, as in Metal), so a threadgroup target
+/// is the arena unchecked on every committed profile, under either domains, and a case reaching
+/// past it is refused before it runs, naming the form. Its read past the memory reads what the
+/// device holds there: the Radeon 780M's read of a word past a 64-byte allocation that no thread
+/// wrote differed in each of ten runs (m3-max-82582).
+#[test]
+fn threadgroup_memory_is_checked_nowhere_and_its_case_is_refused() {
+    use crate::candidate::engine::out_of_bounds_run;
+    use crate::check::admission::{ExecutorError, NotSupported};
+    use metal2vulkan::pipeline::StrategyCensus;
+    let profiles = crate::coverage::tier_table::committed_profiles().unwrap();
+    let slots = BTreeMap::new();
+    let attributes = BTreeMap::new();
+    let strategies = StrategyCensus::default();
+    let mut identity = DevicePolicy::default();
+    identity.pointer_domain = PointerDomain::Identity;
+    identity.handle_domain = HandleDomain::Identity;
+    let target = OutOfBoundsTarget {
+        resource: OutOfBoundsResource::ThreadgroupMemory { binding: 0 },
+        form: ContainmentForm::Threadgroup,
+        reach_before: 0,
+        reach_after: 256,
+    };
+    for committed in &profiles {
+        let profile = &committed.profile;
+        for policy in [identity, DevicePolicy::RESIDENT_TABLES] {
+            let what = format!("{} under {policy:?}", committed.tier.label());
+            let module = ModuleFacts {
+                stage: SymStage::Kernel,
+                slots: &slots,
+                attributes: &attributes,
+                resident_roots: false,
+                handle_table: false,
+                policy,
+                strategies: &strategies,
+                robust_views: false,
+            };
+            let contained = containment(&target, &module, profile).unwrap();
+            assert_eq!(
+                (
+                    contained.form,
+                    contained.mechanism.label(),
+                    contained.written
+                ),
+                (ContainmentForm::Threadgroup, "arena:unchecked".into(), true),
+                "{what}"
+            );
+            assert_eq!(
+                read_rule(contained.form, contained.mechanism, true),
+                ReadRule::Any,
+                "{what}"
+            );
+            match out_of_bounds_run(profile, &module, std::slice::from_ref(&target)) {
+                Err(ExecutorError::NotSupported(refused @ NotSupported::Uncontained { .. })) => {
+                    assert_eq!(
+                        refused.outcome(),
+                        "not_supported{uncontained:unchecked threadgroup}",
+                        "{what}"
+                    );
+                }
+                other => panic!("{what}: {other:?}"),
+            }
+        }
     }
 }

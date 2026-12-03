@@ -67,7 +67,7 @@ fn profile_with(stem: &str) -> DeviceProfile {
     profile_without(stem, &[])
 }
 
-fn assemble_file(name: &str) -> Option<Vec<u8>> {
+pub(super) fn assemble_file(name: &str) -> Option<Vec<u8>> {
     match llvm_assemble(&engine_dir().join(format!("{name}.ll"))) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
@@ -100,7 +100,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn kslot(index: u32) -> ResourceSlot {
+pub(super) fn kslot(index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
         kind: ResourceKind::Buffer,
@@ -147,13 +147,13 @@ fn bound(index: u32, r: u32, data: &[u8], pad: u8) -> Buffer {
     }
 }
 
-fn check_l3(bitcode: &[u8], entry: &str, p: &DeviceProfile, what: &str) {
+pub(super) fn check_l3(bitcode: &[u8], entry: &str, p: &DeviceProfile, what: &str) {
     let a = compile(bitcode, entry, p).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
     link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
 }
 
 /// Every tested profile.
-fn profiles() -> Vec<(String, DeviceProfile)> {
+pub(super) fn profiles() -> Vec<(String, DeviceProfile)> {
     PROFILES
         .into_iter()
         .map(|stem| (stem.to_owned(), profile_with(stem)))
@@ -267,6 +267,32 @@ fn a_constant_buffer_shorter_than_its_window_is_contained_in_shader() {
             let out =
                 run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} r={r}: {e:?}"));
             assert_eq!(out.buffers[1][..4], [want, 0, 0, 0], "{what} r={r}");
+        }
+    }
+}
+
+/// A `constant` slot's descriptor can start far below its bind offset: a range several bind
+/// offsets share leaves a residual of hundreds or thousands of bytes. The slot's view is a word
+/// array whose length is the bound range, with no declared size, so the window's last byte reads
+/// exactly at residuals 256 and 4096 as at 0.
+#[test]
+fn a_constant_slot_reads_exactly_far_above_its_descriptor_base() {
+    let Some(bc) = assemble_file("buffer_end_byte_load_constant") else {
+        return;
+    };
+    let data = [1u8, 2, 3, 4, 5, 0x9C];
+    for (what, p) in profiles() {
+        check_l3(&bc, "buffer_end_byte_load_constant", &p, &what);
+        let (plan, m) = typed_module(&bc, "buffer_end_byte_load_constant", &p).expect("module");
+        for r in [0u32, 256, 4096] {
+            let res = Resources {
+                buffers: vec![bound(0, r, &data, 0x44), bound(1, 0, &[0; 4], 0)],
+                push: push_bytes(&plan, &[(0, r)]),
+                spec: Default::default(),
+            };
+            let out =
+                run(&m, &Config::default(), res).unwrap_or_else(|e| panic!("{what} r={r}: {e:?}"));
+            assert_eq!(out.buffers[1][..4], [0x9C, 0, 0, 0], "{what} r={r}");
         }
     }
 }
@@ -1616,7 +1642,7 @@ fn same_halves(got: &[u8], want: &[u8]) -> bool {
 }
 
 /// The variables bound to kernel buffer slot `index`: its word view and its narrow views.
-fn views_of(m: &TypedModule, index: u32) -> usize {
+pub(super) fn views_of(m: &TypedModule, index: u32) -> usize {
     m.globals()
         .iter()
         .filter(|g| g.kind == GlobalKind::Resource(kslot(index)))
@@ -2197,7 +2223,7 @@ declare float @air.convert.f.f32.u.i32(i32)
 "#;
 
 /// Eight threads, one threadgroup: the spec the interpreter runs a kernel's grid of 8 at.
-fn eight_threads() -> BTreeMap<SpecKey, u64> {
+pub(super) fn eight_threads() -> BTreeMap<SpecKey, u64> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([8, 1, 1]));
     spec

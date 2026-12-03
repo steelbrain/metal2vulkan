@@ -243,7 +243,11 @@ pub enum RuntimeFact {
     /// (`VariantKey::open_cl_lines`, `LoweringInputs::open_cl_lines`), under which the kernel
     /// declares the slot as that 1D texture and reads it: each read, sample and size query answers
     /// the 1D texture's values, of the layer an array access names, as a Radeon Pro 5300M (macOS
-    /// 26.7.1) answers. Any other texture bound there leaves the variant.
+    /// 26.7.1) answers. Any other texture bound there leaves the variant. Under the identity
+    /// domains a kernel states no such fact and has no such variant: it reads each 1D image as the
+    /// 2D texture, and the consumer refuses a 1D texture bound for it, whose read Metal does not
+    /// define (an M3 Max reads texel 0 at every coordinate, an Intel UHD Graphics 630 layer 0 of an
+    /// array).
     OpenClLineTexture { slot: SlotRef },
     /// The kernel's only simdgroup semantics are the barriers its lockstep order took
     /// (`lower::simd::lockstep`), on a flattened tier, and they order only pairs whose threads meet
@@ -462,7 +466,7 @@ pub enum RuntimeFact {
     /// depth, stencil, extended-range or two-plane one), since the group's reads and queries
     /// read every other one in its own class (`metal::texel_format::heap_numeric_base`). The
     /// planner reports each such member the stage reaches there
-    /// (`PlanDiagnostic::CrossClassHeapNeutral`), which the runtime announces.
+    /// (`PlanDiagnostic::CrossClassHeapNeutral`).
     HeapCrossClassNeutral {
         stage: Stage,
         class: ImageHandleClass,

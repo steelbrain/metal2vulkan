@@ -17,11 +17,19 @@
 //!   without a format answers them: the slot is declared `R32ui`, which takes neither;
 //! - the same kernel over a 1D `R32Uint` texture adds 3 to each texel, on the device's own answers
 //!   and as a device that reads no `R32_UINT` storage image without a format answers them;
+//! - an `RGBA8Unorm` texture buffer over a buffer placed in a Private heap, filled by a blit from a
+//!   Shared buffer, reads back the filled texels through a blit out of it, through its buffer's
+//!   bytes and through a kernel, and the bytes around them keep theirs;
+//! - `R32Uint` texture buffers a Shared and a Private heap make at offsets 0, 16 and 4096
+//!   (`Device::new_heap_texture`), sized and aligned as Metal answers, read the bytes a buffer
+//!   placed there wrote and leave the sums `tb_atomic` adds in place, linear, in the heap's bytes,
+//!   and one off the alignment of 16 or past the heap's end is `Refusal::HeapTexturePlace`;
+//! - blit copies between two texture buffers and between a texture buffer and a 2D texture, both
+//!   ways, move the region's texels and no other byte;
 //! - what Metal refuses (an offset off the device's alignment, a `bytesPerRow` below the row,
 //!   texels past the buffer, a descriptor of more than one row, level, slice or sample, a swizzle
 //!   with writes) and what the runtime does not build (a texture buffer made other than over a
-//!   buffer, a swizzled one, a view of one, a blit copy of one, a format held through a component
-//!   mapping) are each refused typed.
+//!   buffer, a swizzled one, a view of one, a two-plane format) are each refused typed.
 //!
 //! The device's gauges read zero once each test's device is gone (`each_device`), every texture
 //! buffer's view freed with it. `llvm-as` assembles the functions; without it the tests skip
@@ -31,11 +39,11 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, finished};
     use crate::{
-        BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, IndexClass, Instance, Library,
-        MemoryClass, PixelFormat, Refusal, Region, StageSource, StorageElementCase, StorageMode,
-        Texture, TextureBacking, TextureDescriptor, TexturePlace, TextureSwizzle,
-        TextureSwizzleChannels, TextureType, TextureUsage, TextureViewKind,
+        Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
+        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass,
+        Instance, Library, MemoryClass, PixelFormat, Refusal, Region, SizeAndAlign, StageSource,
+        StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor, TexturePlace,
+        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage, TextureViewKind,
     };
     use ash::vk;
     use metal2vulkan::device::{DeviceDescription, VkFeature};
@@ -345,6 +353,147 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
         each_device_with("texture buffer atomics", edit, case);
     }
 
+    /// Words of a buffer placed in a heap of either class: a Shared one's as the host reads them,
+    /// a Private one's through a blit into `staging`, a Shared buffer at least as long.
+    fn heap_words(device: &Device, held: &Buffer, staging: &Buffer) -> Vec<u32> {
+        if held.contents().is_some() {
+            return words(held);
+        }
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
+        (blit.copy_from_buffer_to_buffer(held, 0, staging, 0, held.length())).expect("the copy");
+        blit.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished("heap words", &command_buffer);
+        assert_eq!(command_buffer.error(), None);
+        words(staging)[..words_in(held)].to_vec()
+    }
+
+    /// Writes `values` to a buffer placed in a heap of either class: a Shared one's through the
+    /// host, a Private one's through a blit from `staging`.
+    fn set_heap_words(device: &Device, held: &Buffer, staging: &Buffer, values: &[u32]) {
+        if held.contents().is_some() {
+            return set_words(held, 0, values);
+        }
+        set_words(staging, 0, values);
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
+        (blit.copy_from_buffer_to_buffer(staging, 0, held, 0, held.length())).expect("the copy");
+        blit.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished("heap words", &command_buffer);
+        assert_eq!(command_buffer.error(), None);
+    }
+
+    /// A buffer's words.
+    fn words_in(buffer: &Buffer) -> usize {
+        usize::try_from(buffer.length() / 4).expect("a length")
+    }
+
+    /// Texture buffers placed in a heap, as Metal's heap makes them (`newTextureWithDescriptor:`
+    /// of a texture buffer's descriptor), in a Shared and a Private heap at offsets 0, 16 and
+    /// 4096. The heap answers a 4-texel `R32Uint` texture buffer 16 bytes at an alignment of 16,
+    /// as an Apple M3 Max does. A buffer placed at the same offset first writes the texels and
+    /// sentinels past them; the texture buffer placed over those bytes reads them, as Metal's
+    /// placement keeps a reused region's bytes, and `tb_atomic` adds 3 to each texel. The buffer
+    /// then holds the sums at the texture buffer's offset and the sentinels past them: the
+    /// texture buffer lies in place, linear, in the heap's bytes.
+    #[test]
+    fn every_device_makes_texture_buffers_in_place_in_a_heap() {
+        let name = "tb_atomic";
+        let Some(library) = library(name, llvm_assemble_text(ATOMIC_KERNEL)) else {
+            return;
+        };
+        each_device("heap texture buffers", |name, _, device| {
+            // One index for each placement, as a texture's index is free again only once it is gone.
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 6))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut index = 0;
+            let io = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
+            let out = (device.new_buffer(io.id, 0, 64, Some(0))).expect("a buffer");
+            let staging = (device.new_buffer(io.id, 4096, 64, Some(0))).expect("a buffer");
+            let kernel = state(&device, &library, "tb_atomic");
+            let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+            let alignment = (device.minimum_texture_buffer_alignment(PixelFormat::R32Uint))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            for class in [MemoryClass::Shared, MemoryClass::Private] {
+                let block = (device.take_block(class, BLOCK)).expect("a block");
+                let heap = HeapRange {
+                    block: block.id,
+                    offset: 0,
+                    len: BLOCK,
+                };
+                let mut d = descriptor(PixelFormat::R32Uint, 4, usage);
+                d.storage_mode = match class {
+                    MemoryClass::Shared => StorageMode::Shared,
+                    MemoryClass::Private => StorageMode::Private,
+                };
+                let answer = (device.heap_texture_size_and_align(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {class:?}: the size: {error}"));
+                assert_eq!(
+                    answer,
+                    SizeAndAlign {
+                        size: 16,
+                        align: 16
+                    },
+                    "{name}: {class:?}: the device's texel-buffer alignment is {alignment}"
+                );
+                for at in [0, 16, 4096] {
+                    let held = (device.new_heap_buffer(heap, at, 32))
+                        .unwrap_or_else(|error| panic!("{name}: the heap buffer: {error}"));
+                    let laid = [10, 20, 30, 40, SENTINEL, SENTINEL, SENTINEL, SENTINEL];
+                    set_heap_words(&device, &held, &staging, &laid);
+                    index += 1;
+                    let texels = (device.new_heap_texture(&d, Some(index), heap, at))
+                        .unwrap_or_else(|error| panic!("{name}: {class:?} at {at}: {error}"));
+                    assert_eq!(texels.descriptor().storage_mode, d.storage_mode);
+                    set_words(&out, 0, &[0; 16]);
+                    (dispatch(&device, &kernel, &[&texels], &[&out], 4))
+                        .unwrap_or_else(|error| panic!("{name}: the dispatch: {error:?}"));
+                    let answers = words(&out);
+                    assert_eq!(
+                        answers[..4],
+                        [10, 20, 30, 40],
+                        "{name}: {class:?} at {at}: the texels the heap's bytes held"
+                    );
+                    assert_eq!(
+                        answers[8..12],
+                        [13, 23, 33, 43],
+                        "{name}: {class:?} at {at}: the texels loaded"
+                    );
+                    assert_eq!(
+                        heap_words(&device, &held, &staging),
+                        [13, 23, 33, 43, SENTINEL, SENTINEL, SENTINEL, SENTINEL],
+                        "{name}: {class:?} at {at}: the heap's bytes"
+                    );
+                    drop((texels, held));
+                }
+                // Off the alignment of 16, and past the heap's end.
+                for at in [8, BLOCK - 8] {
+                    let placed = device.new_heap_texture_for_views(&d, heap, at).map(|_| ());
+                    assert!(
+                        matches!(
+                            placed,
+                            Err(Error::Refused(Refusal::HeapTexturePlace {
+                                offset,
+                                size: 16,
+                                align: 16,
+                                heap_len: BLOCK,
+                            })) if offset == at
+                        ),
+                        "{name}: {class:?} at {at}: {placed:?}"
+                    );
+                }
+                println!(
+                    "{name}: {class:?} heap texture buffers in place at 0, 16 and 4096 (the device's \
+                     texel-buffer alignment {alignment})"
+                );
+            }
+        });
+    }
+
     #[test]
     fn every_device_updates_a_texture_s_texels_by_an_atomic_declared_with_its_format() {
         let kernel = (ATOMIC_KERNEL.replace("texture_buffer_1d", "texture_1d"))
@@ -378,6 +527,209 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
             described(no_formatless_r32_image_reads),
             case,
         );
+    }
+
+    /// `tb_blit_read(t, out, i)`: thread `i` reads texel `i` of `t`, a `texture_buffer<float,
+    /// access::read>`, into `out[i]`, a `float4`.
+    const BLIT_READ_KERNEL: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @tb_blit_read(ptr addrspace(1) %t, ptr addrspace(1) noundef "air-buffer-no-alias" %out, i32 noundef %i) {
+entry:
+  %s = tail call ptr addrspace(2) @air.get_read_sampler()
+  %r = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1) %t, ptr addrspace(2) %s, i32 %i, i32 1)
+  %v = extractvalue { <4 x float>, i8 } %r, 0
+  %p = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i32 %i
+  store <4 x float> %v, ptr addrspace(1) %p, align 16
+  ret void
+}
+
+declare ptr addrspace(2) @air.get_read_sampler()
+declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), ptr addrspace(2), i32, i32)
+
+!air.kernel = !{!0}
+!air.version = !{!5}
+!air.language_version = !{!6}
+!0 = !{ptr @tb_blit_read, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !7}
+!3 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture_buffer<float, read>", !"air.arg_name", !"t"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
+!5 = !{i32 2, i32 8, i32 0}
+!6 = !{!"Metal", i32 4, i32 0, i32 0}
+!7 = !{i32 2, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+"#;
+
+    /// A texture buffer filled by a blit and read back three ways, as a guest fills its model's
+    /// texel data: an `RGBA8Unorm` texture buffer of 64 texels at offset 256 in a buffer placed in a
+    /// Private heap, whose bytes a blit first fills with 0x5a. A blit copies 32 texels of a Shared
+    /// buffer into texels 16 to 47 (`copy_from_buffer`), then texels 8 to 55 out into a Shared
+    /// buffer (`copy_from_texture_to_buffer`), and the heap buffer's bytes into another
+    /// (`copy_from_buffer_to_buffer`); a kernel then reads every texel through the texture buffer.
+    /// Each read holds the source's bytes at texels 16 to 47 and 0x5a around them, the kernel's
+    /// each texel's channels as their bytes over 255.
+    #[test]
+    fn every_device_fills_a_texture_buffer_by_a_blit_and_reads_it_back() {
+        let Some(library) = library("tb_blit_read", llvm_assemble_text(BLIT_READ_KERNEL)) else {
+            return;
+        };
+        each_device("texture buffer blits", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            const LEN: u64 = 4096;
+            const AT: u64 = 256;
+            let private = (device.take_block(MemoryClass::Private, BLOCK)).expect("a block");
+            let heap = HeapRange {
+                block: private.id,
+                offset: 0,
+                len: BLOCK,
+            };
+            let held = (device.new_heap_buffer(heap, 0, LEN))
+                .unwrap_or_else(|error| panic!("{name}: the heap buffer: {error}"));
+            let shared = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
+            let place =
+                |(at, len)| (device.new_buffer(shared.id, at, len, Some(0))).expect("a buffer");
+            let source = place((0, 128));
+            let out_blit = place((4096, 192));
+            let out_bytes = place((8192, LEN));
+            let out_kernel = place((12288, 64 * 16));
+            let bytes: Vec<u8> = (0..128u32).map(|k| (k * 7 + 3) as u8).collect();
+            let source_words: Vec<u32> = (bytes.chunks(4))
+                .map(|word| u32::from_ne_bytes(word.try_into().expect("a word")))
+                .collect();
+            set_words(&source, 0, &source_words);
+            let mut d = descriptor(PixelFormat::RGBA8Unorm, 64, TextureUsage::SHADER_READ);
+            d.storage_mode = StorageMode::Private;
+            let texels = (held.new_texture(&d, Some(1), AT, 256))
+                .unwrap_or_else(|error| panic!("{name}: the texture buffer: {error}"));
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer
+                .blit_command_encoder()
+                .expect("a blit encoder");
+            let at = |x: u32| TexturePlace {
+                slice: 0,
+                level: 0,
+                origin: [x, 0, 0],
+            };
+            let rows = |row: u64| BufferLayout {
+                offset: 0,
+                bytes_per_row: row,
+                bytes_per_image: 0,
+            };
+            (blit.fill_buffer(&held, 0..LEN, 0x5a)).expect("the fill");
+            (blit.copy_from_buffer(&source, rows(128), [32, 1, 1], &texels, at(16)))
+                .unwrap_or_else(|error| panic!("{name}: the copy in: {error}"));
+            (blit.copy_from_texture_to_buffer(&texels, at(8), [48, 1, 1], &out_blit, rows(192)))
+                .unwrap_or_else(|error| panic!("{name}: the copy out: {error}"));
+            (blit.copy_from_buffer_to_buffer(&held, 0, &out_bytes, 0, LEN))
+                .unwrap_or_else(|error| panic!("{name}: the buffer's bytes: {error}"));
+            blit.end_encoding();
+            let kernel = state(&device, &library, "tb_blit_read");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            (encoder.set_compute_pipeline_state(&kernel)).expect("the state");
+            (encoder.set_texture(Some(&texels), 0)).expect("the texture");
+            (encoder.set_buffer(Some(&out_kernel), 0, 0)).expect("the buffer");
+            (encoder.dispatch_threadgroups([1, 1, 1], [64, 1, 1]))
+                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            // The texture buffer's bytes as the fill and the copy in leave them.
+            let mut expected = vec![0x5a_u8; LEN as usize];
+            let first = (AT + 16 * 4) as usize;
+            expected[first..first + 128].copy_from_slice(&bytes);
+            let read = |buffer: &Buffer| -> Vec<u8> {
+                words(buffer)
+                    .iter()
+                    .flat_map(|word| word.to_ne_bytes())
+                    .collect()
+            };
+            assert_eq!(read(&out_bytes), expected, "{name}: the buffer's bytes");
+            let out = (AT + 8 * 4) as usize;
+            assert_eq!(
+                read(&out_blit),
+                expected[out..out + 192],
+                "{name}: texels 8 to 55 copied out"
+            );
+            let floats: Vec<f32> = words(&out_kernel).into_iter().map(f32::from_bits).collect();
+            let kernel_bytes: Vec<u8> = (floats.iter())
+                .map(|channel| (channel * 255.0).round() as u8)
+                .collect();
+            assert_eq!(
+                kernel_bytes,
+                expected[AT as usize..AT as usize + 256],
+                "{name}: the texels a kernel read"
+            );
+            println!("{name}: a texture buffer filled by a blit and read back three ways");
+            drop((command_buffer, queue, texels));
+        });
+    }
+
+    /// Blit copies between texture buffers and a texture (`copy_from_texture`), which Metal makes:
+    /// two `RGBA8Unorm` texture buffers of 64 texels over a Shared buffer, A at offset 0 holding
+    /// known bytes and B at offset 1024 holding 0x5a, and a Private 2D texture of 16 x 4. A blit
+    /// copies texels 8 to 23 of A into texels 4 to 19 of B, texels 0 to 15 of A into row 2 of the
+    /// texture, and that row back into texels 32 to 47 of B. B then holds A's bytes at both places
+    /// and 0x5a around them, and A keeps its own.
+    #[test]
+    fn every_device_copies_between_texture_buffers_and_a_texture_by_a_blit() {
+        each_device("texture buffer copies", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let block = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
+            let data = (device.new_buffer(block.id, DATA.0, DATA.1, Some(0))).expect("a buffer");
+            let known: Vec<u8> = (0..256u32).map(|k| (k * 5 + 1) as u8).collect();
+            let known_words: Vec<u32> = (known.chunks(4))
+                .map(|word| u32::from_ne_bytes(word.try_into().expect("a word")))
+                .collect();
+            set_words(&data, 0, &known_words);
+            set_words(&data, 256, &[0x5a5a_5a5a; 64]);
+            let d = descriptor(PixelFormat::RGBA8Unorm, 64, TextureUsage::SHADER_READ);
+            let a = (data.new_texture(&d, Some(1), 0, 256))
+                .unwrap_or_else(|error| panic!("{name}: texture buffer A: {error}"));
+            let b = (data.new_texture(&d, Some(2), 1024, 256))
+                .unwrap_or_else(|error| panic!("{name}: texture buffer B: {error}"));
+            let mut plain =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 4);
+            plain.usage = TextureUsage::SHADER_READ;
+            plain.storage_mode = StorageMode::Private;
+            let texture = (device.new_texture(&plain, Some(3)))
+                .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = command_buffer
+                .blit_command_encoder()
+                .expect("a blit encoder");
+            let at = |x: u32, y: u32| TexturePlace {
+                slice: 0,
+                level: 0,
+                origin: [x, y, 0],
+            };
+            (blit.copy_from_texture(&a, at(8, 0), [16, 1, 1], &b, at(4, 0)))
+                .unwrap_or_else(|error| panic!("{name}: A into B: {error}"));
+            (blit.copy_from_texture(&a, at(0, 0), [16, 1, 1], &texture, at(0, 2)))
+                .unwrap_or_else(|error| panic!("{name}: A into the texture: {error}"));
+            (blit.copy_from_texture(&texture, at(0, 2), [16, 1, 1], &b, at(32, 0)))
+                .unwrap_or_else(|error| panic!("{name}: the texture into B: {error}"));
+            blit.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let bytes: Vec<u8> = words(&data)
+                .iter()
+                .flat_map(|word| word.to_ne_bytes())
+                .collect();
+            let mut expected = vec![0x5a_u8; 256];
+            expected[16..80].copy_from_slice(&known[32..96]);
+            expected[128..192].copy_from_slice(&known[..64]);
+            assert_eq!(bytes[..256], known[..], "{name}: A keeps its bytes");
+            assert_eq!(bytes[1024..1280], expected[..], "{name}: B's bytes");
+            println!("{name}: texture buffers copied into each other and through a texture");
+            drop((command_buffer, queue, a, b, texture));
+        });
     }
 
     #[test]
@@ -449,14 +801,14 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                 refused(data.new_texture(&swizzled, Some(1), 0, 16)),
                 Error::Refused(Refusal::TextureSwizzleWithWrites)
             ));
-            // A format held through a component mapping.
+            // A format of two planes, which no texel buffer holds.
             assert!(matches!(
-                device.minimum_texture_buffer_alignment(PixelFormat::A8Unorm),
+                device.minimum_texture_buffer_alignment(PixelFormat::RGB10A82PXR10),
                 Err(Error::Unsupported(Gap::TextureFormat {
-                    pixel_format: PixelFormat::A8Unorm
+                    pixel_format: PixelFormat::RGB10A82PXR10
                 }))
             ));
-            // A view of one, and a blit copy of one.
+            // A view of one.
             let texels = (data.new_texture(&d, Some(1), 0, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(matches!(
@@ -471,40 +823,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                     kind: TextureViewKind::TextureBuffer
                 }))
             ));
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut blit = command_buffer
-                .blit_command_encoder()
-                .expect("a blit encoder");
-            let place = TexturePlace {
-                slice: 0,
-                level: 0,
-                origin: [0; 3],
-            };
-            assert!(matches!(
-                blit.copy_from_texture(&texels, place, [4, 1, 1], &texels, place),
-                Err(Error::Unsupported(Gap::TextureCopy { .. }))
-            ));
-            let layout = BufferLayout {
-                offset: 2048,
-                bytes_per_row: 16,
-                bytes_per_image: 0,
-            };
-            assert!(matches!(
-                blit.copy_from_buffer_with_options(
-                    &data,
-                    layout,
-                    [4, 1, 1],
-                    &texels,
-                    place,
-                    BlitOption::None
-                ),
-                Err(Error::Unsupported(Gap::TextureBytes {
-                    pixel_format: PixelFormat::R32Uint
-                }))
-            ));
-            blit.end_encoding();
-            drop((command_buffer, queue, texels));
+            drop(texels);
             println!(
                 "{name}: texture buffers refused as Metal refuses them, alignment {alignment}"
             );

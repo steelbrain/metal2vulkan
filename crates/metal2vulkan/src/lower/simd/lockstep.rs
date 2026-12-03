@@ -1,8 +1,8 @@
 //! Lockstep made explicit (device memory too): barriers that order the threadgroup-memory and
 //! device-memory accesses a kernel leaves to the lockstep of Apple's simdgroups.
 //!
-//! **Where it runs.** Under the resident-table domains, the old runtime's, until the cutover
-//! deletes it. Under the identity domains (`lower::access::identity`, the runtime's) no kernel
+//! **Where it runs.** Under the resident-table domains, which nothing in the tree builds outside
+//! tests. Under the identity domains (`lower::access::identity`, the runtime's) no kernel
 //! is ordered ([`OrderKey::of`]'s key orders nothing): documented Metal orders the threads of a
 //! simdgroup only through barriers and atomics, and calls their conflicting accesses between
 //! barriers a data race (docs/API.md, accepted differences). The pairs are still found there, and
@@ -642,6 +642,11 @@ pub struct OrderKey {
 }
 
 impl OrderKey {
+    /// Whether the key orders no pair (the identity domains): [`order`] inserts no barrier.
+    pub fn orders_nothing(self) -> bool {
+        self.unordered
+    }
+
     /// The key of a device of profile `p`. Under the identity domains (`lower::access::identity`)
     /// the key orders nothing: [`order`] finds the kernel's pairs and inserts no barrier.
     pub fn of(p: &DeviceProfile) -> OrderKey {

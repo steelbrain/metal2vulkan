@@ -11,6 +11,7 @@
 
 mod aside;
 mod encoders;
+mod exported;
 mod faulted;
 mod guest_ram;
 mod imports;
@@ -22,6 +23,60 @@ pub(super) mod places;
 mod prepass;
 mod render;
 pub(super) mod second;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod standin;
+/// No stand-in for the other API that writes an exported surface's pictures where the crate has no
+/// bounded fence wait (`crate::gpu::wait::vulkan`, Linux's and macOS's), which the stand-in's
+/// writes take: [`StandIn::new`](standin::StandIn::new) says so, and each landing is counted
+/// unwritten with that reason (`exported`).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+mod standin {
+    use super::exported::Rows;
+    use super::videos::VideoHandle;
+    use crate::gpu::wait::SubmissionBackend;
+    use metal2vulkan_runtime as rt;
+
+    /// No stand-in is made here.
+    pub(super) struct StandIn(std::convert::Infallible);
+
+    impl StandIn {
+        pub(super) fn new(
+            _runtime: &rt::Device,
+            _backend: SubmissionBackend,
+        ) -> Result<Self, String> {
+            Err(
+                "none on this host: its writes wait under the validation crate's bounded fence \
+                 waits, which only Linux and macOS have"
+                    .into(),
+            )
+        }
+
+        pub(super) fn import(
+            &mut self,
+            _surface: u64,
+            _handle: VideoHandle,
+            _export: &rt::Export,
+        ) -> Result<(), String> {
+            match self.0 {}
+        }
+
+        pub(super) fn imported(&self, _surface: u64) -> bool {
+            match self.0 {}
+        }
+
+        pub(super) fn write(&mut self, _surface: u64, _planes: &[Rows<'_>]) -> Result<(), String> {
+            match self.0 {}
+        }
+
+        pub(super) fn fill(&mut self, _surface: u64, _byte: u8) -> Result<(), String> {
+            match self.0 {}
+        }
+
+        pub(super) fn forget(&mut self, _surface: u64) {
+            match self.0 {}
+        }
+    }
+}
 mod states;
 mod surfaces;
 #[cfg(test)]
@@ -30,7 +85,8 @@ mod tiled;
 pub(super) mod unwritten;
 mod videos;
 
-pub use judged::judged_records;
+pub(super) use exported::{LANDINGS, MAKINGS, PARTS, UNJUDGED};
+pub use judged::{gauge_records, judged_records, HELD};
 
 use super::args::{arg, data, metal, option_sets, refuse, uint, variant, Fields};
 use super::covers::SlotStage;
@@ -78,8 +134,8 @@ struct Skips {
     /// Draws whose pipeline state, or a buffer or texture bound to either stage, is a skipped
     /// object.
     draws: u64,
-    /// Render commands the runtime answers with a typed gap (a draw it does not build, a
-    /// visibility result mode in an `Accumulate` pass), by the gap, and visibility result modes
+    /// Render commands the runtime answers with a typed gap (a draw it does not build), by the
+    /// gap, and visibility result modes
     /// it refuses as Metal's validation does, by `Refused(KIND)`: how many, and the frame and
     /// call of the first.
     render_commands: BTreeMap<String, (u64, u64, u64)>,
@@ -356,6 +412,8 @@ enum Object {
     Event(rt::Event),
     SharedEvent(rt::SharedEvent),
     Fence(rt::Fence),
+    /// An exported surface (`exported`), which the backend's `exported` holds.
+    Surface,
     /// What the runtime does not build yet.
     Skipped,
 }
@@ -567,7 +625,6 @@ pub struct NewRuntime {
     freed: faulted::Freed,
     substitutes: Substitutes,
     unrecorded_tessellation: render::UnrecordedTessellation,
-    other_positions: render::OtherPositions,
     /// Each open encoder's command buffer.
     owners: HashMap<u64, u64>,
     /// How the recording's device kept Managed buffers; `None` where the player was not told,
@@ -648,6 +705,9 @@ pub struct NewRuntime {
     surfaces: surfaces::Surfaces,
     /// The video surfaces, made through the surface call.
     videos: videos::Videos,
+    /// The exported surfaces of the stream's records, the stand-in for the other API that writes
+    /// them, and what the runtime's hand-overs follow from.
+    exported: exported::Exported,
 }
 
 /// The objects `values` name, lists included, and a resource argument's (`{Buffer: object}` or
@@ -876,6 +936,12 @@ fn texture_class(pf: rt::PixelFormat, usage: rt::TextureUsage) -> Option<rt::Ind
 /// threads.
 const QUIESCE: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How often [`NewRuntime`]'s settled read of the gauges reads them again (`Backend::settled_live`).
+const SETTLE_STEP: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// How long a settled read of the gauges waits for them to hold still at most.
+const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// What the play's device left once [`NewRuntime::end`] tore it down: the runtime's gauges, read
 /// after the device dropped, and whether it quiesced in time.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -933,6 +999,8 @@ fn named(gauges: rt::Gauges) -> Vec<(&'static str, u64)> {
         ("kernels", gauges.kernels),
         ("kernel_entries", gauges.kernel_entries),
         ("kernel_variants", gauges.kernel_variants),
+        ("word_pipelines", gauges.word_pipelines),
+        ("word_texture_buffers", gauges.word_texture_buffers),
         ("render_contents", gauges.render_contents),
         ("attachment_views", gauges.attachment_views),
         ("command_buffers", gauges.command_buffers),
@@ -976,6 +1044,7 @@ impl Drop for NewRuntime {
     /// runtime thread runs on into the process's `exit()`, where the driver tears itself down
     /// beside it. After [`NewRuntime::end`]'s quiesce, this one answers at once.
     fn drop(&mut self) {
+        self.exported.end();
         self.states.finish();
         self.prepass = None;
         self.device.quiesce(QUIESCE);
@@ -983,6 +1052,28 @@ impl Drop for NewRuntime {
 }
 
 impl NewRuntime {
+    /// The play's own objects of each kind of [`HELD`], in its order: the stream's live objects of
+    /// the kind the backend made, and the backend's own of it that stand for them (the CPU copies
+    /// of Managed buffers played with two and the released ones a commit still copies, the asides,
+    /// the guest RAM copies' scratches, and the buffer of each video and exported surface in the
+    /// copy form; the planes' shapes, and the video and exported surfaces' planes).
+    fn play_holds(&self) -> [u64; 4] {
+        let [mut buffers, mut textures, mut samplers, mut events] = [0u64; 4];
+        for (&id, object) in &self.objects {
+            match object {
+                Object::Buffer(..) => buffers += 1,
+                Object::Texture(_) if !self.exported.is_plane(id) => textures += 1,
+                Object::Sampler(_) => samplers += 1,
+                Object::Event(_) | Object::SharedEvent(_) => events += 1,
+                _ => {}
+            }
+        }
+        buffers += self.seconds.held() + self.asides.held() + self.guest_ram.held();
+        buffers += self.videos.held_buffers() + self.exported.held_buffers();
+        textures += self.surfaces.shapes() + self.videos.held() + self.exported.held();
+        [buffers, textures, samplers, events]
+    }
+
     /// The backend on `device`, of `device_type`: every texture and sampler index granted to it,
     /// and each wait for a command buffer bounded under the hang protocol (`gpu::wait`).
     pub fn new(device: rt::Device, device_type: DeviceType) -> Result<Self, rt::Error> {
@@ -1000,6 +1091,7 @@ impl NewRuntime {
             over_frames: over_frames::OverFrames::default(),
             surfaces: surfaces::Surfaces::default(),
             videos: videos::Videos::new(VideoHandle::DmaBuf),
+            exported: exported::Exported::default(),
             device,
             objects: HashMap::new(),
             indices: indices::Indices::default(),
@@ -1019,7 +1111,6 @@ impl NewRuntime {
             freed: faulted::Freed::default(),
             substitutes: Substitutes::default(),
             unrecorded_tessellation: render::UnrecordedTessellation::default(),
-            other_positions: render::OtherPositions::default(),
             owners: HashMap::new(),
             managed: None,
             display: None,
@@ -1117,9 +1208,11 @@ impl NewRuntime {
     }
 
     /// The backend told the consumer's decoder route, the handle its video surfaces are made
-    /// with (`videos`); a dma-buf where it is not told.
+    /// with (`videos`; a dma-buf where it is not told), and its exported surfaces with that
+    /// route's handle and multiples in place of the recorded ones (`exported`).
     pub fn with_video_handle(mut self, handle: VideoHandle) -> Self {
         self.videos = videos::Videos::new(handle);
+        self.exported.with_route(handle);
         self
     }
 
@@ -1137,6 +1230,7 @@ impl NewRuntime {
     /// on an event no played record signals ends unrun), drops every handle the backend holds, the
     /// device's last among them, and reads the gauges once it is torn down ([`Ended`]).
     pub fn end(mut self) -> Ended {
+        self.exported.end();
         self.states.finish();
         self.prepass = None;
         let counters = self.device.counters();
@@ -1965,6 +2059,7 @@ impl NewRuntime {
     fn device_call(&mut self, call: &Call) -> Result<Option<(Object, Made)>, PlayError> {
         match &*call.selector {
             "MTLCreateSystemDefaultDevice" => unaddressed(Object::Device),
+            "m2v.newExportedSurface" => self.new_exported_surface(call),
             "newCommandQueue" => {
                 let queue = self.device.new_command_queue(64).map_err(failed(call))?;
                 unaddressed(Object::Queue(queue))
@@ -2436,7 +2531,9 @@ impl NewRuntime {
                 // (`tiled`); one of one level is the texture over the buffer the first form
                 // makes.
                 if call.selector.starts_with("newTiled") && descriptor.mipmap_level_count > 1 {
-                    return self.tiled_texture(call, buffer, &descriptor);
+                    let made = self.tiled_texture(call, buffer, &descriptor)?;
+                    self.seconds.over(call.receiver, call.result);
+                    return Ok(made);
                 }
                 // The linear form of a 2D texture is the public one; Metal lays out the slices
                 // of the array it also makes itself, which the runtime takes no form of.
@@ -2449,6 +2546,8 @@ impl NewRuntime {
                 let (gaps, copied) = (self.substitutes.gaps, self.copied_over());
                 let made = self.texture_or_substitute(call, descriptor.usage, &descriptor, make)?;
                 if self.substitutes.gaps == gaps {
+                    // An encoder that names it names the buffer's second copy (`second`).
+                    self.seconds.over(call.receiver, call.result);
                     let in_image = self.copied_over() > copied;
                     self.textures_over[usize::from(in_image)] += 1;
                     if in_image {
@@ -2632,7 +2731,7 @@ impl Backend for NewRuntime {
             self.outside.remove(&call.receiver);
             self.queue_of.remove(&call.receiver);
             // A second copy's CPU copy: the commits so far copied from it.
-            if let Some(place) = self.seconds.remove(call.receiver) {
+            for place in self.seconds.remove(call.receiver) {
                 self.places.give(place, self.commits, Vec::new());
             }
             // An aside: the commits so far and the command buffers that named its buffer copied
@@ -2645,6 +2744,7 @@ impl Backend for NewRuntime {
             self.resource_indices.remove(&call.receiver);
             self.surfaces.released(call.receiver);
             self.videos.released(call.receiver);
+            self.exported.released(call.receiver);
             self.substitutes.live.remove(&call.receiver);
             self.tiled.released(call.receiver);
             self.over_frames.released(call.receiver);
@@ -2678,6 +2778,9 @@ impl Backend for NewRuntime {
                 Some(Object::CommandBuffer(_)) => {
                     self.guest_ram_released(call.receiver);
                     self.indices.ended(call.receiver);
+                    for place in self.seconds.ended(call.receiver) {
+                        self.places.give(place, self.commits, Vec::new());
+                    }
                     if self.users.remove(&call.receiver).is_some() {
                         self.places.ended(call.receiver, self.commits);
                     }
@@ -2685,6 +2788,13 @@ impl Backend for NewRuntime {
                 _ => {}
             }
             return Ok(Made::default());
+        }
+        if self.exported.watching() {
+            let command_buffer = match self.objects.get(&call.receiver) {
+                Some(Object::CommandBuffer(_)) => Some(call.receiver),
+                _ => self.owners.get(&call.receiver).copied(),
+            };
+            self.exported.saw(call, command_buffer);
         }
         if !self.surfaces.is_empty() || !self.substitutes.live.is_empty() {
             // Every object the call names, a descriptor's fields among them.
@@ -2716,6 +2826,8 @@ impl Backend for NewRuntime {
             let mut named = Vec::new();
             objects_named(&call.args, &mut named);
             self.indices.named(command_buffer, &named);
+            // The second copies it names, for its commit to take their ranges (`second`).
+            self.seconds.used(command_buffer, &named);
             // The buffers with a place, or a device copy's or an aside's (two copies).
             named.retain(|id| match self.objects.get(id) {
                 Some(Object::Buffer(_, place)) => place.is_some() || self.asides.has_two(*id),
@@ -2724,6 +2836,18 @@ impl Backend for NewRuntime {
             if !named.is_empty() {
                 self.users.entry(command_buffer).or_default().extend(named);
             }
+        }
+        if &*call.selector == "renderCommandEncoderWithDescriptor:" {
+            // A pass's encoder names its attachments' and resolve textures and its visibility
+            // result buffer (`second`).
+            let pass = call.args.first().and_then(Value::as_object);
+            if let Some(Object::Pass(pass)) = pass.and_then(|id| self.objects.get(&id)) {
+                let named: Vec<u64> = pass.named().collect();
+                self.seconds.used(call.receiver, &named);
+            }
+        } else if call.selector.starts_with("newTextureView") {
+            // A view of a texture over a second copy's buffer names that buffer (`second`).
+            self.seconds.over(call.receiver, call.result);
         }
         if call.receiver != 0 && self.skipped(call.receiver) {
             // A call on a skipped object; what it makes is skipped too, not attempted.
@@ -2821,6 +2945,7 @@ impl Backend for NewRuntime {
                     set_texture_descriptor(call, descriptor)?;
                     None
                 }
+                Object::Surface => self.exported_call(call)?,
                 Object::SharedEvent(event) => match &*call.selector {
                     "setSignaledValue:" => {
                         event.set_signaled_value(uint(call, 0)?);
@@ -2844,6 +2969,7 @@ impl Backend for NewRuntime {
             )));
         }
         self.surface_made(call, &object);
+        self.exported.made(call);
         if matches!(object, Object::Skipped) {
             self.skips.rooted(call.result, &call.selector);
         }
@@ -3086,7 +3212,12 @@ impl Backend for NewRuntime {
         match self.objects.get(&object)? {
             Object::Texture(texture) => {
                 let descriptor = texture.descriptor();
-                let word = TextureWord::of(descriptor.pixel_format, descriptor.swizzle);
+                let word = match descriptor.texture_type {
+                    rt::TextureType::TextureBuffer => {
+                        TextureWord::of_texture_buffer(descriptor.pixel_format, descriptor.width)
+                    }
+                    _ => TextureWord::of(descriptor.pixel_format, descriptor.swizzle),
+                };
                 word.map(|word| word.0)
             }
             Object::Sampler(sampler) => Some(SamplerWord::of(sampler.descriptor()).0),
@@ -3158,6 +3289,14 @@ impl Backend for NewRuntime {
                 "over_copy_bytes_host_memory",
                 metrics.over_copy_bytes_host_memory,
             ),
+            (
+                "over_copies_host_memory_restore",
+                metrics.over_copies_host_memory_restore,
+            ),
+            (
+                "over_copy_bytes_host_memory_restore",
+                metrics.over_copy_bytes_host_memory_restore,
+            ),
             ("over_copies_dma_buf", metrics.over_copies_dma_buf),
             ("over_copy_bytes_dma_buf", metrics.over_copy_bytes_dma_buf),
             ("over_copies_dma_bufs", metrics.over_copies_dma_bufs),
@@ -3216,6 +3355,10 @@ impl Backend for NewRuntime {
             ("texture_clear_bytes", metrics.texture_clear_bytes),
             ("texture_clear_barriers", metrics.texture_clear_barriers),
             ("pipelines_created", metrics.pipelines_created),
+            ("pipeline_creation_nanos", metrics.pipeline_creation_nanos),
+            ("word_contents", metrics.word_contents),
+            ("word_pipelines_created", metrics.word_pipelines_created),
+            ("word_pipeline_nanos", metrics.word_pipeline_nanos),
             ("first_use_waits", metrics.first_use_waits),
             ("first_use_wait_nanos", metrics.first_use_wait_nanos),
             ("first_use_variant_waits", metrics.first_use_variant_waits),
@@ -3225,6 +3368,7 @@ impl Backend for NewRuntime {
             ),
             ("made_ahead_variants", metrics.made_ahead_variants),
             ("made_ahead_variant_nanos", metrics.made_ahead_variant_nanos),
+            ("translations_at_encode", metrics.translations_at_encode),
             (
                 "first_use_unfinished_waits",
                 metrics.first_use_unfinished_waits,
@@ -3319,6 +3463,10 @@ impl Backend for NewRuntime {
             ("sparse_binds", metrics.sparse_binds),
             ("surfaces_in_place", metrics.surfaces_in_place),
             ("surfaces_copied", metrics.surfaces_copied),
+            (
+                "textures_in_place_over_imports",
+                metrics.textures_in_place_over_imports,
+            ),
             ("surface_waits", metrics.surface_waits),
             ("skipped_encoders", self.skips.encoders),
             ("skipped_objects", self.skips.objects),
@@ -3351,6 +3499,7 @@ impl Backend for NewRuntime {
         self.surfaces.timed();
         counters.extend(self.surfaces.counted());
         counters.extend(self.videos.counted());
+        counters.extend(self.exported.counted());
         counters.extend(self.guest_ram.counted());
         counters.extend(self.tiled.counted());
         counters
@@ -3373,12 +3522,32 @@ impl Backend for NewRuntime {
             ("buffers", gauges.buffers),
             ("textures", gauges.textures),
             ("textures_copied_over", gauges.textures_copied_over),
+            ("samplers", gauges.samplers),
+            ("lod_clamp_variants", gauges.lod_clamp_variants),
+            ("level_elements", gauges.level_elements),
             ("pipelines", gauges.pipelines),
             ("kernels", gauges.kernels),
+            ("kernel_variants", gauges.kernel_variants),
+            ("word_pipelines", gauges.word_pipelines),
+            ("word_texture_buffers", gauges.word_texture_buffers),
+            ("kernel_entries", gauges.kernel_entries),
+            ("render_contents", gauges.render_contents),
+            ("attachment_views", gauges.attachment_views),
             ("command_buffers", gauges.command_buffers),
+            ("descriptor_slots", gauges.descriptor_slots),
             ("events", gauges.events),
+            ("device_samplers", gauges.device_samplers),
+            ("shadows", gauges.shadows),
+            ("resolve_images", gauges.resolve_images),
+            ("plane_stand_ins", gauges.plane_stand_ins),
             ("timestamp_pools", gauges.timestamp_pools),
             ("occlusion_pools", gauges.occlusion_pools),
+            ("buffer_set_pools", gauges.buffer_set_pools),
+            ("surface_buffers", gauges.surface_buffers),
+            ("indirect_command_buffers", gauges.indirect_command_buffers),
+            ("releases_waiting", gauges.releases_waiting),
+            ("handles_out", gauges.handles_out),
+            ("pipeline_cache_bytes", gauges.pipeline_cache_bytes),
             ("spilled_bytes", gauges.spilled_bytes),
             ("managed_spilled_bytes", gauges.managed_spilled_bytes),
             ("shared_allocation_bytes", gauges.shared_allocation_bytes),
@@ -3409,6 +3578,29 @@ impl Backend for NewRuntime {
         ])
     }
 
+    /// The gauges once the runtime's own threads have freed what the frame's work held: what the
+    /// program released goes on the block-maker and reaper threads once the work committed before
+    /// the release retired, after the waits that end the frame. Read every `SETTLE_STEP` until no
+    /// release waits and two reads in a row agree on every gauge the matrix's records carry
+    /// ([`HELD`]), for at most `SETTLE_LIMIT`, past which the last read stands. With them, the
+    /// play's own objects of each of those kinds (`play_holds`).
+    fn settled_live(&mut self) -> Counters {
+        let deadline = std::time::Instant::now() + SETTLE_LIMIT;
+        let mut live = self.live();
+        while std::time::Instant::now() < deadline {
+            std::thread::sleep(SETTLE_STEP);
+            let next = self.live();
+            let still = (HELD.iter()).all(|&(gauge, _)| live.get(gauge) == next.get(gauge));
+            let waiting = next.get("releases_waiting").copied().unwrap_or(0);
+            live = next;
+            if still && waiting == 0 {
+                break;
+            }
+        }
+        live.extend((HELD.iter().map(|&(_, held)| held)).zip(self.play_holds()));
+        live
+    }
+
     /// A `pipeline I wall_nanos=N kernel=new|again` line for each compute pipeline state made, in
     /// order: its making's wall time, and whether its kernel was new to the play. Where the makes
     /// were written or pooled (`with_states`), the `states` line after the pool made every state
@@ -3424,6 +3616,8 @@ impl Backend for NewRuntime {
         let metrics = self.device.counters().metrics();
         let longest = metrics.commit_lock_wait_max_nanos;
         lines.push(format!("commit lock wait longest {longest} ns"));
+        let longest = metrics.translation_at_encode_max_nanos;
+        lines.push(format!("translation at encode longest {longest} ns"));
         if let Some(loss) = self.device.loss() {
             let live: Vec<faulted::Span> = (self.objects.iter())
                 .filter_map(|(&object, held)| match held {
@@ -3509,6 +3703,7 @@ impl Backend for NewRuntime {
         lines.push(self.over_frames.line(&metrics));
         lines.push(self.surfaces.line());
         lines.push(self.videos.line());
+        lines.push(self.exported.line());
         lines.extend(self.substitutes.lines());
         let first: String = (self.substitutes.first_read.iter())
             .map(|object| format!(" #{object}"))
@@ -3520,7 +3715,6 @@ impl Backend for NewRuntime {
             if first.is_empty() { " -" } else { &first },
         ));
         lines.push(self.unrecorded_tessellation.line());
-        lines.push(self.other_positions.line());
         lines.push(self.asides.line());
         lines.push(self.places.line());
         lines.push(self.unwritten.line());

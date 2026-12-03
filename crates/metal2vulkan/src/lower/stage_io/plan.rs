@@ -10,7 +10,7 @@ use crate::air::abi::{
 use crate::air::intrinsics::{AirIntrinsic, Fragment as AirFragment, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
-use crate::error::{Attachment, Capability, Error, Feature, Unsupported};
+use crate::error::{Attachment, Capability, Error, Feature, TessellationCause, Unsupported};
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{Form, Held};
 use crate::lower::select::SelectCx;
@@ -957,7 +957,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             }
         }
         (ParamRole::PatchInput(PatchInput::ControlPoints { .. } | PatchInput::Patch { .. }), _) => {
-            return Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            return Err(Unsupported::tessellation(TessellationCause::PatchInterface).into())
         }
         _ => return Err(cx.invariant("a stage-IO parameter of another stage")),
     };
@@ -1503,16 +1503,21 @@ fn first_vertex(cx: &mut SelectCx<'_>) -> super::FirstVertex {
 /// [`super::PrimitiveIdStore`]): its varying, the vertex index it divides, the draw's first
 /// vertex (the `BaseVertex` builtin with `shaderDrawParameters`, lane 0 of
 /// `PushField::BaseVertexInstance` without, as for `[[base_vertex]]`), and
-/// `PushField::VerticesPerPrimitive`. A post-tessellation vertex function's vertices are the
-/// tessellator's, whose primitive IDs are not built: `NotImplemented(Tessellation)`, as for a
-/// fragment function that reads `[[primitive_id]]` behind one (`link::tessellation`). A form
-/// that reads its draw's indices at their address ([`captured_index_type`]) draws them as
+/// `PushField::VerticesPerPrimitive`. A post-tessellation vertex function writes the patch's
+/// position, its patch input (`lower::tessellation`), which Metal's `[[primitive_id]]` behind it
+/// is: the patch's position in its draw, patch start included, the same in every instance and at
+/// every triangle the tessellator makes of the patch, with or without a patch index buffer
+/// (measured on an Apple M3 Max).
+/// A form that reads its draw's indices at their address ([`captured_index_type`]) draws them as
 /// `index count` vertices from vertex 0: its first vertex is 0
 /// ([`super::FirstVertex::Zero`]). The private list form draws its list from its first vertex,
 /// as a draw without indices does.
 fn primitive_id_output(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if matches!(cx.entry.ep.stage, AirStage::Vertex { patch: Some(_) }) {
-        return Err(Unsupported::not_implemented(Feature::Tessellation).into());
+        crate::lower::tessellation::read_patch_position(cx)?;
+        let object = primitive_id(&mut cx.families.stage_io, IoDir::Output)?;
+        cx.families.stage_io.primitive_id = Some(super::PrimitiveIdStore::Patch { object });
+        return Ok(());
     }
     cx.push.insert(PushField::VerticesPerPrimitive);
     let first = match captured_index_type(cx).is_some() && !listed(cx) {
@@ -1528,7 +1533,7 @@ fn primitive_id_output(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         StageBuiltin::VertexIndex,
     );
     let object = primitive_id(sp, IoDir::Output)?;
-    sp.primitive_id = Some(super::PrimitiveIdStore {
+    sp.primitive_id = Some(super::PrimitiveIdStore::Vertex {
         vertex,
         first,
         object,
@@ -1767,7 +1772,7 @@ fn input_builtin(
         }
         Bi::AmplificationCount => return Err(cx.invariant("an amplification count as a builtin")),
         Bi::PositionInPatch | Bi::PatchId => {
-            return Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            return Err(Unsupported::tessellation(TessellationCause::PatchInterface).into())
         }
         Bi::Position(i) if !vertex => {
             // Metal's fragment position is the pixel-center, non-perspective position; another

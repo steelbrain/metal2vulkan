@@ -17,6 +17,7 @@ use crate::submit_calls::SubmitCalls;
 use ash::vk;
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
+use std::panic::{self, AssertUnwindSafe};
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -44,6 +45,11 @@ const ALLOCATION_LEN: u64 = 16 << 20;
 /// the device's `bufferImageGranularity` where that is larger: no block shares a page of that
 /// granularity with another, so a block of buffers lies beside a block of optimal images.
 pub(crate) const GRANULE: u64 = 64 << 10;
+
+/// The least alignment of an allocation's device address, which its blocks' buffers take as their
+/// base: Metal's offset rule for a device buffer aligns the offset to the data type's size, at
+/// most 16 bytes, from a base at a multiple of 16 ([`Limit::AllocationAddress`]).
+pub(crate) const BASE_ADDRESS: u64 = 16;
 
 /// A block's first byte lies at a multiple of its length rounded up to a power of two, up to this
 /// much, in its allocation: an image placed in a block at an offset its alignment allows from the
@@ -116,6 +122,24 @@ impl Wait {
         match self {
             Wait::Progress(0) | Wait::Commits(_) => None,
             Wait::Progress(progress) => Some(progress),
+        }
+    }
+}
+
+/// A release's mark: what it waits for, and the commits made when it was noted, by which the
+/// releases waiting are ordered ([`Pool::release_marked`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Mark {
+    wait: Wait,
+    commits: u64,
+}
+
+impl Mark {
+    /// The later of two marks: the one noted at more commits, `self` where they are level.
+    pub(crate) fn later(self, other: Mark) -> Mark {
+        match other.commits > self.commits {
+            true => other,
+            false => self,
         }
     }
 }
@@ -330,6 +354,12 @@ pub trait BlockMappings: Send + Sync {
     /// hooks between its makes, or the device's last drop), so such a wait never ends.
     /// `allocation` states when the make began and how long it took
     /// ([`AllocationInfo::make_start`], [`AllocationInfo::make_nanos`]).
+    ///
+    /// Where it panics, the runtime frees the allocation and the panic goes on: out of the
+    /// consumer's call on a take's thread, or to the end of the block-maker thread, which then
+    /// makes and frees nothing more. That end stops the pool as
+    /// [`Device::quiesce`](crate::Device::quiesce) does: a take of the pool's memory is
+    /// [`Error::Quiesced`] from then on, and no call waits for the ended thread.
     fn map(&self, allocation: &AllocationInfo) -> bool;
 
     /// Returns only once every mapping of `allocation` the consumer made is gone and none of its
@@ -342,6 +372,10 @@ pub trait BlockMappings: Send + Sync {
     /// runtime's other threads are joined. Never under the pool's or the arena's lock. It makes no
     /// call into the runtime and drops no runtime handle, and, as [`map`](Self::map), it never
     /// waits for a lock that a thread inside a runtime call holds.
+    ///
+    /// Where it panics on the block-maker thread, the runtime keeps the allocation, whose
+    /// mappings may stand, and frees it at teardown with no second unmap; the panic ends the
+    /// thread, which stops the pool as a panic of [`map`](Self::map) there does.
     fn unmap(&self, allocation: AllocationId);
 }
 
@@ -390,6 +424,8 @@ pub(crate) enum Own {
     Surface {
         /// Its memory is an import of its own, freed with it.
         import: bool,
+        /// The other API's queue family, which its hand-overs name (`crate::handed`).
+        family: u32,
     },
     /// An import over several dma-bufs ([`crate::Device::import_dma_bufs`]): its sparse buffer,
     /// bound to its chunks' imports by the bind that signals `bind` on the binds' timeline
@@ -446,6 +482,18 @@ impl Memory {
     /// [`export_surface`]), Private and never mapped.
     pub(crate) fn exported(&self) -> bool {
         matches!(self.own, Some(Own::Export { .. }))
+    }
+
+    /// The other API's queue family, where another API shares the memory and each submission
+    /// part that uses it hands it over (`crate::handed`): an exported block's, an exported
+    /// surface's buffer's (a dma-buf's on its own import of the surface's dma-buf). `None` for
+    /// every other block, an import of another API's memory among them.
+    pub(crate) fn handed_family(&self) -> Option<u32> {
+        match self.own {
+            Some(Own::Export { handle, .. }) => Some(handle.family()),
+            Some(Own::Surface { family, .. }) => Some(family),
+            _ => None,
+        }
     }
 
     pub(crate) fn info(&self) -> BlockInfo {
@@ -518,6 +566,10 @@ pub(crate) struct Block {
     /// ([`address_out`](Self::address_out)), which the textures over it read at each submission
     /// (`crate::over::ExportedOvers`).
     pub(crate) addressed: Option<Arc<AtomicBool>>,
+    /// Of an exported surface's buffer in place ([`crate::Surface::buffer`]): the surface's
+    /// memory, which its planes alias and which a part hands over whole
+    /// (`crate::handed::Aliases`). `None` for every other block.
+    pub(crate) aliases: Option<Arc<crate::handed::Aliases>>,
 }
 
 impl Block {
@@ -530,6 +582,7 @@ impl Block {
             release: Mutex::new(None),
             _under: None,
             _chunks: Vec::new(),
+            aliases: None,
         }
     }
 
@@ -554,6 +607,7 @@ impl Block {
             _under: None,
             _chunks: Vec::new(),
             addressed: None,
+            aliases: None,
         }
     }
 
@@ -567,6 +621,7 @@ impl Block {
             _under: Some(under),
             _chunks: Vec::new(),
             addressed: None,
+            aliases: None,
         }
     }
 }
@@ -796,6 +851,11 @@ pub(crate) enum Loose {
         memory: vk::DeviceMemory,
         bytes: u64,
     },
+    /// An idle parameter ring block, its buffer and memory (`crate::ring::Ring::due`).
+    RingBlock {
+        buffer: vk::Buffer,
+        memory: vk::DeviceMemory,
+    },
 }
 
 struct State {
@@ -807,9 +867,10 @@ struct State {
     /// Memory of its own other threads' objects held, given back for the block-maker thread to
     /// free.
     loose: VecDeque<Loose>,
-    /// Objects and indices released while work was in flight, each with its [`Wait`], for the
+    /// Objects and indices released while work was in flight, each with its [`Wait`] and the
+    /// commits made when its mark was noted ([`Mark`]), in the order of those, for the
     /// block-maker thread to hand to the reaper ([`Pool::release`]).
-    held: VecDeque<(Free, Wait)>,
+    held: VecDeque<((Free, u64), Wait)>,
     /// Per class, the block-maker thread could not make the last allocation it tried. It tries
     /// again after the class's next take or give-back.
     failed: [bool; 2],
@@ -1006,13 +1067,34 @@ impl Pool {
         }
     }
 
+    /// What a release noted now waits for, with the commits made by now ([`Mark`]).
+    pub(crate) fn mark(&self) -> Mark {
+        let wait = self.noted();
+        let commits = match wait {
+            Wait::Commits(commits) => commits,
+            Wait::Progress(_) => self.commits.load(Ordering::SeqCst),
+        };
+        Mark { wait, commits }
+    }
+
     /// The program let go of `object` (a texture's or a sampler state's index, views, image or
     /// sampler), which work committed before now may reach with no handle of it, through set 1:
     /// it goes once that work retired ([`Wait`]): an index on the block-maker thread, an object
     /// on the reaper thread. Where none is in flight, it goes at once, an index on this thread,
     /// so it is vacated before the program's release returns. Releases keep their order.
     pub(crate) fn release(&self, core: &Core, object: Free) {
-        let now = matches!(self.noted(), Wait::Progress(0));
+        self.release_marked(core, object, None);
+    }
+
+    /// As [`release`](Self::release), for `object` the program let go of at `marked` where that
+    /// is Some, noted then ([`mark`](Self::mark)): an image whose last holder, which kept it for
+    /// its own work (an upload, a command buffer), let it go once that work retired. It waits for
+    /// the work committed before the program let go, not for later commits, which cannot reach
+    /// it, and goes among the releases waiting in the order of their marks' commits, after those
+    /// noted at as many.
+    pub(crate) fn release_marked(&self, core: &Core, object: Free, marked: Option<Mark>) {
+        let wait = marked.map_or_else(|| self.noted(), |mark| mark.wait);
+        let now = matches!(wait, Wait::Progress(0));
         if now
             && matches!(
                 object,
@@ -1029,11 +1111,12 @@ impl Pool {
             drop(state);
             return core.reaper.give(Job::Free(object));
         }
-        // Noted under the lock, the marks rise along the queue, and a later mark waits for no
-        // less: the entries whose waits are over are its first, which the block-maker thread
-        // hands on in one round.
-        let wait = self.noted();
-        state.held.push_back((object, wait));
+        // Noted under the lock, or placed by the commits it was noted at, the marks rise along
+        // the queue, and a later mark waits for no less: the entries whose waits are over are its
+        // first, which the block-maker thread hands on in one round.
+        let mark = marked.unwrap_or_else(|| self.mark());
+        let at = (state.held).partition_point(|&((_, commits), _)| commits <= mark.commits);
+        state.held.insert(at, ((object, mark.commits), mark.wait));
         self.counters.rise(Gauge::ReleasesWaiting);
         self.changed.notify_all();
     }
@@ -1141,9 +1224,9 @@ impl Pool {
     /// [`BlockMappings::map`] maps first, counted at `site`. A block's bytes are undefined.
     ///
     /// Err: [`Limit::BlockLen`] past the device's longest allocation or buffer;
-    /// [`Limit::BlockIds`]; what [`make_allocation`] returns; [`Limit::AllocationNotMapped`]
-    /// where the consumer did not map the allocation the take made; [`Error::Quiesced`] once the
-    /// pool is stopped.
+    /// [`Limit::BlockIds`]; what [`make_allocation`] returns, [`Limit::AllocationAddress`] among
+    /// it; [`Limit::AllocationNotMapped`] where the consumer did not map the allocation the take
+    /// made; [`Error::Quiesced`] once the pool is stopped.
     pub(crate) fn take(
         &self,
         core: &Core,
@@ -1215,7 +1298,7 @@ impl Pool {
         allocation.made = (started, made.saturating_sub(started));
         let bytes = allocation.len;
         (self.counters).timed(Part::TakeMake, bytes, made.saturating_sub(started), true);
-        let mapped = self.map(&allocation, class, true);
+        let (mut allocation, mapped) = self.map_made(core, allocation, class, true);
         if self.mappings.is_some() {
             (self.counters).timed(Part::TakeMap, bytes, crate::host_time() - made, false);
         }
@@ -1230,6 +1313,26 @@ impl Pool {
         allocation.texture = matches!(site, Site::TextureBlock);
         self.lock().allocations[class.index()].push(allocation);
         Ok(memory)
+    }
+
+    /// [`Pool::map`] of `allocation`, just made: the allocation, and whether the consumer mapped
+    /// it. Where the hook panics, the allocation is freed and the panic goes on: the thread that
+    /// ran the hook ends with it (the block-maker thread as [`Ends`] says), and no allocation is
+    /// left that no block or free range holds.
+    fn map_made(
+        &self,
+        core: &Core,
+        allocation: Allocation,
+        class: MemoryClass,
+        on_take: bool,
+    ) -> (Allocation, bool) {
+        match panic::catch_unwind(AssertUnwindSafe(|| self.map(&allocation, class, on_take))) {
+            Ok(mapped) => (allocation, mapped),
+            Err(panicked) => {
+                free_allocation(core, allocation);
+                panic::resume_unwind(panicked)
+            }
+        }
     }
 
     /// The consumer's [`BlockMappings::map`] of `allocation`, made on a take's thread where
@@ -1396,30 +1499,34 @@ impl Pool {
     }
 
     /// Takes back an imported or exported block, for the block-maker thread to free, and then to
-    /// run an import's release.
+    /// run an import's release. It counts as a release waiting until it is freed.
     pub(crate) fn give_back_own(&self, memory: Memory, release: Option<Release>) {
         // Noted under the lock, as a release's ([`release`](Self::release)).
         let mut state = self.lock();
         let wait = self.noted();
+        // Counted under the lock, before the block-maker thread can take it.
+        self.counters.rise(Gauge::ReleasesWaiting);
         state.owned.push_back(((memory, release), wait));
         drop(state);
         self.changed.notify_all();
     }
 
     /// Takes back memory of its own that another thread's object held, for the block-maker
-    /// thread to free ([`Loose`]).
+    /// thread to free ([`Loose`]). It counts as a release waiting until it is freed.
     ///
     /// # Safety
     ///
     /// Nothing uses the memory or the buffer, and nothing will: no GPU work that used them is
     /// pending, and what was bound to the memory but the buffer is destroyed.
     pub(crate) unsafe fn give_back_loose(&self, loose: Loose) {
+        // Counted before the block-maker thread can take it, so the gauge never falls first.
+        self.counters.rise(Gauge::ReleasesWaiting);
         self.lock().loose.push_back(loose);
         self.changed.notify_all();
     }
 
     /// Wakes the block-maker thread to weigh what another part of the device made idle: a
-    /// preprocess region ([`crate::indirect`]).
+    /// preprocess region ([`crate::indirect`]), or a parameter ring block ([`crate::ring`]).
     pub(crate) fn nudge(&self) {
         drop(self.lock());
         self.changed.notify_all();
@@ -1683,7 +1790,8 @@ fn ahead(core: &Core, class: MemoryClass) -> Option<Allocation> {
     let mut allocation = make_allocation(core, class, ALLOCATION_LEN, None).ok()?;
     allocation.made = (started, crate::host_time() - started);
     (core.counters).timed(Part::MakerMake, allocation.len, allocation.made.1, true);
-    if !core.pool.map(&allocation, class, false) {
+    let (allocation, mapped) = core.pool.map_made(core, allocation, class, false);
+    if !mapped {
         free_allocation(core, allocation);
         return None;
     }
@@ -1716,12 +1824,16 @@ pub(crate) fn stock(core: &Core) {
 /// frees each imported or exported block given back, then runs an import's release; it makes an
 /// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
 /// map it before it joins the pool; and it frees each allocation idle for [`IDLE_AGE_NANOS`],
-/// after the consumer's unmap of it, one at a time. Each of its allocations and frees starts once
+/// after the consumer's unmap of it, one at a time, and each parameter ring block the ring's idle
+/// rule gives it ([`crate::ring::Ring::due`]). Each of its allocations and frees starts once
 /// the submit calls inside the driver as its previous one returned have returned
 /// ([`maker_call`]), and what it made is handed on as its call returns. It sleeps until
 /// the next change, or until the oldest idle allocation reaches the idle age. Stopped, it makes
-/// nothing more: what is asked of it and not made, the calls that need it make.
+/// nothing more: what is asked of it and not made, the calls that need it make. It ends as a stop
+/// however it ends, a panic of what it runs (one of the consumer's [`BlockMappings`] hooks) too
+/// ([`Ends`]).
 pub(crate) fn run(core: Arc<Core>) {
+    let _ends = Ends(&core);
     make_ahead_here(Some(Arc::clone(&core.submit_calls)));
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if let MakerTest::Park(park) = &core.maker_test {
@@ -1735,13 +1847,6 @@ pub(crate) fn run(core: Arc<Core>) {
         let round = pool.rounds.load(Ordering::SeqCst);
         let mut held = false;
         if state.stop {
-            let ring = state.asked[Internal::RingBlock.index()];
-            state.asked = [false; INTERNALS];
-            pool.changed.notify_all();
-            drop(state);
-            if ring {
-                core.ring.unasked();
-            }
             return;
         }
         if let Some(internal) = (Internal::ALL.into_iter()).find(|i| state.asked[i.index()]) {
@@ -1761,6 +1866,7 @@ pub(crate) fn run(core: Arc<Core>) {
         if let Some((memory, release)) = own {
             drop(state);
             free_own(&core, &memory, release);
+            core.counters.fall(Gauge::ReleasesWaiting);
             state = pool.lock();
             continue;
         }
@@ -1768,12 +1874,13 @@ pub(crate) fn run(core: Arc<Core>) {
             drop(state);
             // SAFETY: as given back.
             unsafe { free_loose(&core, loose) };
+            core.counters.fall(Gauge::ReleasesWaiting);
             state = pool.lock();
             continue;
         }
         let object;
         (state, object) = ripe(&core, state, |state| &mut state.held, &mut held);
-        if let Some(object) = object {
+        if let Some((object, _)) = object {
             drop(state);
             // An index goes here, before the gauge falls, so every released index is vacated once
             // nothing waits; an object goes to the reaper.
@@ -1807,7 +1914,7 @@ pub(crate) fn run(core: Arc<Core>) {
             continue;
         }
         // The idle rule, both classes: the next allocation to free; first, a preprocess region
-        // idle for the idle age.
+        // idle for the idle age, and a ring block.
         let now = crate::host_time();
         let mut wake: Option<Duration> = None;
         match (core.indirect.as_ref()).and_then(|indirect| indirect.due(now)) {
@@ -1819,6 +1926,21 @@ pub(crate) fn run(core: Arc<Core>) {
                 continue;
             }
             Some(Err(at)) => wake = Some(Duration::from_nanos(at.saturating_sub(now))),
+            None => {}
+        }
+        // Then a parameter ring block past the first, idle for the idle age.
+        match core.ring.due(now) {
+            Some(Ok(block)) => {
+                drop(state);
+                // SAFETY: every chunk of the block is free, so no pending work reads it.
+                unsafe { free_loose(&core, block) };
+                state = pool.lock();
+                continue;
+            }
+            Some(Err(at)) => {
+                let due = Duration::from_nanos(at.saturating_sub(now));
+                wake = Some(wake.map_or(due, |wake| wake.min(due)));
+            }
             None => {}
         }
         let mut gone = None;
@@ -1871,10 +1993,31 @@ pub(crate) fn run(core: Arc<Core>) {
     }
 }
 
+/// The block-maker thread's end, however it comes: a stop, or a panic of what it runs, such as one
+/// of the consumer's [`BlockMappings`] hooks. The pool is stopped, as a quiesce stops it, so a take
+/// is [`Error::Quiesced`]; and nothing asked of the thread waits for it: an internal asked or being
+/// made is the asking call's to make ([`Pool::ask`], [`Pool::await_made`]), and the ring's next
+/// block the next take's ([`crate::ring::Ring::unasked`]).
+struct Ends<'a>(&'a Core);
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        let pool = &self.0.pool;
+        let mut state = pool.lock();
+        state.stop = true;
+        state.asked = [false; INTERNALS];
+        state.making = None;
+        pool.changed.notify_all();
+        drop(state);
+        self.0.ring.unasked();
+    }
+}
+
 /// The oldest entry of a queue of memory given back, taken out where its [`Wait`] is over; where
 /// it is not, it stays first, and `held` is set. The pool's lock is dropped for the check. The
-/// waits are noted in order, and a later one waits for no less, so no entry behind one that holds
-/// is over: the thread, taking one after another, hands on each that is in one round.
+/// waits are in the order they were noted in, by their marks' commits for the releases
+/// ([`Mark`]), and a later one waits for no less, so no entry behind one that holds is over: the
+/// thread, taking one after another, hands on each that is in one round.
 fn ripe<'a, T>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
@@ -2017,6 +2160,9 @@ pub(crate) unsafe fn allocate(
 /// Shared, its free ranges all of it. Nothing of the runtime writes its bytes, and a Shared
 /// allocation's pages become resident as they are first written. Its bytes are undefined. Counted
 /// at `site`, where it names one.
+///
+/// Err: what the allocation, the bind or the map returns; [`Limit::AllocationAddress`] where the
+/// device placed the buffer's address off a multiple of [`BASE_ADDRESS`], the allocation freed.
 fn make_allocation(
     core: &Core,
     class: MemoryClass,
@@ -2101,12 +2247,21 @@ fn make_allocation(
     let of = vk::BufferDeviceAddressInfo::default().buffer(buffer);
     // SAFETY: the buffer has device-address usage and is bound.
     allocation.address = unsafe { device.get_buffer_device_address(&of) };
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    {
+        allocation.address += core.placed_past;
+    }
     (core.spans).made(
         buffer,
         allocation.address,
         len,
         RangeKind::Allocation(id, class),
     );
+    if !allocation.address.is_multiple_of(BASE_ADDRESS) {
+        let address = allocation.address;
+        free_allocation(core, allocation);
+        return Err(Error::Limit(Limit::AllocationAddress { class, address }));
+    }
     if class == MemoryClass::Shared {
         // SAFETY: the memory type is host-visible, and the memory is not mapped.
         let mapped = unsafe {
@@ -2410,6 +2565,7 @@ pub(crate) fn sparse_block(
         _under: None,
         _chunks: chunks,
         addressed: None,
+        aliases: None,
     }
 }
 
@@ -2675,7 +2831,10 @@ pub(crate) unsafe fn surface_view(
         mapping: None,
         device_local: under.memory.device_local,
         spilled: false,
-        own: Some(Own::Surface { import: false }),
+        own: Some(Own::Surface {
+            import: false,
+            family: handle.family(),
+        }),
     };
     Ok(Block::over(memory, Arc::clone(core), Arc::clone(under)))
 }
@@ -2695,7 +2854,7 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
         Some(Own::Sparse { bind, space }) => {
             let sparse = core.imports.sparse.as_ref();
             if let Some(sparse) = sparse {
-                sparse.wait(&core.device, bind);
+                sparse.wait(core, bind);
             }
             // SAFETY: as below, and the bind completed.
             unsafe { core.device.destroy_buffer(memory.buffer, None) };
@@ -2713,7 +2872,7 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
     }
     // A surface's buffer on the opaque handle's allocation frees no memory: the block under it,
     // given back after it, does.
-    if memory.own == Some(Own::Surface { import: false }) {
+    if matches!(memory.own, Some(Own::Surface { import: false, .. })) {
         core.counters.fall(Gauge::SurfaceBuffers);
         return;
     }
@@ -2783,14 +2942,35 @@ unsafe fn free_loose(core: &Core, loose: Loose) {
             counters.fall(Gauge::Blocks);
             counters.fall_by(Gauge::PreprocessIdleBytes, bytes);
         }
+        Loose::RingBlock { buffer, memory } => {
+            (core.spans).freed(buffer, core.pool.in_flight(), None);
+            // SAFETY: the caller's; freeing the memory unmaps it.
+            unsafe {
+                core.device.destroy_buffer(buffer, None);
+                free(&core.device, memory);
+            }
+            counters.fall(Gauge::Blocks);
+        }
     }
 }
 
 /// On the block-maker thread: frees an allocation the idle rule took out, after the consumer's
 /// unmap of it, and counts its idle time. The submissions made during its `vkFreeMemory` are
-/// counted ([`free`]).
+/// counted ([`free`]). Where the unmap panics, the consumer's mappings of the allocation may
+/// stand, so it is not freed here: it goes back to the pool, stopped at once under the same lock
+/// so that no take lands in it, and teardown frees it with no second unmap (it is no longer
+/// mapped); then the panic goes on, and the thread ends as [`Ends`] says.
 fn free_idle(core: &Core, allocation: Allocation) {
-    core.pool.unmap(allocation.id);
+    let id = allocation.id;
+    if let Err(panicked) = panic::catch_unwind(AssertUnwindSafe(|| core.pool.unmap(id))) {
+        let class = allocation.class;
+        let mut state = core.pool.lock();
+        state.stop = true;
+        state.allocations[class.index()].push(allocation);
+        core.pool.settle(&mut state, class);
+        drop(state);
+        panic::resume_unwind(panicked);
+    }
     let since = allocation.idle_since;
     let began = crate::host_time();
     core.counters.freed_idle(began.saturating_sub(since));
@@ -2829,7 +3009,11 @@ pub(crate) fn free_all(core: &mut Core) {
     // memory and places come back here.
     let held: Vec<Free> = {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);
-        state.held.drain(..).map(|(object, _)| object).collect()
+        state
+            .held
+            .drain(..)
+            .map(|((object, _), _)| object)
+            .collect()
     };
     for object in held {
         core.counters.fall(Gauge::ReleasesWaiting);
@@ -2844,10 +3028,12 @@ pub(crate) fn free_all(core: &mut Core) {
     };
     for (memory, release) in owned {
         free_own(core, &memory, release);
+        core.counters.fall(Gauge::ReleasesWaiting);
     }
     for loose in loose {
         // SAFETY: as given back.
         unsafe { free_loose(core, loose) };
+        core.counters.fall(Gauge::ReleasesWaiting);
     }
     {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);

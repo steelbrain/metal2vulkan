@@ -264,10 +264,11 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
 
 /// The set-1 class of the element a color input of `form` reads attachment `color` through under
 /// the identity domains (`PushField::FetchedColor`): a sampled 2D image, multisampled in a
-/// multisampled pipeline, of `float` texels for a float read and of the attachment's own integer
-/// class for an integer one (`int` for a signed-integer attachment,
-/// `LoweringInputs::signed_color_attachments`), which the element's view of the attachment's format
-/// takes (`VUID-vkCmdDraw-format-07753`).
+/// multisampled pipeline, arrayed for a colour of `LoweringInputs::arrayed_fetches` (an element
+/// holding a 2D array view, which Vulkan reads through an arrayed image alone), of `float` texels
+/// for a float read and of the attachment's own integer class for an integer one (`int` for a
+/// signed-integer attachment, `LoweringInputs::signed_color_attachments`), which the element's
+/// view of the attachment's format takes (`VUID-vkCmdDraw-format-07753`).
 fn texture_class(cx: &SelectCx<'_>, color: u32, form: Form) -> ImageHandleClass {
     let sampled_type = match (
         form.is_float(),
@@ -279,7 +280,7 @@ fn texture_class(cx: &SelectCx<'_>, color: u32, form: Form) -> ImageHandleClass 
     };
     ImageHandleClass {
         dim: ImageDim::D2,
-        arrayed: false,
+        arrayed: cx.inputs.arrayed_fetches.contains(&color),
         multisampled: cx.inputs.multisampled,
         sampled_type,
         depth_compare: false,
@@ -292,7 +293,7 @@ fn texture_class(cx: &SelectCx<'_>, color: u32, form: Form) -> ImageHandleClass 
 pub(crate) fn texture_decl(class: ImageHandleClass) -> ImageDecl {
     ImageDecl {
         dim: Dim::D2,
-        arrayed: false,
+        arrayed: class.arrayed,
         multisampled: class.multisampled,
         depth: false,
         usage: ImageUsage::Sampled,
@@ -445,9 +446,9 @@ pub(super) fn input_texel(
 
 /// The texel of color `color` read through the sampled-texture array's element the consumer pushes
 /// for it (`PushField::FetchedColor`), an element of `class`: a fetch at level 0 of the integer
-/// part of the invocation's `FragCoord`, its own pixel, and at its `SampleId` for a per-sample
-/// function, a signed-integer texel's bits as the `uint`s the input attachment form reads. The
-/// element is uniform over the draw.
+/// part of the invocation's `FragCoord`, its own pixel, at layer 0 of an arrayed element, and at
+/// its `SampleId` for a per-sample function, a signed-integer texel's bits as the `uint`s the
+/// input attachment form reads. The element is uniform over the draw.
 fn pushed_texel(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -464,7 +465,7 @@ fn pushed_texel(
     let base = fb.module().global_value(g)?;
     let p = fb.access_chain(base, &[element])?;
     let img = fb.load(p, MemAccess::default())?;
-    let coord = super::fetch::pixel(cx, fb)?;
+    let coord = super::fetch::pixel(cx, fb, class.arrayed)?;
     let ops = match super::fetch::sample(cx, fb)? {
         Some(sample) => ImageOperands {
             sample: Some(sample),

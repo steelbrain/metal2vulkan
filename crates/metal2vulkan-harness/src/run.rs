@@ -528,6 +528,10 @@ pub struct OwnReport {
     pub lines: Vec<String>,
     /// Its times, each the last part of its matrix key under the row and microseconds.
     pub times: Vec<(&'static str, f64)>,
+    /// Its gauges, each read at a point (`100` and `200`, after those iterations, and `drop`,
+    /// after its device dropped), by name: the matrix's gauge records of the row, which hold
+    /// still from `100` to `200` and read 0 at `drop`. Empty for a row that records none.
+    pub gauges: Vec<(&'static str, Vec<(&'static str, u64)>)>,
 }
 
 /// What the timed creations measured.
@@ -686,10 +690,14 @@ impl<D: ComputeDevice> Harness<D> {
         }
     }
 
-    /// `plan`'s textures and sampler states, its pipeline states, one per kernel, from its
-    /// library, which [`load`](Self::load) made, and its buffers. The textures come first: a
+    /// `plan`'s buffers, textures and sampler states, and its pipeline states, one per kernel, from
+    /// its library, which [`load`](Self::load) made. The buffers and textures come first: a
     /// runtime that makes none refuses the plan for that before its kernels are translated.
     fn make(&self, plan: &Plan) -> Result<Made<D>> {
+        // The buffers first: a texture buffer is a view of one.
+        let buffers = (plan.buffers.iter())
+            .map(|buffer| self.device.new_buffer(buffer.length, buffer.storage))
+            .collect::<Result<Vec<_>>>()?;
         let mut textures: Vec<D::Texture> = Vec::with_capacity(plan.textures.len());
         for texture in &plan.textures {
             let made = match texture.source {
@@ -697,6 +705,11 @@ impl<D: ComputeDevice> Harness<D> {
                     let parent = (textures.get(parent)).ok_or("a view's parent is unmade")?;
                     let slices = slice..slice + texture.array_length;
                     self.device.new_texture_view(parent, texture, slices)?
+                }
+                TextureSource::Buffer { buffer } => {
+                    let buffer =
+                        (buffers.get(buffer)).ok_or("a texture buffer's buffer is unmade")?;
+                    self.device.new_texture_buffer(buffer, texture)?
                 }
                 _ => self.device.new_texture(texture)?,
             };
@@ -768,9 +781,6 @@ impl<D: ComputeDevice> Harness<D> {
             };
             state_of.push(at);
         }
-        let buffers = (plan.buffers.iter())
-            .map(|buffer| self.device.new_buffer(buffer.length, buffer.storage))
-            .collect::<Result<Vec<_>>>()?;
         Ok(Made {
             buffers,
             textures,

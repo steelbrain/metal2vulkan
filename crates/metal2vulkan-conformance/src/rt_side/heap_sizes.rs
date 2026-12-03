@@ -7,18 +7,19 @@
 //! places by before it answers it, and answers the failure where it does not hold:
 //!
 //! 1. the alignment is a power of two, for every query;
-//! 2. for a Private query, a heap of `align + size` bytes takes a texture of the descriptor at
-//!    offset `align`;
+//! 2. for a Private or Shared query, a heap of its storage mode, `align + size` bytes, takes a
+//!    texture of the descriptor at offset `align` (a Shared one where the device's image of it
+//!    takes the Shared memory type; it is held to the first alone where the placement is
+//!    `Gap::HeapTexture`);
 //! 3. there, where the runtime moves the format's bytes, level 0's first slice written from a
 //!    buffer reads back unchanged: a `Depth32Float` slice's bytes are depths within `[0, 1]`, the
 //!    only ones a copy into a depth aspect keeps on every device
 //!    (`Texture::FLOAT_DEPTH_UPLOAD_NOTE`), and any other's a pattern of bytes.
 //!
-//! A Shared, Managed or Memoryless query is held to the first alone: the runtime places a heap
-//! texture in a Private block only (`Gap::HeapTexture`), and placing the descriptor in a Private
-//! heap would answer another query. A query whose bytes the runtime does not move, which its copy
-//! answers `Gap::TextureBytes` (depth and stencil both, or multisample) for, is held to the first
-//! two.
+//! A Managed or Memoryless query is held to the first alone: no heap of either mode is made, and
+//! placing the descriptor in a heap of another mode would answer another query. A query whose
+//! bytes the runtime does not move, which its copy answers `Gap::TextureBytes` (depth and stencil
+//! both, or multisample) for, is held to the first two.
 
 use super::{waited_for, work, RtDevice, WAIT};
 use crate::case::{Answer, Failure};
@@ -41,7 +42,7 @@ pub(super) fn hold(
             format!("step 1: the alignment {align} is not a power of two"),
         ));
     }
-    if query.storage != Storage::Private {
+    if !matches!(query.storage, Storage::Private | Storage::Shared) {
         return Ok(());
     }
     let heap_size = align.checked_add(size).ok_or_else(|| {
@@ -50,10 +51,19 @@ pub(super) fn hold(
             format!("step 2: a heap of {align} + {size} bytes"),
         )
     })?;
-    let (_block, heap) = work::heap_of(on, heap_size, Storage::Private)?;
+    let (_block, heap) = work::heap_of(on, heap_size, query.storage)?;
     let index = on.texture_index(descriptor.pixel_format, descriptor.usage);
-    let texture = (on.device.new_heap_texture(descriptor, index, heap, align))
-        .map_err(|error| on.failure(&error))?;
+    let texture = match on.device.new_heap_texture(descriptor, index, heap, align) {
+        Ok(texture) => texture,
+        // A device whose image of the descriptor takes no Shared memory type sizes it, and places
+        // none of it in a Shared heap: the answer is held to step 1 there.
+        Err(rt::Error::Unsupported(rt::Gap::HeapTexture { .. }))
+            if query.storage == Storage::Shared =>
+        {
+            return Ok(());
+        }
+        Err(error) => return Err(on.failure(&error)),
+    };
     round_trip(on, queue, descriptor, &texture)
 }
 
