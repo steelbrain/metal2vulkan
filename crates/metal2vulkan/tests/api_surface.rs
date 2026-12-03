@@ -305,6 +305,8 @@ surface! {
     "pipeline" => metal2vulkan::pipeline {
         fn heap_sampler_capacity;
         fn heap_unused_while_pending;
+        const LEVEL_ZERO_ELEMENT;
+        const UNNORMALIZED_TWIN_ELEMENT;
         fn arena_bytes;
         fn region_bytes;
         fn nonuniform_region_bytes;

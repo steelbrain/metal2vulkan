@@ -64,7 +64,9 @@ texel-buffer arrays of 65,536 elements each, every one partially bound, updated 
 while unused elements are pending, and seen by every stage. Shaders declare the arrays unsized, so
 a consumer's layout may hold more elements than these; the runtime's sampler arrays hold 8,000,
 the last 4,000 for sampler states bound with LOD clamps of their own, which no ID a program
-writes reaches, and its storage-image array 131,072, the last 65,536 the level elements: 4,096
+writes reaches, its plain sampler array 8,000 more, their unnormalized twins, its sampled-image
+array 196,608, the second 65,536 the second elements and the last 65,536 the level-0 elements
+(below), and its storage-image array 131,072, the last 65,536 the level elements: 4,096
 runs of 16, each the single-level storage views of one texture's levels in order from its first,
 which a slot written or read at a level other than the constant 0 indexes. The slot pushes the
 run's first element (`PushField::TextureLevelBase`) beside the texture's level count
@@ -115,6 +117,20 @@ included); a min or mag filter of `Cubic`, Metal's undeclared raw value 2, is ma
 push field, samples through the element its low word indexes, and reads the word's fields where a
 sample depends on them (pixel coordinates, a nearest pixel sampler).
 
+A runtime sampler slot's sample or gather of a 1D or 2D texture slot, not an array, with no
+compare, takes Metal's pixel coordinate itself where the bound sampler's word reads unnormalized
+(`SamplerWord::reads_unnormalized`: pixel coordinates, nearest or linear filters alike for min and
+mag, no mip filter, no anisotropy, and `s` and `t` clamped to the edge, to zero or to the border)
+and the texture's index is below 65,536. It samples at that coordinate, moved by its offset, at
+level 0, through element `s + 8,000` of binding 2 (`pipeline::UNNORMALIZED_TWIN_ELEMENT`), the
+device sampler of sampler `s`'s descriptor made with `unnormalizedCoordinates`, and element
+`i + 131,072` of binding 0 (`pipeline::LEVEL_ZERO_ELEMENT`), a view of texture `i`'s first level
+and one layer alone (its own sampled view where it has one level). Under any other word it takes
+the path above. A function names each texture slot it samples so and the sampler slots it samples
+it through (`TextureSlot::level_zero_samplers`); a consumer that lays the arrays out itself writes
+both elements for every texture and sampler state such a slot may sample, as the runtime does at
+the first dispatch or draw that binds them.
+
 A sampled cube's or cube array's element, a depth cube's or depth cube array's included, is its cube
 view, whose texels no fetch addresses, so a `read` of it by face (`read(coord, face, lod)`, and with
 the cube index for a cube array; a depth read answers the sample's first component) samples that
@@ -132,7 +148,7 @@ describes it) at an index of the use's array and pushes that index as a `u32`. I
 are normalized; the shader scales a pixel sampler's coordinate itself. It samples with its own
 address modes. A shader takes an argument buffer's sampler's ID from the member's 8 bytes,
 samples through the element of its use's array that its low word indexes, and reads the word's
-fields as a runtime sampler slot's. The program writes the ID, so the shader compares its index
+fields as a runtime sampler slot's, but takes no level-0 element: it scales a pixel coordinate. The program writes the ID, so the shader compares its index
 with the arrays' length: an index of 4,000 or more reads element 0, the default sampler, never one
 outside the arrays.
 
