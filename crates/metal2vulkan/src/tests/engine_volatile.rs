@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::error::{Error, Feature, LowerFamily, Needs};
+use crate::error::{Capability, Error, Feature, LowerFamily, Needs};
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
@@ -636,7 +636,9 @@ fn volatile_copies_between_arenas_are_volatile_units() {
 /// gains `Volatile`, with no availability or visibility operand of its own; the coherent volatile
 /// load keeps both. Elsewhere (below the runtime's floor) a function whose kernel binds its buffers
 /// keeps `GLSL450` and its storage buffers are decorated `Coherent`: every volatile access, the
-/// coherent one included, gains only `Volatile`. Both forms run exactly.
+/// coherent one included, gains only `Volatile`. Both forms run exactly. One that reaches its
+/// buffers at their device addresses, which no decoration covers, is refused, naming
+/// `vulkanMemoryModel`.
 #[test]
 fn volatile_under_the_vulkan_model_adds_only_volatile() {
     let text = kernel(
@@ -661,9 +663,10 @@ fn volatile_under_the_vulkan_model_adds_only_volatile() {
     };
     let inp = input(5);
     let mut forms = [0; 2];
+    let mut refused = 0;
     // The 780M's binds a kernel's buffers; lavapipe's does not (its `maxStorageBufferRange`).
     let bound_glsl = "amd-780m-hawkpoint-radv without vulkanMemoryModel";
-    for stem in ["moltenvk-m3", "lavapipe", bound_glsl] {
+    for stem in ["moltenvk-m3", "lavapipe", bound_glsl, NO_VULKAN_MODEL] {
         let prof = match stem == bound_glsl {
             true => crate::pipeline::testing::profile_without(
                 "amd-780m-hawkpoint-radv",
@@ -681,6 +684,24 @@ fn volatile_under_the_vulkan_model_adds_only_volatile() {
                 .enabled
                 .features
                 .contains(&VkFeature::VulkanMemoryModelDeviceScope);
+        if !vulkan && !prof.binds_kernel_buffers() {
+            let e = compile(&bc, "model", &prof).expect_err(stem);
+            let Error::Unsupported(u) = e else {
+                panic!("{stem}: {e}");
+            };
+            assert_eq!(
+                (u.feature, u.needs),
+                (
+                    Feature::CoherentMemory,
+                    Needs::AnyOf(vec![vec![Capability::Feature(
+                        VkFeature::VulkanMemoryModel
+                    )]])
+                ),
+                "{stem}"
+            );
+            refused += 1;
+            continue;
+        }
         if stem == bound_glsl {
             assert!(prof.binds_kernel_buffers(), "{stem}");
         }
@@ -727,8 +748,8 @@ fn volatile_under_the_vulkan_model_adds_only_volatile() {
         assert_eq!((&out[0], &out[1]), (&inp, &want), "{stem}");
     }
     assert!(
-        forms.iter().all(|&n| n > 0),
-        "both memory-model forms run: {forms:?}"
+        forms.iter().all(|&n| n > 0) && refused == 1,
+        "both memory-model forms run, and the device-address form is refused: {forms:?}"
     );
 }
 
