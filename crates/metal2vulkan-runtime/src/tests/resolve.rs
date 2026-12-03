@@ -42,6 +42,10 @@
 //!   resolves (probe `resolve_depth_planes.m`): a 4-sample colour, depth and stencil each resolve
 //!   into a one-sample 2D texture at `resolveDepthPlane` 3 as at 0, the same resolves and texels;
 //!   a 3D resolve texture is `TextureType` at either plane.
+//! - Under a device cfg, on every device of the cfg's kind, as Metal keeps a memoryless
+//!   attachment's contents for its whole render encoder: a 4-sample `RGBA8Unorm` attachment of
+//!   `Memoryless` storage keeps what a draw rendered into it across a rendering its encoder ends
+//!   and begins again (a draw that stores, then a memory barrier), and resolves both draws.
 
 use crate::error::{Error, Refusal};
 use crate::pass::resolving;
@@ -1212,6 +1216,125 @@ mod on_device {
                 );
             }
             drop((color, depth, stencil, volume));
+        });
+    }
+
+    /// A `Memoryless` 4-sample attachment keeps what its encoder rendered across a rendering the
+    /// encoder ends and begins again, as Metal keeps a memoryless attachment's contents for its
+    /// whole render encoder. Cleared to opaque black, its top half is drawn green; then a draw
+    /// whose vertex function stores (`rvc_draw_bases.ll`'s `draw_bases_in_a_vertex_function`,
+    /// rasterization disabled) and a memory barrier end the rendering and begin it again, once
+    /// (`Metrics::rendering_interrupts`); then a blue triangle over the whole target is drawn
+    /// under a scissor over its bottom half. The pass resolves into a Shared texture, which reads
+    /// green over blue, and the stores reached their buffer.
+    #[test]
+    fn every_device_keeps_a_memoryless_attachment_across_a_rendering_its_encoder_begins_again() {
+        use crate::tests::draw::on_device::{library, read, texels, vertices, BLUE, GREEN};
+        use crate::{
+            ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, ScissorRect,
+            StageSource,
+        };
+        let Some(examples) = examples() else {
+            return;
+        };
+        let Some(engine) = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"))
+        else {
+            return;
+        };
+        let mut plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        plain.raster_sample_count = 4;
+        let mut storing =
+            RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
+                (engine.function("draw_bases_in_a_vertex_function")).expect("the function"),
+            )));
+        storing.color_attachments[0] =
+            Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        storing.raster_sample_count = 4;
+        storing.rasterization_enabled = false;
+        each_device("memoryless", |name, _, device| {
+            let plain = state(name, &device, &plain);
+            let storing = state(name, &device, &storing);
+            let mut td = TextureDescriptor::new(
+                TextureType::Type2DMultisample,
+                PixelFormat::RGBA8Unorm,
+                SIDE,
+                SIDE,
+            );
+            td.sample_count = 4;
+            td.usage = TextureUsage::RENDER_TARGET;
+            td.storage_mode = StorageMode::Memoryless;
+            let memoryless = (device.new_texture_for_views(&td))
+                .unwrap_or_else(|error| panic!("{name}: a Memoryless texture: {error}"));
+            let resolved = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut d = crate::RenderPassDescriptor::default();
+            let c = &mut d.color_attachments[0];
+            c.texture = Some(memoryless.clone());
+            c.load_action = LoadAction::Clear;
+            c.store_action = StoreAction::MultisampleResolve;
+            c.resolve_texture = Some(resolved.clone());
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let out = buffers.of(&device, &[0u8; 32 * 16]);
+            let counters = device.counters();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let before = counters.metrics();
+            let mut encoder = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            encoder.set_cull_mode(CullMode::None);
+            // The top half green.
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            // A draw that writes memory, then the barrier that ends the rendering after it.
+            draw(encoder.set_render_pipeline_state(&storing));
+            draw(encoder.set_vertex_buffer(Some(&out), 0, 0));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            draw(encoder.memory_barrier());
+            // The bottom half blue.
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            encoder.set_scissor_rect(ScissorRect {
+                x: 0,
+                y: u64::from(SIDE / 2),
+                width: u64::from(SIDE),
+                height: u64::from(SIDE / 2),
+            });
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            let after = counters.metrics();
+            assert_eq!(
+                after.rendering_interrupts - before.rendering_interrupts,
+                1,
+                "{name}: renderings ended and begun again in the encoder"
+            );
+            let want = texels(|_, y| match y < SIDE / 2 {
+                true => GREEN,
+                false => BLUE,
+            });
+            assert_eq!(read(&resolved, 4), want, "{name}: the resolve");
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds 32 slots of four words, which the finished draw wrote and
+            // whose writes reach the host.
+            let words =
+                unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 32 * 4) };
+            assert_eq!(
+                &words[4..12],
+                [1, 0, 0, 0, 2, 0, 0, 0],
+                "{name}: the stores"
+            );
+            println!(
+                "memoryless: {name}: green over blue resolved across {} rendering interrupt",
+                after.rendering_interrupts - before.rendering_interrupts
+            );
+            drop((memoryless, resolved));
         });
     }
 }

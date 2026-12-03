@@ -87,7 +87,11 @@ pub enum StorageMode {
     Managed,
     /// `MTLStorageModePrivate`.
     Private,
-    /// `MTLStorageModeMemoryless`: refused, [`Gap::MemorylessTexture`].
+    /// `MTLStorageModeMemoryless`: a device image as a Private texture's, in device memory of its
+    /// own. As an attachment it loads as its pass's load action says and is stored at every end
+    /// of a rendering, as a `DontCare` store is, so its contents last the whole render encoder
+    /// across the renderings the encoder ends and begins again inside it, as Metal keeps a
+    /// memoryless attachment's contents for its encoder.
     Memoryless,
 }
 
@@ -1453,7 +1457,7 @@ impl Device {
     /// [`Refusal::TextureSwizzleWithWrites`]); [`Refusal::TextureIndex`];
     /// [`Refusal::IndicesNotGranted`] for an index not granted; [`Limit::TextureSize`] and [`Limit::TextureSamples`] past the device's;
     /// [`Refusal::TextureBufferNotOverBuffer`] for a texture buffer's descriptor;
-    /// [`Gap::TextureFormat`] and [`Gap::MemorylessTexture`];
+    /// [`Gap::TextureFormat`];
     /// [`Limit::MemoryAllocations`] where its memory would take the device past its count;
     /// [`Error::Vulkan`] where the image or its memory cannot be made; [`Error::Quiesced`].
     pub fn new_texture(
@@ -3138,9 +3142,6 @@ fn linear_layout(
 /// an unknown usage is every usage, as Metal takes it.
 fn checked(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
     let shape = shape(d)?;
-    if d.storage_mode == StorageMode::Memoryless {
-        return Err(Error::Unsupported(Gap::MemorylessTexture));
-    }
     Ok((shape, usage_taken(d)))
 }
 
