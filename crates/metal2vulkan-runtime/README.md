@@ -2657,9 +2657,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   once a host wait has seen its submission's progress value, so a pair the device never
   wrote (a submission it cancelled at a reset) reads as no times at once; and
   `Texture::get_bytes`'s copy out of its staging span, whose bytes reach only the caller's
-  buffer, at offsets and lengths from the call's checked region. The parameter ring
-  and an indirect dispatch's arguments are read only by the GPU: the runtime writes the ring and
-  never reads it back, and never reads the arguments.
+  buffer, at offsets and lengths from the call's checked region; and a completed command buffer's
+  coherent mesh status word, whose limit bit can only fail that command buffer with
+  `CommandBufferError::MeshGridPastLimits`. The parameter ring's argument counts are read only by
+  the GPU: the runtime never reads the arguments or their prepared native commands back.
 - Guest processes are not isolated from each other. One device serves every guest process, and
   shaders use raw device addresses, so a guest shader can read and write any memory on the
   device: other processes' buffers and textures, and the host's own resources there. The runtime
@@ -3799,8 +3800,6 @@ cache is answered compile-required on both.
   `MTLArgumentBuffersTier2`, which `Device::argument_buffers_support` answers: a state over a
   function that holds one is `Error::Translation` of `Unsupported{IdentityDomains}`, not
   implemented, whose symbol names the first form it holds. By form:
-  - an object or mesh function ("a function of a stage other than a kernel, vertex or fragment
-    function"): no test yet;
   - a value from the encoder that the function reads and the identity domains do not source ("an
     encoder value the function reads as F", `F` the `PushField`: a texture buffer's bind offset,
     `SlotBindOffset`; the draw's `InstanceCount` or `BaseVertexInstance`; a stage-in stride,
@@ -4429,16 +4428,29 @@ cache is answered compile-required on both.
   record (The cache directory), so it decodes and specializes no function: on lavapipe, a recorded
   session's warm render state creation is 31 to 44% faster with the records than without them
   (m3-max-58317).
-- Mesh render pipelines are not built. No call makes a state of a `MTLMeshRenderPipelineDescriptor`
-  (`newRenderPipelineStateWithMeshDescriptor:`), and the render encoder has no object or mesh
-  binding and no mesh draw (`drawMeshThreadgroups:`, `drawMeshThreads:` and the indirect form), so
-  no type here names them and the consumer refuses them itself. `new_render_pipeline_state` takes
-  a vertex function: an object or mesh function in its place is the translator's refusal
-  (`Error::Translation`). The translator's mesh lowering (docs/API.md, "Mesh pipelines") is only
-  compiled and validated: it has never been compared with Metal on a GPU, and rt makes no
-  `VkPipeline` of it. No replay stream or live session has used one; harvested guest
-  functions declare them, and validation's committed object and mesh cases qualify on Metal alone
-  (its `mesh_render_pipeline` requirement).
+- Native mesh render pipelines use `Device::new_mesh_render_pipeline_state`, separate object
+  and mesh bindings, and all three mesh draw commands. Creation requires the queried
+  `VK_EXT_mesh_shader` features, `meshShader` and, with an object function, `taskShader`.
+  Local sizes and object memory lengths specialize the bounded content cache. Object memory
+  includes its static arena, the dynamic lengths rounded to sixteen bytes, wrapper words and
+  the payload, checked against the queried native limits. Partial object threadgroups use the
+  translator's predicated barrier walk; a function without that plan refuses a partial draw.
+  Mesh-only grids Metal drops draw nothing, and direct object grids retain Metal's wrapped
+  threads-per-grid rule.
+  An indirect draw's GPU preparation reads its arguments, including a GPU-only buffer written
+  earlier in the command buffer, and writes contained native counts. The CPU reads no counts.
+  A queried native limit failure writes zero counts and marks a coherent private status word:
+  completion reports `CommandBufferError::MeshGridPastLimits` without losing the device.
+  With the queried multi-draw and indirect-count features, object grids fold into native pieces
+  while retaining their original logical indices and grids, using the translator's region
+  record and draw index. At most 256 pieces are retained per draw (`Limit::MeshDrawCount` beyond
+  that); without those features a direct grid exceeding a native limit returns `Limit::MeshGrid`.
+  Object and mesh SIMD operations use their respective queried subgroup stages, size ranges and
+  operation classes. A stage requiring full native subgroups refuses a local size that is not
+  their whole multiple (`Limit::MeshSimdGroup`); emulated partial SIMD groups in render stages
+  remain unbuilt. Quad-only workgroup operations can use the queried narrow subgroup size.
+  An indirect draw while a visibility query counts returns `DrawKind::VisibilityResultInterrupt`.
+  The vertex pipeline creator continues to require a vertex function.
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is
@@ -5489,6 +5501,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_robustness2` | device | null descriptors, and image reads out of range answered by the device |
 | `VK_EXT_calibrated_timestamps` | device | GPU times on the host clock: the device calibrates its own clock (`VK_TIME_DOMAIN_DEVICE_EXT`) with the host's (`floor::TIME_DOMAINS`) |
 | `VK_EXT_line_rasterization` | device | lines drawn by Bresenham's rule, through `bresenhamLines` below; every venue's driver lists this name (RADV, ANV, lavapipe, NVIDIA's, KosmicKrisp, and the UHD 630's Windows driver, a Vulkan 1.3 device) |
+| `VK_EXT_mesh_shader` | device, where listed | native task and mesh stages, where each stage's feature is reported |
 | `VK_KHR_shader_maximal_reconvergence` | device, where listed | SIMD groups that reconverge as Metal's do |
 | `VK_KHR_shader_subgroup_uniform_control_flow` | device, where listed | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `VK_KHR_shader_quad_control` | device, where listed | a fragment function's group operations over other lanes, through the quad-control feature below |

@@ -91,13 +91,19 @@ use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
 use metal2vulkan::metal::{BindingAccess, PrimitiveTopologyClass};
 use metal2vulkan::pipeline::{
-    specialize, BufferKind, CombinedSampler, NumberedSampler, PrecisionNote, PushField, PushLoc,
-    RenderPipeline, RenderPipelineDescriptor, RenderPipelineKeys, RuntimeFact, SamplerRef,
-    SlotClass, SlotInterface, SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
+    specialize, BufferKind, CombinedSampler, MeshPipelineDescriptor, NumberedSampler,
+    PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
+    RenderPipelineKeys, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
+    StageEntries, StageSource, VertexStride,
 };
 use metal2vulkan::Budget;
+use sha2::{Digest, Sha256};
 use std::ffi::CString;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+
+#[path = "render_mesh.rs"]
+mod mesh;
+use mesh::MeshShape;
 
 /// `MTLRenderPipelineState`.
 ///
@@ -120,11 +126,15 @@ pub(crate) struct RenderInner {
     /// a pass that lacks colours past its last colour attachment is made of it
     /// ([`RenderPipelineState::without_colors`]).
     descriptor: RenderPipelineDescriptor,
+    pub(crate) mesh: Option<(MeshPipelineDescriptor, MeshShape)>,
 }
 
 /// The vertex function's index in a draw's tables, and the fragment function's.
 pub(crate) const VERTEX: usize = 0;
 pub(crate) const FRAGMENT: usize = 1;
+pub(crate) const OBJECT: usize = 2;
+pub(crate) const MESH: usize = 3;
+pub(crate) const RENDER_STAGES: usize = 4;
 
 /// Where a draw's field goes: a byte offset of the push range, or of a function's parameter block
 /// ([`VERTEX`] or [`FRAGMENT`]'s), which a draw writes into the parameter ring.
@@ -136,6 +146,12 @@ pub(crate) enum DrawPlace {
 
 /// What a draw of a content supplies, from the translator.
 pub(crate) struct Draws {
+    /// The object entry's partial threadgroups have a complete predicated barrier walk.
+    pub(crate) partial_object: bool,
+    /// The object's grid uses its record and DrawIndex across native pieces.
+    pub(crate) folded_object: bool,
+    /// Full native subgroups require these flattened object/mesh local multiples.
+    pub(crate) mesh_multiples: [u32; 2],
     /// Each buffer slot a function uses: its function ([`VERTEX`] or [`FRAGMENT`]), its index and
     /// its access.
     pub(crate) buffers: Vec<(usize, u32, Access)>,
@@ -185,7 +201,7 @@ pub(crate) struct Draws {
     pub(crate) fields: Vec<(DrawPlace, usize, FieldValue)>,
     /// Each function's parameter block, where its fields spill past its share of the push range:
     /// its length, and the push offset of its address (`PushField::ArgumentTableAddress`).
-    pub(crate) blocks: [Option<(u32, u32)>; 2],
+    pub(crate) blocks: [Option<(u32, u32)>; RENDER_STAGES],
     /// Whether a draw must be at base instance 0: a binding has a divisor other than 1 and the
     /// device does not report `supportsNonZeroFirstInstance` (VUID-vkCmdDraw-pNext-09461).
     pub(crate) first_instance_zero: bool,
@@ -227,6 +243,8 @@ const DYNAMIC: [vk::DynamicState; 17] = [
 /// What one render pipeline content compiles to, shared by every state of it and held by the
 /// device's map of contents until the map forgets it.
 pub(crate) struct RenderCompiled {
+    /// Metal's mesh-stage query answers, absent for a vertex pipeline.
+    mesh_info: Option<metal2vulkan::pipeline::MeshPipelineMetalInfo>,
     core: Arc<Core>,
     /// Each stage's module (its specialization constants fixed), entry point and stage.
     stages: Vec<Module>,
@@ -545,6 +563,7 @@ impl crate::Device {
         refuse(descriptor)?;
         let core = self.core();
         let key = KernelKey {
+            mesh: None,
             pipeline: core.translator.queried_render_descriptor_key(descriptor),
             required: None,
             srgb: 0,
@@ -591,6 +610,7 @@ impl crate::Device {
                 compiled,
                 numbered,
                 descriptor: descriptor.clone(),
+                mesh: None,
             }),
         })
     }
@@ -637,6 +657,8 @@ fn draws(
     let table = |stage| match stage {
         Stage::Vertex => Ok(VERTEX),
         Stage::Fragment => Ok(FRAGMENT),
+        Stage::Object => Ok(OBJECT),
+        Stage::Mesh => Ok(MESH),
         _ => Err(draw_input()),
     };
     // The slot's address, rounded down to a multiple of its argument's alignment.
@@ -660,6 +682,23 @@ fn draws(
             // parameters. The push field the translator places without the feature is a push
             // field the encoder does not fill, refused below.
             RuntimeFact::BaseVertexInstance => {}
+            RuntimeFact::ThreadsPerThreadgroup
+            | RuntimeFact::LocalSizeLimits
+            | RuntimeFact::DispatchGrid
+            | RuntimeFact::IndirectGroupCount
+            | RuntimeFact::PartialObjectThreadgroups => {}
+            // The translator's arena already includes the barrier walk's vote word;
+            // static storage is checked at compile time, dynamic storage below.
+            RuntimeFact::PredicationVote => {}
+            // The object's dynamic arena is checked before its shader modules are
+            // specialized, including the wrapper and payload, in `from_pipeline`.
+            RuntimeFact::ObjectThreadgroupArena { .. } => {}
+            RuntimeFact::FoldedGroups if pipeline.mesh_info.is_some() => {}
+            // Each task/mesh module's flags and pinned/varying size supply its
+            // own multiple, checked by `for_mesh_threads` before a native draw.
+            RuntimeFact::LocalSizeConstraint { .. } if pipeline.mesh_info.is_some() => {}
+            RuntimeFact::ThreadgroupMemoryLength { index }
+                if index < crate::encoder::BUFFER_SLOTS => {}
             // The rasterization sample count (`get_num_samples()`, the mask of a sample index):
             // the `SpecKey::SampleCount` constant, which the state's creation sets to its
             // `rasterSampleCount`, the count of every pass it draws in (`renders_into`).
@@ -720,7 +759,7 @@ fn draws(
     }
     // The samplers a state numbers: the vertex function's, then the fragment function's.
     let mut numbered = Vec::new();
-    let mut firsts = [0; 2];
+    let mut firsts = [0; RENDER_STAGES];
     for (stage, samplers) in &translated.numbered_samplers {
         firsts[table(*stage)?] = numbered.len();
         numbered.extend(samplers.iter().copied());
@@ -731,7 +770,7 @@ fn draws(
     let mut bicubic = Vec::new();
     let mut levels = Vec::new();
     let mut push_len = 0;
-    let mut blocks = [None; 2];
+    let mut blocks = [None; RENDER_STAGES];
     let mut stencil_bit = None;
     for placement in &translated.push {
         let at = table(placement.stage)?;
@@ -849,6 +888,8 @@ fn draws(
                     fields.push((offset, table(stage)?, FieldValue::BufferBounds(index)));
                     continue;
                 }
+                PushField::DispatchRegion => FieldValue::DispatchRegion,
+                PushField::ReplayRegionAddress if at == OBJECT => FieldValue::MeshRegionAddress,
                 PushField::ZeroAddress => FieldValue::ZeroAddress,
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
                 // The encoder's reference, which a fragment function under the private alpha test
@@ -913,6 +954,15 @@ fn draws(
     fetched.sort_unstable();
     fetched.dedup();
     let draws = Draws {
+        partial_object: pipeline
+            .dependencies
+            .iter()
+            .any(|d| matches!(d.fact, RuntimeFact::PartialObjectThreadgroups)),
+        folded_object: pipeline
+            .dependencies
+            .iter()
+            .any(|d| matches!(d.fact, RuntimeFact::FoldedGroups)),
+        mesh_multiples: [1; 2],
         buffers,
         textures,
         storage_reads,
@@ -972,6 +1022,17 @@ fn unbuilt(pipeline: &RenderPipeline, enabled: &EnabledCaps) -> Option<RenderPip
             ShaderStage::TESSELLATION_EVALUATION,
             ShaderStage::FRAGMENT,
         ],
+        None if pipeline
+            .stages
+            .iter()
+            .any(|s| s.stage == ShaderStage::MESH_EXT) =>
+        {
+            &[
+                ShaderStage::TASK_EXT,
+                ShaderStage::MESH_EXT,
+                ShaderStage::FRAGMENT,
+            ]
+        }
         None => &[ShaderStage::VERTEX, ShaderStage::FRAGMENT],
     };
     let synthesized = g.line_band.is_some()
@@ -1172,6 +1233,43 @@ impl RenderCompiled {
         let translator = &core.translator;
         let pipeline = translating(core, || translator.compile_render_pipeline(lowered, budget))
             .map_err(Error::translation)?;
+        Self::from_pipeline(core, lowered, pipeline, None)
+    }
+
+    fn from_pipeline(
+        core: &Arc<Core>,
+        lowered: &RenderPipelineDescriptor,
+        pipeline: RenderPipeline,
+        mesh_threads: Option<&MeshShape>,
+    ) -> Result<RenderCompiled, Error> {
+        let translator = &core.translator;
+        if let Some(shape) = mesh_threads {
+            for dependency in &pipeline.dependencies {
+                if let RuntimeFact::ObjectThreadgroupArena {
+                    static_bytes,
+                    payload,
+                } = dependency.fact
+                {
+                    let lengths: Vec<u32> = pipeline
+                        .stages
+                        .iter()
+                        .filter(|s| s.stage == metal2vulkan::vk::ShaderStage::TASK_EXT)
+                        .flat_map(|s| &s.specialization.constants)
+                        .filter_map(|c| match c.key {
+                            SpecKey::TgLength(index) => Some(shape.length(index)),
+                            _ => None,
+                        })
+                        .collect();
+                    metal2vulkan::pipeline::check_object_threadgroup_memory(
+                        translator.profile(),
+                        static_bytes,
+                        payload,
+                        &lengths,
+                    )
+                    .map_err(Error::translation)?;
+                }
+            }
+        }
         // Metal makes no pipeline of a vertex function that writes `[[point_size]]` under the line
         // or the triangle class.
         let class = lowered.input_primitive_topology;
@@ -1206,7 +1304,33 @@ impl RenderCompiled {
             .limits()
             .supports_non_zero_first_instance;
         let window = translator.profile().push_window();
-        let (draws, (numbered, constexprs)) = draws(&pipeline, nonzero_first_instance, window)?;
+        let (mut draws, (numbered, constexprs)) = draws(&pipeline, nonzero_first_instance, window)?;
+        if mesh_threads.is_some() {
+            for stage in &pipeline.stages {
+                let at = match stage.stage {
+                    metal2vulkan::vk::ShaderStage::TASK_EXT => 0,
+                    metal2vulkan::vk::ShaderStage::MESH_EXT => 1,
+                    _ => continue,
+                };
+                let flags =
+                    vk::PipelineShaderStageCreateFlags::from_raw(stage.stage_flags.as_raw());
+                if flags.contains(vk::PipelineShaderStageCreateFlags::REQUIRE_FULL_SUBGROUPS) {
+                    let model = translator.profile().subgroups();
+                    draws.mesh_multiples[at] = stage
+                        .required_subgroup_size
+                        .unwrap_or_else(|| {
+                            if flags.contains(
+                                vk::PipelineShaderStageCreateFlags::ALLOW_VARYING_SUBGROUP_SIZE,
+                            ) {
+                                model.pinnable_sizes().max
+                            } else {
+                                model.kernel.api_size
+                            }
+                        })
+                        .max(1);
+                }
+            }
+        }
         let samples = lowered.raster_sample_count;
         let mut stages = Vec::new();
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
@@ -1214,6 +1338,23 @@ impl RenderCompiled {
             let mut values = Vec::new();
             for constant in &stage.specialization.constants {
                 let value: u32 = match (constant.key, constant.size) {
+                    (SpecKey::LocalSize(axis), 4) if mesh_threads.is_some() => {
+                        mesh_threads.unwrap().groups[1][axis as usize]
+                    }
+                    (SpecKey::FlatLocalSize, 4) if mesh_threads.is_some() => {
+                        mesh_threads.unwrap().groups[1].iter().product()
+                    }
+                    (SpecKey::ObjectLocalSize(axis), 4) if mesh_threads.is_some() => {
+                        mesh_threads.unwrap().groups[0][axis as usize]
+                    }
+                    (SpecKey::ObjectFlatLocalSize, 4) if mesh_threads.is_some() => {
+                        mesh_threads.unwrap().groups[0].iter().product()
+                    }
+                    (SpecKey::TgLength(index), 4) if mesh_threads.is_some() => {
+                        mesh_threads.unwrap().length(index)
+                    }
+                    (SpecKey::MultiRegion, 4) if mesh_threads.is_some() => 0,
+                    (SpecKey::ObjectMultiRegion, 4) if mesh_threads.is_some() => 1,
                     (SpecKey::SampleCount, 4) => samples,
                     (SpecKey::AmplificationCount, 4) => 1,
                     _ => {
@@ -1280,6 +1421,7 @@ impl RenderCompiled {
             _ => None,
         };
         Ok(RenderCompiled {
+            mesh_info: pipeline.mesh_info,
             core: Arc::clone(core),
             stages,
             fixed: Fixed::of(&pipeline),
@@ -1517,7 +1659,19 @@ impl RenderCompiled {
         // at each bind: a static discard would leave the fragment shader and output state out of
         // the pipeline, its attachment formats and the dynamic depth, stencil and blend state above
         // with them, which every draw records and its pass renders into.
+        let mesh = self
+            .stages
+            .iter()
+            .any(|s| s.stage == vk::ShaderStageFlags::MESH_EXT);
         let states: Vec<vk::DynamicState> = (DYNAMIC.iter().copied())
+            .filter(|s| {
+                !mesh
+                    || !matches!(
+                        *s,
+                        vk::DynamicState::PRIMITIVE_TOPOLOGY
+                            | vk::DynamicState::PRIMITIVE_RESTART_ENABLE
+                    )
+            })
             .chain(
                 fixed
                     .discard
@@ -1544,6 +1698,15 @@ impl RenderCompiled {
             .layout(core.layout);
         if topology == vk::PrimitiveTopology::PATCH_LIST {
             info = info.tessellation_state(&tessellation);
+        }
+        if self
+            .stages
+            .iter()
+            .any(|s| s.stage == vk::ShaderStageFlags::MESH_EXT)
+        {
+            // VUID: a mesh pipeline has neither vertex input nor input assembly.
+            info.p_vertex_input_state = std::ptr::null();
+            info.p_input_assembly_state = std::ptr::null();
         }
         made_through_cache(core, "vkCreateGraphicsPipelines", |cache| {
             // SAFETY: the modules, the layout and the cache are the device's; each module holds
@@ -1682,6 +1845,8 @@ impl RenderPipelineState {
         let table = match stage {
             Stage::Vertex => VERTEX,
             Stage::Fragment => FRAGMENT,
+            Stage::Object => OBJECT,
+            Stage::Mesh => MESH,
             _ => return Vec::new(),
         };
         (self.inner.compiled.draws.textures.iter())

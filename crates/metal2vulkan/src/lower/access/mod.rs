@@ -1592,7 +1592,14 @@ fn unwritten_slots(
 /// simdgroups too.
 fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
     let p = cx.profile;
-    if p.fields().buffer_access != BufferAccess::Addressed {
+    // Object arguments use addresses even when compute arguments use bound
+    // storage views. Folding changes only the object's region source.
+    let pieces = cx.inputs.folded_groups && cx.stage == crate::pipeline::sym::Stage::Object;
+    let addressed_object = pieces
+        && p.enabled()
+            .features
+            .contains(&crate::device::VkFeature::BufferDeviceAddress);
+    if p.fields().buffer_access != BufferAccess::Addressed && !addressed_object {
         return Err(Unsupported::needs_any_of(
             Feature::GpuEncodedIndirectCommands,
             vec![p.addressed_needs()],
@@ -1607,7 +1614,6 @@ fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> 
     let drawn = cx.inputs.replay_bindings && matches!(cx.stage, Stage::Vertex | Stage::Fragment);
     // A folded object function: its draw's pieces fold Metal's object grid
     // (`bind::mesh_arguments`).
-    let pieces = cx.inputs.folded_groups && cx.stage == Stage::Object;
     let fetches = (cx.inputs.vertex_fetch.as_ref()).is_some_and(|f| {
         (f.attributes.values()).any(|a| {
             use crate::pipeline::lower_inputs::VertexFetch;

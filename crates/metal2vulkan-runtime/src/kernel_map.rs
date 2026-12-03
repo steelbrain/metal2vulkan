@@ -32,6 +32,8 @@ pub(crate) const KERNEL_ENTRIES: usize = 1024;
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct KernelKey {
     pub(crate) pipeline: PipelineKey,
+    /// Object-stage and mesh-only descriptor fields plus both local sizes.
+    pub(crate) mesh: Option<[u8; 32]>,
     pub(crate) required: Option<[u32; 3]>,
     pub(crate) srgb: u128,
     pub(crate) words: u32,

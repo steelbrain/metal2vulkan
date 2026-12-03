@@ -342,6 +342,10 @@ pub enum Refusal {
     /// pipeline that is not a tessellation one, its validation off; Metal's validation stops a
     /// draw of primitives with a tessellation pipeline).
     PatchDraw,
+    /// A mesh draw requires a mesh state, and a primitive draw requires a vertex state.
+    ///
+    /// Basis: metal-documented (the mesh and vertex draw calls take their respective pipeline kinds).
+    MeshDraw,
     /// A draw of patches while the encoder has no tessellation factor buffer
     /// (`setTessellationFactorBuffer:offset:instanceStride:`).
     ///
@@ -2123,6 +2127,40 @@ pub enum Limit {
         /// The state's `maxTotalThreadsPerThreadgroup` on this device.
         max: u32,
     },
+    /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`
+    /// with more native task or mesh workgroups than the device can dispatch.
+    ///
+    /// Basis: device (the task or mesh workgroup count and total count limits).
+    MeshGrid {
+        /// The workgroups asked for along each axis.
+        groups: [u32; 3],
+        /// The device's most along each axis of this stage.
+        max: [u32; 3],
+        /// The device's most workgroups in all.
+        total: u32,
+    },
+    /// An object grid needs more native pieces than one retained command block.
+    ///
+    /// Basis: ours (the bounded mesh argument block retains at most 256 pieces).
+    MeshDrawCount {
+        /// Logical object group counts.
+        groups: [u32; 3],
+        /// The most retained native pieces.
+        max: u32,
+    },
+    /// A mesh draw's object or mesh local size does not fill the native subgroups
+    /// the stage requires. Metal runs partial SIMD groups; this render path does
+    /// not yet emulate them. No native command is recorded.
+    ///
+    /// Basis: ours (mesh stages currently use full native subgroups).
+    MeshSimdGroup {
+        /// Whether the size belongs to the object stage (otherwise the mesh stage).
+        object: bool,
+        /// The local size asked for.
+        size: [u32; 3],
+        /// The native subgroup size whose whole multiples the stage requires.
+        multiple: u32,
+    },
     /// `setBytes` data longer than one parameter ring chunk. Metal documents the call for data
     /// under 4 KB.
     ///
@@ -2574,6 +2612,7 @@ impl fmt::Display for Refusal {
                 "the range lies past the indirect command buffer's commands, or the range \
                  buffer's offset is not a multiple of 4 or leaves the buffer",
             ),
+            Refusal::MeshDraw => f.write_str("a mesh draw requires a mesh pipeline state"),
             Refusal::PatchDraw => f.write_str(
                 "patches are drawn with a post-tessellation vertex function's pipeline state, and \
                  only with one",
@@ -3053,6 +3092,13 @@ impl fmt::Display for Limit {
                 f,
                 "{length} bytes of threadgroup memory are past the device's {max}"
             ),
+            Limit::MeshGrid { groups, max, total } => write!(f,
+                "mesh dispatch {groups:?} exceeds native axis limits {max:?} or total {total}"),
+            Limit::MeshDrawCount { groups, max } => write!(f,
+                "object grid {groups:?} exceeds {max} retained native mesh pieces"),
+            Limit::MeshSimdGroup { object, size, multiple } => write!(f,
+                "{} stage local size {size:?} does not fill native subgroups of {multiple}",
+                if *object { "object" } else { "mesh" }),
             Limit::ThreadgroupThreads { size, max } => write!(
                 f,
                 "a threadgroup of {size:?} threads is within Metal's limit for the kernel and past \

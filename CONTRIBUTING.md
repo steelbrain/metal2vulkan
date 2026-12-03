@@ -151,7 +151,9 @@ the bless on `development` refuses it; once `SEMANTICS_VERSION` is above the tab
 is a bless due.
 
 The tables are re-blessed on `development` after merges, so a change need not carry its own bless.
-One command blesses both (on macOS, which has `xcrun metal-as`):
+Regenerate the table with every fixture assembler available, including Apple's
+`metal-as`: run on macOS, or set `METAL2VULKAN_XCRUN` to an explicit delegate that provides
+`xcrun metal-as` from a Mac, with its input on stdin and bitcode on stdout:
 
 ```sh
 PATH=/opt/homebrew/opt/llvm/bin:$PATH cargo nextest run -p metal2vulkan --all-features \

@@ -19,7 +19,9 @@
 //! it had stopped), a take that finds no chunk free makes the block on its own thread, without
 //! the ring's lock, counted in
 //! [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations), and takes that
-//! meet it then wait for it. The runtime never reads the ring back.
+//! meet it then wait for it. Parameter bytes are never read back. An indirect
+//! mesh preparation may atomically mark a private status word, read once after
+//! GPU completion while its coherent chunk is still retained.
 //!
 //! One chunk, taken at the first ask and kept for the device's life, is the nil buffer
 //! ([`Ring::nil`]): 64 KiB of zeros, at a multiple of 16 like every chunk, so it meets any buffer
@@ -120,6 +122,8 @@ pub(crate) struct Placed {
     pub(crate) address: u64,
     pub(crate) buffer: vk::Buffer,
     pub(crate) offset: u64,
+    /// Host mapping, kept by the command buffer's chunks through retirement.
+    pub(crate) host: Mapping,
 }
 
 impl Ring {
@@ -466,6 +470,8 @@ impl Writes {
             address: chunk.address + offset,
             buffer: chunk.buffer,
             offset: chunk.offset + offset,
+            // SAFETY: this write's first byte is inside its retained chunk.
+            host: Mapping::new(unsafe { chunk.host.at(offset) }),
         })
     }
 

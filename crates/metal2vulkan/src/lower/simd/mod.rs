@@ -1247,7 +1247,7 @@ fn select_group(
         form,
         arith,
         konst,
-        quad_instructions: cx.stage == Stage::Kernel
+        quad_instructions: cx.stage.has_workgroup()
             && cx.profile.fields().subgroup.quad_instructions(cx.stage),
         helpers: cx.stage == Stage::Fragment,
     };

@@ -92,6 +92,10 @@ pub enum CommandBufferStatus {
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandBufferError {
+    /// A GPU-written indirect mesh grid exceeded a queried native stage limit.
+    /// Preparation wrote zero native counts, containing the draw without losing
+    /// the device. Metal's command-buffer counterpart is an internal error.
+    MeshGridPastLimits,
     /// The `VkDevice` was lost, or a submission failed, which the runtime takes as a loss. With
     /// one device, a fault anywhere ends every queue's work. `in_flight`: some of the command
     /// buffer had passed `vkQueueSubmit2` (Metal's hang or victim); false for one held or not yet
@@ -319,6 +323,9 @@ pub(crate) struct Gpu {
     pub(crate) kept: Objects,
     /// What the commands wrote into the parameter ring.
     pub(crate) ring: Writes,
+    /// Private coherent status word of indirect mesh preparation. The GPU alone
+    /// updates it after commit; retirement reads it before returning its chunk.
+    mesh_status: Option<Placed>,
     /// A texture over a Managed buffer's device copy in an image of its own is kept: the submit
     /// thread looks for the copies in it owes (`crate::over::ManagedOvers`).
     pub(crate) managed: bool,
@@ -468,6 +475,7 @@ impl CommandBuffer {
                             blocks: Vec::new(),
                             kept,
                             ring: Writes::default(),
+                            mesh_status: None,
                             managed: false,
                             images: Vec::new(),
                             fences: Fences::default(),
@@ -1544,6 +1552,16 @@ impl Building {
         self.gpu.ring.write(self.device.core(), bytes)
     }
 
+    /// One zero-initialized mesh status word per command buffer, retained in its
+    /// coherent ring through completion. Its writes must reach the host barrier.
+    pub(crate) fn mesh_status(&mut self) -> Result<u64, Error> {
+        if self.gpu.mesh_status.is_none() {
+            self.gpu.mesh_status = Some(self.write_ring_placed(&[0; 4])?);
+        }
+        self.wrote_host();
+        Ok(self.gpu.mesh_status.expect("created above").address)
+    }
+
     /// Keeps `buffer`, with its block and its device copy where it has one, until the command
     /// buffer retires.
     pub(crate) fn keep(&mut self, buffer: &Buffer) {
@@ -1934,7 +1952,7 @@ pub(crate) fn retire(
     inner: Arc<CbInner>,
     gpu: Gpu,
     handlers: Handlers,
-    error: Option<CommandBufferError>,
+    mut error: Option<CommandBufferError>,
     written: u32,
     completion: Completion<'_>,
 ) {
@@ -1946,6 +1964,18 @@ pub(crate) fn retire(
     } = completion;
     // Where its retirement begins, the step before its handlers (`Round::steps`): one clock read.
     let retiring = times::host_time();
+    if error.is_none() {
+        if let Some(status) = gpu.mesh_status {
+            // SAFETY: GPU completion and its HOST_READ barrier precede retirement;
+            // the ring type is host-coherent, this aligned word is retained here,
+            // and nothing writes it after the command buffer has completed.
+            if unsafe {
+                crate::readback::mesh_grid_past_limits(status.host.get().as_ptr().cast::<u32>())
+            } {
+                error = Some(CommandBufferError::MeshGridPastLimits);
+            }
+        }
+    }
     // Its own GPU run, by its timestamps, sets what its queue expects of the next
     // (`QueueInner::expected_run`, which bounds the groups `submit.rs` joins), now or as its
     // submission's last retires (`Completion::expects`).
@@ -1996,6 +2026,7 @@ pub(crate) fn retire(
         blocks,
         mut kept,
         ring,
+        mesh_status: _,
         managed: _,
         images,
         fences,

@@ -920,6 +920,8 @@ pub(crate) enum FieldValue {
     /// `dispatch_threads`, threadgroups times their size for `dispatch_threadgroups`, and zeros
     /// for an indirect dispatch, whose kernel takes the grid from its workgroup count) and 0.
     DispatchRegion,
+    /// Address of a folded object's GPU-readable region record.
+    MeshRegionAddress,
     /// The compute encoder's stage-in region (`setStageInRegion:`), 32 bytes read as two
     /// `uvec4`: its origin and its size, each with a zero `w`.
     StageInRegion,
@@ -1082,6 +1084,7 @@ impl crate::Device {
         }
         let core = self.core();
         let key = KernelKey {
+            mesh: None,
             pipeline: core.translator.compute_pipeline_key(descriptor),
             required: descriptor.required_threads_per_threadgroup,
             srgb: 0,

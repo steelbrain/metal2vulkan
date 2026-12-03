@@ -64,6 +64,7 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// buffer access 2, and `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
 /// optional feature of its own.
 pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
+    ash::ext::mesh_shader::NAME,
     ash::khr::shader_maximal_reconvergence::NAME,
     ash::khr::shader_subgroup_uniform_control_flow::NAME,
     ash::khr::shader_quad_control::NAME,
@@ -198,6 +199,9 @@ pub struct IndirectCommandLimits {
 
 /// The translator's name for an extension device creation enables, where the translator names it.
 pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
+    if name == ash::ext::mesh_shader::NAME {
+        return Some(VkExtension::ExtMeshShader);
+    }
     if name == ash::khr::shader_maximal_reconvergence::NAME {
         Some(VkExtension::KhrShaderMaximalReconvergence)
     } else if name == ash::khr::shader_subgroup_uniform_control_flow::NAME {
@@ -361,6 +365,9 @@ pub(crate) const MEMORY_FLAG_NAMES: [(vk::MemoryPropertyFlags, &str); 9] = [
 /// without its `p_next` link.
 #[derive(Clone, Copy, Default)]
 pub struct Features {
+    /// `VkPhysicalDeviceMeshShaderFeaturesEXT`: native object/mesh stages,
+    /// queried only when the device lists `VK_EXT_mesh_shader`.
+    pub mesh: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
     /// `VkPhysicalDeviceFeatures`.
     pub core: vk::PhysicalDeviceFeatures,
     /// `VkPhysicalDeviceVulkan11Features`.
@@ -441,6 +448,9 @@ pub(crate) struct Feature {
 }
 
 macro_rules! feature {
+    (@structure mesh) => {
+        "VkPhysicalDeviceMeshShaderFeaturesEXT"
+    };
     (@structure core) => {
         "VkPhysicalDeviceFeatures"
     };
@@ -785,6 +795,15 @@ pub(crate) const BORDER_SWIZZLE: &[Feature] = &[
     feature!(border_swizzle.border_color_swizzle_from_image => BorderColorSwizzleFromImage),
 ];
 
+/// Native task and mesh stages, enabled only when the extension is listed and
+/// each corresponding feature is reported. No mesh emulation is selected here.
+pub(crate) const MESH_STAGES: &[Feature] = &[
+    feature!(mesh.task_shader => TaskShader),
+    feature!(mesh.mesh_shader => MeshShader),
+    feature!(core.multi_draw_indirect => MultiDrawIndirect),
+    feature!(vulkan12.draw_indirect_count => DrawIndirectCount),
+];
+
 /// The feature of `VK_NV_linear_color_attachment` (one of [`OPTIONAL_EXTENSIONS`]), which Vulkan
 /// requires of a device that lists it: enabled where the device lists the extension and reports
 /// it. It adds no form: an exported surface's plane takes one of the surface's two forms by the
@@ -827,6 +846,7 @@ pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] = &[
 /// names from all of them, so a feature creation enables reaches the translator wherever the
 /// translator names it.
 pub(crate) const ENABLED: &[&[Feature]] = &[
+    MESH_STAGES,
     REQUIRED,
     PORTABILITY,
     OPTIONAL,
@@ -1240,8 +1260,10 @@ unsafe fn query(
         let maintenance5_listed = listed(ash::khr::maintenance5::NAME);
         let maintenance8_listed = listed(MAINTENANCE8);
         let pipeline_robustness_listed = listed(ash::ext::pipeline_robustness::NAME);
+        let mesh_listed = listed(ash::ext::mesh_shader::NAME);
 
         let Features {
+            mesh,
             core,
             vulkan11,
             vulkan12,
@@ -1268,6 +1290,9 @@ unsafe fn query(
             .push_next(&mut *vulkan11)
             .push_next(&mut *vulkan12)
             .push_next(&mut *vulkan13);
+        if mesh_listed {
+            features = features.push_next(&mut *mesh);
+        }
         if maximal_reconvergence_listed {
             features = features.push_next(&mut *maximal_reconvergence);
         }
@@ -1341,6 +1366,7 @@ unsafe fn query(
         maintenance5.p_next = std::ptr::null_mut();
         maintenance8.p_next = std::ptr::null_mut();
         pipeline_robustness.p_next = std::ptr::null_mut();
+        mesh.p_next = std::ptr::null_mut();
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
@@ -1436,6 +1462,11 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     }
     let listed =
         |extension: &CStr| (device.extensions.iter()).any(|name| name.as_c_str() == extension);
+    if listed(ash::ext::mesh_shader::NAME) {
+        for feature in MESH_STAGES {
+            *(feature.field)(&mut features) = *(feature.field)(&mut reported);
+        }
+    }
     let attachment_reads = second_elements_fit(device);
     let feedback_loop = attachment_reads
         && ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))

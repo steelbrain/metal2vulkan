@@ -179,10 +179,15 @@ pub fn spirv_assemble(spvasm: &Path) -> Result<Vec<u32>, AssembleError> {
         .collect())
 }
 
-/// Typed-pointer AIR bitcode of an `.air.ll` companion (`xcrun metal-as`, macOS only).
+/// Typed-pointer AIR bitcode of an `.air.ll` companion through Apple's `metal-as`.
+/// On macOS, uses `xcrun`; another host needs an explicit `METAL2VULKAN_XCRUN`
+/// delegate that provides `xcrun metal-as` (stdin in, bitcode stdout out).
+/// No substitute assembler is selected implicitly.
 pub fn metal_assemble(air_ll: &Path) -> Result<Vec<u8>, AssembleError> {
-    if !cfg!(target_os = "macos") {
-        return Err(AssembleError::Missing("metal-as needs macOS".to_owned()));
+    if !cfg!(target_os = "macos") && tools::tool_path_override("xcrun").is_none() {
+        return Err(AssembleError::Missing(
+            "metal-as needs macOS or an explicit METAL2VULKAN_XCRUN delegate".to_owned(),
+        ));
     }
     assemble_file("xcrun", &["metal-as".as_ref()], air_ll)
 }

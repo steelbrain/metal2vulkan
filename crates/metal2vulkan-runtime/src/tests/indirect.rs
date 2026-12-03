@@ -68,6 +68,9 @@ use metal2vulkan::pipeline::IndirectDrawLayout;
 /// A content of `fields`, reading nothing else.
 fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
     Draws {
+        partial_object: false,
+        mesh_multiples: [1; 2],
+        folded_object: false,
         buffers: Vec::new(),
         textures: Vec::new(),
         storage_reads: Vec::new(),
@@ -83,7 +86,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         writes_memory: false,
         push_len: 128,
         fields,
-        blocks: [None, None],
+        blocks: [None; crate::render::RENDER_STAGES],
         first_instance_zero: false,
         patches: false,
         selects_viewport: false,

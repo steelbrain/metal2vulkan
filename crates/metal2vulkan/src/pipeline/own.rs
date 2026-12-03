@@ -15,10 +15,18 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::{TypeId, Value};
 use crate::spirv::ir::{BinOp, ConvOp, ExecMode, ExecModel, IoDir, MemAccess, Type, TypedModule};
 
+mod mesh_arguments;
+pub use mesh_arguments::MeshArguments;
+
 /// A kernel of a consumer's own work.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum OwnKernel {
+    /// Contain a mesh draw's GPU-written group counts by Metal's mesh limits and
+    /// the device's queried native limits, without reading them on the CPU.
+    /// `object` selects task-stage counts; false selects mesh-stage counts.
+    /// The parameter and output block is [`MeshArguments`], one workgroup.
+    MeshArguments { object: bool },
     /// The sequence counts of an execution of an indirect command buffer's commands over the range
     /// a buffer holds (Metal's `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`)
     /// that runs the buffer's commands as parts from command 0, each part a
@@ -54,6 +62,7 @@ impl ExecutionCounts {
 /// Err: what the verifier finds the profile lacks.
 pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error> {
     let module = match kernel {
+        OwnKernel::MeshArguments { object } => mesh_arguments::module(profile, object)?,
         OwnKernel::ExecutionCounts => execution_counts()?,
     };
     let mut meter = Meter::new(&Budget::default());

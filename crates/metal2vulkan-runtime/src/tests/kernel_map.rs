@@ -194,6 +194,7 @@ mod on_device {
             // tiled kernel's key, which the map holds.
             let core = device.core();
             let key = |descriptor: &ComputePipelineDescriptor| KernelKey {
+                mesh: None,
                 pipeline: core.translator.compute_pipeline_key(descriptor),
                 required: descriptor.required_threads_per_threadgroup,
                 srgb: 0,

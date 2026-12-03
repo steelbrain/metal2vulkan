@@ -1898,17 +1898,18 @@ pub(crate) const BICUBIC_LINE_FORM: &str = "a bicubic filter of a 1D texture";
 /// program reaches it, which [`identity_admits`]'s refusal names (diagnostics only); `None` where
 /// it holds none.
 fn identity_refusal(plan: &Plan) -> Option<String> {
-    if !matches!(plan.stage, Stage::Kernel | Stage::Vertex | Stage::Fragment) {
-        return Some(
-            "a function of a stage other than a kernel, vertex or fragment function".to_owned(),
-        );
-    }
     // A kernel on a device that binds its buffer arguments reaches each storage view at its
     // pushed bind offset (`AccessPlan::robust_views`).
     let views = plan.families.access.robust_views;
     let field = plan.push.fields.iter().find(|f| match (f.field, f.loc) {
         (PushField::ArgumentTableAddress, loc) => !matches!(loc, PushLoc::Push { .. }),
         (PushField::SlotBindOffset(_), _) => !views,
+        (PushField::ReplayRegionAddress, _)
+            if plan.stage == Stage::Object
+                && plan.dispatch.as_ref().is_some_and(|d| d.folded_groups) =>
+        {
+            false
+        }
         (field, _) => !matches!(
             field,
             PushField::SlotGuestBase(_)

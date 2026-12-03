@@ -157,10 +157,67 @@ fn model(stage: StageSubgroup) -> SubgroupModel {
             full_subgroups: true,
             ..stage
         },
+        object: StageSubgroup {
+            full_subgroups: true,
+            ..stage
+        },
+        mesh: StageSubgroup {
+            full_subgroups: true,
+            ..stage
+        },
         maximal_reconvergence: false,
         uniform_control_flow: false,
         quad_control: false,
         max_compute_workgroup_subgroups: 64,
+    }
+}
+
+#[test]
+fn mesh_subgroup_queries_keep_stages_and_full_width_requirements_independent() {
+    use crate::device::requirements::VkFeature;
+    let mut desc = profile("amd-780m-radv");
+    desc.subgroup.supported_stages |=
+        crate::vk::ShaderStage::TASK_EXT.flags() | crate::vk::ShaderStage::MESH_EXT.flags();
+    desc.subgroup.required_size_stages |= crate::vk::ShaderStage::TASK_EXT.flags();
+    desc.subgroup.required_size_stages = crate::vk::ShaderStageFlags::from_raw(
+        desc.subgroup.required_size_stages.as_raw() & !crate::vk::ShaderStage::MESH_EXT.as_raw(),
+    );
+    desc.subgroup.size = 64;
+    desc.subgroup.min_size = 32;
+    desc.subgroup.max_size = 64;
+    desc.features.insert(VkFeature::SubgroupSizeControl);
+    desc.features.insert(VkFeature::ComputeFullSubgroups);
+    let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+    let m = dev.profile().subgroups();
+    let shuffle = SimdClass::CrossLane(OpBits::SHUFFLE);
+    assert_eq!(tier(&shuffle, Stage::Object, m), Ok(Tier::Direct));
+    assert_eq!(requirement(Tier::Direct, Stage::Object, m).size, Some(32));
+    assert_eq!(tier(&shuffle, Stage::Mesh, m), Ok(Tier::Cluster32));
+    assert_eq!(
+        requirement(Tier::Cluster32, Stage::Mesh, m).local_size_multiple,
+        64
+    );
+    assert_eq!(requirement(Tier::Cluster32, Stage::Mesh, m).size, None);
+    assert!(requirement(Tier::Direct, Stage::Object, m).full_subgroups);
+    desc.features.remove(&VkFeature::ComputeFullSubgroups);
+    let dev = Device::from_queries(desc.clone(), DevicePolicy::RESIDENT_TABLES).unwrap();
+    assert!(tier(&shuffle, Stage::Object, dev.profile().subgroups()).is_err());
+    assert!(tier(&shuffle, Stage::Mesh, dev.profile().subgroups()).is_err());
+    desc.subgroup.supported_stages = crate::vk::ShaderStageFlags::from_raw(
+        desc.subgroup.supported_stages.as_raw() & !crate::vk::ShaderStage::TASK_EXT.as_raw(),
+    );
+    desc.features.insert(VkFeature::ComputeFullSubgroups);
+    let dev = Device::from_queries(desc, DevicePolicy::RESIDENT_TABLES).unwrap();
+    assert!(!dev.profile().subgroups().object.supported);
+    assert!(dev.profile().subgroups().mesh.supported);
+    assert!(tier(&shuffle, Stage::Object, dev.profile().subgroups()).is_err());
+    // Narrow subgroups may realize quads, but never a complete 32-lane collective
+    // through the fragment-only partial occupancy tier.
+    let m = model(fixed(8));
+    for stage in [Stage::Object, Stage::Mesh] {
+        assert!(tier(&shuffle, stage, &m).is_err());
+        assert!(quad_free(&SimdClass::Quad, stage, &m));
+        assert_eq!(quad_requirement(stage, &m).local_size_multiple, 8);
     }
 }
 

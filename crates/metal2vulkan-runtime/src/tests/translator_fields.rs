@@ -95,6 +95,7 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
 ];
 
 const RENDER_PIPELINE: &[(&str, Verdict)] = &[
+    ("mesh_info", Applied),
     (
         "key",
         Fact("the runtime keys a content by its descriptor and a lowering by its own key"),

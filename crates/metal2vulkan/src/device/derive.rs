@@ -291,7 +291,7 @@ fn derive_fields(desc: &DeviceDescription, policy: &DevicePolicy) -> ProfileFiel
 /// A stage is `pinnable` when subgroup size control is enabled and the stage is in
 /// `requiredSubgroupSizeStages`; its size range is then `[minSubgroupSize, maxSubgroupSize]`.
 /// Otherwise SPIR-V 1.5 modules run with the API-constant `subgroupSize`, which is the only size
-/// the stage exposes. `full_subgroups` is compute-only (`computeFullSubgroups`).
+/// the stage exposes. `computeFullSubgroups` permits full subgroups in compute, task and mesh.
 fn subgroup_model(desc: &DeviceDescription) -> SubgroupModel {
     let sg = &desc.subgroup;
     let control = desc.has(VkFeature::SubgroupSizeControl);
@@ -318,13 +318,15 @@ fn subgroup_model(desc: &DeviceDescription) -> SubgroupModel {
                 }
             },
             pinnable,
-            full_subgroups: stage == Stage::Kernel && desc.has(VkFeature::ComputeFullSubgroups),
+            full_subgroups: stage.has_workgroup() && desc.has(VkFeature::ComputeFullSubgroups),
         }
     };
     SubgroupModel {
         vertex: stage(Stage::Vertex),
         fragment: stage(Stage::Fragment),
         kernel: stage(Stage::Kernel),
+        object: stage(Stage::Object),
+        mesh: stage(Stage::Mesh),
         maximal_reconvergence: desc.has(VkFeature::ShaderMaximalReconvergence),
         uniform_control_flow: desc.has(VkFeature::ShaderSubgroupUniformControlFlow),
         quad_control: desc.has(VkFeature::ShaderQuadControl),
@@ -633,10 +635,12 @@ fn enabled_caps(desc: &DeviceDescription) -> EnabledCaps {
 }
 
 /// The Metal stages and their Vulkan stages.
-pub(crate) const STAGE_BITS: [(Stage, vk::ShaderStage); 3] = [
+pub(crate) const STAGE_BITS: [(Stage, vk::ShaderStage); 5] = [
     (Stage::Vertex, vk::ShaderStage::VERTEX),
     (Stage::Fragment, vk::ShaderStage::FRAGMENT),
     (Stage::Kernel, vk::ShaderStage::COMPUTE),
+    (Stage::Object, vk::ShaderStage::TASK_EXT),
+    (Stage::Mesh, vk::ShaderStage::MESH_EXT),
 ];
 
 /// The Vulkan stage of a Metal stage.

@@ -348,7 +348,7 @@ pub fn mesh_stages(p: &DeviceProfile) -> bool {
 pub fn folds_object_grids(p: &DeviceProfile) -> bool {
     let features = &p.enabled().features;
     mesh_stages(p)
-        && p.fields().buffer_access == crate::device::profile::BufferAccess::Addressed
+        && features.contains(&VkFeature::BufferDeviceAddress)
         && features.contains(&VkFeature::ShaderInt64)
         && features.contains(&VkFeature::MultiDrawIndirect)
         && features.contains(&VkFeature::DrawIndirectCount)

@@ -2295,6 +2295,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             .queue_priorities(&priorities)];
         let Features {
             core,
+            mut mesh,
             mut vulkan11,
             mut vulkan12,
             mut vulkan13,
@@ -2324,6 +2325,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             .push_next(&mut robustness2)
             .push_next(&mut line_rasterization);
         let enabled = |name: &std::ffi::CStr| capabilities.extensions.contains(&name);
+        if enabled(ash::ext::mesh_shader::NAME) {
+            features = features.push_next(&mut mesh);
+        }
         if enabled(ash::khr::shader_maximal_reconvergence::NAME) {
             features = features.push_next(&mut maximal_reconvergence);
         }
@@ -2540,4 +2544,32 @@ fn a_device_that_does_not_calibrate_the_host_clock_is_below_the_floor() {
         ]
     );
     assert!(TIME_DOMAINS[1] == crate::HOST_DOMAIN);
+}
+
+/// The query enables task and mesh stages independently and never invents either
+/// feature for a device that does not list the extension.
+#[test]
+fn native_mesh_stages_follow_the_reported_extension_and_features() {
+    use crate::floor::shader_enables;
+    use metal2vulkan::device::VkFeature;
+    for (listed, task, mesh) in [(false, true, true), (true, false, true), (true, true, true)] {
+        let mut device = at_the_floor();
+        if listed {
+            device
+                .extensions
+                .push(ash::ext::mesh_shader::NAME.to_owned());
+        }
+        device.features.mesh.task_shader = task.into();
+        device.features.mesh.mesh_shader = mesh.into();
+        let capabilities = decide(&device).unwrap_or_else(|e| panic!("{e}"));
+        let enabled = shader_enables(&capabilities);
+        assert_eq!(
+            enabled.features.contains(&VkFeature::MeshShader),
+            listed && mesh
+        );
+        assert_eq!(
+            enabled.features.contains(&VkFeature::TaskShader),
+            listed && task
+        );
+    }
 }

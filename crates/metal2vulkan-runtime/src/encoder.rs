@@ -1901,7 +1901,8 @@ impl Parameters {
                 | FieldValue::ViewportCount
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
-                | FieldValue::IndirectBase => {}
+                | FieldValue::IndirectBase
+                | FieldValue::MeshRegionAddress => {}
             }
         }
         self.block_address = (interface.block_len > 0).then_some(interface.block_address);

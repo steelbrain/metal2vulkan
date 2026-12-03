@@ -107,7 +107,9 @@ use crate::pass::{
 };
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
-use crate::render::{DrawPlace, Draws, Raster, RenderPipelineState, FRAGMENT, VERTEX};
+use crate::render::{
+    DrawPlace, Draws, Raster, RenderPipelineState, FRAGMENT, MESH, OBJECT, RENDER_STAGES, VERTEX,
+};
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Held};
@@ -122,6 +124,9 @@ use metal2vulkan::metal::{
 };
 use metal2vulkan::pipeline::PrecisionNote;
 use std::sync::Arc;
+
+#[path = "render_mesh_encoder.rs"]
+mod mesh;
 
 /// `MTLViewport`: an origin and size in pixels, and a depth range.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -295,7 +300,7 @@ impl Facts {
     fn find(
         &mut self,
         draws: &Draws,
-        tables: &[Tables; 2],
+        tables: &[Tables; RENDER_STAGES],
         pass: &Pass,
         declared: &Declarations,
     ) -> Result<(), Error> {
@@ -413,7 +418,7 @@ impl Facts {
 /// texture over one (`crate::coherence`).
 fn shared_writes<'a>(
     draws: &'a Draws,
-    tables: &'a [Tables; 2],
+    tables: &'a [Tables; RENDER_STAGES],
     atom: u64,
 ) -> impl Iterator<Item = Range> + 'a {
     let buffers = (draws.buffers.iter())
@@ -523,7 +528,7 @@ impl Tables {
 /// `buffers`, buffers; with `written`, those it writes alone.
 fn slots<'a>(
     draws: &'a Draws,
-    tables: &'a [Tables; 2],
+    tables: &'a [Tables; RENDER_STAGES],
     declared: &'a [Declared],
     buffers: bool,
     written: bool,
@@ -556,6 +561,23 @@ fn slots<'a>(
 /// What a draw draws.
 #[derive(Clone, Copy)]
 enum Call<'a> {
+    /// Native mesh drawing with immediate group counts.
+    Mesh {
+        groups: [u32; 3],
+        threads: Option<[u32; 3]>,
+        nonuniform: bool,
+    },
+    /// Counts prepared on the GPU into the command buffer's private ring.
+    MeshIndirect {
+        arguments: &'a Buffer,
+        native: Placed,
+    },
+    /// A native multi-draw whose object entry decodes the original Metal grid.
+    MeshFolded {
+        arguments: Option<&'a Buffer>,
+        native: Placed,
+        max_draws: u32,
+    },
     Direct {
         vertex_start: u32,
         vertex_count: u32,
@@ -676,7 +698,9 @@ pub struct RenderCommandEncoder {
     /// The command buffer the pass records into.
     command: vk::CommandBuffer,
     /// The vertex function's argument tables, then the fragment function's.
-    tables: [Tables; 2],
+    tables: [Tables; RENDER_STAGES],
+    /// Object memory lengths persist across pipeline changes, like argument bindings.
+    object_lengths: Vec<(u32, u32)>,
     /// The state set, borrowed from what the command buffer keeps (`crate::kept`).
     pipeline: Option<Lent<RenderPipelineState>>,
     /// The tessellation factor buffer and its offset, borrowed likewise.
@@ -745,7 +769,7 @@ pub struct RenderCommandEncoder {
     /// The push bytes of the last draw.
     push: Vec<u8>,
     /// The parameter blocks of the last draw's functions, where their fields spill.
-    blocks: [Vec<u8>; 2],
+    blocks: [Vec<u8>; RENDER_STAGES],
     /// The push bytes are those of the bound pipeline state and resources, and of the images the
     /// pass moved and the shadows the last draw read: the next draw pushes them as they are.
     push_filled: bool,
@@ -782,7 +806,10 @@ impl CommandBuffer {
                     core,
                     building: Some(building),
                     command,
-                    tables: [Tables::new(), Tables::new()],
+                    tables: std::array::from_fn(
+                        |i| if i < 2 { Tables::new() } else { Tables::lazy() },
+                    ),
+                    object_lengths: Vec::new(),
                     pipeline: None,
                     factors: None,
                     renders_into: false,
@@ -823,7 +850,7 @@ impl CommandBuffer {
                     facts: Facts::default(),
                     declared: Declarations::default(),
                     push: Vec::new(),
-                    blocks: [Vec::new(), Vec::new()],
+                    blocks: std::array::from_fn(|_| Vec::new()),
                     push_filled: false,
                     pass,
                 })
@@ -1035,6 +1062,7 @@ impl RenderCommandEncoder {
         index: u32,
     ) -> Result<(), Error> {
         let slot = slot(index)?;
+        self.ensure_table(table);
         let bound = match buffer {
             Some(buffer) => {
                 if let Bound::Buffer {
@@ -1118,6 +1146,7 @@ impl RenderCommandEncoder {
                 max: CHUNK,
             }));
         }
+        self.ensure_table(table);
         let placed = self.building().write_ring_placed(bytes)?;
         // At most one chunk, 64 KiB.
         self.tables[table].buffers[slot] = Bound::Bytes(placed, bytes.len() as u32);
@@ -1162,6 +1191,7 @@ impl RenderCommandEncoder {
         if index >= TEXTURE_SLOTS {
             return Err(Error::Refused(Refusal::TextureArgumentIndex { index }));
         }
+        self.ensure_table(table);
         let held = &self.tables[table].textures[index as usize];
         if held.as_ref().map(Lent::address) == texture.map(Handle::address) {
             return Ok(());
@@ -1271,6 +1301,7 @@ impl RenderCommandEncoder {
         if index >= SAMPLER_SLOTS {
             return Err(Error::Refused(Refusal::SamplerArgumentIndex { index }));
         }
+        self.ensure_table(table);
         let held = &self.tables[table].samplers[index as usize];
         if clamps.is_none() && held.as_ref().map(Lent::address) == sampler.map(Handle::address) {
             return Ok(());
@@ -2419,6 +2450,48 @@ impl RenderCommandEncoder {
         let compiled = &state.inner.compiled;
         let draws = &compiled.draws;
         let gap = |kind| Err(Error::Unsupported(Gap::Draw { kind }));
+        let mesh_call = matches!(
+            call,
+            Call::Mesh { .. } | Call::MeshIndirect { .. } | Call::MeshFolded { .. }
+        );
+        if state.inner.mesh.is_some() != mesh_call {
+            return Err(Error::Refused(Refusal::MeshDraw));
+        }
+        let mesh_region = match call {
+            Call::Mesh {
+                groups,
+                threads,
+                nonuniform,
+            } => {
+                let (descriptor, sizes) = state.inner.mesh.as_ref().expect("mesh state checked");
+                let local = sizes.groups[usize::from(descriptor.object.is_none())];
+                let threads = threads.unwrap_or_else(|| {
+                    std::array::from_fn(|axis| groups[axis].wrapping_mul(local[axis]))
+                });
+                let region = if nonuniform {
+                    metal2vulkan::pipeline::nonuniform_region_bytes([0; 3], threads, local)
+                } else {
+                    metal2vulkan::pipeline::region_bytes([0; 3], threads, local)
+                };
+                Some(region.ok_or(Error::Refused(Refusal::ThreadgroupSize {
+                    size: local,
+                    max: 1024,
+                }))?)
+            }
+            Call::MeshIndirect { .. } => {
+                let (descriptor, sizes) = state.inner.mesh.as_ref().expect("mesh state checked");
+                let local = sizes.groups[usize::from(descriptor.object.is_none())];
+                Some(
+                    metal2vulkan::pipeline::region_bytes([0; 3], [0; 3], local).ok_or(
+                        Error::Refused(Refusal::ThreadgroupSize {
+                            size: local,
+                            max: 1024,
+                        }),
+                    )?,
+                )
+            }
+            _ => None,
+        };
         let patches = draws.patches;
         let patch_call = matches!(
             call,
@@ -2440,7 +2513,12 @@ impl RenderCommandEncoder {
         // draw's count is the GPU's, so its indices are checked to start inside the buffer: one
         // index there.
         let indexed = match call {
-            Call::Direct { .. } | Call::Patches { .. } | Call::Commands { .. } => None,
+            Call::Direct { .. }
+            | Call::Patches { .. }
+            | Call::Commands { .. }
+            | Call::Mesh { .. }
+            | Call::MeshIndirect { .. }
+            | Call::MeshFolded { .. } => None,
             Call::Indexed {
                 index_count,
                 indices,
@@ -2544,10 +2622,11 @@ impl RenderCommandEncoder {
             self.facts.held = !executes;
         }
         let count = match call {
+            Call::Mesh { groups, .. } => Some(u32::from(!groups.contains(&0))),
             Call::Direct { vertex_count, .. } => Some(vertex_count),
             Call::Indexed { index_count, .. } => Some(index_count),
             Call::Patches { patch_count, .. } => Some(patch_count),
-            Call::Indirect { .. } => None,
+            Call::Indirect { .. } | Call::MeshIndirect { .. } | Call::MeshFolded { .. } => None,
             Call::Commands { sequences, .. } => Some(sequences),
         };
         let [instance_count, base_instance] = instances.unwrap_or([1, 0]);
@@ -2616,7 +2695,10 @@ impl RenderCommandEncoder {
         // An indirect draw's arguments, an execution's range buffer and a patch draw's factor
         // buffer are its reads as an index buffer is an indexed draw's.
         let arguments = match call {
-            Call::Indirect { arguments, .. } => Some(arguments),
+            Call::Indirect { arguments, .. } | Call::MeshIndirect { arguments, .. } => {
+                Some(arguments)
+            }
+            Call::MeshFolded { arguments, .. } => arguments,
             Call::Commands { range, .. } => range.map(|(buffer, _)| buffer),
             _ => None,
         };
@@ -2670,7 +2752,7 @@ impl RenderCommandEncoder {
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
         let (bind, first) = building.bind_graphics(pipeline);
-        if !self.push_filled || commands {
+        if !self.push_filled || commands || mesh_call {
             if let Some(state) = &self.pipeline {
                 let factors = (self.factors.as_ref()).map_or(0, |(buffer, offset)| {
                     buffer.gpu_address().wrapping_add(*offset)
@@ -2681,7 +2763,22 @@ impl RenderCommandEncoder {
                     [self.alpha_test, self.viewport_count as u32],
                     (&self.moved, &self.shadow_slots, &self.pass),
                     state,
+                    mesh_region.as_ref(),
                 );
+                if let Call::MeshFolded { native, .. } = call {
+                    let address = native.address
+                        + u64::from(metal2vulkan::pipeline::MeshArguments::RECORD_AT);
+                    for &(place, _, value) in &state.inner.compiled.draws.fields {
+                        if !matches!(value, FieldValue::MeshRegionAddress) {
+                            continue;
+                        }
+                        let (bytes, at) = match place {
+                            DrawPlace::Push(at) => (&mut self.push, at as usize),
+                            DrawPlace::Block(of, at) => (&mut self.blocks[of], at as usize),
+                        };
+                        bytes[at..at + 8].copy_from_slice(&address.to_le_bytes());
+                    }
+                }
                 // An execution's commands bind their own slots, which go unchecked, and read their
                 // range where it lies.
                 if let Call::Commands {
@@ -2807,6 +2904,45 @@ impl RenderCommandEncoder {
                             base_vertex,
                             base_instance,
                         );
+                    }
+                    (Call::Mesh { groups, .. }, _) => {
+                        core.mesh
+                            .as_ref()
+                            .expect("mesh feature checked at state creation")
+                            .cmd_draw_mesh_tasks(command, groups[0], groups[1], groups[2]);
+                    }
+                    (Call::MeshIndirect { native, .. }, _) => {
+                        core.mesh
+                            .as_ref()
+                            .expect("mesh feature checked at state creation")
+                            .cmd_draw_mesh_tasks_indirect(
+                                command,
+                                native.buffer,
+                                native.offset
+                                    + u64::from(metal2vulkan::pipeline::MeshArguments::COUNTS_AT),
+                                1,
+                                12,
+                            );
+                    }
+                    (
+                        Call::MeshFolded {
+                            native, max_draws, ..
+                        },
+                        _,
+                    ) => {
+                        use metal2vulkan::pipeline::MeshArguments;
+                        core.mesh
+                            .as_ref()
+                            .expect("mesh feature checked at state creation")
+                            .cmd_draw_mesh_tasks_indirect_count(
+                                command,
+                                native.buffer,
+                                native.offset + u64::from(MeshArguments::COMMANDS_AT),
+                                native.buffer,
+                                native.offset + u64::from(MeshArguments::DRAW_COUNT_AT),
+                                max_draws,
+                                12,
+                            );
                     }
                     (
                         Call::Direct {
@@ -3556,7 +3692,15 @@ impl RenderCommandEncoder {
                 device.cmd_set_depth_bias_enable(command, biased);
                 self.biased = biased;
             }
-            if self.topology != Some((topology, restart)) {
+            if self
+                .pipeline
+                .as_ref()
+                .is_some_and(|s| s.inner.mesh.is_some())
+            {
+                // Mesh pipelines forbid these dynamic states. A later vertex
+                // pipeline must set them again after the mesh bind.
+                self.topology = None;
+            } else if self.topology != Some((topology, restart)) {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
                 self.topology = Some((topology, restart));
@@ -3828,11 +3972,12 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// colour attachment of `pass` the fragment function reads is read through its texture's second
 /// element; the alpha test's code and the encoder's viewport count are the encoder's.
 fn fill_push(
-    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; 2]),
-    (tables, (nil, zero, whole), factors): (&[Tables; 2], (u64, u64, u64), u64),
+    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; RENDER_STAGES]),
+    (tables, (nil, zero, whole), factors): (&[Tables; RENDER_STAGES], (u64, u64, u64), u64),
     [alpha_test, viewports]: [u32; 2],
     (moved, shadow_slots, pass): (&[Moved], &[(usize, u32)], &Pass),
     state: &RenderPipelineState,
+    mesh_region: Option<&[u8; 32]>,
 ) {
     let draws = &state.inner.compiled.draws;
     let ids = &state.inner.numbered.ids;
@@ -3928,8 +4073,17 @@ fn fill_push(
             // A render content has no dispatch or stage-in region (`render::draws`).
             // A render content has none of these (`crate::render`): its stages reach every buffer
             // at its address.
-            FieldValue::DispatchRegion
-            | FieldValue::StageInRegion
+            FieldValue::DispatchRegion => {
+                // A mesh grid is the grid emitted by this object workgroup,
+                // not the object's grid. Zero keeps its native grid builtins.
+                if table == OBJECT {
+                    if let Some(region) = mesh_region {
+                        bytes[at..at + 32].copy_from_slice(region);
+                    }
+                }
+            }
+            FieldValue::MeshRegionAddress => bytes[at..at + 8].fill(0),
+            FieldValue::StageInRegion
             | FieldValue::PrivateArena
             | FieldValue::BindOffset { .. } => {}
         }
@@ -3941,7 +4095,7 @@ fn fill_push(
 /// ([`UNCHECKED_BOUNDS`]), as its address is the command's own, the execution range is read at
 /// `range`, and the first part's first command is `first`.
 fn commands_push(
-    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; 2]),
+    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; RENDER_STAGES]),
     draws: &Draws,
     (buffer, first): (&IndirectCommandBuffer, u32),
     range: u64,

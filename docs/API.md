@@ -1086,16 +1086,19 @@ stages are task and mesh shaders, which need `VK_EXT_mesh_shader` with `meshShad
 pipeline and each of its object and mesh functions (`Unsupported{MeshShading}`, naming what it
 lacks).
 
-An object or mesh function that calls a SIMD-group, quad-group or SIMD-group matrix function is
-refused on every device (`Unsupported{SubgroupOperations}`, `QuadOperations` or `SimdgroupMatrix`,
-naming the stage's `VkProperty::SubgroupStage`), a device that lists the task and mesh stages in
-`subgroupSupportedStages` included: the translator models no subgroup facts for those stages. Metal
-gives both stages `[[thread_index_in_simdgroup]]`, which compiles, the lane derived from the linear
-thread index as a kernel's is.
+Object and mesh functions use the task and mesh stages' respective queried subgroup operations,
+size ranges and subgroup-size controls. Native SIMD-group and quad-group operations compile where
+those queries support Metal's operation and width; otherwise the stage returns its typed refusal.
+A native collective that needs a full SIMD group requires its threadgroup size to be a whole
+multiple of that group's width (`Limit::MeshSimdGroup`); partial SIMD-group emulation in render
+stages and SIMD-group matrix operations remain unsupported. Metal's
+`[[thread_index_in_simdgroup]]` is derived from the linear thread index as a kernel's is.
 
-The mesh lowering is only compiled and validated: no mesh draw it makes has been compared with
-Metal on a GPU, and the runtime makes no mesh pipeline (its README's known gaps of render pipeline
-states). What follows is what the lowering emits.
+The runtime creates native mesh pipeline states and records the three mesh draw commands through
+`Device::new_mesh_render_pipeline_state` and `RenderCommandEncoder`. Its README describes the
+queried limits and remaining gaps. Authored draws have been checked against expected pixels and
+memory on Vulkan; no mesh draw has been compared with a native Metal execution on a physical Mac.
+What follows describes the lowering.
 
 A grid Metal draws nothing for (an axis past 65,535 threadgroups, or more than 1,048,575 of them,
 measured on the M3 Max) draws nothing: an object function's wrapper launches nothing for such a

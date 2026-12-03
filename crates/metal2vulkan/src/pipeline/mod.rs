@@ -105,9 +105,9 @@ pub(crate) mod tile_map;
 pub(crate) mod vertex;
 
 pub use artifact::{
-    ComputePipeline, ComputePipelineMetalInfo, ModuleStats, PrecisionNote, Reconvergence,
-    RenderPipeline, RuntimeDependency, SpecClause, SpecConstant, SpecTest, SpecializationLayout,
-    SpecializedNote, StageModule, StrategyCensus, StrategyUse,
+    ComputePipeline, ComputePipelineMetalInfo, MeshPipelineMetalInfo, ModuleStats, PrecisionNote,
+    Reconvergence, RenderPipeline, RuntimeDependency, SpecClause, SpecConstant, SpecTest,
+    SpecializationLayout, SpecializedNote, StageModule, StrategyCensus, StrategyUse,
 };
 pub use descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor,
@@ -135,7 +135,7 @@ pub use lower_inputs::{
     AliasView, AmplificationDraws, ChannelWrite, ExtendedRangeColor, FactorLane, KernelVariant,
     LoweringInputs, StorageImageChoice, StorageImageClass, VertexFetch, VertexFetchProjection,
 };
-pub use own::{own_kernel, ExecutionCounts, OwnKernel};
+pub use own::{own_kernel, ExecutionCounts, MeshArguments, OwnKernel};
 pub use table::FunctionHandle;
 // The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts and their
 // mechanisms, and the link symbols artifacts, layouts, and plans name.
@@ -146,6 +146,8 @@ pub use compile::{
     COMPILED_STAGE_WEIGHT,
 };
 pub use facts::{Mechanism, RuntimeFact};
+mod mesh_memory;
+pub use mesh_memory::check_object_threadgroup_memory;
 // The `DispatchRegion` push field's bytes, which a consumer of the identity domains pushes with
 // each dispatch, the tile a kernel's grid tiles cover a grid with (`RuntimeFact::GridTiles`), the
 // depth past which a threadgroup runs as one row (`SpecKey::DeepThreadgroup`), and every

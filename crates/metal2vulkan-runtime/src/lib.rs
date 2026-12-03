@@ -131,10 +131,11 @@ pub use metal2vulkan::metal::{
 /// A function's stage, which a render pipeline state's texture slots are asked by: the
 /// translator's.
 pub use metal2vulkan::pipeline::Stage;
-/// `MTLRenderPipelineDescriptor`, its `MTLRenderPipelineColorAttachmentDescriptor` and its
-/// `MTLVertexDescriptor`: the translator's.
+/// `MTLRenderPipelineDescriptor`, `MTLMeshRenderPipelineDescriptor`, their
+/// `MTLRenderPipelineColorAttachmentDescriptor` and `MTLVertexDescriptor`: the translator's.
 pub use metal2vulkan::pipeline::{
-    ColorAttachmentDescriptor, RenderPipelineDescriptor, VertexDescriptor,
+    ColorAttachmentDescriptor, MeshPipelineDescriptor, MeshPipelineMetalInfo,
+    RenderPipelineDescriptor, VertexDescriptor,
 };
 /// `MTLComputePipelineDescriptor`, its kernel, a pipeline's precision notes, and the samplers a
 /// pipeline state numbers: the translator's.

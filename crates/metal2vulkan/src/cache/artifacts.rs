@@ -156,6 +156,7 @@ impl RenderPipeline {
             graphics,
             dependencies,
             interface,
+            mesh_info,
             requirements,
             variant_bits,
         } = self;
@@ -166,6 +167,7 @@ impl RenderPipeline {
             ("graphics", graphics.digest()),
             ("dependencies", dependencies.digest()),
             ("interface", interface.digest()),
+            ("mesh_info", mesh_info.digest()),
             ("requirements", requirements.digest()),
             ("variant_bits", variant_bits.digest()),
         ])

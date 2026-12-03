@@ -33,10 +33,35 @@ pub struct RenderPipeline {
     pub graphics: GraphicsState,
     pub dependencies: Vec<RuntimeDependency>,
     pub interface: PipelineInterface,
+    /// Metal's mesh pipeline queries, absent for a vertex pipeline.
+    pub mesh_info: Option<MeshPipelineMetalInfo>,
     /// Everything the modules need from the device (a superset of the enable set).
     pub requirements: Requirements,
     /// Specialization and variant bits the pipeline can take.
     pub variant_bits: u32,
+}
+
+/// `MTLRenderPipelineState`'s object and mesh thread limits and execution widths.
+/// The function's declared maximum, required size and descriptor maximum cap each
+/// thread limit, as do the native task or mesh stage's invocation and flattened X limits.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeshPipelineMetalInfo {
+    /// `maxTotalThreadsPerObjectThreadgroup`; zero without an object stage.
+    pub max_total_threads_per_object_threadgroup: u32,
+    /// `maxTotalThreadsPerMeshThreadgroup`.
+    pub max_total_threads_per_mesh_threadgroup: u32,
+    /// `objectThreadExecutionWidth`, Metal's SIMD group width.
+    pub object_thread_execution_width: u32,
+    /// `meshThreadExecutionWidth`, Metal's SIMD group width.
+    pub mesh_thread_execution_width: u32,
+    /// `maxTotalThreadgroupsPerMeshGrid`: the descriptor's nonzero hint or
+    /// Metal's default, capped by the native mesh stage's total count limit.
+    pub max_total_threadgroups_per_mesh_grid: u32,
+    /// `requiredThreadsPerObjectThreadgroup`, zero where no size is required.
+    pub required_threads_per_object_threadgroup: [u32; 3],
+    /// `requiredThreadsPerMeshThreadgroup`, zero where no size is required.
+    pub required_threads_per_mesh_threadgroup: [u32; 3],
 }
 
 impl RenderPipeline {

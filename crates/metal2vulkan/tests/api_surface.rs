@@ -313,10 +313,13 @@ surface! {
         fn specialize;
         const COMPILED_STAGE_WEIGHT;
         fn own_kernel;
+        fn check_object_threadgroup_memory;
         struct ExecutionCounts E;
+        struct MeshArguments E;
         enum OwnKernel N;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
+        struct MeshPipelineMetalInfo N;
         struct CompileReport N;
         struct EntryDescriptor N;
         struct EntryPlan N;
@@ -443,6 +446,11 @@ surface! {
         enum Dispatch N;
         enum DrawCall N;
         fn alpha_test_code;
+        fn fold_object_grid;
+        fn mesh_grid_draws_nothing;
+        fn metal_object_grid;
+        struct FoldedObjectGrid E;
+        const MAX_OBJECT_DRAWS;
         struct IndexBufferRef N;
         struct SamplerDescriptor N;
         struct StageInRegion N;

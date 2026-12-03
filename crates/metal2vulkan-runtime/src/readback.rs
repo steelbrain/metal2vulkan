@@ -6,6 +6,22 @@
 
 use ash::vk;
 
+/// A completed command buffer's mesh preparation status, read once before its
+/// coherent parameter-ring word is recycled. The arguments remain GPU-only.
+///
+/// Bound: only the `PAST_LIMITS` bit is observed; it can report
+/// `CommandBufferError::MeshGridPastLimits` for this command buffer and cannot
+/// decide any address, allocation, wait or other command buffer's result.
+///
+/// # Safety
+///
+/// `status` points to one aligned, retained, host-coherent word; the GPU writes
+/// completed with a HOST_READ dependency and nothing writes the word during this read.
+pub(crate) unsafe fn mesh_grid_past_limits(status: *const u32) -> bool {
+    // SAFETY: by the caller; every possible word has the same bounded use.
+    unsafe { status.read_volatile() & metal2vulkan::pipeline::MeshArguments::PAST_LIMITS != 0 }
+}
+
 /// A completed command buffer's two timestamps, from its pair in the device's pools; None where
 /// the driver does not report both available, so the command buffer's GPU times stay 0.
 ///

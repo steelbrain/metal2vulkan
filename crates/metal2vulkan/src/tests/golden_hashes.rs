@@ -34,13 +34,15 @@
 //! table's, and a bless. Such a cell under the table's own number is a missing bump, which the
 //! check names, and which the bless refuses; under a higher one it is a bless due. New, removed,
 //! or re-keyed cells only need a bless. The bless (ignored) records what it observes. It needs
-//! every assembler, so it runs on macOS:
+//! every assembler, including Apple's `metal-as` on macOS or through an explicit
+//! `METAL2VULKAN_XCRUN` delegate:
 //!
 //! ```text
 //! cargo nextest run -p metal2vulkan --all-features --run-ignored ignored-only -E 'test(bless_golden_hashes)'
 //! ```
 //!
-//! Rows of a fixture whose assembler is not installed (`metal-as` off macOS) are skipped visibly.
+//! Rows of a fixture whose assembler is not installed (`metal-as` off macOS without an explicit
+//! delegate) are skipped visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

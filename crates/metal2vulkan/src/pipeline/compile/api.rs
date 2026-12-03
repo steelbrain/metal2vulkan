@@ -34,8 +34,8 @@ use crate::library::{CompiledFunction, FunctionArtifact, FunctionCompileKey};
 use crate::lower::select::LowerInputs;
 use crate::lower::simd::workgroup::arena_bytes;
 use crate::pipeline::artifact::{
-    ComputePipeline, ComputePipelineMetalInfo, PrecisionNote, RenderPipeline, RuntimeDependency,
-    StageModule,
+    ComputePipeline, ComputePipelineMetalInfo, MeshPipelineMetalInfo, PrecisionNote,
+    RenderPipeline, RuntimeDependency, StageModule,
 };
 use crate::pipeline::compile::key::{function_key, pipeline_key, queried_render_descriptor_key};
 use crate::pipeline::compile::{
@@ -569,6 +569,7 @@ impl Device {
         let dependencies = dependencies(&artifacts, self);
         let (graphics, requirements) = graphics_requirements(requirements, &linked, &artifacts, p)?;
         let profile = self.profile_fingerprint();
+        let mesh_info = self.mesh_metal_info(d, object.as_ref(), &mesh);
         Ok(RenderPipeline {
             key: pipeline_key(
                 b"mesh",
@@ -583,6 +584,7 @@ impl Device {
             graphics,
             dependencies,
             interface: linked.interface,
+            mesh_info: Some(mesh_info),
             requirements,
             variant_bits: artifacts.iter().fold(0, |bits, a| bits | a.variant_bits),
         })
@@ -911,9 +913,81 @@ impl Device {
             graphics,
             dependencies,
             interface: linked.interface,
+            mesh_info: None,
             requirements,
             variant_bits: artifacts.iter().fold(0, |bits, a| bits | a.variant_bits),
         })
+    }
+
+    fn mesh_metal_info(
+        &self,
+        d: &MeshPipelineDescriptor,
+        object: Option<&CompiledFunction>,
+        mesh: &CompiledFunction,
+    ) -> MeshPipelineMetalInfo {
+        let limits = &self.profile().limits().mesh;
+        let threads =
+            |f: &CompiledFunction, cap: Option<u32>, required: Option<[u32; 3]>, native: u32| {
+                let facts = &f.artifact().kernel;
+                let mut max = self
+                    .metal_properties()
+                    .max_total_threads_per_threadgroup
+                    .min(native);
+                if let Some(size) = f.artifact().subgroup.size {
+                    max = max.min(
+                        self.profile()
+                            .subgroups()
+                            .max_compute_workgroup_subgroups
+                            .saturating_mul(size),
+                    );
+                }
+                for n in [
+                    facts.max_total_threads,
+                    cap,
+                    facts.work_group_size.map(|s| s.iter().product()),
+                    required.map(|s| s.iter().product()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|&n| n > 0)
+                {
+                    max = max.min(n);
+                }
+                max
+            };
+        MeshPipelineMetalInfo {
+            max_total_threads_per_object_threadgroup: object.map_or(0, |f| {
+                threads(
+                    f,
+                    d.max_total_threads_per_object_threadgroup,
+                    d.required_threads_per_object_threadgroup,
+                    limits
+                        .max_task_work_group_invocations
+                        .min(limits.max_task_work_group_size[0]),
+                )
+            }),
+            max_total_threads_per_mesh_threadgroup: threads(
+                mesh,
+                d.max_total_threads_per_mesh_threadgroup,
+                d.required_threads_per_mesh_threadgroup,
+                limits
+                    .max_mesh_work_group_invocations
+                    .min(limits.max_mesh_work_group_size[0]),
+            ),
+            object_thread_execution_width: self.metal_properties().thread_execution_width,
+            mesh_thread_execution_width: self.metal_properties().thread_execution_width,
+            max_total_threadgroups_per_mesh_grid: d
+                .max_total_threadgroups_per_mesh_grid
+                .filter(|&n| n > 0)
+                .unwrap_or(crate::bind::mesh_arguments::METAL_MESH_GRID_TOTAL + 1)
+                .min(limits.max_mesh_work_group_total_count),
+            required_threads_per_object_threadgroup: d
+                .required_threads_per_object_threadgroup
+                .unwrap_or([0; 3]),
+            required_threads_per_mesh_threadgroup: d
+                .required_threads_per_mesh_threadgroup
+                .unwrap_or([0; 3]),
+        }
     }
 
     /// Answers to Metal's per-pipeline compute queries, under the descriptor's
