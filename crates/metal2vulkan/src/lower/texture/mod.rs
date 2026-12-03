@@ -648,10 +648,16 @@ impl Switch {
     /// (`slot::read_check` and `slot::write_guard` read only the profile and the shape, a query's
     /// clamp its level operand), which the first arm names: a texel buffer's clamp or guard follows
     /// the buffer encoding and an image's the image encoding, so without it a read switch over
-    /// texel buffers and one over images were one name under one coverage key.
+    /// texel buffers and one over images were one name under one coverage key. A texture buffer's
+    /// arm, a `words` access, is named by its access through its own view (`Words::native`), whose
+    /// check it takes.
     fn name(&self) -> Cow<'static, str> {
         let hoisted = matches!(self.prelude, Prelude::Gradients(_));
-        Cow::Borrowed(match self.arms.first().map(|(_, s)| s) {
+        let first = self.arms.first().map(|(_, s)| match s {
+            TextureStrategy::Words(w) => &w.native,
+            s => s,
+        });
+        Cow::Borrowed(match first {
             Some(TextureStrategy::Read(r)) if r.checked() => "texture.read_clamped.switch",
             Some(TextureStrategy::Read(_)) => "texture.read.switch",
             Some(TextureStrategy::Write(w)) if w.guard => "texture.write_guarded.switch",
