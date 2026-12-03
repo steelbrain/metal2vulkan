@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8230 |
+| ledger rows (a case whose gap is recorded) | 8255 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3362,6 +3362,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read, a shared-exponent texel's channel below half's normal range. Metal… |
 | `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
@@ -3374,6 +3375,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
@@ -3392,6 +3402,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
 | `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
 | `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
+| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
+| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
 | `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
 | `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
 | `mesh-descriptor-defaults` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle and nothing of one reaches rt, so the d… |
@@ -3402,28 +3414,41 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `mesh-descriptor-set` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
 | `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
 | `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
