@@ -92,7 +92,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
 /// The command buffers one submission ends at most. A larger group is fewer submissions, until
 /// the group grows past what a completion can release: on the UHD 630, sixteen ran a burst of 160
-/// command buffers in half the time no bound did (probe 06860a3848).
+/// command buffers in half the time no bound did, measured with a probe build of the runtime.
 pub(crate) const GROUP: usize = 16;
 
 /// The most expected GPU run, in nanoseconds, of the command buffers one group holds, summed, and
@@ -139,12 +139,13 @@ pub(crate) fn apart(members: u64, run: Option<u64>) -> bool {
 /// submission's start whenever the completion that sends the held group comes late. Behind three,
 /// the frame of five command buffers on the UHD 630 completed in 420-429 us against 895-1137 us,
 /// and the second of four long command buffers was seen complete 74.7 ms after its commit against
-/// 99.2 ms (76.5 against 96.8 on an RTX 2080, 46.8 against 57.7 on an RX 550), while a burst of
-/// 160 kept its time within 0.5% on all three (probe b15b306d2f). On an RTX 3090 the frame's mean
-/// commit-to-complete came to 152-165 us against 183-188 us, and the four long command buffers' to
-/// 32.6-32.9 ms against 44.3-67.2 ms, the burst within 0.1%. Not four: behind four the UHD 630 ran
-/// that burst in 2768-2839 us against 1850-1860 us, more of its command buffers going alone, and
-/// the RTX 2080's long rows came to 78.1-78.2 ms against 42.8-43.2 ms.
+/// 99.2 ms (76.5 against 96.8 on an RTX 2080, 46.8 against 57.7 on an RX 550), while a burst of 160
+/// kept its time within 0.5% on all three, measured with a probe build of the runtime that timed
+/// each command buffer. On an RTX 3090 the frame's mean commit-to-complete came to 152-165 us
+/// against 183-188 us, and the four long command buffers' to 32.6-32.9 ms against 44.3-67.2 ms, the
+/// burst within 0.1%. Not four: behind four the UHD 630 ran that burst in 2768-2839 us against
+/// 1850-1860 us, more of its command buffers going alone, and the RTX 2080's long rows came to
+/// 78.1-78.2 ms against 42.8-43.2 ms.
 pub(crate) const IN_FLIGHT: usize = 3;
 
 /// Whether a queue whose submissions not seen complete have the expected runs `in_flight`, oldest
@@ -761,9 +762,9 @@ pub(crate) struct Info<'a> {
 
 /// The submit infos of a submission's segments, in order: a segment that waits on nothing joins
 /// the info before it where that one signals nothing, so only a signal, or the wait for a sparse
-/// bind, starts a new one. The GPU runs the command buffers of one info in order, as it runs those of consecutive
-/// infos, and a driver may pay for each info: the UHD 630's paid about 160 us apiece (probe
-/// 06860a3848).
+/// bind, starts a new one. The GPU runs the command buffers of one info in order, as it runs those
+/// of consecutive infos, and a driver may pay for each info: the UHD 630's paid about 160 us
+/// apiece, measured with a probe build of the runtime.
 pub(crate) fn infos(segments: &[Staged]) -> Vec<Info<'_>> {
     let mut infos: Vec<Info<'_>> = Vec::with_capacity(1);
     for staged in segments {

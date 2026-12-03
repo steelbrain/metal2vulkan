@@ -79,8 +79,8 @@ The bound form of a compute function's buffer arguments (`DeviceProfile::binds_k
 its evidence in the device tests on real cards whose query takes it, where each test prints the form
 its dispatches took (`M2V-FORM`) and `tests::pool_reach` asserts the form the query chose; CI's
 lavapipe legs take the address form, since lavapipe's `maxStorageBufferRange` of 128 MiB is below
-the 2 GiB and 15 bytes the query needs there (job m3-max-84123: `bound_dispatches` 0 on all 48
-harness workloads, the 43 that dispatch each at their addresses).
+the 2 GiB and 15 bytes the query needs there (the harness on lavapipe: `bound_dispatches` 0 on all
+48 of its workloads, the 43 that dispatch each at their addresses).
 
 Lint the gated code without running it, in its own target directory:
 

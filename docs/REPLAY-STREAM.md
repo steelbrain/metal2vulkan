@@ -1418,8 +1418,8 @@ A recording is a timing source only on a card of its own memory class. A guest o
 unified memory builds its work on Shared storage; played on a discrete card, its kernels read and
 write that storage across the bus, which no guest on a discrete card asks for. One run of a GPU
 compute benchmark, recorded on an Intel integrated card, took 257.2 s of compute in a whole play
-on a Radeon RX 7900 XTX (m3-max-71531), and the same benchmark recorded on that XTX took 10.7 s
-there (m3-max-71625), both plays exit 0 through their last frame.
+on a Radeon RX 7900 XTX, and the same benchmark recorded on that XTX took 10.7 s there, both plays
+exit 0 through their last frame.
 
 Stale reads bar no verdict: Metal leaves those bytes undefined and every play takes them by one
 rule. Where the digests differ, they are the first suspect. The exit status is 0 where the

@@ -144,7 +144,8 @@ jobs:
         run: cargo doc --workspace --all-features --no-deps
 
       # The consumer reference of the new API's frozen surface: the library's
-      # rustdoc build, warnings denied, and no link to a hidden item.
+      # rustdoc build, warnings denied, and no link to a hidden item; first, no lab
+      # job id in the prose docs.
       - name: Build the new API's consumer reference (warnings denied)
         run: scripts/api-docs
 

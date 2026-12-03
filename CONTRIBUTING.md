@@ -53,7 +53,7 @@ they bind people too.
 cargo fmt --all
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --all-features --no-deps
-scripts/api-docs   # the translator's API reference; fails on a link to a hidden item
+scripts/api-docs   # the translator's API reference; fails on a link to a hidden item or a job id
 cargo nextest run -p metal2vulkan -p metal2vulkan-air -p metal2vulkan-runtime -p metal2vulkan-devtools -p metal2vulkan-harness --all-features
 cargo nextest run -p metal2vulkan-validation --all-features
 cargo nextest run -p metal2vulkan-conformance --all-features

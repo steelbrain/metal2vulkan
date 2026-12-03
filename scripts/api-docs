@@ -15,6 +15,10 @@
 # Rustdoc renders a link to an item it does not document (a hidden or internal one) as its
 # bracketed text, without a warning; the script fails when a page shows one, so the reference
 # never points at internals.
+#
+# It first fails on a lab job's id (`m3-max-NNNN`, or `job NNNN`) in the prose docs a reader takes
+# measurements from: they state each measurement by its card, driver and OS, and the id stays in
+# the commit message that carries it.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,6 +29,12 @@ case "${1-}" in
     exit 64
     ;;
 esac
+
+prose=(crates/metal2vulkan-runtime/README.md docs/API.md docs/REPLAY-STREAM.md docs/VALIDATION.md)
+if grep -nE '\bm3-max-[0-9]+|\b[Jj]obs? [0-9]{3,}' "${prose[@]}" >&2; then
+  echo "scripts/api-docs: a lab job id in the prose docs above; state the card, driver and OS" >&2
+  exit 1
+fi
 
 target_dir=$(cargo metadata --format-version 1 --no-deps |
   sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')

@@ -36,7 +36,8 @@ differences from Metal. The runtime's own guide is [its README](../crates/metal2
   this crate re-exports are that crate's types.
 
 `scripts/api-docs` renders the reference of exactly this surface (add `--open` to open it); it
-fails when a page links to a hidden or internal item.
+fails when a page links to a hidden or internal item, and when this guide, `docs/VALIDATION.md`,
+`docs/REPLAY-STREAM.md` or the runtime's README names a lab job's id.
 
 ## Run the tour
 
@@ -1212,39 +1213,35 @@ for dependency in &pipeline.dependencies {
   are congruent to their Metal addresses modulo 16, as the view's `uvec4` and `uvec2` units take
   them. A consumer writes a descriptor only where a slot's buffer changes: a changed bind offset
   alone is a new push word.
-- Under the identity domains, a buffer slot that an access may reach at a
-  byte offset that is not a translation-time constant (an index the memory plan does not prove
-  one value, a looping `memcpy` or `memset`, a pulled fetch) also reads
-  `PushField::SlotBounds`: a `uvec2`, the bound buffer's bytes before the bind offset (the bind
-  offset), then the buffer's length; 0 and the length of its `setBytes` copy; 0 and 0 where
-  nothing is bound. Each such access whose offset the module does not hold as a constant is
-  checked against the buffer: for an `n`-byte access at its 32-bit byte offset `m` from the bind
-  offset, read as signed, the normative check `(len >= n) && (m + before <= len - n)` in `u32`.
-  The domain is the bound buffer, as Metal's is and as a storage view of a whole window's is
-  (from the buffer's start): an offset before the bind offset is inside where the buffer holds
-  it, and one before the buffer's start wraps to at least 2^31, outside. The module computes it
-  as `m + before < limit`, the slot's limit for `n`-byte accesses `len - min(len, n - 1)` (0 for
-  a slot shorter than one access), made once per slot and size in the function's first block:
-  one add and one compare per access. A load outside reads each of its units at
+- Under the identity domains, a buffer slot that an access may reach at a byte offset that is not a
+  translation-time constant (an index the memory plan does not prove one value, a looping `memcpy`
+  or `memset`, a pulled fetch) also reads `PushField::SlotBounds`: a `uvec2`, the bound buffer's
+  bytes before the bind offset (the bind offset), then the buffer's length; 0 and the length of its
+  `setBytes` copy; 0 and 0 where nothing is bound. Each such access whose offset the module does not
+  hold as a constant is checked against the buffer: for an `n`-byte access at its 32-bit byte offset
+  `m` from the bind offset, read as signed, the normative check `(len >= n) && (m + before <= len -
+  n)` in `u32`. The domain is the bound buffer, as Metal's is and as a storage view of a whole
+  window's is (from the buffer's start): an offset before the bind offset is inside where the buffer
+  holds it, and one before the buffer's start wraps to at least 2^31, outside. The module computes
+  it as `m + before < limit`, the slot's limit for `n`-byte accesses `len - min(len, n - 1)` (0 for
+  a slot shorter than one access), made once per slot and size in the function's first block: one
+  add and one compare per access. A load outside reads each of its units at
   `PushField::ZeroAddress`, a `u64` the consumer pushes: the address of 16 bytes of zeros, a
-  multiple of 16, that nothing writes. That is one select of each unit's address, with no select
-  of the value and no branch, and the load touches nothing of the slot. A store or an atomic
-  outside sits in the check's selection and runs nothing; an atomic's answer there is 0. Nil and a
-  slot shorter than one access push a length that every such access past it fails. An access at
-  a constant offset, and an access through a pointer loaded from memory or made from an integer,
-  is not checked. A runtime writes `SlotBounds` from the bound buffer; `ZeroAddress` is the
-  runtime's own memory.
-  What the check costs, measured on the runtime against the same build with the check
-  removed (release, no validation layer): in the compute harness's GPU time, `wide_bindings`
-  34.7% slower on a Radeon 780M (job m3-max-56485), 38.5% on an RTX 3090 (m3-max-56486) and 68%
-  on an Iris Xe (m3-max-56546); `bind_2000` 17.9%, 32.1% and 11.3%; `constant_managed` and
-  `constant_private` 8.0% and 8.3% on the 780M, 22.2% and 25.8% on the 3090, level on the Iris
-  Xe; `row_cells` level on the 780M and the 3090, 9.5% on the Iris Xe. A recorded replay
-  stream's GPU time a frame, its players built from 653014c278 (the same jobs): 3.3% more on the
-  780M over 438 frames (one round), level on the 3090 over 464 frames, and 5.5% more on the Iris
-  Xe over 200 frames (m3-max-56641). Making two recorded sessions' render pipelines cold takes
-  3.5% and 3.8% more driver time on two RTX 3090s with the check than without it (players built
-  from 84b4f52e4b, jobs m3-max-58076 and m3-max-58098).
+  multiple of 16, that nothing writes. That is one select of each unit's address, with no select of
+  the value and no branch, and the load touches nothing of the slot. A store or an atomic outside
+  sits in the check's selection and runs nothing; an atomic's answer there is 0. Nil and a slot
+  shorter than one access push a length that every such access past it fails. An access at a
+  constant offset, and an access through a pointer loaded from memory or made from an integer, is
+  not checked. A runtime writes `SlotBounds` from the bound buffer; `ZeroAddress` is the runtime's
+  own memory. What the check costs, measured on the runtime against the same build with the check
+  removed (release, no validation layer): in the compute harness's GPU time, `wide_bindings` 34.7%
+  slower on a Radeon 780M, 38.5% on an RTX 3090 and 68% on an Iris Xe; `bind_2000` 17.9%, 32.1% and
+  11.3%; `constant_managed` and `constant_private` 8.0% and 8.3% on the 780M, 22.2% and 25.8% on the
+  3090, level on the Iris Xe; `row_cells` level on the 780M and the 3090, 9.5% on the Iris Xe. A
+  recorded replay stream's GPU time a frame, measured the same way: 3.3% more on the 780M over 438
+  frames (one round), level on the 3090 over 464 frames, and 5.5% more on the Iris Xe over 200
+  frames. Making two recorded sessions' render pipelines cold takes 3.5% and 3.8% more driver time
+  on two RTX 3090s with the check than without it.
 - The layout numbers set 0 densely, in `ResourceSlot` order. Set 1 holds the heap arrays (the
   resources reached through argument buffers and resource IDs); `pipeline::heap_sampler_capacity`
   is the most elements a set-1 sampler array has on a profile. A texture buffer reached so is an
@@ -1636,13 +1633,12 @@ category, and says what makes an operation carry the note and what may differ. E
   GPU's own: an Apple M3 Max (macOS 27.0.1) rounds it up, as the conformance recordings
   `sample-positions-default-2x` and `-4x` hold (red 1/255 over half the samples resolves to 1), and
   an AMD Radeon Pro 5300M (macOS 26.7.1) rounds it to the even code (red 0 there, an alpha of 127.5
-  to 128; m3-max-82284). Neither is an answer a guest can count on from Metal, so the device's own
-  rounding stands and neither Mac's is emulated.
-  On `metal2vulkan-runtime` it is the static note `PrecisionNote::DeviceRoundedResolve` of a render
-  pass that resolves a color attachment (`RenderPassDescriptor::precision_note`), by Vulkan's
-  `AVERAGE` in the pass's own rendering, on every device: an extended-range, bfloat or YCbCr
-  attachment's resolve is `Gap::RenderPass` of `RenderPassKind::Resolve`, and an integer one is
-  `Refusal::ResolveFormat`.
+  to 128). Neither is an answer a guest can count on from Metal, so the device's own rounding stands
+  and neither Mac's is emulated. On `metal2vulkan-runtime` it is the static note
+  `PrecisionNote::DeviceRoundedResolve` of a render pass that resolves a color attachment
+  (`RenderPassDescriptor::precision_note`), by Vulkan's `AVERAGE` in the pass's own rendering, on
+  every device: an extended-range, bfloat or YCbCr attachment's resolve is `Gap::RenderPass` of
+  `RenderPassKind::Resolve`, and an integer one is `Refusal::ResolveFormat`.
 - `metal2vulkan-degrade-device-filtered-mipmaps` (precision). `DeviceFilteredMipmaps`:
   `generate_mipmaps` of a filtered format (an integer format's texels are picked as plain Metal
   picks them), the static note `BlitCommandEncoder::GENERATE_MIPMAPS_NOTE` on every device: each
@@ -2235,12 +2231,11 @@ category, and says what makes an operation carry the note and what may differ. E
   `ceil(alpha * n - t)` samples, `t` a 2x2 ordered dither of the pixel's window coordinates (1/8,
   5/8; 7/8, 3/8), either count within an `f32` ulp of a threshold. Metal's rule is the GPU's own: an
   AMD Radeon Pro 5300M under macOS 26.7.1 covers a pixel at one sample at an alpha of 1/2 or above,
-  and at two, four and eight samples `floor(alpha * n + 1 - t)` samples (1/8, 3/8; 5/8, 3/8)
-  (m3-max-82239); on both, every pixel covers `floor(alpha * n)` or `ceil(alpha * n)`. Recorded
-  bound, pixel by pixel
-  against Metal's reading: on lavapipe (Mesa 26.0.8, arm64) every pixel covers `floor(alpha * n)` or
-  `ceil(alpha * n)` samples, so within one sample of Metal's and Metal's where `alpha * n` is an
-  integer; at one sample, where lavapipe dithers too, a whole fragment is stored or dropped where
+  and at two, four and eight samples `floor(alpha * n + 1 - t)` samples (1/8, 3/8; 5/8, 3/8);
+  on both, every pixel covers `floor(alpha * n)` or `ceil(alpha * n)`. Recorded bound, pixel by
+  pixel against Metal's reading: on lavapipe (Mesa 26.0.8, arm64) every pixel covers `floor(alpha *
+  n)` or `ceil(alpha * n)` samples, so within one sample of Metal's and Metal's where `alpha * n` is
+  an integer; at one sample, where lavapipe dithers too, a whole fragment is stored or dropped where
   its alpha lies between its own threshold and 1/2 (2,560 of the sweep's 10,224 pixels); at four
   samples a pixel is one sample apart only within an `f32` ulp of a threshold (96 of 10,224). An
   NVIDIA RTX 5080 Laptop GPU stores a fragment of alpha 1/2 at one sample, where Metal drops it;
@@ -2418,33 +2413,31 @@ category, and says what makes an operation carry the note and what may differ. E
   `DenormPreserve` and `SignedZeroInfNanPreserve` for 16 bits; on a device without 16-bit
   `DenormPreserve`, the other two, with `metal2vulkan-degrade-device-half-denormals`) the conversion
   is the device's own. The conversion and its widening are each decorated `NoContraction` with or
-  without those controls: Vulkan assumes `AllowTransform` on an operation without it ("Precision
-  and Operation of SPIR-V Instructions"), which reaches a conversion though the SPIR-V
-  specification words `NoContraction` for an arithmetic instruction, and Mesa's compiler folds an
-  undecorated pair into the value it started from. A driver that folds a decorated pair leaves the
-  device's own answer, within this note.
-  Under them it is Metal's by the Vulkan spec, but a driver's compiler may fold the conversion's
-  round trip into the value it started from (NVIDIA's does) or fuse the `float` addition,
-  subtraction, multiply or fused multiply-add computing the value into the narrowing and round its
-  exact result once (RADV's does, one `half` ulp from Metal's where the `float` result lies on a
-  `half` midpoint), so a pipeline that rounds through the pair records the note there too, a
-  static note of the rounding. Under those controls a `half` `+`, `-`, `*`, `/` and `sqrt` are the
-  device's 16-bit instructions between exact conversions, Metal's by the Vulkan spec, but a
-  driver's compiler may compute them in `float` and leave them unrounded, so a pipeline holding a
-  16-bit `+`, `-`, `*`, `/` or fused multiply-add records the note too, on every device, a static
-  note of the rounding (a `sqrt` alone does not). Intel's Windows driver 101.2145 on a UHD
+  without those controls: Vulkan assumes `AllowTransform` on an operation without it ("Precision and
+  Operation of SPIR-V Instructions"), which reaches a conversion though the SPIR-V specification
+  words `NoContraction` for an arithmetic instruction, and Mesa's compiler folds an undecorated pair
+  into the value it started from. A driver that folds a decorated pair leaves the device's own
+  answer, within this note. Under them it is Metal's by the Vulkan spec, but a driver's compiler may
+  fold the conversion's round trip into the value it started from (NVIDIA's does) or fuse the
+  `float` addition, subtraction, multiply or fused multiply-add computing the value into the
+  narrowing and round its exact result once (RADV's does, one `half` ulp from Metal's where the
+  `float` result lies on a `half` midpoint), so a pipeline that rounds through the pair records the
+  note there too, a static note of the rounding. Under those controls a `half` `+`, `-`, `*`, `/`
+  and `sqrt` are the device's 16-bit instructions between exact conversions, Metal's by the Vulkan
+  spec, but a driver's compiler may compute them in `float` and leave them unrounded, so a pipeline
+  holding a 16-bit `+`, `-`, `*`, `/` or fused multiply-add records the note too, on every device, a
+  static note of the rounding (a `sqrt` alone does not). Intel's Windows driver 101.2145 on a UHD
   Graphics 630 does so: a tree of three 16-bit `OpFAdd`s, or `Fma`s of a product, each decorated
-  `NoContraction` under all three 16-bit controls, on 4,096 invocations, matched neither the
-  `half` tree nor the `float` tree rounded once on 2,284 sums and 4,080 products, each printed one
-  a `float` of more significant bits than a `half` holds (job m3-max-83092; the Iris Xe under Mesa
-  ANV 26.2.6 gave the `half` tree on every one, job m3-max-83093). A chain the program then stores
-  as `half` is the `float` chain rounded once: in the runtime's quad test there, 112 of its 1,536
-  compared halves, by 1 code at 100 of them and by up to 40 where the operands cancel. Also
-  recorded where a `half` read from its bits is the device's widening, or a `half` encoded to its
-  bits (where they are not the bits it was read from) is the device's narrowing, and that
-  conversion is not under those controls: the device's conversion without them, and
-  `GLSL.std.450 UnpackHalf2x16` and `PackHalf2x16` on every device without `shaderFloat16`. A half
-  denormal may read or encode as the zero of its sign.
+  `NoContraction` under all three 16-bit controls, on 4,096 invocations, matched neither the `half`
+  tree nor the `float` tree rounded once on 2,284 sums and 4,080 products, each printed one a
+  `float` of more significant bits than a `half` holds (the Iris Xe under Mesa ANV 26.2.6 gave the
+  `half` tree on every one). A chain the program then stores as `half` is the `float` chain rounded
+  once: in the runtime's quad test there, 112 of its 1,536 compared halves, by 1 code at 100 of them
+  and by up to 40 where the operands cancel. Also recorded where a `half` read from its bits is the
+  device's widening, or a `half` encoded to its bits (where they are not the bits it was read from)
+  is the device's narrowing, and that conversion is not under those controls: the device's
+  conversion without them, and `GLSL.std.450 UnpackHalf2x16` and `PackHalf2x16` on every device
+  without `shaderFloat16`. A half denormal may read or encode as the zero of its sign.
 - `metal2vulkan-degrade-device-half-denormals` (precision). `PrecisionNote::DeviceHalfDenormals`:
   half denormals may flush to zero where Metal preserves them. The module computes `half` under
   the 16-bit float controls on a device that offers `shaderFloat16` with 16-bit `RoundingModeRTE`
@@ -2679,12 +2672,11 @@ named states the rule in full.
   crosses is. Measured (the conformance case `fractional-viewport-coverage`), Metal on an Apple M3
   Max covers every pixel the viewport overlaps, a pixel it holds only part of included, and so do
   RADV on an RX 7900 XTX, two Radeon 780Ms (1002:15bf, 1002:1900) and an RX 550, and NVIDIA's driver
-  on an RTX 3090, an RTX 2080 and an RTX 5080 (m3-max-64279, 64288, 64280, 64323, 64286, 64287,
-  64282). Two devices differ. lavapipe covers such a pixel only where its sample lies in the
-  primitive clipped to the viewport (344 elements). The Iris Xe (ANV) covers every pixel the
-  viewport's near edges cross, as Metal does, and no pixel its far edges cross (m3-max-64281): where
-  that pixel's sample lies outside the viewport or on its edge, this is the difference (240
-  elements); where the sample lies inside, it is a driver bug, a known gap of the runtime (its
+  on an RTX 3090, an RTX 2080 and an RTX 5080. Two devices differ. lavapipe covers such a pixel only
+  where its sample lies in the primitive clipped to the viewport (344 elements). The Iris Xe (ANV)
+  covers every pixel the viewport's near edges cross, as Metal does, and no pixel its far edges
+  cross: where that pixel's sample lies outside the viewport or on its edge, this is the difference
+  (240 elements); where the sample lies inside, it is a driver bug, a known gap of the runtime (its
   README, Known gaps of render encoders).
 - **A line's tie-break is the device's own.** Lines draw by Bresenham's rule, which is Metal's
   (`bresenhamLines`, the runtime's floor): the pixels whose diamond the line exits, each within
@@ -2856,8 +2848,8 @@ named states the rule in full.
   an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 27.0.1. On the M3 Max a
   kernel's store of it writes nothing, `float` and `half` alike, and the memory keeps what it
   held, while the same kernel's store of the run value is written (the fixture
-  `sfold_fast_poison`, case `2d9a7e3091e1f9d9`, job m3-max-12877; the case stays out of the
-  corpus, whose comparisons are exact).
+  `sfold_fast_poison`, case `2d9a7e3091e1f9d9`; the case stays out of the corpus, whose comparisons
+  are exact).
 - **A linked function's constant without a value reads as zero too**, where the function was made
   specialized (section 3, "Linked functions: names and constants"). Metal makes that pipeline,
   and its read is undefined: a kernel storing `x * scale + 1` of such a function stored nothing on
@@ -2896,8 +2888,8 @@ named states the rule in full.
   Apple's OpenCL compiler spells these on every `convert_<type>[_sat][_<mode>]`.
 
   In OpenCL mode (`ComputePipelineDescriptor::open_cl_mode_enabled`) Metal honors them. Measured
-  over OpenCL C of our own, one work-item per operand (probe jobs m3-max-15651 on a Radeon Pro
-  5300M and m3-max-15652 on a UHD Graphics 630, both macOS 26.7.1):
+  over OpenCL C of our own, one work-item per operand (probes on a Radeon Pro 5300M and a UHD
+  Graphics 630, both macOS 26.7.1):
 
   | Form, OpenCL mode | Radeon Pro 5300M | UHD Graphics 630 | Runtime |
   |---|---|---|---|
@@ -2917,9 +2909,9 @@ named states the rule in full.
   side of the integer.
 
   Outside OpenCL mode Metal's compilers do not answer them alike. Measured over the owned fixture
-  `kernel_convert_rounding_modes`'s edge values, one kernel per form (probe jobs m3-max-14380 on a
-  Radeon Pro 5300M and m3-max-14381 on a UHD Graphics 630, both macOS 26.7.1; m3-max-14382 on the
-  M3 Max, macOS 27.0.1), the runtime differs from a Mac in three places:
+  `kernel_convert_rounding_modes`'s edge values, one kernel per form (probes on a Radeon Pro 5300M
+  and a UHD Graphics 630, both macOS 26.7.1, and on the M3 Max, macOS 27.0.1), the runtime differs
+  from a Mac in three places:
 
   | Form | M3 Max | Radeon Pro 5300M | UHD Graphics 630 | Runtime |
   |---|---|---|---|---|
@@ -2933,28 +2925,27 @@ named states the rule in full.
   wraps (the M3 Max creates none), and a float to an integer by `.rtp` or `.rtn` truncates on the
   5300M (the others create none). The M3 Max's compiler service exits on the forms it does not
   compile, where the runtime compiles them all.
-- **`vstore_half` and `vstorea_half` with a rounding (`_rtz`, `_rtp`, `_rtn`) store each lane as
-  the device converts a `float` to `half`, to nearest even.** Measured over 32 values among them
-  ties, overflows past the largest `half`, subnormals and zeros, with the `vstore_half4` forms alike
-  (probe jobs m3-max-15563 on the M3 Max, macOS 27.0.1; m3-max-15564 on a Radeon Pro 5300M and
-  m3-max-15584 on a UHD Graphics 630, macOS 26.7.1):
+- **`vstore_half` and `vstorea_half` with a rounding (`_rtz`, `_rtp`, `_rtn`) store each lane as the
+  device converts a `float` to `half`, to nearest even.** Measured over 32 values among them ties,
+  overflows past the largest `half`, subnormals and zeros, with the `vstore_half4` forms alike
+  (probes on the M3 Max, macOS 27.0.1, and on a Radeon Pro 5300M and a UHD Graphics 630, macOS
+  26.7.1):
 
   | Form | M3 Max | Radeon Pro 5300M | UHD Graphics 630 | Runtime |
   |---|---|---|---|---|
   | `vstore_half_rtz`, `_rtp`, `_rtn` (`70000.0` by `_rtz`) | as named (`0x7bff`) | nearest even (`0x7c00`) | nearest even (`0x7c00`) | nearest even (`0x7c00`) |
-- **A float past an integer's range converts to the integer's nearest bound, a `long` of an
-  infinity too, where Metal's is 0.** MSL states two answers of a conversion from a floating-point
-  type to an integer (MSL 8.6): it rounds toward zero, and a NaN converts to 0. Metal's compiler
-  spells every such conversion of MSL as an `air.convert` call (measured over `int`, `uint`,
-  `static_cast` and two-lane vector forms of `float` and `half`, in a kernel and in fragment
-  functions, with fast math on and off: probe job m3-max-55309, Metal compiler 32023.922), which
-  the runtime converts so, and which takes a value past the destination's range to its nearest
-  bound. Metal on the M3 Max (macOS 27.0.1) answers the same at every width from `char` to
-  `ulong`, from `float` and from `half`, but converts either infinity to a `long` as 0, where
-  `ulong` of +inf is its maximum (conformance case `nan-to-integer-conversions`). A plain LLVM
-  `fptosi` or `fptoui`, which Metal's compiler does not emit, is Vulkan's `OpConvertFToS` or
-  `OpConvertFToU`, whose result for a NaN or a value its integer cannot hold SPIR-V leaves
-  undefined: the device's own.
+- **A float past an integer's range converts to the integer's nearest bound, a `long` of an infinity
+  too, where Metal's is 0.** MSL states two answers of a conversion from a floating-point type to an
+  integer (MSL 8.6): it rounds toward zero, and a NaN converts to 0. Metal's compiler spells every
+  such conversion of MSL as an `air.convert` call (measured over `int`, `uint`, `static_cast` and
+  two-lane vector forms of `float` and `half`, in a kernel and in fragment functions, with fast math
+  on and off: a probe, Metal compiler 32023.922), which the runtime converts so, and which takes a
+  value past the destination's range to its nearest bound. Metal on the M3 Max (macOS 27.0.1)
+  answers the same at every width from `char` to `ulong`, from `float` and from `half`, but converts
+  either infinity to a `long` as 0, where `ulong` of +inf is its maximum (conformance case
+  `nan-to-integer-conversions`). A plain LLVM `fptosi` or `fptoui`, which Metal's compiler does not
+  emit, is Vulkan's `OpConvertFToS` or `OpConvertFToU`, whose result for a NaN or a value its
+  integer cannot hold SPIR-V leaves undefined: the device's own.
 
 **Inline assembly**
 
@@ -3122,7 +3113,7 @@ named states the rule in full.
   buffer in flight. That is the order Apple describes for a tracked resource: the framework
   prevents subsequent commands from running until write operations finish. Metal's 0 words there
   is measured, not documented: on an M3 Max with macOS 27.0.1, the copy on the other queue ran
-  before the fill and read none of it in 5 runs of 5 (job m3-max-52432), and behind three busy
-  command buffers likewise (job m3-max-52415); Metal's tracking ordered the copy only against work
-  it had already submitted. The runtime's README states what was measured
-  (`crates/metal2vulkan-runtime/README.md`, "Queues, command buffers and events").
+  before the fill and read none of it in 5 runs of 5, and behind three busy command buffers
+  likewise; Metal's tracking ordered the copy only against work it had already submitted. The
+  runtime's README states what was measured (`crates/metal2vulkan-runtime/README.md`, "Queues,
+  command buffers and events").
