@@ -846,9 +846,9 @@ enum Keep {
     /// ([`Restoring`]). `scratch` is a Private block of the runtime's, taken at the making, which
     /// the homing takes and its upload then holds; each copy counts for `kind` in the bytes of
     /// `class`. `shared` is set where the upload went ahead of a group's command buffers with
-    /// uploads that use memory another API shares, which signal no value of their own
-    /// (`crate::submit`), before the `vkQueueSubmit2` that carries it: the make then waited for
-    /// the group's first part too
+    /// uploads that use memory another API shares, which then go as a part of their own, with
+    /// their own acquire and release of that memory (`crate::submit`), before the
+    /// `vkQueueSubmit2` that carries it
     /// ([`Metrics::restoring_makes_shared`](crate::Metrics::restoring_makes_shared)).
     Restore {
         scratch: Mutex<Option<Arc<Block>>>,
@@ -2339,8 +2339,9 @@ impl Device {
         };
         // In place over host memory's import, its move home, between the save of the bytes under it
         // and their write-back, runs in the submit thread's next submission, the runtime's own or,
-        // in a batch of its own ahead of the group's command buffers, a group's, and the make waits
-        // for that batch alone (`crate::submit`): Metal's make touches no bytes, and a CPU write to
+        // in a batch of its own ahead of the group's command buffers (a part of its own, where an
+        // upload in it uses memory another API shares), a group's, and the make waits for that
+        // batch alone (`crate::submit`): Metal's make touches no bytes, and a CPU write to
         // them once the make returns is the program's, which no later submission, from any queue,
         // may revert. The submit thread makes that submission, so the make is refused in a
         // scheduled handler, which runs there.
@@ -2380,8 +2381,8 @@ impl Device {
         }
         // The wait for the restore, counted with the submissions not yet seen complete as it began
         // and whether the restore went ahead of a group's command buffers with uploads that use
-        // memory another API shares, which the submit thread set before its `vkQueueSubmit2`
-        // (`Metrics::restoring_makes`).
+        // memory another API shares, in a part of their own, which the submit thread set before
+        // its `vkQueueSubmit2` (`Metrics::restoring_makes`).
         if let Some(shared) = shared {
             let began = crate::host_time();
             let completed = core.done.completed();
@@ -7023,11 +7024,12 @@ impl TextureObject for Arc<TextureInner> {
 /// submitted, calls [`before`](Self::before), adds the image's move home, between the save and the
 /// write-back, to the upload of the next commit, has that upload go at once in the submit thread's
 /// next submission (its own, or a group's, in a batch of its own ahead of the group's command
-/// buffers, with a signal of its own), waits for that upload's batch, and calls
+/// buffers, with a signal of its own, and where an upload in it uses memory another API shares,
+/// that memory's own acquire and release around it), waits for that upload's batch, and calls
 /// [`after`](Self::after). The span between the two calls holds the save, the move and the
 /// write-back, the uploads of other threads that go with them, and the GPU work submitted ahead of
 /// them since the make's first wait, but none of a group's command buffers that go in the same
-/// submission behind them, unless an upload in that batch uses memory another API shares. Every
+/// submission behind them. Every
 /// save, move and write-back of the make lies between the two calls, so a caller that fences its
 /// host writers there loses no write to those bytes; a caller with no such writer gives no fence. A
 /// make that restores nothing (any other buffer, a discrete or virtual device, the counted copy, a

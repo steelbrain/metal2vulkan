@@ -5,7 +5,9 @@
 //! and a group sent as one part acquires once ahead of everything and releases once after
 //! everything. Uploads that signal a progress value of their own end a batch of their own, and
 //! where nothing follows them in their part, the part's value takes the place of theirs, since a
-//! batch signals the progress semaphore once.
+//! batch signals the progress semaphore once. Uploads the host waits for that use a plane are a
+//! part of their own, ahead of the group's, which hands their planes over and signals their value
+//! at its release.
 
 use crate::submit::{infos, parts, Staged};
 use ash::vk::{self, Handle};
@@ -206,5 +208,52 @@ fn uploads_with_a_value_of_their_own_end_a_batch_that_signals_it_once() {
         parts,
         [(10, vec![(vec![90], vec![(PROGRESS, 10)])])],
         "a batch signals the progress semaphore once: the part's value in place of the uploads'"
+    );
+}
+
+/// Uploads the host waits for that use a plane go as a part of their own (`submit`: `leads`
+/// begins with 0), which acquires their planes at its head and releases them at its end, the
+/// release signalling their value, the one below the group's first part's
+/// (`WorkState::close`), and the group's parts hand their own planes over after it: where the
+/// group goes as one part, and where it goes member by member.
+#[test]
+fn uploads_the_host_waits_for_hand_their_planes_over_in_a_part_of_their_own() {
+    let planes = [vec!['u'], vec!['a']];
+    let (parts, asked) = shape(group(), 1, &[0], &planes);
+    assert_eq!(
+        parts,
+        [
+            (9, vec![(vec![100, 90, 101], vec![(PROGRESS, 9)])]),
+            (
+                10,
+                vec![
+                    (vec![102, 1, 2, 3], vec![(7, 1)]),
+                    (vec![4, 103], vec![(PROGRESS, 10)]),
+                ]
+            ),
+        ],
+        "the uploads' part signals their value at its release, ahead of the group's acquire"
+    );
+    assert_eq!(
+        asked,
+        [
+            (vec!['u'], true),
+            (vec!['u'], false),
+            (vec!['a'], true),
+            (vec!['a'], false),
+        ]
+    );
+    let leads = [0, LEADS[0], LEADS[1]];
+    let planes = [vec!['u'], vec![], vec!['a'], vec![]];
+    let (parts, _) = shape(group(), 1, &leads, &planes);
+    assert_eq!(
+        parts,
+        [
+            (7, vec![(vec![100, 90, 101], vec![(PROGRESS, 7)])]),
+            (8, vec![(vec![1], vec![(PROGRESS, 8)])]),
+            (9, vec![(vec![102, 2, 3, 103], vec![(7, 1), (PROGRESS, 9)])]),
+            (10, vec![(vec![4], vec![(PROGRESS, 10)])]),
+        ],
+        "member by member, the uploads' part is ahead of the part of the segment begun earlier"
     );
 }

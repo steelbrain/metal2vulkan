@@ -1674,8 +1674,9 @@ impl Surface {
     /// it is not yet made, and returns once the making has completed: once that submission has,
     /// where it went before the call; else once the batch at its head that carries the making and
     /// the uploads has, ahead of the command buffers of a group that goes in it, which the call
-    /// waits for only where an upload in that batch uses memory another API shares. The runtime's
-    /// own commands need no such wait: the making goes ahead of every command buffer committed after the make. For a
+    /// does not wait for (where an upload in that batch uses memory another API shares, the batch
+    /// has that memory's acquire and release of its own). The runtime's own commands need no such
+    /// wait: the making goes ahead of every command buffer committed after the make. For a
     /// Direct3D 11 import (`Device::import_d3d11_surface`, on Windows), which Direct3D 11 made,
     /// the call returns at once. Each call that waits counts in
     /// [`Metrics::surface_waits`](crate::Metrics::surface_waits), with its time and the

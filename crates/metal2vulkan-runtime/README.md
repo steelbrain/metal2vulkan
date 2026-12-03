@@ -875,7 +875,10 @@ goes at that turn; otherwise it is a group's, the upload in a batch of its own a
 command buffers (of its first part, where the group goes member by member), in the same
 `vkQueueSubmit2`, which signals a progress value of its own, so the make waits for none of those
 command buffers. Where an upload that goes with it uses memory another API shares (an exported
-block or a surface), the make waits for the group's first part, whose release ends it. The upload
+block or a surface), that batch is a part of its own in the same call, which acquires that memory
+at its head and releases it at its end, the release signalling the batch's value, ahead of the
+group's first part and its own hand-over, so the make again waits for none of the group's command
+buffers. The upload
 records a barrier from every earlier
 command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
 the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
@@ -908,15 +911,14 @@ to the upload, flushes it, waits for the batch that carries it, and calls `after
 and `after` the runtime saves, moves and writes back the block's bytes, so a host write to them in
 that span is lost, and a host read of them then may see them undefined. The span holds the upload's
 batch and the GPU work submitted ahead of it since the make's first wait. It holds no command buffer
-of a group that goes in the same submission, except where an upload in that batch uses memory
-another API shares. Each restoring make counts in `Metrics::restoring_makes` once its wait returns,
+of a group that goes in the same submission. Each restoring make counts in `Metrics::restoring_makes` once its wait returns,
 with its two waits apart: `restoring_make_drain_nanos`, the fenced make's wait for the GPU work
 already submitted, before `before`, and `restoring_make_wait_nanos`, its wait for the batch, inside
 the span, with the runtime's submissions not yet seen complete as that wait began in
 `restoring_make_wait_submissions` (more than one for a make: work submitted ahead of its batch). A
 make whose batch went ahead of a group's command buffers with an upload that uses memory another
-API shares, and so waited for the group's first part too, also counts in `restoring_makes_shared`,
-its wait in `restoring_make_shared_wait_nanos`. A caller that can have such a writer fences it
+API shares, and so as a part of its own with that memory's acquire and release, also counts in
+`restoring_makes_shared`, its wait in `restoring_make_shared_wait_nanos`. A caller that can have such a writer fences it
 there; a caller without one passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
 resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
 ownership from the source instance or API", and section 7.7.6, the release and acquire of an
@@ -992,8 +994,9 @@ the consumer calls `Block::wait_until_ready()` on its own thread: it has that su
 where it is not yet made, so it returns with no command buffer committed, and returns once the
 making has completed. Where the submission went before the call, that is once the submission has;
 where the call sends it, once the batch at its head that carries the making and the uploads has,
-ahead of the command buffers of a group that goes in it, which the call waits for only where an
-upload in that batch uses memory another API shares. It counts in `Metrics::surface_waits` as a surface's wait does (Exported
+ahead of the command buffers of a group that goes in it, which the call does not wait for (where an
+upload in that batch uses memory another API shares, the batch is a part of its own, with that
+memory's acquire and release). It counts in `Metrics::surface_waits` as a surface's wait does (Exported
 surfaces). A block that is not exported is `Refusal::NotExported`.
 
 **Each submission hands it over.** From its making the other API owns the block between the
@@ -1007,7 +1010,13 @@ Everything one call uses of memory another API shares goes in those two barriers
 `VkSubmitInfo2` or semaphore wait is added, and a command buffer that uses the block is seen
 complete only once the release has run. A group rt sends member by member, one `vkQueueSubmit2` a
 member, hands over in each member's call what that member uses; the uploads' copies go with the
-first. So every acquire has a release before it, the making's or a submission's of the runtime's
+first. Uploads the host waits for (a restoring make's, `Texture::get_bytes` of a texture with no
+named bytes, a ready wait's, and a call's wait for room in the uploads or the staging region) that
+go ahead of a group's command buffers and use the block hand it over in a part of their own at
+the head of the call: an acquire, the uploads, and a release that takes their own signal, the
+progress value the host waits for, then the group's first part with its own acquire and release.
+The host's wait so ends with the block the other API's again, and none of the group's command
+buffers in it. So every acquire has a release before it, the making's or a submission's of the runtime's
 or the other API's own (`VUID-vkQueueSubmit2-commandBuffer-03879`), whatever order the consumer's
 calls arrive in.
 
@@ -1249,7 +1258,10 @@ buffer that uses a plane is seen complete only once the plane's release has run.
 command buffers rt sends member by member, one `vkQueueSubmit2` a member, each signalling its own
 progress value, hands each member's planes over in that member's call, so a member ahead of the
 last is seen complete after its own planes' release and not before it; each such call counts in
-`Metrics::d3d11_plane_parts` too. Direct3D 11 thus owns the planes' memory between rt's
+`Metrics::d3d11_plane_parts` too. Uploads the host waits for that go ahead of a group's command
+buffers hand their planes over in a part of their own at the head of the group's first call, as an
+exported block's are (Each submission hands it over, above), and that call still counts once.
+Direct3D 11 thus owns the planes' memory between rt's
 submissions. `Surface::external_writes_done()` records nothing and changes nothing for such a
 surface. So the consumer's precondition is that Direct3D 11's work that accesses a plane has
 completed before the consumer commits the command buffers that use it, and that rt's command
@@ -1544,8 +1556,8 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   328 and 396, 120 and 169, and 507 and 934. The span holds the batch that carries the restore and
   the GPU work submitted ahead of it since the make's first wait, so another thread's command
   buffers submitted in that time lengthen it. A group's command buffers that go in the same
-  submission, behind the restore's batch, do not, except where an upload in that batch uses memory
-  another API shares. In place, every read of the texture is a read of a linear image, as of any
+  submission, behind the restore's batch, do not. In place, every read of the texture is a read of
+  a linear image, as of any
   texture over a Shared buffer in place, where the copy's image is optimal. The device type chooses
   because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture over host
   memory that the CPU writes whole each frame and a 1080p pass of 1 or 4 draws that read its every

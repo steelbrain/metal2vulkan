@@ -139,7 +139,9 @@ impl Device {
     /// [`Metrics::d3d11_plane_submissions`](crate::Metrics::d3d11_plane_submissions). A group of
     /// command buffers rt sends member by member, one `vkQueueSubmit2` a member, hands each
     /// member's planes over in that member's call
-    /// ([`Metrics::d3d11_plane_parts`](crate::Metrics::d3d11_plane_parts)). The acquire follows
+    /// ([`Metrics::d3d11_plane_parts`](crate::Metrics::d3d11_plane_parts)); uploads the host
+    /// waits for that go ahead of a group's command buffers hand their planes over in a part of
+    /// their own at the head of the group's first call. The acquire follows
     /// a global barrier from and to every stage, so an earlier submission's release on rt's one
     /// queue happens before it (Vulkan 1.4, section 7.7.6).
     /// [`Surface::external_writes_done`] records nothing for such a surface and changes nothing.

@@ -3571,21 +3571,25 @@ pub struct Metrics {
     /// value, the order Vulkan defines for what the guest then reads; this counts a driver whose
     /// counter runs ahead of its wait.
     pub waits_behind_counter: u64,
-    /// Acquires of memory another API shares, one for each `vkQueueSubmit2` whose command buffers
-    /// or uploads use any (an exported block, an exported surface's planes in place or its buffer,
-    /// a Direct3D 11 plane, `Device::import_d3d11_surface` on Windows): one barrier of everything
-    /// the call uses of it, from the other API's queue family, in a command buffer of the
-    /// runtime's own ahead of everything in the call, after a global barrier from and to every
-    /// stage; both counted in [`barriers`](Self::barriers). A group sent member by member acquires
-    /// in each of its calls that uses any. Also one for each texture in place over a buffer in a
-    /// dma-buf's import (`Device::import_dma_buf`, on Unix), whose move home acquires its image
-    /// and the buffer's range under it from the foreign queue family, in the barrier of the
-    /// upload's moves home. No Metal counterpart: an IOSurface needs no hand-over between APIs.
+    /// Acquires of memory another API shares, one for each part of a `vkQueueSubmit2` whose
+    /// command buffers or uploads use any (an exported block, an exported surface's planes in
+    /// place or its buffer, a Direct3D 11 plane, `Device::import_d3d11_surface` on Windows): one
+    /// barrier of everything the part uses of it, from the other API's queue family, in a command
+    /// buffer of the runtime's own ahead of everything in the part, after a global barrier from
+    /// and to every stage; both counted in [`barriers`](Self::barriers). A call is one part,
+    /// except where uploads the host waits for go ahead of a group's command buffers and use any:
+    /// they are a part of their own, at the call's head, and the group's first part follows them
+    /// in the call. A group sent member by member acquires in each of its calls that uses any.
+    /// Also one for each texture in place over a buffer in a dma-buf's import
+    /// (`Device::import_dma_buf`, on Unix), whose move home acquires its image and the buffer's
+    /// range under it from the foreign queue family, in the barrier of the upload's moves home.
+    /// No Metal counterpart: an IOSurface needs no hand-over between APIs.
     pub external_acquires: u64,
-    /// Releases of memory another API shares: one for each `vkQueueSubmit2` that acquired it
-    /// ([`external_acquires`](Self::external_acquires)), one barrier of what it acquired, in a
-    /// command buffer of the runtime's own after everything in the call, which takes the call's
-    /// last signals; and one for each submission that carries the making of exported memory
+    /// Releases of memory another API shares: one for each part of a `vkQueueSubmit2` that
+    /// acquired it ([`external_acquires`](Self::external_acquires)), one barrier of what it
+    /// acquired, in a command buffer of the runtime's own after everything in the part, which
+    /// takes the part's last signals; and one for each submission that carries the making of
+    /// exported memory
     /// ([`Device::new_exported_block`](crate::Device::new_exported_block),
     /// [`Device::new_exported_surface`](crate::Device::new_exported_surface)), one barrier of
     /// what was made, a plane's first move out of the undefined layout among it, in a command
@@ -3601,8 +3605,11 @@ pub struct Metrics {
     /// is seen complete only after the release of the planes it used. A group sent as one
     /// submission counts once; a group that goes member by member, one `vkQueueSubmit2` a member,
     /// counts once for each of its calls that uses a plane, each handing over its own planes
-    /// ([`d3d11_plane_parts`](Self::d3d11_plane_parts)), the uploads' going with its first. Each
-    /// acquire and release is one barrier, also counted in
+    /// ([`d3d11_plane_parts`](Self::d3d11_plane_parts)), the uploads' going with its first.
+    /// Uploads the host waits for that go ahead of a group's command buffers hand their planes
+    /// over in a part of their own at the head of the group's first call, which still counts
+    /// once ([`external_acquires`](Self::external_acquires)). Each acquire and release is one
+    /// barrier, also counted in
     /// [`external_acquires`](Self::external_acquires),
     /// [`external_releases`](Self::external_releases) and [`barriers`](Self::barriers); the
     /// acquire follows a global barrier from and to every stage, also counted in `barriers`, so
@@ -3677,8 +3684,7 @@ pub struct Metrics {
     /// submitted, which carry the restore, to the end of the wait for the progress value that
     /// flush gave. That wait holds the batch that carries the restore (every upload of any thread
     /// not yet submitted, and the copies into the images of a group's textures over a buffer that
-    /// go in the same submission), the GPU work submitted ahead of it, and, for the
-    /// [`restoring_makes_shared`](Self::restoring_makes_shared), the group's first part.
+    /// go in the same submission) and the GPU work submitted ahead of it.
     pub restoring_make_wait_nanos: u64,
     /// The runtime's submissions the restore waits waited for, in total: at each wait's start,
     /// those the completion thread had not yet seen complete, through the one that carries the
@@ -3689,9 +3695,11 @@ pub struct Metrics {
     /// Of the [`restoring_makes`](Self::restoring_makes), those whose restore went ahead of a
     /// group's command buffers in uploads that use memory another API shares (an exported block's
     /// or surface's, which an upload writes or holds, as a new buffer's zero fill in one, or which
-    /// a group's copy into a texture's image reads): such uploads signal no progress value of
-    /// their own, as that memory is the other API's again only at the release that ends the
-    /// group's first part, so the make waited for that part's command buffers too.
+    /// a group's copy into a texture's image reads): such uploads go as a part of their own, ahead
+    /// of the group's first part in the same `vkQueueSubmit2`, which acquires that memory at its
+    /// head and releases it at its end, the release signalling the value the make waits for, so
+    /// the make waited for one more acquire and release than other restoring makes and for none
+    /// of the group's command buffers.
     pub restoring_makes_shared: u64,
     /// The nanoseconds of [`restoring_make_wait_nanos`](Self::restoring_make_wait_nanos) that
     /// the [`restoring_makes_shared`](Self::restoring_makes_shared) waited.

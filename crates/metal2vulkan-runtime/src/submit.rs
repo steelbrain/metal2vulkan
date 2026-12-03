@@ -32,8 +32,9 @@
 //! order; its queue counts it one submission in flight. Uploads the host waits for that go with a
 //! group ([`Work::flush`]) end a batch of their own ahead of the group's, in the same
 //! `vkQueueSubmit2`, with a signal of their own, the value below the group's, so that wait waits
-//! for none of the group's command buffers; where they use memory another API shares, the first
-//! part's release, after its command buffers, ends their wait. A command buffer that takes no
+//! for none of the group's command buffers; where they use memory another API shares, they go as
+//! a part of their own in that call, which acquires that memory at its head and releases it at
+//! its end, ahead of the group's first part and its own hand-over. A command buffer that takes no
 //! submission of its own (one with nothing for the GPU that no copy-in waits for, or one ended
 //! with an error) and finds a
 //! group held joins it, and the group goes at once: what it retires behind is then submitted, so
@@ -1567,11 +1568,13 @@ impl Work {
 
     /// Has every upload not yet submitted go at once, in the submit thread's next submission:
     /// alone where no group goes, else in a batch of their own ahead of the group's, which
-    /// signals a progress value of its own ([`WorkState::close`]). The progress value at which
-    /// everything recorded into uploads so far has completed and is visible to the host, for
-    /// [`Done::wait`](crate::complete::Done::wait): a wait for it waits for no command buffer of
-    /// a group that goes in that submission, except where those uploads use memory another API
-    /// shares, which is that API's again only at the release that ends the group's first part.
+    /// signals a progress value of its own ([`WorkState::close`]), and where they use memory
+    /// another API shares, as a part of their own, with its own acquire and release of that
+    /// memory, the release signalling that value, in the same `vkQueueSubmit2` as the group's
+    /// first part. The progress value at which everything recorded into uploads so far has
+    /// completed and is visible to the host, for [`Done::wait`](crate::complete::Done::wait), and
+    /// what they use of memory another API shares is that API's again: a wait for it waits for no
+    /// command buffer of a group that goes in that submission.
     pub(crate) fn flush(&self) -> u64 {
         let value = self.lock().flush_awaited();
         self.wake();
@@ -2910,7 +2913,9 @@ pub(crate) fn put_ahead<S, C>(
 /// `segments`, the first `ahead` of them its uploads': one part, or, where the group goes member
 /// by member, `leads` holding where each command buffer that leads in it begins among the
 /// segments past the uploads, one ahead of the first lead's, with the uploads, and one for each
-/// lead (`WorkState::close`). The last part's value is `progress`'s `value`, which also covers
+/// lead (`WorkState::close`). Uploads the host waits for that use memory another API shares go
+/// as a part of their own: `leads` then begins with 0, and `submit` sends that part in the call
+/// of the part after it. The last part's value is `progress`'s `value`, which also covers
 /// the parts left empty, and each part's one above the one before. A segment with no commands
 /// and no signals is left out, and so is a part left empty.
 ///
@@ -3029,9 +3034,10 @@ fn scheduled(joined: &mut Vec<Joined>) {
 /// signalling the progress `value`, and where it goes member by member each part before it its
 /// own lower value. Where the host waits for a flush of the uploads, they end their own batch
 /// signalling `alone`, the value the flush gave, ahead of the group's batch in the same
-/// `vkQueueSubmit2` (`WorkState::close`), unless they use memory another API shares. Whatever was
-/// passed to `vkQueueSubmit2` goes to the completion thread as in flight; a failed submission is
-/// taken as a loss.
+/// `vkQueueSubmit2` (`WorkState::close`); where they use memory another API shares, that batch
+/// is a part of their own, between its acquire and its release, the release signalling `alone`,
+/// in the call of the group's first part. Whatever was passed to `vkQueueSubmit2` goes to the
+/// completion thread as in flight; a failed submission is taken as a loss.
 fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>, batch: Batch) {
     let Batch {
         mut segments,
@@ -3133,8 +3139,9 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
     // Everything a part's command buffers or uploads use of memory another API shares is the
     // runtime's from that part's start to its end: acquired from the other API's queue family in
     // a command buffer of its own ahead of everything in the part, and released to it in another
-    // after everything, which holds it (`crate::handed`). The uploads' go with the first part, and
-    // where the group goes as one part, every segment's go with it.
+    // after everything, which holds it (`crate::handed`). The uploads' go with the first part,
+    // unless the host waits for them (below), and where the group goes as one part, every
+    // segment's go with it.
     if !apart && handed.len() > 1 {
         let mut one = Vec::new();
         for item in handed.iter().flatten() {
@@ -3142,20 +3149,17 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
         }
         handed = vec![one];
     }
-    // Where the group goes member by member, the uploads' copies into textures over a buffer in
-    // a block another API shares read that block in the first part, which hands it over too.
-    let read: Vec<Handed> = (handed.iter().flatten())
-        .filter(|item| match item {
+    // What the uploads use of memory another API shares: the blocks another API shares that
+    // their copies into textures over a buffer in one read, and what they write or hold.
+    let mut used: Vec<Handed> = Vec::new();
+    for item in handed.iter().flatten() {
+        let read = match item {
             Handed::Block(block) => (overs.iter()).any(|copy| copy.memory.block == block.memory.id),
             Handed::Image(_) => false,
-        })
-        .cloned()
-        .collect();
-    // Whether the uploads use memory another API shares, which is that API's again only at the
-    // first part's release, after the part's command buffers.
-    let mut shares = !read.is_empty();
-    for item in read {
-        item.keep(&mut handed[0]);
+        };
+        if read {
+            item.keep(&mut used);
+        }
     }
     for upload in &uploads {
         for held in &upload.held {
@@ -3166,10 +3170,22 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
                 }
                 _ => continue,
             };
-            shares = true;
-            if handed.is_empty() {
-                handed.push(Vec::new());
-            }
+            item.keep(&mut used);
+        }
+    }
+    // Such memory is that API's again only at the release that ends the part the uploads go in.
+    // Uploads the host waits for that use any go as a part of their own, with their own acquire
+    // and release, the release signalling their value, ahead of the group's first part in the
+    // same `vkQueueSubmit2`, so that wait waits for none of the group's command buffers. Others
+    // go with the first part, which hands their memory over with its own.
+    let own = alone.is_some() && !used.is_empty();
+    if own {
+        handed.insert(0, used);
+    } else if !used.is_empty() {
+        if handed.is_empty() {
+            handed.push(Vec::new());
+        }
+        for item in used {
             item.keep(&mut handed[0]);
         }
     }
@@ -3193,18 +3209,18 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
         }),
     );
     // Uploads the host waits for signal their own value at their end, which ends their batch
-    // (`infos`): a part of no command where none recorded anything. Uploads that use memory
-    // another API shares signal none: the wait is for the first part's value, above theirs, past
-    // its release, so the memory is the other API's again once it returns, as at a submission of
-    // theirs alone. A restore among them is so waited for past the part's command buffers too,
-    // which its make counts (`Metrics::restoring_makes_shared`), told before the call.
-    if alone.is_some() && shares {
+    // (`infos`): a part of no command where none recorded anything. Uploads that go as a part of
+    // their own signal it at the end of their release, which `parts` gives the part's value, so
+    // the memory is the other API's again once the wait returns, as at a submission of theirs
+    // alone. A restore among them counts so (`Metrics::restoring_makes_shared`), told before the
+    // call.
+    if own {
         for shared in uploads.iter().flat_map(|upload| &upload.restores) {
             shared.store(true, Ordering::Release);
         }
     }
     let mut ahead = uploads.len();
-    if let Some(at) = alone.filter(|_| !shares) {
+    if let Some(at) = alone.filter(|_| !own) {
         let signal = vk::SemaphoreSubmitInfo::default()
             .semaphore(core.done.progress)
             .value(at)
@@ -3224,15 +3240,21 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
             }
         }
     }
-    let leads = match apart {
-        true => &starts[..],
-        false => &[][..],
+    // Their own part is the one ahead of a lead at the group's first segment, its value the one
+    // below the group's first part's, which the flush gave (`WorkState::close`).
+    let leads: Vec<usize> = match (own, apart) {
+        (true, true) => std::iter::once(0).chain(starts.iter().copied()).collect(),
+        (true, false) => vec![0],
+        (false, true) => starts,
+        (false, false) => Vec::new(),
     };
     let mut hands = Vec::new();
+    // The acquires of a Direct3D 11 plane, counted for each call they go in.
+    let mut planes = Vec::new();
     let mut parts = self::parts(
         segments,
         ahead,
-        leads,
+        &leads,
         (core.done.progress, value),
         &handed,
         |handed, acquire| {
@@ -3245,17 +3267,30 @@ fn submit(core: &Core, value: u64, alone: Option<u64>, mut uploads: Vec<Upload>,
                 ok = Err(loss);
             }
             let upload = upload?;
-            if acquire && handed.iter().any(Handed::d3d11) {
-                core.counters.count(Metric::D3d11PlaneSubmissions);
-                if apart {
-                    core.counters.count(Metric::D3d11PlaneParts);
-                }
-            }
             let command = upload.command;
+            if acquire && handed.iter().any(Handed::d3d11) {
+                planes.push(command);
+            }
             hands.push(upload);
             Some(command)
         },
     );
+    // The uploads' own part goes in the `vkQueueSubmit2` of the part after it.
+    if own && parts.len() > 1 {
+        let (_, next) = parts.remove(1);
+        parts[0].1.extend(next);
+    }
+    for (_, part) in &parts {
+        let acquires = |staged: &Staged| {
+            (staged.command).is_some_and(|info| planes.contains(&info.command_buffer))
+        };
+        if part.iter().any(acquires) {
+            core.counters.count(Metric::D3d11PlaneSubmissions);
+            if apart {
+                core.counters.count(Metric::D3d11PlaneParts);
+            }
+        }
+    }
     // The making's releases lead the submission, ahead of its first part's acquire.
     if let (Some(upload), Some((_, first))) = (&made, parts.first_mut()) {
         let command = vk::CommandBufferSubmitInfo::default().command_buffer(upload.command);
