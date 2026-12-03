@@ -65,7 +65,7 @@ pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
 /// through which a kernel's pipeline contains its buffer arguments' storage buffers by robust
 /// buffer access 2, `VK_KHR_maintenance8` ([`MAINTENANCE8`]), for the
 /// optional feature of its own, `VK_EXT_extended_dynamic_state`, with its `extendedDynamicState`
-/// feature where the device reports it, which adds no form ([`EXTENDED_DYNAMIC_STATE`]), and
+/// feature where the device reports it, which adds no form and no state of the runtime's, and
 /// `VK_EXT_sample_locations`, which has no feature, through which
 /// a render pass rasterizes at the sample positions its descriptor sets, where its properties
 /// hold them ([`Device::programmable_sample_positions_supported`](crate::Device::programmable_sample_positions_supported)).
