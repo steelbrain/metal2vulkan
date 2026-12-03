@@ -497,4 +497,115 @@ mod on_device {
             run(name, &command_buffer);
         });
     }
+
+    /// The GPU time of a command buffer of one pass of `pass` whose commands `encode` gives,
+    /// the median of nine after two unmeasured, in nanoseconds.
+    #[cfg(m2v_gpu)]
+    fn median_gpu_nanos(
+        name: &str,
+        queue: &crate::CommandQueue,
+        pass: &RenderPassDescriptor,
+        encode: impl Fn(&mut crate::RenderCommandEncoder) -> Result<(), Error>,
+    ) -> u64 {
+        let mut times = Vec::new();
+        for at in 0..11 {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(pass))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encode(&mut encoder).unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            if at >= 2 {
+                times.push(
+                    (command_buffer.gpu_end_time()).saturating_sub(command_buffer.gpu_start_time()),
+                );
+            }
+        }
+        times.sort_unstable();
+        times[times.len() / 2]
+    }
+
+    /// The costs the runtime's mesh form adds, printed per card and asserting nothing about
+    /// time: a state without an object function draws through its launcher's one task workgroup,
+    /// and each stage's workgroup is the state's maximum `M`, the draw's threadgroup within it.
+    /// Rows: a 1-group mesh-only draw against a 1-triangle vertex draw on the same kind of pass
+    /// (the launcher's fixed cost), 65,535 groups of 4 threads at the state's `M` and at `M` 4
+    /// (the idle invocations' cost), and the time per group between 1 and 65,535 groups. Run
+    /// under `METAL2VULKAN_TEST_UNVALIDATED=1`, once per card: `--run-ignored only`.
+    #[cfg(m2v_gpu)]
+    #[test]
+    #[ignore]
+    fn mesh_costs_print_per_card() {
+        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
+            return;
+        };
+        let Some(vertex) = examples() else {
+            return;
+        };
+        each_device("mesh_costs", |name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mesh_state = |max: Option<u32>| {
+                let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_grid"));
+                d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+                for color in d.color_attachments.iter_mut().take(2) {
+                    *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                }
+                d.max_total_threads_per_mesh_threadgroup = max;
+                made(name, &device, &d, listed)
+            };
+            let (Some(at_m), Some(at_4)) = (mesh_state(None), mesh_state(Some(4))) else {
+                println!("mesh_costs: {name}: no mesh set; nothing timed");
+                return;
+            };
+            let colors = [0, 1].map(|_| {
+                target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                )
+            });
+            let mesh_pass = two_colors(&colors);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let vertex_state = state(
+                name,
+                &device,
+                &descriptor(&vertex, "colored_fragment", PixelFormat::RGBA8Unorm),
+            );
+            let mut buffers = Buffers::new(&device);
+            let (positions, colours) =
+                crate::tests::draw::on_device::vertices(&device, &mut buffers);
+            let vertex_pass = pass(&color, None);
+            let mesh = |state: &RenderPipelineState, groups: u32| {
+                let state = state.clone();
+                move |encoder: &mut crate::RenderCommandEncoder| {
+                    encoder.set_render_pipeline_state(&state)?;
+                    encoder.draw_mesh_threadgroups([groups, 1, 1], [1; 3], [4, 1, 1])
+                }
+            };
+            let triangle = median_gpu_nanos(name, &queue, &vertex_pass, |encoder| {
+                encoder.set_render_pipeline_state(&vertex_state)?;
+                encoder.set_vertex_buffer(Some(&positions), 0, 0)?;
+                encoder.set_vertex_buffer(Some(&colours), 0, 1)?;
+                encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
+            });
+            let one = median_gpu_nanos(name, &queue, &mesh_pass, mesh(&at_m, 1));
+            let many = median_gpu_nanos(name, &queue, &mesh_pass, mesh(&at_m, 65_535));
+            let many_at_4 = median_gpu_nanos(name, &queue, &mesh_pass, mesh(&at_4, 65_535));
+            let m = at_m.max_total_threads_per_mesh_threadgroup();
+            let per_group = many.saturating_sub(one) as f64 / 65_534.0;
+            println!(
+                "mesh_costs: {name}: vertex 1 triangle {triangle} ns; mesh-only 1 group {one} ns; \
+                 65535 groups of 4 threads at M {m}: {many} ns, at M {}: {many_at_4} ns \
+                 (x{:.2}); {per_group:.2} ns a group at M {m}",
+                at_4.max_total_threads_per_mesh_threadgroup(),
+                many as f64 / many_at_4.max(1) as f64,
+            );
+        });
+    }
 }
