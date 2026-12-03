@@ -5660,8 +5660,10 @@ cache is answered compile-required on both.
 
 - A draw under a viewport depth range past `[0, 1]` that its depth attachment or fragment
   function reads draws through its state's depth range twin (`set_viewport`, above), whose
-  lowering and `VkPipeline` compile are a stall of the first such draw of each content:
-  TWIN_STALL. The twin holds `VkPipeline`s of its own beside its content's: at most 8 (the
+  lowering and `VkPipeline` compile are a stall of the first such draw of each content: 1.3 to
+  1.5 ms on lavapipe (Mesa 26.2.6) and 5.1 to 5.5 ms on an RTX 3090 (NVIDIA 620.70.06), three runs
+  each of release builds with the drivers' disk shader caches off, the twin's lowering up to
+  1.4 ms of it. The twin holds `VkPipeline`s of its own beside its content's: at most 8 (the
   triangle class's 4, the line and the point class's 2 each, as the `Clamp` mode never reaches
   it), and as many again for its words twin where the content has one, so a content and its twin
   hold at most 48 where the content alone holds 32, for the content's life. Its two clip
