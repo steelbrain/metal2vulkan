@@ -1135,12 +1135,12 @@ MTLDevice.h	MTLDevice	method	newIOCommandQueueWithDescriptor:error:		M			fast re
 MTLDevice.h	MTLDevice	method	newIOHandleWithURL:compressionMethod:error:	yes	M			fast resource loading	L	io
 MTLDevice.h	MTLDevice	method	newIOFileHandleWithURL:error:		M			fast resource loading	L	io
 MTLDevice.h	MTLDevice	method	newIOFileHandleWithURL:compressionMethod:error:		M			fast resource loading	L	io
-MTLDevice.h	MTLDevice	method	sparseTileSizeWithTextureType:pixelFormat:sampleCount:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLDevice.h	MTLDevice	property	sparseTileSizeInBytes		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLDevice.h	MTLDevice	method	convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLDevice.h	MTLDevice	method	convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLDevice.h	MTLDevice	method	sparseTileSizeInBytesForSparsePageSize:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
-MTLDevice.h	MTLDevice	method	sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:		M			tile render pipelines; metal2vulkan-runtime makes none	L	tile
+MTLDevice.h	MTLDevice	method	sparseTileSizeWithTextureType:pixelFormat:sampleCount:		M			sparse tiles	S	sparse
+MTLDevice.h	MTLDevice	property	sparseTileSizeInBytes		M			sparse tiles	S	sparse
+MTLDevice.h	MTLDevice	method	convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:		M			sparse tiles	S	sparse
+MTLDevice.h	MTLDevice	method	convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:		M			sparse tiles	S	sparse
+MTLDevice.h	MTLDevice	method	sparseTileSizeInBytesForSparsePageSize:		M			sparse tiles	S	sparse
+MTLDevice.h	MTLDevice	method	sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:		M			sparse tiles	S	sparse
 MTLDevice.h	MTLDevice	property	maxBufferLength		O			the consumer's: it states one no larger than `MAX_BUFFER_LENGTH` (metal2vulkan-runtime's README, Memory blocks and buffers)		
 MTLDevice.h	MTLDevice	property	counterSets		M			counter sets; the runtime samples none, so an empty list would be its answer	S	queries
 MTLDevice.h	MTLDevice	method	newCounterSampleBufferWithDescriptor:error:		M			counter sample buffers	M	counters

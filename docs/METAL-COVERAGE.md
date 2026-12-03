@@ -15,7 +15,7 @@ Every public item of the macOS 27.2 SDK (Xcode 27.2, 27B52)'s Metal headers, by 
 | out of scope | 424 | 5 |
 | all | 2135 | 68 |
 
-Implemented by the runtime: 293; by the translator's values: 357. Missing by size: S 178, M 194, L 313, XL 376.
+Implemented by the runtime: 293; by the translator's values: 357. Missing by size: S 184, M 194, L 307, XL 376.
 
 ## Missing, in build order
 
@@ -41,7 +41,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | more binary archive entries | S | 3 | `MTLBinaryArchive.addLibraryWithDescriptor:error:`, `MTLBinaryArchive.addFunctionWithDescriptor:library:error:`, `MTLFunctionDescriptor.binaryArchives` |
 | the shared event listener | S | 3 | `MTLSharedEventListener`, `MTLSharedEventListener.init`, `MTLSharedEventListener.sharedListener` |
 | mesh pipeline descriptor fields | S | 3 | `MTLMeshRenderPipelineDescriptor.objectBuffers`, `MTLMeshRenderPipelineDescriptor.meshBuffers`, `MTLMeshRenderPipelineDescriptor.fragmentBuffers` |
-| placement sparse page sizes | S | 5 | `MTLHeapDescriptor.maxCompatiblePlacementSparsePageSize`, `MTLTextureDescriptor.placementSparsePageSize`, `MTLTexture.firstMipmapInTail`, ... |
+| sparse page and tile sizes | S | 11 | `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:`, `MTLDevice.sparseTileSizeInBytes`, `MTLDevice.convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:`, ... |
 | parallel render encoding | M | 9 | `MTLCommandBuffer.parallelRenderCommandEncoderWithDescriptor:`, `MTLParallelRenderCommandEncoder`, `MTLParallelRenderCommandEncoder.renderCommandEncoder`, ... |
 | depth/stencil states in argument buffers | M | 2 | `MTLArgumentEncoder.setDepthStencilState:atIndex:`, `MTLArgumentEncoder.setDepthStencilStates:withRange:` |
 | depth bounds | M | 1 | `MTLRenderCommandEncoder.setDepthTestMinBound:maxBound:` |
@@ -56,7 +56,7 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | function tables, function handles and dynamic libraries | L | 24 | `MTLComputePipelineState.functionHandleWithBinaryFunction:`, `MTLComputePipelineState.newComputePipelineStateWithBinaryFunctions:error:`, `MTLComputePipelineState.newComputePipelineStateWithAdditionalBinaryFunctions:error:`, ... |
 | rasterization rate maps | L | 12 | `MTLDevice.supportsRasterizationRateMapWithLayerCount:`, `MTLDevice.newRasterizationRateMapWithDescriptor:`, `MTLRasterizationRateMap`, ... |
 | mesh render pipelines and their encoder calls | L | 33 | `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithMeshDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.setObjectBytes:length:atIndex:`, ... |
-| tile render pipelines and their encoder calls | L | 26 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:`, ... |
+| tile render pipelines and their encoder calls | L | 20 | `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:reflection:error:`, `MTLDevice.newRenderPipelineStateWithTileDescriptor:options:completionHandler:`, `MTLRenderCommandEncoder.tileWidth`, ... |
 | counter sample buffers | M | 54 | `MTLBlitCommandEncoder.sampleCountersInBuffer:atSampleIndex:withBarrier:`, `MTLBlitCommandEncoder.resolveCounters:inRange:destinationBuffer:destinationOffset:`, `MTLBlitPassSampleBufferAttachmentDescriptor`, ... |
 | residency sets | M | 25 | `MTLCommandBuffer.useResidencySet:`, `MTLCommandBuffer.useResidencySets:count:`, `MTLCommandQueue.addResidencySet:`, ... |
 | color attachment mapping | M | 6 | `MTLRenderCommandEncoder.setColorAttachmentMap:`, `MTLRenderPassDescriptor.supportColorAttachmentMapping`, `MTLLogicalToPhysicalColorAttachmentMap`, ... |
@@ -1471,12 +1471,12 @@ Cheap items a plain app calls first, then medium pieces by how often a plain app
 | `MTLDevice.newIOHandleWithURL:compressionMethod:error:` (deprecated) | method | missing | L: fast resource loading |
 | `MTLDevice.newIOFileHandleWithURL:error:` | method | missing | L: fast resource loading |
 | `MTLDevice.newIOFileHandleWithURL:compressionMethod:error:` | method | missing | L: fast resource loading |
-| `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.sparseTileSizeInBytes` | property | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.sparseTileSizeInBytesForSparsePageSize:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
-| `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:` | method | missing | L: tile render pipelines; metal2vulkan-runtime makes none |
+| `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:` | method | missing | S: sparse tiles |
+| `MTLDevice.sparseTileSizeInBytes` | property | missing | S: sparse tiles |
+| `MTLDevice.convertSparsePixelRegions:toTileRegions:withTileSize:alignmentMode:numRegions:` | method | missing | S: sparse tiles |
+| `MTLDevice.convertSparseTileRegions:toPixelRegions:withTileSize:numRegions:` | method | missing | S: sparse tiles |
+| `MTLDevice.sparseTileSizeInBytesForSparsePageSize:` | method | missing | S: sparse tiles |
+| `MTLDevice.sparseTileSizeWithTextureType:pixelFormat:sampleCount:sparsePageSize:` | method | missing | S: sparse tiles |
 | `MTLDevice.maxBufferLength` | property | out of scope | the consumer's: it states one no larger than `MAX_BUFFER_LENGTH` (metal2vulkan-runtime's README, Memory blocks and buffers) |
 | `MTLDevice.counterSets` | property | missing | S: counter sets; the runtime samples none, so an empty list would be its answer |
 | `MTLDevice.newCounterSampleBufferWithDescriptor:error:` | method | missing | M: counter sample buffers |

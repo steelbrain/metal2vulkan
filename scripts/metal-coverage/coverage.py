@@ -61,7 +61,7 @@ GROUP_NAMES = {
     "archive": "more binary archive entries",
     "events": "the shared event listener",
     "mesh-descriptor": "mesh pipeline descriptor fields",
-    "sparse": "placement sparse page sizes",
+    "sparse": "sparse page and tile sizes",
     "parallel": "parallel render encoding",
     "icb-depth-stencil": "depth/stencil states in argument buffers",
     "depthbounds": "depth bounds",
