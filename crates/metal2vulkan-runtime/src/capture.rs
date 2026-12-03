@@ -206,8 +206,7 @@ impl Changes {
             taken.dedup();
         }
         let mut modified = Vec::with_capacity(taken.len() + self.made.len());
-        let made: Vec<Named> = self.made.drain(..).collect();
-        for made in made {
+        for made in self.made.drain(..) {
             let index = self.at.get(&(Weak::as_ptr(&made.buffer) as usize)).copied();
             match index.filter(|index| taken.binary_search(index).is_ok()) {
                 Some(index) => {
