@@ -947,6 +947,39 @@ impl NewRuntime {
                     base_instance,
                 )
             }
+            "drawPrimitives:indirectBuffer:indirectBufferOffset:" => {
+                let kind = metal(call, uint(call, 0)?)?;
+                // The indirect buffer is always named.
+                let Some([Some((arguments, offset))]) =
+                    self.draw_buffers(id, call, [buffer_at(call, 1)?])?
+                else {
+                    return Ok(());
+                };
+                (self.render(id).encoder).draw_primitives_indirect(kind, &arguments, offset)
+            }
+            "drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:\
+             indirectBufferOffset:" => {
+                let kind = metal(call, uint(call, 0)?)?;
+                let index_type = metal(call, uint(call, 1)?)?;
+                let named = [buffer_at(call, 2)?, buffer_at(call, 4)?];
+                // The index buffer and the indirect buffer are always named.
+                let Some([Some((buffer, at)), Some((arguments, offset))]) =
+                    self.draw_buffers(id, call, named)?
+                else {
+                    return Ok(());
+                };
+                let indices = rt::IndexBuffer {
+                    buffer: &buffer,
+                    offset: at,
+                    index_type,
+                };
+                (self.render(id).encoder).draw_indexed_primitives_indirect(
+                    kind,
+                    indices,
+                    &arguments,
+                    offset,
+                )
+            }
             "setTessellationFactorBuffer:offset:instanceStride:" => {
                 let (offset, stride) = (uint(call, 1)?, uint(call, 2)?);
                 let Some(buffer) = self.bound(call, arg(call, 0)?, FACTORS, Self::buffer_of)?
@@ -1168,12 +1201,11 @@ impl NewRuntime {
         skipped
     }
 
-    /// The buffers a patch draw of the render encoder `id` names, each `(object, offset)` where
-    /// the call names one, as the runtime's buffers at those offsets; `None` where the draw is
+    /// The buffers a draw of the render encoder `id` names, each `(object, offset)` where the
+    /// call names one, as the runtime's buffers at those offsets; `None` where the draw is
     /// skipped and counted, as one of them, its state or an object bound to the encoder is a
-    /// skipped object ([`Self::draw_skipped`]). A draw that plays through a state whose record
-    /// lacks the tessellation key is counted.
-    fn patch_draw<const N: usize>(
+    /// skipped object ([`Self::draw_skipped`]).
+    fn draw_buffers<const N: usize>(
         &mut self,
         id: u64,
         call: &Call,
@@ -1192,10 +1224,22 @@ impl NewRuntime {
         if self.draw_skipped(id) {
             return Ok(None);
         }
-        if self.render(id).unrecorded_tessellation {
+        Ok(Some(buffers))
+    }
+
+    /// [`Self::draw_buffers`] of a patch draw, which is counted where it plays through a state
+    /// whose record lacks the tessellation key.
+    fn patch_draw<const N: usize>(
+        &mut self,
+        id: u64,
+        call: &Call,
+        named: [Option<(u64, u64)>; N],
+    ) -> Result<Option<[AtOffset; N]>, PlayError> {
+        let buffers = self.draw_buffers(id, call, named)?;
+        if buffers.is_some() && self.render(id).unrecorded_tessellation {
             self.unrecorded_tessellation.patch_draws += 1;
         }
-        Ok(Some(buffers))
+        Ok(buffers)
     }
 
     /// Binds `sampler` at `slot` of the stage `fragment` names, with the LOD clamps `clamps` where
