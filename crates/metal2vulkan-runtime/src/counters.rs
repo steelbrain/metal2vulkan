@@ -942,6 +942,12 @@ struct Atomics {
     surface_wait_nanos: AtomicU64,
     surface_wait_max_nanos: AtomicU64,
     surface_wait_submissions: AtomicU64,
+    restoring_makes: AtomicU64,
+    restoring_make_drain_nanos: AtomicU64,
+    restoring_make_wait_nanos: AtomicU64,
+    restoring_make_wait_submissions: AtomicU64,
+    restoring_makes_shared: AtomicU64,
+    restoring_make_shared_wait_nanos: AtomicU64,
     sparse_binds: AtomicU64,
     resolves: AtomicU64,
     preprocess_regions_remade: AtomicU64,
@@ -2322,6 +2328,12 @@ impl Counters {
             surface_wait_nanos: a.surface_wait_nanos.load(Relaxed),
             surface_wait_max_nanos: a.surface_wait_max_nanos.load(Relaxed),
             surface_wait_submissions: a.surface_wait_submissions.load(Relaxed),
+            restoring_makes: a.restoring_makes.load(Relaxed),
+            restoring_make_drain_nanos: a.restoring_make_drain_nanos.load(Relaxed),
+            restoring_make_wait_nanos: a.restoring_make_wait_nanos.load(Relaxed),
+            restoring_make_wait_submissions: a.restoring_make_wait_submissions.load(Relaxed),
+            restoring_makes_shared: a.restoring_makes_shared.load(Relaxed),
+            restoring_make_shared_wait_nanos: a.restoring_make_shared_wait_nanos.load(Relaxed),
             sparse_binds: a.sparse_binds.load(Relaxed),
             resolves: a.resolves.load(Relaxed),
             preprocess_regions_remade: a.preprocess_regions_remade.load(Relaxed),
@@ -3550,6 +3562,43 @@ pub struct Metrics {
     /// much longer than these submissions' GPU times waited behind work the runtime did not
     /// submit.
     pub surface_wait_submissions: u64,
+    /// Makes of a texture in place over host memory's import that restored the bytes under its
+    /// image (the two copies in
+    /// [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore)) and waited for
+    /// that restore on the make's thread ([`Buffer::new_texture`](crate::Buffer::new_texture),
+    /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) and their fenced
+    /// forms), each counted once its wait returned. No Metal counterpart: Metal's make touches no
+    /// bytes and waits for nothing.
+    pub restoring_makes: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the restoring makes given a
+    /// [`RestoreFence`](crate::RestoreFence) waited for the GPU work already submitted, before
+    /// the fence's `before`, in total: outside the span the fence holds. A make without a fence
+    /// makes no such wait.
+    pub restoring_make_drain_nanos: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the restoring makes waited for their
+    /// restores, in total, inside the span a fence holds: from the flush of the uploads not yet
+    /// submitted, which carry the restore, to the end of the wait for the progress value that
+    /// flush gave. That wait holds the batch that carries the restore (every upload of any thread
+    /// not yet submitted, and the copies into the images of a group's textures over a buffer that
+    /// go in the same submission), the GPU work submitted ahead of it, and, for the
+    /// [`restoring_makes_shared`](Self::restoring_makes_shared), the group's first part.
+    pub restoring_make_wait_nanos: u64,
+    /// The runtime's submissions the restore waits waited for, in total: at each wait's start,
+    /// those the completion thread had not yet seen complete, through the one that carries the
+    /// restore, which is among them (a part of a group sent member by member, and a batch of
+    /// uploads with a progress value of its own, each count as one). More than one for a make:
+    /// its wait began behind work submitted ahead of its restore.
+    pub restoring_make_wait_submissions: u64,
+    /// Of the [`restoring_makes`](Self::restoring_makes), those whose restore went ahead of a
+    /// group's command buffers in uploads that use memory another API shares (an exported block's
+    /// or surface's, which an upload writes or holds, as a new buffer's zero fill in one, or which
+    /// a group's copy into a texture's image reads): such uploads signal no progress value of
+    /// their own, as that memory is the other API's again only at the release that ends the
+    /// group's first part, so the make waited for that part's command buffers too.
+    pub restoring_makes_shared: u64,
+    /// The nanoseconds of [`restoring_make_wait_nanos`](Self::restoring_make_wait_nanos) that
+    /// the [`restoring_makes_shared`](Self::restoring_makes_shared) waited.
+    pub restoring_make_shared_wait_nanos: u64,
     /// `vkQueueBindSparse` calls: one for each import over several dma-bufs
     /// (`Device::import_dma_bufs`, on Unix), binding its imports into its buffer. Each signals a
     /// value the next `vkQueueSubmit2` waits for.

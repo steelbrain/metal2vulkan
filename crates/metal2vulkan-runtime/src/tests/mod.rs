@@ -143,6 +143,7 @@ mod releases_done;
 mod render;
 mod resolve;
 mod restore_batch;
+mod restore_waits;
 mod ring;
 mod sample_positions;
 mod sampler;
