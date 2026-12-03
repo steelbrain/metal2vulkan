@@ -1518,11 +1518,13 @@ pub enum Gap {
     /// [`Device::new_heap_texture_for_views`](crate::Device::new_heap_texture_for_views) and
     /// [`Device::heap_texture_size_and_align`](crate::Device::heap_texture_size_and_align)): in an
     /// exported block, whose memory is dedicated to its buffer
-    /// (`VUID-vkBindImageMemory-memory-10926`), or one whose image the device requires an
-    /// allocation of its own for, or that does not take the memory type of its heap's class
-    /// (`VkMemoryRequirements::memoryTypeBits`): the block's where it is placed, the Private type
-    /// at the size query and at a Shared heap's placement on a device without unified memory,
-    /// whose texture is an image of its own
+    /// (`VUID-vkBindImageMemory-memory-10926`), or, on a device with unified memory, in an imported
+    /// one ([`Device::import_host_memory`](crate::Device::import_host_memory), and on Unix the
+    /// dma-buf imports), a Shared block whose texture on a device without it is an image of its
+    /// own; or one whose image the device requires an allocation of its own for, or that does not
+    /// take the memory type of its heap's class (`VkMemoryRequirements::memoryTypeBits`): the
+    /// block's where it is placed, the Private type at the size query and at a Shared heap's
+    /// placement on a device without unified memory, whose texture is an image of its own
     /// ([`Device::has_unified_memory`](crate::Device::has_unified_memory)).
     ///
     /// Basis: ours (heap textures are built for Private and Shared heaps of placeable images).
