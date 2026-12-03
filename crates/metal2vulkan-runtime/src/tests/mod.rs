@@ -141,6 +141,7 @@ mod refusal_basis;
 mod releases_done;
 mod render;
 mod resolve;
+mod restore_batch;
 mod ring;
 mod sample_positions;
 mod sampler;

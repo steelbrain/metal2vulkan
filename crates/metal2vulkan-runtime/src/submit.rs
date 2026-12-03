@@ -224,6 +224,10 @@ pub(crate) struct Work {
     /// names.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) acquired: Mutex<Vec<(usize, vk::ImageLayout)>>,
+    /// For the device tests: a semaphore and its value that the first segment of the next
+    /// submission of a group's command buffers waits for on the GPU ([`Work::hold_next`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    held_back: Mutex<Option<(vk::Semaphore, u64)>>,
 }
 
 pub(crate) struct WorkState {
@@ -279,6 +283,13 @@ pub(crate) struct WorkState {
     /// commit order and the progress value it retires at, in the order given ([`Work::assigned`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     assigned: Vec<(u64, u64)>,
+    /// For the device tests: the submit thread passes no more until this clears
+    /// ([`Work::pause`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    paused: bool,
+    /// For the device tests: the submit thread waits, paused.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    parked: bool,
 }
 
 struct Fifo {
@@ -804,6 +815,10 @@ impl Work {
                 lost_at: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 assigned: Vec::new(),
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                paused: false,
+                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                parked: false,
             }),
             changed: Condvar::new(),
             spans: Condvar::new(),
@@ -817,6 +832,8 @@ impl Work {
             pokes: AtomicU64::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             acquired: Mutex::new(Vec::new()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            held_back: Mutex::new(None),
         }
     }
 
@@ -848,6 +865,51 @@ impl Work {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         waits::add(crate::times::host_time().saturating_sub(began));
         state
+    }
+
+    /// For the device tests: the submit thread passes no more until [`resume`](Self::resume).
+    /// Returns once it waits between passes, or panics after ten seconds.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn pause(&self) {
+        use std::time::{Duration, Instant};
+        let mut state = self.lock();
+        state.paused = true;
+        state.dirty = true;
+        drop(state);
+        self.wake();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !self.lock().parked {
+            assert!(
+                Instant::now() < deadline,
+                "the submit thread paused within 10 s"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// For the device tests: the submit thread passes again ([`pause`](Self::pause)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn resume(&self) {
+        let mut state = self.lock();
+        state.paused = false;
+        state.dirty = true;
+        drop(state);
+        self.wake();
+    }
+
+    /// For the device tests: whether a flush waits for the submit thread to send the uploads
+    /// ([`flush`](Self::flush)).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn flushing(&self) -> bool {
+        self.lock().flush > 0
+    }
+
+    /// For the device tests: the first segment of the next submission of a group's command
+    /// buffers, behind its uploads, waits on the GPU for `semaphore` to reach `value`, which the
+    /// test signals.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn hold_next(&self, semaphore: vk::Semaphore, value: u64) {
+        *lock(&self.held_back) = Some((semaphore, value));
     }
 
     /// For the device tests: each command buffer of a group as the group went, its place in the
@@ -2636,6 +2698,15 @@ pub(crate) fn run(core: Arc<Core>) {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         state.dirty = false;
+        // For the device tests: a pause holds the thread here, between passes (`Work::pause`).
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        {
+            while state.paused && !state.stop {
+                state.parked = true;
+                state = (work.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
+            }
+            state.parked = false;
+        }
     }
 }
 
@@ -2966,6 +3037,19 @@ fn submit(core: &Core, value: u64, mut uploads: Vec<Upload>, batch: Batch) {
     }
     let mut uploads = kept;
     order_fills(core, &uploads);
+    // For the device tests: the group's first segment waits for the test's semaphore
+    // (`Work::hold_next`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if let Some(first) = segments.iter_mut().find(|staged| staged.command.is_some()) {
+        if let Some((semaphore, value)) = lock(&core.work.held_back).take() {
+            first.waits.push(
+                vk::SemaphoreSubmitInfo::default()
+                    .semaphore(semaphore)
+                    .value(value)
+                    .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS),
+            );
+        }
+    }
     // What the uploads wrote is visible to every command after them, and to the host once the
     // submission completes: one barrier, at the end of the last.
     if let Some((last, earlier)) = uploads.split_last_mut() {
