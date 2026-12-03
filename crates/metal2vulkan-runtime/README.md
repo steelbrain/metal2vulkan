@@ -1468,12 +1468,16 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
   host write to those bytes from another thread while the make runs may be lost, and a host read
   of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
-  GPU work already submitted, as well as for its own. In place, every read of the
-  texture is a read of a linear image, as of any texture over a Shared buffer in place, where the
-  copy's image is optimal. The device type chooses because of what a frame costs each way. Measured
-  with a 1920 by 1080 RGBA8Unorm texture over host memory that the CPU writes whole each frame
-  and a 1080p pass of 1 or 4 draws that read its every texel, the per-use copy against in place, in
-  microseconds a frame (median of six alternating runs of 300 frames each):
+  GPU work already submitted, as well as for its own. The pair copies the texture's bytes out and
+  back, so the make's time grows with its size: on the Apple M3 Max (KosmicKrisp 26.3.1, job
+  m3-max-81753) a make of a 1920 by 1080 BGRA8Unorm texture in place takes 848 microseconds (the
+  median of 16 makes, the largest 1149), one of 16 by 4 texels 436, where a make that is the
+  counted copy takes 25. In place, every read of the texture is a read of a linear image, as of
+  any texture over a Shared buffer in place, where the copy's image is optimal. The device type
+  chooses because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture
+  over host memory that the CPU writes whole each frame and a 1080p pass of 1 or 4 draws that read
+  its every texel, the per-use copy against in place, in microseconds a frame (median of six
+  alternating runs of 300 frames each):
   - Apple M3 Max, integrated (KosmicKrisp 26.3.1, job m3-max-81356): 1016 against 843 at one
     draw, 1043 against 888 at four (in place 0.829 and 0.852 of the copy).
   - Intel Iris Xe (RPL-P), integrated (ANV, Mesa 26.2.6, job m3-max-81425): 3069 against 2630 at
