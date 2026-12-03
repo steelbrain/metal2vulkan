@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
-use crate::error::{Error, Feature, LowerFamily, Needs};
+use crate::error::{Cause, Error, Feature, ImageblockCause, LowerFamily, Needs};
 use crate::lower::select::LowerInputs;
 use crate::lower::select::Plan;
 use crate::metal::format::storage_image_choice;
@@ -554,6 +554,148 @@ fn each_imageblock_refusal_names_its_cause() {
             );
             checked += 1;
         }
+    }
+    assert!(checked > 0);
+}
+
+/// The cause field of a refusal: `None` for any other result.
+fn cause(r: &Result<(Plan, TypedModule), Error>) -> Option<Cause> {
+    match r {
+        Err(Error::Unsupported(u)) => u.cause,
+        _ => None,
+    }
+}
+
+/// `odd_stride_kernel(8)` with `from` replaced by `to`, which must occur in it.
+fn odd_stride_with(from: &str, to: &str) -> String {
+    let text = odd_stride_kernel(8);
+    assert!(text.contains(from), "the edit applies: {from}");
+    text.replace(from, to)
+}
+
+/// The kernel's first cell pointer, which `air.imageblock_data` makes.
+const FIRST_CELL: &str =
+    "  %cell = call ptr addrspace(4) @air.imageblock_data(<2 x i16> %lid, i32 0, i16 0)\n";
+
+/// Each committed profile refuses `text`'s `odd_stride` naming `want` in its cause field.
+fn refused_with_cause(name: &str, text: &str, want: ImageblockCause) {
+    let Some(bc) = assemble_text(name, text) else {
+        return;
+    };
+    let mut checked = 0;
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let r = typed_module(&bc, "odd_stride", &p);
+        assert_eq!(
+            cause(&r),
+            Some(Cause::Imageblocks(want)),
+            "{name} on {stem}: {:?}",
+            r.as_ref().map(|_| ())
+        );
+        checked += 1;
+    }
+    assert!(checked > 0);
+}
+
+/// A kernel's explicit imageblock whose alignment is not a power of two has no cell layout:
+/// `ImageblockCause::Layout`.
+#[test]
+fn an_imageblock_of_no_cell_layout_is_refused_naming_its_layout() {
+    let text = odd_stride_with(
+        "!\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"imageblock<Tagged",
+        "!\"air.arg_type_align_size\", i32 3, !\"air.arg_type_name\", !\"imageblock<Tagged",
+    );
+    refused_with_cause("layout", &text, ImageblockCause::Layout);
+}
+
+/// An imageblock-space pointer that `air.imageblock_data` does not make, in a kernel, has no
+/// cell: `ImageblockCause::CellPointer`.
+#[test]
+fn a_cell_pointer_not_made_by_imageblock_data_is_refused_naming_it() {
+    let text = odd_stride_with(
+        FIRST_CELL,
+        &format!(
+            "{FIRST_CELL}  %bad = inttoptr i64 64 to ptr addrspace(4)\n  store i32 7, ptr addrspace(4) %bad, align 4\n"
+        ),
+    );
+    refused_with_cause("cell", &text, ImageblockCause::CellPointer);
+}
+
+/// The front end refuses four undecoded imageblock operations by feature, the multisample ones
+/// (`air::intrinsics::UNDECODED_FEATURES`), and the translator names each
+/// `ImageblockCause::MultisampleOperation`. Any other undecoded name is an unknown intrinsic,
+/// a refusal of its own that names no imageblock cause.
+#[test]
+fn the_front_end_s_imageblock_refusals_are_the_multisample_operations() {
+    use crate::air::error::Feature as Air;
+    let names: Vec<&str> = (crate::air::intrinsics::UNDECODED_FEATURES.iter())
+        .filter(|(_, feature)| *feature == Air::Imageblocks)
+        .map(|(name, _)| *name)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "air.get_imageblock_samples",
+            "air.get_imageblock_num_colors",
+            "air.get_color_coverage_mask",
+            "air.store.implicit_imageblock.mask.",
+        ]
+    );
+    let read = |name: &str| {
+        (
+            format!(
+                "  %n = call i32 @{name}()\n  store i32 %n, ptr addrspace(1) %out, align 4\n  ret void\n"
+            ),
+            format!("declare i32 @{name}()\n"),
+        )
+    };
+    let calls = [
+        read("air.get_imageblock_samples"),
+        read("air.get_imageblock_num_colors"),
+        read("air.get_color_coverage_mask"),
+        (
+            "  call void @air.store.implicit_imageblock.mask.i32(i32 0, i32 1)\n  ret void\n"
+                .to_owned(),
+            "declare void @air.store.implicit_imageblock.mask.i32(i32, i32)\n".to_owned(),
+        ),
+    ];
+    let mut checked = 0;
+    for (i, (call, declaration)) in calls.iter().enumerate() {
+        let text = odd_stride_with("  ret void\n", call) + declaration;
+        let Some(bc) = assemble_text(&format!("multisample-{i}"), &text) else {
+            return;
+        };
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let r = typed_module(&bc, "odd_stride", &p);
+            let Err(Error::Unsupported(u)) = &r else {
+                panic!("{i} on {stem}: {:?}", r.as_ref().map(|_| ()));
+            };
+            assert_eq!(
+                (&u.feature, u.cause),
+                (
+                    &Feature::Imageblocks,
+                    Some(Cause::Imageblocks(ImageblockCause::MultisampleOperation))
+                ),
+                "{i} on {stem}: {u}"
+            );
+            checked += 1;
+        }
+    }
+    let (call, declaration) = read("air.get_imageblock_coverage");
+    let text = odd_stride_with("  ret void\n", &call) + &declaration;
+    let Some(bc) = assemble_text("multisample-unknown", &text) else {
+        return;
+    };
+    for (stem, p) in committed_profiles().expect("profiles") {
+        let r = typed_module(&bc, "odd_stride", &p);
+        let Err(Error::Unsupported(u)) = &r else {
+            panic!("unknown on {stem}: {:?}", r.as_ref().map(|_| ()));
+        };
+        assert_eq!(
+            (&u.feature, u.cause),
+            (&Feature::UnknownIntrinsic, None),
+            "unknown on {stem}: {u}"
+        );
+        checked += 1;
     }
     assert!(checked > 0);
 }
