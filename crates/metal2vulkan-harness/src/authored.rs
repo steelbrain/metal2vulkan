@@ -2052,7 +2052,7 @@ fn texel_buffer_read(name: &str, pixel_format: PixelFormat) -> Plan {
             buffer: 1,
             values: Values::Floats {
                 values: sums,
-                tolerance: TEXEL_BUFFER_TOLERANCE,
+                tolerance: TEXEL_BUFFER_TOLERANCE + 16.0 * narrow_channels(pixel_format),
             },
         }],
         expect_textures: Vec::new(),
@@ -2068,3 +2068,15 @@ fn texel_buffer_read(name: &str, pixel_format: PixelFormat) -> Plan {
 /// How far a texel-buffer read's sum may be from the CPU's: 64 values of at most 1, summed in
 /// `float` in the kernel's order.
 const TEXEL_BUFFER_TOLERANCE: f32 = 1.0 / 1024.0;
+
+/// How far a texel of `pixel_format` read through its own view may be from the CPU's in all its
+/// channels together: `PrecisionNote::DeviceTexelConversion`'s recorded bound (docs/API.md), 0.18
+/// of a code for each 5- or 6-bit channel, which a device that widens it by replicating its bits
+/// reaches (ANV, NVIDIA); an 8- or 16-bit code's one `f32` ulp is inside
+/// [`TEXEL_BUFFER_TOLERANCE`]. A sum reads 16 texels.
+fn narrow_channels(pixel_format: PixelFormat) -> f32 {
+    match pixel_format {
+        PixelFormat::B5G6R5Unorm => 0.18 * (2.0 / 31.0 + 1.0 / 63.0),
+        _ => 0.0,
+    }
+}
