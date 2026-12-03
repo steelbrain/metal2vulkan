@@ -185,6 +185,7 @@ pub mod sparse_heaps;
 pub mod sparse_mappings;
 pub mod sparse_tiles;
 pub mod srgb_fetch;
+pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
@@ -617,6 +618,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(srgb_storage_writes::SrgbStorageWrites));
+    cases.push(Box::new(
+        srgb_storage_fragment_writes::SrgbStorageFragmentWrites,
+    ));
     cases.extend(norm_storage_writes::NormStorageWrites::all());
     cases.extend(texel_swizzles::all());
     for case in swizzled_storage::all() {
