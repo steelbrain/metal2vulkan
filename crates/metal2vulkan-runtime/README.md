@@ -5597,7 +5597,9 @@ cache is answered compile-required on both.
   own draw that cover the same pixel, which Metal orders in primitive order: a fetch may read the
   texel from before its draw, so overlapping read-modify-writes of one draw may leave one
   application (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not
-  overlap at a pixel. A write the fragment function would compute over its own read of the
+  overlap at a pixel. No kept replay stream reaches a fetching draw as translated: each colour input
+  their fragment functions declare is gated off by the function constants their pipeline states set.
+  A write the fragment function would compute over its own read of the
   attachment, where no
   Vulkan blend, write mask or logic operation gives Metal's, is not built: the translator refuses
   each such state at creation on every device, an `Error::Translation` (the conformance ledger's 22
