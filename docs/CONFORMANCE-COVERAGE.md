@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8207 |
+| ledger rows (a case whose gap is recorded) | 8205 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2102,7 +2102,7 @@ A facts call answers many getters at once, and a side answers or refuses each of
 | `ComputeDescriptorFacts` | 11 | 2 | `label`: `label`, 3 (3), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `FunctionFacts` | 9 | 2 | `options`: `options`, 22 (22), 22; `device_is_the_cases`: `device`, 24 (24), 24 |
 | `LibraryFacts` | 4 | 1 | `device_is_the_cases`: `device`, 9 (9), 9 |
-| `MeshDescriptorFacts` | 15 | 2 | `label`: `label`, 0 (0), 0; `binary_archives`: `binary_archives`, 0 (0), 0 |
+| `MeshDescriptorFacts` | 15 | 2 | `label`: `label`, 3 (3), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `ComputeStateFacts` | 6 | 3 | `label`: `label`, 8 (8), 8; `device_is_the_cases`: `device`, 8 (8), 8; `imageblock_memory_length`: `imageblock_memory_length`, 0 (0), 0 |
 | `RenderStateFacts` | 8 | 5 | `label`: `label`, 8 (8), 8; `device_is_the_cases`: `device`, 8 (8), 8; `max_total_threads_per_threadgroup`: `max_total_threads_per_threadgroup`, 6 (6), 6; `threadgroup_size_matches_tile_size`: `threadgroup_size_matches_tile_size`, 6 (6), 6; `required_threads_per_tile_threadgroup`: `required_threads_per_tile_threadgroup`, 6 (6), 6 |
 | `MeshStateLimits` | 8 | 1 | `max_total_threads_per_threadgroup`: `max_total_threads_per_threadgroup`, 0 (0), 0 |
@@ -3360,6 +3360,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): a shared-exponent (`RGB9E5Float`) texel's channel below half's normal range through a `half` `read()` of a read-access texture… |
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): a shared-exponent (`RGB9E5Float`) texel's channel below half's normal range through a `half` `read()` of a sample-access textu… |
 | `half-texel-nans-rgb9e5f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read, a shared-exponent texel's channel below half's normal range. Metal… |
+| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
@@ -3370,6 +3371,52 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of a `half` NaN (the operands 0x7e01, 0xfe55 and the signalling 0x7c01): Metal keeps the operand's bits; th… |
 | `math-frexp-ilogb-half` | The device's own answer (rule 1): `frexp`'s mantissa of the signalling `half` NaN 0x7c01: Metal keeps its bits; the device answers it quieted (0x7e01). Note `na… |
+| `mesh-barrier-indirect-object-reader` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-barrier-readers` | The documented answer, not the recording's (rule 1). MTLRenderCommandEncoder.h: memoryBarrierWithScope:afterStages:beforeStages: "makes stores coherent that ...… |
+| `mesh-commands-own-state` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
+| `mesh-commands-unordered-draws` | refused: no stream uses it yet (ICB count 12-03, m3-max-85614 and 85615: 22 kept streams, none naming newIndirectCommandBuffer; walks 0, the consumer's, ICBs of… |
+| `mesh-descriptor-defaults` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle and nothing of one reaches rt, so the d… |
+| `mesh-descriptor-defaults` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
+| `mesh-descriptor-reset` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle and nothing of one reaches rt, so the d… |
+| `mesh-descriptor-reset` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
+| `mesh-descriptor-set` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle and nothing of one reaches rt, so the d… |
+| `mesh-descriptor-set` | refused: the consumer's own (label). rt keeps no label on a pipeline descriptor or on anything it makes of one, so the facts' label field is refused and the des… |
+| `mesh-limits-amplification-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-2097152` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-max-64-32` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-no-object` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-payload-16384` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-payload-64` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-limits-plain` | refused: no stream uses it yet (libs census 11-19, m3-max-51379..51431: 0 tile pipelines). A tile getter of a drawing state: rt makes no tile render state, so i… |
+| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-no-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
+| `mesh-pipeline-reflection-object-stage` | refused: the consumer's own (MTLComputePipelineReflection, MTLRenderPipelineReflection, MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo,… |
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge of the mirrored axis lands on the device's texel: Metal reads… |
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge of the mirrored axis lands on the device's texel: Metal reads… |
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge lands on the device's texel, a texel from Metal's. Note `devi… |
@@ -8290,7 +8337,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-compute-commands-reset-and-ranges` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-residency-usage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `indirect-compute-commands-stage-in-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
-| `indirect-mesh-commands-object-threadgroup-lengths` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `indirect-render-commands-drawn` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-executed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-inherited-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
@@ -8298,54 +8344,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-render-commands-under-the-pass-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-vertex-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `library-from-data` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |
-| `mesh-commands-own-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-commands-unordered-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-descriptor-defaults` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-descriptor-reset` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-descriptor-set` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-grid-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-grid-draws-past-limits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-amplification-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-grid-2097152` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-grid-8` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-grid-8-no-object` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-grid-attribute-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-grid-attribute-4-grid-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-grid-attribute-4-grid-8` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-max-64-32` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-max-mesh-2048` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-max-mesh-2048-no-object` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-max-object-2048` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-no-object` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-payload-16384` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-payload-16385` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-payload-16385-no-object` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-payload-64` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-limits-plain` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws-partial-threadgroup-5x3-by-4x2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws-partial-threadgroup-6-by-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-object-draws-past-limits` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-partial-barrier-early-return` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-partial-barrier-if` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-partial-barrier-mesh-early-return` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-partial-barrier-uniform` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-no-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
-| `mesh-pipeline-reflection-object-stage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no mesh pipeline, mesh draw or vertex amplificat… |
 | `norm-storage-fields-bgr10a2unorm` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `norm-storage-fields-bgr10a2unorm` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `padded-blend-r10x6-add-float` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
