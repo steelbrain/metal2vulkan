@@ -79,7 +79,7 @@ use crate::cache::{self, Lowerings};
 use crate::counters::{Counters, FirstUse, Gauge, Metric};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
-use crate::encoder::BUFFER_SLOTS;
+use crate::encoder::{BUFFER_SLOTS, TEXTURE_SLOTS};
 use crate::error::{DrawInputCause, Error, Gap, Refusal, RenderPipelineKind, StageGap};
 use crate::hazard::Access;
 use crate::kernel_map::KernelKey;
@@ -746,7 +746,7 @@ impl crate::Device {
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         let stages = std::iter::once(&descriptor.vertex).chain(&descriptor.fragment);
-        (self.render_pipeline_state(descriptor, (0, 0, false), sampler_ids))
+        (self.render_pipeline_state(descriptor, (0, 0, [0; 2], false), sampler_ids))
             .map_err(|error| error.of_stages(stages))
     }
 
@@ -755,15 +755,18 @@ impl crate::Device {
     /// function fetches those colours through an element holding a 2D array view
     /// (`LoweringInputs::arrayed_fetches`), and with `words` (bit `i` the vertex function's buffer
     /// slot `i`, bit `32 + i` the fragment function's), the content that holds those slots to
-    /// what their accesses need (`LoweringInputs::word_bound_buffers`), which the device's map of
-    /// contents keeps under the descriptor's key with them, and whose record the cache directory
-    /// neither reads nor keeps (the record is the descriptor's own content's). Where `encode`, the
-    /// caller is a render encoder's, and a content made here counts in
+    /// what their accesses need (`LoweringInputs::word_bound_buffers`), and with `srgb` (bit `i`
+    /// of its first the vertex function's texture slot `i`, of its second the fragment
+    /// function's), the content that encodes each write at those slots, which hold an 8-bit sRGB
+    /// texture's UNORM twin (`LoweringInputs::srgb_storage`). The device's map of contents keeps
+    /// each under the descriptor's key with them, and the cache directory neither reads nor keeps
+    /// such a content's record (the record is the descriptor's own content's). Where `encode`,
+    /// the caller is a render encoder's, and a content made here counts in
     /// [`Metrics::translations_at_encode`](crate::Metrics).
     fn render_pipeline_state(
         &self,
         descriptor: &RenderPipelineDescriptor,
-        (arrays, words, encode): (u8, u64, bool),
+        (arrays, words, srgb, encode): (u8, u64, [u128; 2], bool),
         sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
     ) -> Result<RenderPipelineState, Error> {
         refuse(descriptor)?;
@@ -771,7 +774,7 @@ impl crate::Device {
         let key = KernelKey {
             pipeline: core.translator.queried_render_descriptor_key(descriptor),
             required: None,
-            srgb: 0,
+            srgb,
             words,
             arrays,
         };
@@ -782,11 +785,12 @@ impl crate::Device {
                 let made = (|| -> Result<Arc<RenderCompiled>, Error> {
                     let budget = Budget::standard();
                     let content = key.pipeline.digest();
-                    // A content for a pass's 2D arrays or for its draws' buffers has no record of its
-                    // own.
-                    let record = match (arrays, words) {
-                        (0, 0) => recorded(core, descriptor, content),
-                        _ => None,
+                    // A content for a pass's 2D arrays or for its draws' bindings has no record of
+                    // its own.
+                    let own = (arrays, words, srgb) == (0, 0, [0; 2]);
+                    let record = match own {
+                        true => recorded(core, descriptor, content),
+                        false => None,
                     };
                     let lowered = match record {
                         Some(lowered) => lowered,
@@ -811,18 +815,30 @@ impl crate::Device {
                                     })
                                     .collect()
                             };
+                            let encoded = |stage, slots: u128| {
+                                (0..TEXTURE_SLOTS)
+                                    .filter(|&index| slots >> index & 1 == 1)
+                                    .map(|index| SlotRef {
+                                        stage,
+                                        class: SlotClass::Texture,
+                                        index,
+                                    })
+                                    .collect()
+                            };
                             if let Some(inputs) = keys.vertex_inputs.as_mut() {
                                 inputs.word_bound_buffers = word_bound(Stage::Vertex, 0);
+                                inputs.srgb_storage = encoded(Stage::Vertex, srgb[0]);
                             }
                             if let Some(inputs) = keys.fragment_inputs.as_mut() {
                                 inputs.arrayed_fetches =
                                     (0..8).filter(|&color| arrays >> color & 1 == 1).collect();
                                 inputs.word_bound_buffers = word_bound(Stage::Fragment, 32);
+                                inputs.srgb_storage = encoded(Stage::Fragment, srgb[1]);
                             }
                             let lowered = lower_stages(core, descriptor, &keys, &budget, entries);
                             core.note_entries();
                             let (lowered, lowerings) = lowered?;
-                            if (arrays, words) == (0, 0) {
+                            if own {
                                 cache::keep_record(core, content, &lowerings);
                             }
                             lowered
@@ -2153,61 +2169,66 @@ impl RenderPipelineState {
         }
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
         let state =
-            device.render_pipeline_state(
-                &descriptor,
-                (arrays, 0, true),
-                |samplers| match samplers == numbered.0.as_slice() {
+            device.render_pipeline_state(&descriptor, (arrays, 0, [0; 2], true), |samplers| {
+                match samplers == numbered.0.as_slice() {
                     true => Ok(numbered.1.clone()),
                     false => Err(refused()),
-                },
-            )?;
+                }
+            })?;
         match state.inner.compiled.renders_into(pass) {
             true => Ok(state),
             false => Err(refused()),
         }
     }
 
-    /// The buffer slots a content for its draws' buffers can hold to 4
-    /// ([`for_words`](Self::for_words)): bit `i` the vertex function's slot `i`, bit `32 + i` the
-    /// fragment function's, of each function the state lowers from its AIR. None of a function
-    /// the consumer compiled, which has no function to lower again: its own module's checks
-    /// refuse such a bind.
+    /// Whether the state lowers each function from its AIR, the vertex function's then the
+    /// fragment function's: not a function the consumer compiled, which has no function to lower
+    /// again, nor a fragment function the descriptor does not set.
+    pub(crate) fn lowered_stages(&self) -> [bool; 2] {
+        let d = &self.inner.descriptor;
+        [
+            matches!(d.vertex, StageSource::Function(_)),
+            matches!(d.fragment, Some(StageSource::Function(_))),
+        ]
+    }
+
+    /// The buffer slots a content for its draws' bindings can hold to 4
+    /// ([`for_draws`](Self::for_draws)): bit `i` the vertex function's slot `i`, bit `32 + i` the
+    /// fragment function's, of each function the state lowers from its AIR
+    /// ([`lowered_stages`](Self::lowered_stages)). None of a function the consumer compiled: its
+    /// own module's checks refuse such a bind.
     pub(crate) fn word_slots(&self) -> u64 {
         let all = (1u64 << BUFFER_SLOTS) - 1;
-        let d = &self.inner.descriptor;
-        let vertex = match d.vertex {
-            StageSource::Function(_) => all,
-            _ => 0,
-        };
-        let fragment = match d.fragment {
-            Some(StageSource::Function(_)) => all << 32,
-            _ => 0,
-        };
-        vertex | fragment
+        let [vertex, fragment] = self.lowered_stages();
+        (if vertex { all } else { 0 }) | (if fragment { all << 32 } else { 0 })
     }
 
     /// The state of this state's content for draws whose buffer slots of `words` (bit `i` the
     /// vertex function's slot `i`, bit `32 + i` the fragment function's) are bound at a multiple
-    /// of 4 below their argument's alignment, 8 or 16: its functions lowered again with those
-    /// slots held to what their accesses need, 4, or 8 where a 64-bit atomic may reach one
-    /// (`LoweringInputs::word_bound_buffers`), each element read and written at its own address,
-    /// as plain Metal draws (Metal's API validation stops the bind). A content of its own, which
-    /// the device's map of contents holds as any content, and which the calling thread makes
-    /// where the device holds none. Its samplers are numbered at this state's indices; its
-    /// `VkPipeline` is made by its first draw (a first-use wait,
-    /// `Metrics::first_use_unfinished_waits`).
+    /// of 4 below their argument's alignment, 8 or 16, and whose texture slots of `srgb` (bit `i`
+    /// of its first the vertex function's slot `i`, of its second the fragment function's), each
+    /// written and not read there, hold an 8-bit sRGB texture's UNORM twin: its functions lowered
+    /// again with those buffer slots held to what their accesses need, 4, or 8 where a 64-bit
+    /// atomic may reach one (`LoweringInputs::word_bound_buffers`), each element read and written
+    /// at its own address, as plain Metal draws (Metal's API validation stops the bind), and with
+    /// each write at those texture slots encoded by the Metal Shading Language's sRGB transfer
+    /// through the device's conversion (`LoweringInputs::srgb_storage`), as Metal stores a write
+    /// to an sRGB texture. A content of its own, which the device's map of contents holds as any
+    /// content, and which the calling thread makes where the device holds none. Its samplers are
+    /// numbered at this state's indices; its `VkPipeline` is made by its first draw (a first-use
+    /// wait, `Metrics::first_use_unfinished_waits`).
     ///
     /// Err: as [`new_render_pipeline_state`](crate::Device::new_render_pipeline_state);
     /// [`Gap::KernelInput`] of a constexpr sampler where that content numbers other samplers.
-    pub(crate) fn for_words(
+    pub(crate) fn for_draws(
         &self,
         device: &crate::Device,
-        words: u64,
+        (words, srgb): (u64, [u128; 2]),
     ) -> Result<RenderPipelineState, Error> {
         let numbered = (&self.inner.compiled.numbered, &self.inner.numbered.ids);
         let arrays = self.inner.compiled.draws.arrays;
         let descriptor = &self.inner.descriptor;
-        device.render_pipeline_state(descriptor, (arrays, words, true), |samplers| {
+        device.render_pipeline_state(descriptor, (arrays, words, srgb, true), |samplers| {
             match samplers == numbered.0.as_slice() {
                 true => Ok(numbered.1.clone()),
                 false => Err(crate::pipeline::gap(
@@ -2254,10 +2275,26 @@ impl RenderPipelineState {
     /// [`PrecisionNote::SwizzledOpaqueBlackBorder`] where a function samples through a constexpr
     /// sampler whose address mode reads an opaque-black border (decided by the sampler's own
     /// constants, as [`SamplerState::precision_note`](crate::SamplerState::precision_note) is by
-    /// its descriptor); empty where they match. A draw's lines carry their own note
+    /// its descriptor); [`PrecisionNote::DevicePackConversion`] where a function the state lowers
+    /// from its AIR writes a texture slot it does not read: an 8-bit sRGB texture bound there is
+    /// written through the state's sRGB variant, which encodes by the device's conversion. The
+    /// note is fixed at creation, from its functions' slots, and never decided at a draw. Empty
+    /// where they match. A draw's lines carry their own note
     /// ([`RenderCommandEncoder::LINE_NOTE`](crate::RenderCommandEncoder::LINE_NOTE)).
     pub fn precision_notes(&self) -> Vec<PrecisionNote> {
-        self.inner.compiled.notes.clone()
+        let compiled = &self.inner.compiled;
+        let mut notes = compiled.notes.clone();
+        let draws = &compiled.draws;
+        let lowered = self.lowered_stages();
+        let written = (draws.textures.iter()).any(|&(table, slot, access)| {
+            lowered[table] && access.writes() && !draws.storage_reads.contains(&(table, slot))
+        });
+        if written {
+            notes.push(PrecisionNote::DevicePackConversion);
+            notes.sort_unstable();
+            notes.dedup();
+        }
+        notes
     }
 
     /// No Metal counterpart: the translator's content digest of the state's pipeline

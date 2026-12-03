@@ -2325,16 +2325,18 @@ made, with no lock, and never rewritten for layouts.
   made for shader writes, whose image is extended for its unorm twin (above), has the twin's
   storage view for its storage element, on every device, as no device stores an sRGB format
   through its own view here. A dispatch whose kernel writes it at a slot the kernel does not read
-  runs the kernel's sRGB variant, lowered at the first such dispatch from the state's function
-  with those slots and kept in the device's map of contents (1,024 entries, the least recently
-  used forgotten past them): the variant encodes each write there by the Metal Shading Language's
-  transfer (8.7.7, alpha linear) through the device's conversion, under the static note
-  `PrecisionNote::DevicePackConversion`, which a state whose kernel is a function writing a
-  texture slot it does not read announces from its creation. Its other uses:
-  - a draw whose vertex or fragment function writes it at a slot, and a draw or dispatch that
-    reads it at a slot through its storage image (`access::read_write`; Metal's read-write tiers
-    list no sRGB format), are `Gap::StorageElement`, and so is, with no slot, a draw or dispatch
-    after `use_resource` declared a write of it (above);
+  runs the kernel's sRGB variant, and a draw whose vertex or fragment function writes it at a slot
+  that function does not read runs the render state's sRGB variant, each lowered at the first
+  such dispatch or draw from the state's functions with those slots and kept in the device's map
+  of contents (1,024 entries, the least recently used forgotten past them): the variant encodes
+  each write there by the Metal Shading Language's transfer (8.7.7, alpha linear) through the
+  device's conversion, under the static note `PrecisionNote::DevicePackConversion`, which a
+  compute state whose kernel, or a render state whose vertex or fragment function, is a function
+  writing a texture slot it does not read announces from its creation. A function the consumer
+  compiled has no variant, and its write there is `Gap::StorageElement`. Its other uses:
+  - a draw or dispatch that reads it at a slot through its storage image (`access::read_write`;
+    Metal's read-write tiers list no sRGB format) is `Gap::StorageElement`, and so is, with no
+    slot, a draw or dispatch after `use_resource` declared a write of it (above);
   - a write that reaches it through an argument buffer or a resource ID with no such declaration
     (after `use_heap` alone) is not encoded: the format of the texture such a write reaches is
     unknown when its function is compiled, so the write stores each channel's linear code
@@ -3837,7 +3839,9 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   kernel that is a function writing a texture slot it does not read carries
   `DevicePackConversion`, for an 8-bit sRGB texture a dispatch may bind there, whose writes its
   sRGB variant encodes (the known gaps of textures): the note is fixed at creation and never
-  decided at dispatch.
+  decided at dispatch. `RenderPipelineState::precision_notes` carries it likewise where the
+  state's vertex or fragment function is a function writing a texture slot it does not read,
+  fixed at creation and never decided at a draw.
 - `ComputePipelineState::texture_accesses` answers each texture slot the kernel uses, by index,
   with the access a dispatch of the state marks in its hazards for the texture bound there, read
   from the same interface, as a `BindingAccess` (`MTLBindingAccess`): `ReadOnly` where the
@@ -4486,8 +4490,8 @@ cache is answered compile-required on both.
   Metal compiled the state whole at its creation: an observing kernel's partial-threadgroups
   variant on emulated SIMD groups that no `prepare_dispatch` call lowered first; a compute
   state's content for a dispatch's buffers bound at a multiple of 4 below their alignment, or for
-  its 8-bit sRGB textures' UNORM twins; a render state's content for a draw's buffers bound so;
-  and a render state's content for a pass it does not render into as made (a colour attachment
+  its 8-bit sRGB textures' UNORM twins; a render state's content for a draw's buffers bound so,
+  or for its 8-bit sRGB textures' UNORM twins; and a render state's content for a pass it does not render into as made (a colour attachment
   the pass lacks, or a fetched colour in a 2D array). Each is made once and kept, with its content
   or in the device's map of contents, so a reuse makes nothing; a content the map forgot is made
   again. `Metrics::translations_at_encode` counts these makes, made or refused, and

@@ -2971,7 +2971,7 @@ pub struct Metrics {
     /// of its shape lowered it first; a compute state's content for a dispatch's buffers bound
     /// at a multiple of 4 below their alignment or its 8-bit sRGB textures' UNORM twins; a
     /// render state's content for a draw's buffers bound at a multiple of 4 below their
-    /// alignment; and a render state's content for a pass it does not render into as made (a
+    /// alignment or its 8-bit sRGB textures' UNORM twins; and a render state's content for a pass it does not render into as made (a
     /// colour attachment the pass lacks, or a fetched colour in a 2D array). Each is made once and
     /// kept in the device's map of contents, or with its content, so a reuse counts nothing; a
     /// content the map forgot counts again when it is made again. A consumer whose pre-pass

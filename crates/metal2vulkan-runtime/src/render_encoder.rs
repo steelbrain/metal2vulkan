@@ -315,7 +315,9 @@ struct Facts {
 impl Facts {
     /// The facts of a draw of `draws` with `tables` bound in `pass`, but the alignments, which the
     /// draw checks after its attachment reads, and the encoder's `use_resource` declarations
-    /// `declared`.
+    /// `declared`, through a content that encodes the writes at the texture slots of `srgb` (bit
+    /// `i` of its first the vertex function's slot `i`, of its second the fragment function's),
+    /// which hold an 8-bit sRGB texture's UNORM twin ([`RenderPipelineState::for_draws`]).
     ///
     /// Err: [`Refusal::VertexBufferOffset`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the
     /// vertex descriptor reads that is not bound; [`Gap::SwizzledReadWrite`];
@@ -327,6 +329,7 @@ impl Facts {
         tables: &[Tables; 2],
         pass: &Pass,
         declared: &Declarations,
+        srgb: [u128; 2],
     ) -> Result<(), Error> {
         self.vertex.clear();
         for &(binding, index) in &draws.bindings {
@@ -367,6 +370,10 @@ impl Facts {
             }
         }
         for &(table, slot, access) in &draws.textures {
+            // A twin's storage view the content encodes the writes of.
+            if srgb[table] >> slot & 1 == 1 {
+                continue;
+            }
             let read = draws.storage_reads.contains(&(table, slot));
             let stored = access != Access::Read || read;
             // Its format's own answers, for the writes and reads declared without a format.
@@ -784,8 +791,8 @@ pub struct RenderCommandEncoder {
     /// The vertex function's argument tables, then the fragment function's.
     tables: [Tables; 2],
     /// The state a draw draws through, borrowed from what the command buffer keeps
-    /// (`crate::kept`): `base`, or its content for the buffers bound
-    /// ([`RenderPipelineState::for_words`]).
+    /// (`crate::kept`): `base`, or its content for the buffers and textures bound
+    /// ([`RenderPipelineState::for_draws`]).
     pipeline: Option<Lent<RenderPipelineState>>,
     /// The state set, or its content for the pass ([`set_render_pipeline_state`]), borrowed
     /// likewise.
@@ -793,8 +800,11 @@ pub struct RenderCommandEncoder {
     /// [`set_render_pipeline_state`]: Self::set_render_pipeline_state
     base: Option<Lent<RenderPipelineState>>,
     /// The buffer slots `pipeline`'s content holds to 4, as
-    /// [`RenderPipelineState::for_words`] takes them; 0 where it is `base`.
+    /// [`RenderPipelineState::for_draws`] takes them; 0 where it is `base`.
     words: u64,
+    /// The texture slots whose writes `pipeline`'s content encodes, as
+    /// [`RenderPipelineState::for_draws`] takes them; 0 where it is `base`.
+    srgb: [u128; 2],
     /// The tessellation factor buffer and its offset, borrowed likewise.
     factors: Option<(Lent<Buffer>, u64)>,
     /// The addresses of the patch index buffer and the control-point index buffer the push bytes
@@ -914,6 +924,7 @@ impl CommandBuffer {
                     pipeline: None,
                     base: None,
                     words: 0,
+                    srgb: [0; 2],
                     factors: None,
                     patch_indices: [0; 2],
                     renders_into: false,
@@ -1194,29 +1205,42 @@ impl RenderCommandEncoder {
         self.pipeline = Some(state.clone());
         self.base = Some(state);
         self.words = 0;
+        self.srgb = [0; 2];
         self.changed();
     }
 
-    /// Where the buffers bound change what a draw draws through: `base`, or where a buffer
-    /// argument of a function the state lowers whose alignment is 8 or 16 is bound at a multiple
-    /// of 4 below it, the state's content that holds those slots to what their accesses need
-    /// ([`RenderPipelineState::for_words`]), found in the device's map of contents or made now,
-    /// which plain Metal draws, each element at its own address. A bind off a multiple of 4 is
-    /// left to the draw's checks, which refuse it. An execution's commands bind their own slots:
-    /// it draws through `base`.
+    /// Where the buffers and textures bound change what a draw draws through: `base`, or the
+    /// state's content for them ([`RenderPipelineState::for_draws`]), found in the device's map of
+    /// contents or made now: where a buffer argument of a function the state lowers whose
+    /// alignment is 8 or 16 is bound at a multiple of 4 below it, one that holds those slots to
+    /// what their accesses need, which plain Metal draws, each element at its own address; and
+    /// where a texture slot such a function writes and does not read holds an 8-bit sRGB
+    /// texture's UNORM twin ([`TextureObject::encodes`]), one that encodes each write there, as
+    /// Metal stores a write to an sRGB texture. A bind off a multiple of 4 is left to the draw's
+    /// checks, which refuse it, and so is a twin at a slot of a function the consumer compiled.
+    /// An execution's commands bind their own buffer slots, so it holds none of the encoder's to
+    /// 4; its textures are the encoder's.
     ///
-    /// Err: as [`RenderPipelineState::for_words`].
-    fn bind_words(&mut self, executes: bool) -> Result<(), Error> {
+    /// Err: as [`RenderPipelineState::for_draws`].
+    fn bind_content(&mut self, executes: bool) -> Result<(), Error> {
         let Some(base) = self.base.clone() else {
             return Ok(());
         };
         let lowers = base.word_slots();
+        let lowered = base.lowered_stages();
+        let draws = &base.inner.compiled.draws;
+        let mut srgb = [0u128; 2];
+        for &(table, slot, access) in &draws.textures {
+            let encodes = lowered[table]
+                && access.writes()
+                && !draws.storage_reads.contains(&(table, slot))
+                && (self.tables[table].texture(slot)).is_some_and(|t| t.encodes());
+            if encodes {
+                srgb[table] |= 1 << slot;
+            }
+        }
         let mut words = 0;
-        for &(_, table, value) in (!executes)
-            .then_some(&base.inner.compiled.draws.fields)
-            .into_iter()
-            .flatten()
-        {
+        for &(_, table, value) in (!executes).then_some(&draws.fields).into_iter().flatten() {
             let FieldValue::BufferAddress { slot, mask } = value else {
                 continue;
             };
@@ -1230,16 +1254,16 @@ impl RenderCommandEncoder {
             }
         }
         let words = words & lowers;
-        if words == self.words {
+        if (words, srgb) == (self.words, self.srgb) {
             return Ok(());
         }
-        let drawn = match words {
-            0 => base,
+        let drawn = match (words, srgb) {
+            (0, [0, 0]) => base,
             _ => {
                 let device = &(self.building.as_ref())
                     .expect("an encoder holds its command buffer's recording until it ends")
                     .device;
-                let made = base.for_words(device, words)?;
+                let made = base.for_draws(device, (words, srgb))?;
                 // SAFETY: the encoder holds the borrow, and it ends before its command buffer
                 // commits.
                 unsafe { self.building().lend_render_pipeline(&made) }
@@ -1247,6 +1271,7 @@ impl RenderCommandEncoder {
         };
         self.pipeline = Some(drawn);
         self.words = words;
+        self.srgb = srgb;
         self.push_filled = false;
         Ok(())
     }
@@ -2897,7 +2922,7 @@ impl RenderCommandEncoder {
         // The buffers bound, looked at again, may ask the state's content that holds some of
         // them to 4: the draw draws through it from here.
         if !self.facts.held {
-            self.bind_words(executes)?;
+            self.bind_content(executes)?;
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
@@ -2906,7 +2931,7 @@ impl RenderCommandEncoder {
         let draws = &compiled.draws;
         if !self.facts.held {
             self.facts
-                .find(draws, &self.tables, &self.pass, &self.declared)?;
+                .find(draws, &self.tables, &self.pass, &self.declared, self.srgb)?;
             // The Shared memory its bound slots write, once for the facts: the bindings are the
             // same until they change, which finds the facts again (`crate::coherence`).
             if self.facts.host {
