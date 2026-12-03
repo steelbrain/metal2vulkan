@@ -44,6 +44,7 @@ pub(crate) mod draw;
 mod event_values;
 mod export;
 mod exported_overs;
+mod extended_range;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod failed_waits;
 mod fault;

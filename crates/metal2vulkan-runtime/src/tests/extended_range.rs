@@ -1,0 +1,315 @@
+//! `BGR10_XR` and `BGRA10_XR` textures read, sampled and gathered in kernels, under a device cfg on
+//! every device of the cfg's kind, through the owned fixture `fpv_swizzled_reads` over a 4 by 2
+//! texture of shader-read usage whose texels hold the codes [`CODES`] and a view of it made with a
+//! swizzle:
+//!
+//! - the texture is made, and its bytes come back from `getBytes` as `replaceRegion` wrote them;
+//! - a read of each texel, and a nearest sample at its centre, answer Metal's value of each code,
+//!   `(c - 384) / 510` correctly rounded, alpha's clamped to `[0, 1]` and `BGR10_XR`'s alpha 1,
+//!   whatever bits Metal does not read hold (`BGR10_XR`'s top two, a `BGRA10_XR` field's low six);
+//! - a gather of each component answers its four texels' values, and through the swizzled view
+//!   the component the swizzle names, a `Zero` or `One` lane its constant;
+//! - a linear sample between four texels answers the value of their codes' mean, within the
+//!   device's filter.
+//!
+//! `llvm-as` assembles the kernels; without it the test skips visibly.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::{
+        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
+        HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor,
+        SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture, TextureDescriptor,
+        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+    };
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+
+    /// The texture's width and height.
+    const W: u32 = 4;
+    const H: u32 = 2;
+
+    /// Each texel's red, green, blue and alpha codes, row by row: the codes' ends, the value 0
+    /// (384) and 1 (894), and alphas below and above `[384, 894]`.
+    const CODES: [[u32; 4]; 8] = [
+        [0, 384, 1023, 0],
+        [894, 510, 383, 384],
+        [1, 2, 3, 894],
+        [1000, 700, 385, 1023],
+        [100, 101, 102, 600],
+        [300, 301, 302, 383],
+        [600, 601, 602, 895],
+        [900, 901, 902, 500],
+    ];
+
+    /// Metal's value of code `c`, `(c - 384) / 510` correctly rounded: the `f64` quotient of two
+    /// small integers is within half an `f64` step of it and never an `f32` tie.
+    fn value(c: u32) -> f32 {
+        ((f64::from(c) - 384.0) / 510.0) as f32
+    }
+
+    /// Metal's texel of `codes` in `format`: alpha clamped to `[0, 1]`, `BGR10_XR`'s 1.
+    fn texel(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
+        let alpha = match format {
+            PixelFormat::BGR10XR => 1.0,
+            _ => value(codes[3]).clamp(0.0, 1.0),
+        };
+        [value(codes[0]), value(codes[1]), value(codes[2]), alpha]
+    }
+
+    /// The texels' bytes in `format`, with bits Metal does not read set in every other texel:
+    /// `BGR10_XR`'s word (blue in bits 0-9, green 10-19, red 20-29) with bits 30-31, and
+    /// `BGRA10_XR`'s four 16-bit fields (blue, green, red, alpha from the lowest, each code in the
+    /// top 10 bits) with low bits.
+    fn bytes(format: PixelFormat) -> Vec<u8> {
+        (CODES.iter().enumerate())
+            .flat_map(|(i, &[r, g, b, a])| {
+                let odd = i % 2 == 1;
+                match format {
+                    PixelFormat::BGR10XR => {
+                        let top = if odd { 3 << 30 } else { 0 };
+                        (b | g << 10 | r << 20 | top).to_le_bytes().to_vec()
+                    }
+                    _ => [b, g, r, a]
+                        .iter()
+                        .enumerate()
+                        .flat_map(|(k, &c)| {
+                            let low = if odd { 1 + 31 * k as u32 % 63 } else { 0 };
+                            ((c << 6 | low) as u16).to_le_bytes()
+                        })
+                        .collect(),
+                }
+            })
+            .collect()
+    }
+
+    /// The fixture's library, or None where `llvm-as` is missing.
+    fn library() -> Option<Library> {
+        match llvm_assemble(&engine_dir().join("fpv_swizzled_reads.ll")) {
+            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                None
+            }
+            Err(error) => panic!("fpv_swizzled_reads.ll: {error:?}"),
+        }
+    }
+
+    /// The kernel `name`'s state.
+    fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
+        let function = library.function(name).expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        (device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
+            .unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    /// One thread of `kernel` at each of `positions` (8 bytes each) over `texture` through
+    /// `sampler`: each thread's `float4`.
+    fn run(
+        device: &Device,
+        (state, texture, sampler): (&ComputePipelineState, &Texture, &SamplerState),
+        positions: &[[u8; 8]],
+    ) -> Vec<[f32; 4]> {
+        let mut arena = Arena::new(device);
+        let at = arena.buffer();
+        let out = arena.buffer();
+        let bytes: Vec<u8> = positions.iter().flatten().copied().collect();
+        let contents = at.contents().expect("a Shared buffer");
+        // SAFETY: the buffer holds 256 bytes, at least the 64 written, and no work is pending.
+        unsafe { (bytes.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), bytes.len()) };
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder =
+            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        encoder
+            .set_compute_pipeline_state(state)
+            .expect("the state");
+        encoder.set_texture(Some(texture), 0).expect("the texture");
+        (encoder.set_sampler_state(Some(sampler), 0)).expect("the sampler");
+        encoder.set_buffer(Some(&out), 0, 0).expect("the output");
+        encoder.set_buffer(Some(&at), 0, 1).expect("the positions");
+        let n = positions.len() as u32;
+        (encoder.dispatch_threads([n, 1, 1], [n, 1, 1])).expect("the dispatch");
+        encoder.end_encoding();
+        command_buffer.commit().expect("a commit");
+        finished("extended-range kernels", &command_buffer);
+        assert_eq!(command_buffer.error(), None);
+        let contents = out.contents().expect("a Shared buffer");
+        // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
+        // buffer holds 256 bytes, at most 8 threads write 128.
+        let floats =
+            unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * n as usize) };
+        (floats.chunks(4))
+            .map(|c| std::array::from_fn(|k| c[k]))
+            .collect()
+    }
+
+    /// A texel coordinate's position.
+    fn texel_at(x: u32, y: u32) -> [u8; 8] {
+        let mut p = [0u8; 8];
+        p[..4].copy_from_slice(&x.to_le_bytes());
+        p[4..].copy_from_slice(&y.to_le_bytes());
+        p
+    }
+
+    /// A normalized coordinate's position.
+    fn point(u: f32, v: f32) -> [u8; 8] {
+        let mut p = [0u8; 8];
+        p[..4].copy_from_slice(&u.to_le_bytes());
+        p[4..].copy_from_slice(&v.to_le_bytes());
+        p
+    }
+
+    /// `texel` through `swizzle`.
+    fn swizzled(texel: [f32; 4], swizzle: TextureSwizzleChannels) -> [f32; 4] {
+        let pick = |s: TextureSwizzle| match s {
+            TextureSwizzle::Zero => 0.0,
+            TextureSwizzle::One => 1.0,
+            TextureSwizzle::Red => texel[0],
+            TextureSwizzle::Green => texel[1],
+            TextureSwizzle::Blue => texel[2],
+            _ => texel[3],
+        };
+        [
+            pick(swizzle.red),
+            pick(swizzle.green),
+            pick(swizzle.blue),
+            pick(swizzle.alpha),
+        ]
+    }
+
+    fn bits(x: [f32; 4]) -> [u32; 4] {
+        x.map(f32::to_bits)
+    }
+
+    #[test]
+    fn every_device_reads_samples_and_gathers_extended_range_values() {
+        let Some(library) = library() else {
+            return;
+        };
+        each_device("extended-range kernels", |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut d = SamplerDescriptor::new();
+            d.min_filter = SamplerMinMagFilter::Linear;
+            d.mag_filter = SamplerMinMagFilter::Linear;
+            let linear =
+                (device.new_sampler_state(&d, 2)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let read = state(&device, &library, "fpv_swz_read");
+            let sample = state(&device, &library, "fpv_swz_sample");
+            let gathers = ["x", "y", "z", "w"]
+                .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
+            use TextureSwizzle::{Alpha, Blue, Red, Zero};
+            for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+                let texel_bytes = if format == PixelFormat::BGR10XR { 4 } else { 8 };
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, W, H);
+                d.usage = TextureUsage::SHADER_READ;
+                d.storage_mode = StorageMode::Shared;
+                let texture = (device.new_texture(&d, Some(1)))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let whole = Region {
+                    origin: [0; 3],
+                    size: [W, H, 1],
+                };
+                let written = bytes(format);
+                let row = u64::from(W) * texel_bytes;
+                (texture.replace_region(
+                    whole,
+                    0,
+                    0,
+                    HostBytes::from(&written[..]),
+                    row,
+                    row * u64::from(H),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let mut back = vec![0u8; written.len()];
+                (texture.get_bytes(&mut back, row, row * u64::from(H), whole, 0, 0))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                assert_eq!(back, written, "{name}: {format:?}: the bytes come back");
+
+                let want: Vec<[f32; 4]> = CODES.iter().map(|&c| texel(format, c)).collect();
+                let texels: Vec<[u8; 8]> = (0..H)
+                    .flat_map(|y| (0..W).map(move |x| texel_at(x, y)))
+                    .collect();
+                let centres: Vec<[u8; 8]> = (0..H)
+                    .flat_map(|y| {
+                        (0..W).map(move |x| {
+                            point((x as f32 + 0.5) / W as f32, (y as f32 + 0.5) / H as f32)
+                        })
+                    })
+                    .collect();
+                let got = run(&device, (&read, &texture, &nearest), &texels);
+                let got_nearest = run(&device, (&sample, &texture, &nearest), &centres);
+                for (i, w) in want.iter().enumerate() {
+                    assert_eq!(bits(got[i]), bits(*w), "{name}: {format:?}: read {i}");
+                    let n = got_nearest[i];
+                    assert_eq!(bits(n), bits(*w), "{name}: {format:?}: sample {i}");
+                }
+
+                // Between texels (1, 0), (2, 0), (1, 1) and (2, 1): a gather's texels in Metal's
+                // order, `(i0, j1)`, `(i1, j1)`, `(i1, j0)`, `(i0, j0)`, and a linear sample's mean.
+                let between = [point(2.0 / W as f32, 1.0 / H as f32)];
+                let at = |x: usize, y: usize| want[y * W as usize + x];
+                let quad = [at(1, 1), at(2, 1), at(2, 0), at(1, 0)];
+                for (c, gather) in gathers.iter().enumerate() {
+                    let got = run(&device, (gather, &texture, &nearest), &between)[0];
+                    let w: [f32; 4] = std::array::from_fn(|k| quad[k][c]);
+                    assert_eq!(bits(got), bits(w), "{name}: {format:?}: gather {c}");
+                }
+                let got = run(&device, (&sample, &texture, &linear), &between)[0];
+                let codes = |x: usize, y: usize| CODES[y * W as usize + x];
+                for c in 0..3 {
+                    let mean = [(1, 0), (2, 0), (1, 1), (2, 1)]
+                        .iter()
+                        .map(|&(x, y)| f64::from(codes(x, y)[c]))
+                        .sum::<f64>()
+                        / 4.0;
+                    let w = (mean - 384.0) / 510.0;
+                    let diff = (f64::from(got[c]) - w).abs();
+                    assert!(
+                        diff < 1e-3,
+                        "{name}: {format:?}: linear {c}: {got:?} for {w}"
+                    );
+                }
+
+                // Through a view of the swizzle alpha, blue, zero, red: each lane its source
+                // (`BGR10_XR`'s alpha 1), a gather of a component the source's.
+                let swizzle = TextureSwizzleChannels {
+                    red: Alpha,
+                    green: Blue,
+                    blue: Zero,
+                    alpha: Red,
+                };
+                let view = (texture.new_texture_view_with_swizzle(
+                    format,
+                    TextureType::Type2D,
+                    0..1,
+                    0..1,
+                    swizzle,
+                    Some(2),
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {format:?}: the view: {error}"));
+                let got = run(&device, (&read, &view, &nearest), &texels);
+                for (i, w) in want.iter().enumerate() {
+                    let w = swizzled(*w, swizzle);
+                    assert_eq!(bits(got[i]), bits(w), "{name}: {format:?}: view read {i}");
+                }
+                for (c, gather) in gathers.iter().enumerate() {
+                    let got = run(&device, (gather, &view, &nearest), &between)[0];
+                    let w: [f32; 4] = std::array::from_fn(|k| swizzled(quad[k], swizzle)[c]);
+                    assert_eq!(bits(got), bits(w), "{name}: {format:?}: view gather {c}");
+                }
+                drop((view, texture));
+            }
+            println!(
+                "{name}: extended-range textures read, sampled and gathered as Metal's values"
+            );
+        });
+    }
+}

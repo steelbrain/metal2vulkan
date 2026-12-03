@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8282 |
+| ledger rows (a case whose gap is recorded) | 8276 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -7889,9 +7889,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
 | `etc2-rgb8a1-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8A1_sRGB with the usage the case asks, so rt makes no suc… |
-| `extended-swizzles-bgr10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR). r… |
 | `extended-swizzles-bgr10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
-| `extended-swizzles-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
 | `extended-swizzles-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `extended-swizzles-r10unormx6` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6)… |
 | `extended-swizzles-r10unormx6-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
@@ -7909,9 +7907,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `fresh-pattern-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
-| `fresh-pattern-552` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
 | `fresh-pattern-553` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `fresh-pattern-554` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR). r… |
 | `fresh-pattern-555` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `heap-sizes-422` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRG422). rt… |
 | `heap-sizes-422` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRG422). rt… |
@@ -9158,9 +9154,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-round-trip-31` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatRG8Unorm_sRGB with the usage the case asks, so rt makes no such t… |
-| `texture-round-trip-552` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
 | `texture-round-trip-553` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
-| `texture-round-trip-554` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR). r… |
 | `texture-round-trip-555` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `texture-round-trip-576` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6)… |
 | `texture-round-trip-577` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
