@@ -267,23 +267,6 @@ impl DeviceProfile {
         needs
     }
 
-    /// What this profile lacks of Profile A's device-address requirements: `bufferDeviceAddress`
-    /// and `shaderInt64`, whichever are missing, in that order. Empty exactly when the profile
-    /// reaches buffers by device address (Profile A). A Profile F refusal that device addresses
-    /// would lift needs this one conjunct, so a device that has one of the two features is never
-    /// told it needs that feature.
-    pub fn addressed_needs(&self) -> Vec<Capability> {
-        let f = &self.fields;
-        let mut needs = Vec::new();
-        if !f.descriptors.buffer_device_address {
-            needs.push(Capability::Feature(VkFeature::BufferDeviceAddress));
-        }
-        if !f.leaf.int64 {
-            needs.push(Capability::Feature(VkFeature::ShaderInt64));
-        }
-        needs
-    }
-
     /// What `spirv-val` validates a module compiled for this profile under (the L3): each of the
     /// target environments with the relaxations. Every module the crate returns for the profile has
     /// requirements within it ([`DeviceProfile::check`]) and is valid under each; the crate's own
@@ -385,8 +368,6 @@ pub const IDENTITY_BUFFER_BYTES: u64 = 1 << 31;
 /// Every field of a profile. The fingerprint hashes all of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProfileFields {
-    /// Memory's A/F split.
-    pub buffer_access: BufferAccess,
     pub leaf: LeafCaps,
     pub subgroup: SubgroupModel,
     pub images: ImageCaps,
@@ -469,15 +450,6 @@ impl EnabledCaps {
         self.extensions.contains(&VkExtension::KhrPortabilitySubset)
             && !self.features.contains(&feature)
     }
-}
-
-/// Memory profile: Profile A (`Addressed`, buffer device address available) or Profile F
-/// (`Floor`, descriptors only).
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BufferAccess {
-    Addressed,
-    Floor,
 }
 
 /// Leaf arithmetic, storage, and atomic capabilities.

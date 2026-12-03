@@ -46,7 +46,6 @@ use std::borrow::Cow;
 use crate::air::intrinsics::{AirIntrinsic, CommandStage, IndirectCommand};
 use crate::air::ir::{Callee, Inst, InstKind, Value, ValueId};
 use crate::budget::Meter;
-use crate::device::profile::BufferAccess;
 use crate::error::{
     AccessCause, Capability, DiagName, Error, Feature, InternalError, InternalKind, Unsupported,
 };
@@ -214,19 +213,10 @@ fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Er
     }
 }
 
-/// The refusal of every operation on a device that cannot write the records: one without device
-/// addresses and `shaderInt64`, or a vertex or fragment function's without its stage's store
-/// feature.
+/// The refusal of every operation on a device that cannot write the records: a vertex or fragment
+/// function's without its stage's store feature.
 fn needs(cx: &SelectCx<'_>) -> Result<(), Error> {
-    let f = cx.profile.fields();
-    if f.buffer_access != BufferAccess::Addressed || !f.leaf.int64 {
-        return Err(Unsupported::needs_any_of(
-            Feature::GpuEncodedIndirectCommands,
-            vec![cx.profile.addressed_needs()],
-        )
-        .into());
-    }
-    let enabled = &f.enabled.features;
+    let enabled = &cx.profile.fields().enabled.features;
     if let Some(feature) = dynamic::stage_stores(cx.stage).find(|f| !enabled.contains(f)) {
         return Err(Unsupported::needs(
             Feature::GpuEncodedIndirectCommands,

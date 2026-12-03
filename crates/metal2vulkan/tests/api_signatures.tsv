@@ -6386,7 +6386,6 @@ method	metal2vulkan::device::DeviceDescription::query	pub unsafe fn query(instan
 method	metal2vulkan::device::DeviceDescription::recommended_enables	pub fn recommended_enables(&self) -> EnableSet
 method	metal2vulkan::device::DeviceDescription::required_enables	pub fn required_enables(&self, requirements: &Requirements) -> Result<EnableSet, Capability>
 method	metal2vulkan::device::DeviceDescription::with_enabled	pub fn with_enabled(mut self, enabled: &EnableSet) -> Result<DeviceDescription, Error>
-method	metal2vulkan::device::DeviceProfile::addressed_needs	pub fn addressed_needs(&self) -> Vec<Capability>
 method	metal2vulkan::device::DeviceProfile::binds_kernel_buffers	pub fn binds_kernel_buffers(&self) -> bool
 method	metal2vulkan::device::DeviceProfile::buffer_base_alignment	pub fn buffer_base_alignment(&self) -> u64
 method	metal2vulkan::device::DeviceProfile::check	pub fn check(&self, req: &Requirements) -> Result<(), Capability>
@@ -9589,12 +9588,10 @@ variant	metal2vulkan::error::Feature::AddressSpace	AddressSpace(u32)
 variant	metal2vulkan::error::Feature::AgxUnmodeled	AgxUnmodeled
 variant	metal2vulkan::error::Feature::AlphaToOne	AlphaToOne
 variant	metal2vulkan::error::Feature::ArgumentBufferObjects	ArgumentBufferObjects
-variant	metal2vulkan::error::Feature::ArgumentBufferPointers	ArgumentBufferPointers
 variant	metal2vulkan::error::Feature::ArgumentBufferTextures	ArgumentBufferTextures
 variant	metal2vulkan::error::Feature::Attribute	Attribute { kind: u32 }
 variant	metal2vulkan::error::Feature::Barycentrics	Barycentrics
 variant	metal2vulkan::error::Feature::BitcodeRecord	BitcodeRecord { block: u32, code: u32 }
-variant	metal2vulkan::error::Feature::BufferRange	BufferRange
 variant	metal2vulkan::error::Feature::CallingConvention	CallingConvention(u32)
 variant	metal2vulkan::error::Feature::ClipDistance	ClipDistance
 variant	metal2vulkan::error::Feature::CoherentMemory	CoherentMemory
@@ -9648,7 +9645,6 @@ variant	metal2vulkan::error::Feature::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::error::Feature::PixelCoverageAtSampleRate	PixelCoverageAtSampleRate
 variant	metal2vulkan::error::Feature::PixelSamplerCompare	PixelSamplerCompare
 variant	metal2vulkan::error::Feature::PointerCompare	PointerCompare
-variant	metal2vulkan::error::Feature::PointerToInteger	PointerToInteger
 variant	metal2vulkan::error::Feature::PostDepthCoverage	PostDepthCoverage
 variant	metal2vulkan::error::Feature::PrimitiveId	PrimitiveId
 variant	metal2vulkan::error::Feature::PrivateMemory	PrivateMemory

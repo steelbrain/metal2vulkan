@@ -1,7 +1,7 @@
 //! `Device::from_queries`, profile derivation, the fingerprint, and `requirements ⊆ profile`.
 
 use super::*;
-use crate::device::profile::{BufferAccess, Independence};
+use crate::device::profile::Independence;
 use crate::device::requirements::{Requirements, StageCreateFlag, VkLimit, VkProperty};
 use crate::error::{Capability, Feature, Needs};
 
@@ -137,34 +137,12 @@ fn find_structure(v: &serde_json::Value, name: &str, out: &mut Option<serde_json
     }
 }
 
-/// Every committed profile at or above the runtime's floor reaches its buffers by address.
-#[test]
-fn every_committed_profile_reaches_its_buffers_by_address() {
-    for stem in [
-        "runtime-floor",
-        "moltenvk-m3",
-        "nvidia-rtx50-linux",
-        "amd-780m-radv",
-        "intel-arl-anv",
-        "lavapipe",
-    ] {
-        assert_eq!(
-            device(stem).profile().fields().buffer_access,
-            BufferAccess::Addressed,
-            "{stem}"
-        );
-        assert_eq!(device(stem).profile().addressed_needs(), vec![], "{stem}");
-    }
-}
-
-/// `runtime-floor` derives the profile of a device at the runtime's floor: addressed buffers,
-/// stores and atomics in every stage, and the formats the Vulkan 1.2 Required Format Support
-/// tables require of it.
+/// `runtime-floor` derives the profile of a device at the runtime's floor: stores and atomics in
+/// every stage, and the formats the Vulkan 1.2 Required Format Support tables require of it.
 #[test]
 fn runtime_floor_derives_the_floor_profile() {
     let dev = device("runtime-floor");
     let f = dev.profile().fields();
-    assert_eq!(f.buffer_access, BufferAccess::Addressed);
     assert!(f.descriptors.uniform_buffer_standard_layout);
     assert!(f.leaf.vertex_stores_and_atomics);
     assert!(f.leaf.fragment_stores_and_atomics);
@@ -378,15 +356,11 @@ fn allocation_sizes_are_no_profile_field() {
                 "{stem}"
             );
             let length = dev.metal_properties().max_buffer_length;
-            if base.profile().fields().buffer_access == BufferAccess::Addressed {
-                let want = match buffer {
-                    0 => memory,
-                    cap => cap.min(memory),
-                };
-                assert_eq!(length, want, "{stem}");
-            } else {
-                assert_eq!(length, base.metal_properties().max_buffer_length, "{stem}");
-            }
+            let want = match buffer {
+                0 => memory,
+                cap => cap.min(memory),
+            };
+            assert_eq!(length, want, "{stem}");
         }
     }
 }

@@ -20,14 +20,11 @@
 //! **parked** form, between the same roots stored into and loaded back from a private aggregate
 //! (private pointer cells); and, in the **loaded** form, between wide pointers whose roots are
 //! LOADED from a pointer table ([`Input::Addresses`]: the guest addresses of the three buffers), so
-//! every choice, GEP, and access goes through the resident-set search and the root table, and a
-//! lookup that missed would be counted and fail the run. The loaded form is built only for a
-//! [`Target`] with device addresses (Profile A): without them the engine refuses a loaded
-//! pointer's dereference, honestly. Every form may take the nullable choice.
+//! every choice, GEP, and access goes through the device address the pointer holds. Every form may
+//! take the nullable choice.
 
 use super::{
-    air_header, kernel_metadata_written, Execute, IndexForm, Input, Kernel, Report, Target,
-    Xorshift, OPS,
+    air_header, kernel_metadata_written, Execute, IndexForm, Input, Kernel, Report, Xorshift, OPS,
 };
 
 /// The index mask the generated program applies. A power of two, so the mask is exact.
@@ -99,7 +96,7 @@ struct Program {
 }
 
 impl Program {
-    fn generate(seed: u64, target: Target, form: IndexForm) -> Self {
+    fn generate(seed: u64, form: IndexForm) -> Self {
         let mut rng = Xorshift(seed | 1);
         let steps = (0..STEPS)
             .map(|_| {
@@ -130,7 +127,7 @@ impl Program {
         // program are the same whichever form it takes.
         let roots = match indirect {
             false => Roots::Params,
-            true if target.addressed && rng.below(2) == 1 => Roots::Loaded,
+            true if rng.below(2) == 1 => Roots::Loaded,
             true => Roots::Parked,
         };
         Program {
@@ -412,7 +409,7 @@ pub fn check(executor: &mut dyn Execute, seeds: std::ops::RangeInclusive<u64>) -
     let mut report = Report::default();
     for seed in seeds {
         let form = IndexForm::of(seed);
-        let program = Program::generate(seed.wrapping_mul(0x9e3779b97f4a7c15), target, form);
+        let program = Program::generate(seed.wrapping_mul(0x9e3779b97f4a7c15), form);
         let mut want: Vec<u32> = fill
             .as_chunks::<4>()
             .0
@@ -477,37 +474,23 @@ pub fn check(executor: &mut dyn Execute, seeds: std::ops::RangeInclusive<u64>) -
 mod tests {
     use super::*;
 
-    /// The engine's programs take every root form over the gate seeds, the loaded form only
-    /// on a device with device addresses, and nullable choices in all of them.
+    /// The engine's programs take every root form over the gate seeds, and nullable choices in
+    /// all of them.
     #[test]
-    fn the_engine_programs_cover_every_root_form_the_device_can_run() {
-        let program = |seed: u64, target: Target| {
-            Program::generate(
-                seed.wrapping_mul(0x9e3779b97f4a7c15),
-                target,
-                IndexForm::Zext64,
-            )
-        };
-        let count = |target: Target| {
-            let mut counts = [0usize; 3];
-            for seed in crate::fuzz::GATE_SEEDS {
-                counts[program(seed, target).roots as usize] += 1;
-            }
-            counts
-        };
-        let addressed = count(Target::default());
-        assert!(addressed.iter().all(|&n| n > 0), "{addressed:?}");
+    fn the_engine_programs_cover_every_root_form() {
+        let program =
+            |seed: u64| Program::generate(seed.wrapping_mul(0x9e3779b97f4a7c15), IndexForm::Zext64);
+        let mut counts = [0usize; 3];
+        for seed in crate::fuzz::GATE_SEEDS {
+            counts[program(seed).roots as usize] += 1;
+        }
+        assert!(counts.iter().all(|&n| n > 0), "{counts:?}");
         let nullable = crate::fuzz::GATE_SEEDS
             .filter(|&seed| {
-                let p = program(seed, Target::default());
+                let p = program(seed);
                 p.roots != Roots::Params && p.steps.iter().any(|s| s.nullable && !s.phi)
             })
             .count();
         assert!(nullable > 0);
-        let floor = count(Target {
-            addressed: false,
-            ..Target::default()
-        });
-        assert!(floor[Roots::Loaded as usize] == 0 && floor[Roots::Parked as usize] > 0);
     }
 }

@@ -39,15 +39,13 @@
 //!   word first, and `SlotGuestBase` is placed as a `uvec2` on every profile (the same eight
 //!   bytes).
 //!
-//! **Stored and converted pointers on Profile F and under the identity domains**
-//! ([`PointerValue::ToInt`], [`PointerValue::StorePointer`]). Without root entries an escaping
-//! slot root stays static (`memory::plan`), so `ptrtoint` of a static fat pointer (or of the null
-//! constant) is its Metal address as above, truncated to the integer's width (a `bool` its low
-//! bit), and a stored one is that address as an 8-byte leaf (stored pointers are guest addresses)
-//! through its destination, as `dynamic` stores a wide pointer's: a static-root pointer, a wide
-//! pointer (a pointer loaded from memory or made from an integer, at the address it holds), or a
-//! pointer cell in an arena (an open cell, whose bytes are read at an offset only the run knows).
-//! On Profile A's resident table such a pointer is wide.
+//! **Stored and converted pointers** ([`PointerValue::ToInt`], [`PointerValue::StorePointer`]).
+//! An escaping slot root stays static (`memory::plan`), so `ptrtoint` of a static fat pointer is
+//! its Metal address as above, truncated to the integer's width (a `bool` its low bit), and a
+//! stored one is that address as an 8-byte leaf (stored pointers are guest addresses) through its
+//! destination, as `dynamic` stores a wide pointer's: a static-root pointer, a wide pointer (a
+//! pointer loaded from memory or made from an integer, at the address it holds), or a pointer cell
+//! in an arena (an open cell, whose bytes are read at an offset only the run knows).
 //!
 //! **Handles of the other families.** A command buffer, pipeline state, acceleration structure, or
 //! function table loaded from an argument buffer, or any access-family instruction on one, is
@@ -60,7 +58,6 @@ use crate::air::ir::{
     Align, CastOp, Const, Inst, InstId, InstKind, IntPredicate, Type, TypeId, Value, ValueId,
 };
 use crate::budget::Meter;
-use crate::device::profile::BufferAccess;
 use crate::error::{AccessCause, Error, Feature, Unsupported};
 use crate::lower::arith::wide::{self, Pair};
 use crate::lower::arith::{Form, Held};
@@ -136,11 +133,10 @@ pub enum PointerValue {
         b: Addr,
         words: bool,
     },
-    /// `ptrtoint` of a static fat pointer or the null constant to `i<bits>` (Profile F).
+    /// `ptrtoint` of a static fat pointer to `i<bits>`.
     ToInt { of: Addr, bits: u8, words: bool },
-    /// A static fat pointer or the null constant stored as its 8-byte Metal address through a
-    /// static-root pointer, a wide pointer, or an arena's pointer cell (Profile F and the identity
-    /// domains).
+    /// A static fat pointer stored as its 8-byte Metal address through a static-root pointer, a
+    /// wide pointer, or an arena's pointer cell.
     StorePointer {
         to: Box<Source>,
         value: Addr,
@@ -437,18 +433,15 @@ fn compare(
     }))
 }
 
-/// Whether stored or converted pointer `v` takes the static form here: a static fat pointer
-/// (which escapes only without root entries: on Profile F and under the identity domains), or the
-/// null constant on a profile without device addresses.
-/// Every other pointer is `dynamic`'s (or refused there).
+/// Whether stored or converted pointer `v` takes the static form here: a static fat pointer, whose
+/// root stays static where it escapes (`memory::plan`). Every other pointer is `dynamic`'s (or
+/// refused there).
 fn static_escape(cx: &SelectCx<'_>, v: Value) -> Result<Option<Kind>, Error> {
     if !buffer_space(cx, v) {
         return Ok(None);
     }
-    let addressed = cx.profile.fields().buffer_access == BufferAccess::Addressed;
     Ok(match kind(cx, v) {
         Ok(Kind::Fat) => Some(Kind::Fat),
-        Ok(Kind::Null) if !addressed => Some(Kind::Null),
         _ => None,
     })
 }
@@ -481,7 +474,7 @@ fn address_leaf(cx: &SelectCx<'_>, ty: TypeId, align: Option<Align>) -> Result<L
 /// A store of pointer `val` (taking the static form) through `ptr`: a leaf store of its
 /// address through a static-root destination, at the address a wide one holds, or into an arena's
 /// pointer cell (`dynamic::store_destination`). A destination in the blob, a typed object or a
-/// constant global is refused (on Profile A's resident table a wide one makes `val` wide too).
+/// constant global is refused.
 fn store_pointer(
     cx: &mut SelectCx<'_>,
     val: Value,

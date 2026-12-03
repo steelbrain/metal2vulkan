@@ -1903,7 +1903,7 @@ fn the_buffer_address_round_trip_fixture_is_exact() {
 
 /// The shapes of a pointer's bits through a private cell, over a wide pointer: odd threads take the
 /// pointer loaded from `b1` (the guest address of `b3`), even threads `b2` itself, so the pointer
-/// parked in `%s` is wide on Profile A with a dynamic and a static root. Its bits are stored
+/// parked in `%s` is wide, with a dynamic and a static root. Its bits are stored
 /// (`ptrtoint` + `store i64`) and read back as a pointer, stored as a pointer and read back through
 /// a pointer word (`load i64` + `inttoptr`), or both; each thread then writes three times the word
 /// it reads through the pointer at its index.

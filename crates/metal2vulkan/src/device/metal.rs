@@ -2,7 +2,7 @@
 //! drives translation.
 
 use crate::device::description::AllocationLimits;
-use crate::device::profile::{BufferAccess, DeviceProfile};
+use crate::device::profile::DeviceProfile;
 use crate::device::requirements::{FormatUsage, VkFeature};
 use crate::device::subgroup::{tier, OpBits, SimdClass};
 use crate::error::{Capability, Feature, Unsupported};
@@ -29,8 +29,8 @@ pub struct MetalDeviceProperties {
     /// whose simdgroups are emulated takes scratch beside them, which its pipeline's
     /// `max_total_threads_per_threadgroup` accounts for. Capped by an Apple GPU's 32 KiB.
     pub max_threadgroup_memory_length: u32,
-    /// `Tier2` when buffer pointers (Profile A) and texture/sampler handles (descriptor indexing)
-    /// are both available; `Tier1` (inline constants and statically rooted buffers) otherwise.
+    /// `Tier2` when texture and sampler handles (descriptor indexing) are available; `Tier1`
+    /// (inline constants and statically rooted buffers) otherwise.
     pub argument_buffers_tier: ArgumentBuffersTier,
     /// `Tier1` when every Metal read-write tier-1 format (`R32Float`, `R32Uint`, `R32Sint`) has a
     /// storage-image choice, `Tier2` when every tier-2 format has one as well (on Vulkan 1.2 the
@@ -38,8 +38,8 @@ pub struct MetalDeviceProperties {
     /// that reports their storage images anyway; formatless access alone is not enough), else
     /// `None`.
     pub read_write_texture_tier: ReadWriteTextureTier,
-    /// The largest buffer a shader can address: `maxStorageBufferRange` in Profile F (larger
-    /// windows are refused at plan time); the allocation limit in Profile A.
+    /// The largest buffer a shader can address: the device's allocation limit
+    /// (`maxBufferSize` where it states one, within `maxMemoryAllocationSize`).
     pub max_buffer_length: u64,
     /// Sample counts usable for color, depth and stencil attachments alike, of the 1, 2, 4 and 8
     /// a Mac's Metal renders (8 on a Mac's AMD GPU and on Apple10, not on Apple9).
@@ -177,8 +177,7 @@ impl MetalDeviceProperties {
             .min(apple_gpu::MAX_THREADS_PER_THREADGROUP);
         let per_axis = [threads; 3];
         let d = &f.descriptors;
-        let argument_buffers_tier = if f.buffer_access == BufferAccess::Addressed
-            && d.runtime_descriptor_array
+        let argument_buffers_tier = if d.runtime_descriptor_array
             && d.partially_bound
             && d.update_after_bind_sampled_image
             && d.update_after_bind_storage_image
@@ -188,12 +187,9 @@ impl MetalDeviceProperties {
             ArgumentBuffersTier::Tier1
         };
         let read_write_texture_tier = read_write_texture_tier(profile);
-        let max_buffer_length = match f.buffer_access {
-            BufferAccess::Floor => u64::from(l.max_storage_buffer_range),
-            _ => match allocation.max_buffer_size {
-                0 => allocation.max_memory_allocation_size,
-                cap => cap.min(allocation.max_memory_allocation_size),
-            },
+        let max_buffer_length = match allocation.max_buffer_size {
+            0 => allocation.max_memory_allocation_size,
+            cap => cap.min(allocation.max_memory_allocation_size),
         };
         let stage = |s: Stage| {
             let mut cross_lane = OpBits::NONE;
@@ -254,12 +250,6 @@ fn unsupported_features(profile: &DeviceProfile) -> Vec<Unsupported> {
         out.push(Unsupported::needs(
             Feature::Float64Arithmetic,
             feature(VkFeature::ShaderFloat64),
-        ));
-    }
-    if f.buffer_access == BufferAccess::Floor {
-        out.push(Unsupported::needs_any_of(
-            Feature::ArgumentBufferPointers,
-            vec![profile.addressed_needs()],
         ));
     }
     if !f.fragment.pixel_interlock {

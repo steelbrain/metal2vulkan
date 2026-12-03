@@ -477,15 +477,10 @@ fn a_patch_attribute_s_decode_records_the_vertex_fetch_s_notes() {
 /// `tessellation.control_point.psb`, checked in the shader.
 #[test]
 fn a_control_point_read_is_named_by_the_memory_it_reaches() {
-    use crate::device::profile::BufferAccess;
-
     let Some(bc) = fixture() else { return };
     let (with, _) = profiles();
-    let mut addressed_profiles = 0;
-    for (stem, p) in with
-        .iter()
-        .filter(|(_, p)| p.fields().buffer_access == BufferAccess::Addressed)
-    {
+    let mut checked = 0;
+    for (stem, p) in &with {
         let reads = || {
             let mut inputs = LoweringInputs::new();
             inputs.vertex_fetch = Some(projection());
@@ -510,9 +505,9 @@ fn a_control_point_read_is_named_by_the_memory_it_reaches() {
             [(name, uses)] if name == "tessellation.control_point.psb" && *uses > 0 => {}
             other => panic!("{stem}: {other:?}"),
         }
-        addressed_profiles += 1;
+        checked += 1;
     }
-    assert!(addressed_profiles > 0);
+    assert!(checked > 0);
 }
 
 /// Control points used whole (merged in a phi) fetch every field Metal does not mark unused.

@@ -53,9 +53,7 @@
 //!
 //! Not lowered yet (`Unsupported{Lowering(Access), NotImplemented}`): pointers stored in a typed
 //! object or a constant global, a wide root set holding the constant blob, and aggregate
-//! accesses. Profile F refuses every wide pointer (`DereferenceLoadedPointer`, or
-//! `PointerToInteger` in a function without a loaded pointer, naming what it lacks of
-//! `bufferDeviceAddress` and `shaderInt64`).
+//! accesses.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -67,7 +65,6 @@ use crate::air::ir::{
     ValueId,
 };
 use crate::budget::Meter;
-use crate::device::profile::BufferAccess;
 use crate::device::requirements::VkFeature;
 use crate::error::{AccessCause, Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::{Form, Held};
@@ -305,21 +302,6 @@ fn wide(cx: &SelectCx<'_>, v: Value) -> Option<RootSetId> {
     }
 }
 
-/// Profile F has no device addresses: every wide pointer is refused there, naming what the
-/// profile lacks of Profile A: as a loaded pointer's dereference when the function has a dynamic
-/// root, else as a stored or converted pointer (whose root joined the dynamic component).
-fn require_addresses(cx: &SelectCx<'_>) -> Result<(), Error> {
-    if cx.profile.fields().buffer_access != BufferAccess::Addressed {
-        let feature = if cx.memory.needs.dynamic_roots {
-            Feature::DereferenceLoadedPointer
-        } else {
-            Feature::PointerToInteger
-        };
-        return Err(Unsupported::needs_any_of(feature, vec![cx.profile.addressed_needs()]).into());
-    }
-    Ok(())
-}
-
 /// The wide operand `v`: refused unless it is a wide pointer value (a constant pointer is not
 /// materialized).
 fn wide_operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
@@ -336,7 +318,6 @@ fn wide_operand(cx: &SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
 /// refused. A set's slots join the plan's once, at its first such read. Under the identity domains
 /// the pointer carries its address, and no entry is read.
 pub(super) fn plan_entry(cx: &mut SelectCx<'_>, v: Value) -> Result<ValueId, Error> {
-    require_addresses(cx)?;
     let roots = wide(cx, v).ok_or_else(|| refuse(AccessCause::PointerForm))?;
     let Some(set) = cx.root_sets.get_mut(roots) else {
         return Err(cx.invariant("a wide pointer's root set was not read"));
@@ -382,7 +363,6 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     if wide(cx, v).is_none() {
         return Ok(None);
     }
-    require_addresses(cx)?;
     if super::phis::incoming(cx, v)?.is_some_and(|i| i.not_wide) {
         return Err(refuse(AccessCause::PointerJoin));
     }
@@ -397,7 +377,6 @@ pub fn is_wide_param(cx: &SelectCx<'_>, b: &ParamBinding) -> bool {
 /// Plan a buffer parameter whose value is a wide pointer: its slot's address is read from its
 /// `SlotGuestBase`.
 pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
-    require_addresses(cx)?;
     let slot = param_slot(cx.entry, b).ok_or_else(|| refuse(AccessCause::Parameter))?;
     cx.push.insert(PushField::SlotGuestBase(slot));
     cx.families.access.dynamic.params.insert(b.param);
@@ -542,7 +521,6 @@ pub fn select(
             indices,
             ..
         } if result_wide => {
-            require_addresses(cx)?;
             let base = wide_operand(cx, *base)?;
             let (konst, terms) = super::gep_offset_wide(cx, *src_ty, indices)?;
             DynStrategy::Gep { base, konst, terms }
@@ -554,13 +532,11 @@ pub fn select(
         | InstKind::Freeze(v)
             if result_wide && is_ptr_ty(cx, inst.ty) =>
         {
-            require_addresses(cx)?;
             DynStrategy::Copy {
                 of: wide_operand(cx, *v)?,
             }
         }
         InstKind::Select { c, t, f, .. } if result_wide && is_ptr_ty(cx, inst.ty) => {
-            require_addresses(cx)?;
             let c = match c {
                 Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
                 c => operand(cx, *c)?,
@@ -581,7 +557,6 @@ pub fn select(
             op: CastOp::IntToPtr,
             v,
         } if result_wide => {
-            require_addresses(cx)?;
             if !matches!(
                 cx.value_ty(*v).and_then(|t| cx.entry.module.types().get(t)),
                 Some(Type::Int(64))
@@ -599,7 +574,6 @@ pub fn select(
             atomic: None,
             ..
         } if result_wide => {
-            require_addresses(cx)?;
             let leaf = pointer_leaf(cx, inst.ty, *align)?;
             let source = match cx.memory.repr(*ptr) {
                 Some(Repr::BufPtr { wide: false, .. }) => {
@@ -817,7 +791,6 @@ fn is_buffer_ptr(cx: &SelectCx<'_>, v: Value) -> bool {
 /// root entry). A pointer into the constant blob has no guest address, and any other operand is
 /// refused.
 fn stored(cx: &mut SelectCx<'_>, v: Value) -> Result<Side, Error> {
-    require_addresses(cx)?;
     if is_null(cx, v) {
         return Ok(Side::Null);
     }

@@ -648,7 +648,6 @@ fn metal_properties_report_d3_d4_values() {
     let has = |f: &Feature| m.unsupported_features.iter().any(|u| u.feature == *f);
     // 64-bit integers are two words without `shaderInt64`, on every pipeline.
     assert!(!has(&Feature::Int64Arithmetic));
-    assert!(!has(&Feature::ArgumentBufferPointers));
     assert!(has(&Feature::RasterOrderGroups));
     // No pixel interlock: framebuffer fetch reads input attachments ordered between draws, a
     // note, not a refusal.

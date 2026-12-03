@@ -274,10 +274,7 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                         Mechanism::PushConstant
                     }
                 }
-                RuntimeFact::FunctionTableRange { .. } => match f.buffer_access {
-                    crate::device::profile::BufferAccess::Addressed => Mechanism::Variant,
-                    _ => Mechanism::PlanTimeCheck,
-                },
+                RuntimeFact::FunctionTableRange { .. } => Mechanism::Variant,
                 RuntimeFact::FramebufferFetch { .. } | RuntimeFact::TileImageblock { .. } => {
                     Mechanism::RenderPassContract
                 }

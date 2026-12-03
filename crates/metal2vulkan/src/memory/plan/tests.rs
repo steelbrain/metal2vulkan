@@ -260,7 +260,7 @@ fn a_constant_offset_store_is_a_static_slot_with_its_bytes_as_window() {
         Some(Repr::BufPtr { wide: false, .. })
     ));
     assert_eq!(repr_roots(&plan, p8), vec![Root::Param(0)]);
-    assert!(!plan.needs.dynamic_roots);
+    assert!(!wide_pointers(&plan));
 }
 
 /// GEPs through a struct and an array compose to datalayout offsets, and a negative GEP gives a
@@ -476,13 +476,21 @@ fn loaded_pointer_kernel() -> (Entry, Value) {
     (e, q)
 }
 
-/// A pointer loaded from memory has the dynamic root: a wide fat pointer, every window `Whole`
-/// (even a sized reference's), and Profile A accepts it.
+/// Whether some buffer pointer of `plan` is wide: some root set holds the dynamic root.
+fn wide_pointers(plan: &MemoryPlan) -> bool {
+    plan.repr
+        .iter()
+        .flatten()
+        .any(|r| matches!(r, Repr::BufPtr { wide: true, .. }))
+}
+
+/// A pointer loaded from memory has the dynamic root: a wide fat pointer, and every window `Whole`
+/// (even a sized reference's).
 #[test]
 fn a_loaded_pointer_is_dynamic_wide_and_makes_every_window_whole() {
     let (e, q) = loaded_pointer_kernel();
     let plan = ok(&e);
-    assert!(plan.needs.dynamic_roots);
+    assert!(wide_pointers(&plan));
     assert!(matches!(
         plan.repr(q),
         Some(Repr::BufPtr { wide: true, .. })
@@ -1268,7 +1276,6 @@ fn merged_textures_are_one_handle_over_both_candidates() {
     ));
     assert_eq!(repr_roots(&plan, sel), vec![Root::Param(0), Root::Param(1)]);
     assert!(plan.slots.is_empty());
-    assert_eq!(plan.needs.handle_table, None);
 }
 
 /// A handle reaching a GEP, or merged with a buffer pointer, is `HandleAsPointer`.
@@ -1390,9 +1397,8 @@ fn an_argument_buffer_texture_member_seeds_a_dynamic_handle() {
             ..
         })
     ));
-    assert_eq!(plan.needs.handle_table, Some(vec![HandleClass::Texture]));
     // A dynamic handle is no dynamic buffer root.
-    assert!(!plan.needs.dynamic_roots);
+    assert!(!wide_pointers(&plan));
     let s = plan.slots.first().copied().expect("slot");
     assert!(s.argument_buffer);
     assert_eq!(s.access, AccessSet::READ);
@@ -1498,7 +1504,7 @@ fn verifying_the_cells_returns_its_tables_to_the_ledger() {
         let before = m.ledger();
         let prov = provenance::analyze(&e, &layouts, &mut m).expect("provenance");
         assert!(
-            prov.dynamic_deref.is_none(),
+            !prov.uses.contains_key(&Root::Dynamic),
             "the cell forwards its pointer"
         );
         m.ledger() - before
@@ -1558,9 +1564,8 @@ fn class_join_is_a_lattice() {
 
 // ---- Fixtures ----
 
-/// Every entry of every public fixture (top level and `engine/`) that decodes and
-/// specializes is analyzed on an Addressed profile without an internal error or a
-/// panic; refusals are typed.
+/// Every entry of every public fixture (top level and `engine/`) that decodes and specializes is
+/// analyzed without an internal error or a panic; refusals are typed.
 #[test]
 fn every_public_fixture_analyzes_without_an_internal_error() {
     use crate::pipeline::testing::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
@@ -1623,12 +1628,7 @@ fn every_public_fixture_analyzes_without_an_internal_error() {
                     panic!("{}:{name}: internal error {i}", path.display())
                 }
                 Ok(Err(Error::Unsupported(u))) => {
-                    eprintln!(
-                        "refused {}:{name} ({:?}): {:?}",
-                        path.display(),
-                        p.fields().buffer_access,
-                        u.feature
-                    );
+                    eprintln!("refused {}:{name}: {:?}", path.display(), u.feature);
                     refused += 1;
                 }
                 Ok(Err(other)) => panic!("{}:{name}: {other:?}", path.display()),
@@ -1753,7 +1753,6 @@ fn a_texture_array_parameter_is_a_pointer_to_its_handles() {
     ));
     assert_eq!(repr_roots(&plan, t), vec![Root::Param(0)]);
     assert_eq!(plan.offset(t).and_then(|o| o.exact()), Some(8));
-    assert_eq!(plan.needs.handle_table, None);
     assert!(plan.slots.is_empty());
 }
 
@@ -1828,7 +1827,6 @@ fn a_handle_array_load_laid_out_before_its_gep_is_not_dynamic() {
     ));
     assert_eq!(repr_roots(&plan, t), vec![Root::Param(0)]);
     assert_eq!(plan.offset(t).and_then(|o| o.exact()), Some(8));
-    assert_eq!(plan.needs.handle_table, None);
 }
 
 /// A chain of `blocks` blocks, each a pointer phi and `triples` offset/load/store triples on

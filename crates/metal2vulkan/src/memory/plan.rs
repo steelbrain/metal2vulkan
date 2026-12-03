@@ -5,12 +5,10 @@
 //!
 //! - **Representations**: the [`Repr`] of every pointer value, which `select` demotes it to. A
 //!   buffer pointer is wide exactly when one of its roots is in the root component of `Dynamic`
-//!   (`super::roots::wide_roots`), so a pointer and its operands share one width. On a profile with
-//!   device addresses (Profile A), a buffer slot root whose pointer escapes (stored as a value, or
-//!   `ptrtoint`) joins that component: its address may come back as a loaded pointer, and a wide
-//!   pointer's guest address is exact. On Profile F, and under the identity domains, it stays
-//!   static, and its stored or converted address is `SlotGuestBase` plus its displacement. Such a
-//!   slot's window is `Whole` when its own accesses give none.
+//!   (`super::roots::wide_roots`), so a pointer and its operands share one width. A buffer slot
+//!   root whose pointer escapes (stored as a value, or `ptrtoint`) stays static, and its stored or
+//!   converted address is `SlotGuestBase` plus its displacement. Such a slot's window is `Whole`
+//!   when its own accesses give none.
 //! - **Slots**: every buffer or argument-buffer parameter an instruction reaches, and every
 //!   accessed element of a buffer table (an `array_ref` of buffers), with its access set, its
 //!   proven [`Window`], and whether it needs its guest base (`PushField::SlotGuestBase`:
@@ -35,13 +33,8 @@
 //!   initializer, unless its type would take the function's typed objects past
 //!   `alloca::MAX_UNSHARED`; any other one is placed in the **constant blob**, the byte image the
 //!   artifact carries (`WriteSource::ConstantBlob`).
-//! - **Needs**: dynamic roots, the handle classes that need the handle table, and whether a guest
-//!   base is needed.
 //!
-//! Profile F (`BufferAccess::Floor`) has no device addresses, so a dereference of a pointer whose
-//! root set contains `Dynamic` is refused here, naming what the profile lacks of Profile A's
-//! `bufferDeviceAddress` and `shaderInt64`. Every other refusal of a represented construct belongs
-//! to the family that lowers it.
+//! Every refusal of a represented construct belongs to the family that lowers it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -60,7 +53,6 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
-use crate::device::profile::BufferAccess;
 use crate::device::DeviceProfile;
 use crate::error::{
     AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind, Limit, Unsupported,
@@ -88,8 +80,8 @@ pub struct SlotPlan {
     pub argument_buffer: bool,
     /// What the function's accesses do (an atomic reads and writes).
     pub access: AccessSet,
-    /// What the function's accesses through a dynamic root may do to the slot: on a profile with
-    /// device addresses, a slot whose address escapes may come back as a loaded or converted
+    /// What the function's accesses through a dynamic root may do to the slot: a slot whose
+    /// address escapes may come back as a loaded or converted
     /// pointer, which every access of the dynamic root may be. It writes where some such access
     /// writes, and reads where some reads or writes: a store through a device address merges its
     /// partial words with two atomics, which read the word they modify, and whether one does is
@@ -314,15 +306,6 @@ pub struct ConstantBlob {
     pub bytes: Arc<[u8]>,
 }
 
-/// What the function needs from the binder and the device.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MemNeeds {
-    /// Some buffer pointer may have a dynamic root (a resident-set lookup).
-    pub dynamic_roots: bool,
-    /// The classes of handles loaded from memory, which need the handle table.
-    pub handle_table: Option<Vec<HandleClass>>,
-}
-
 /// The memory plan of one entry.
 #[derive(Clone, Debug)]
 pub struct MemoryPlan {
@@ -376,7 +359,6 @@ pub struct MemoryPlan {
     /// ([`MemoryPlan::const_global`]).
     pub const_index: Vec<(GlobalId, u32)>,
     pub blob: Option<ConstantBlob>,
-    pub needs: MemNeeds,
     /// Which allocas forward the pointers stored into them (pointer cells).
     pub cells: CellFacts,
     /// The GEPs into array fields, sorted, each with its extent (`provenance::array_geps`):
@@ -706,18 +688,10 @@ pub fn analyze_memory(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<Mem
 fn analyze(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<MemoryPlan, Error> {
     let layouts = TypeLayouts::new(&e.layout, e.module.types(), m)?;
     let prov = provenance::analyze(e, &layouts, m)?;
-    if let (Some((b, id)), BufferAccess::Floor) = (prov.dynamic_deref, p.fields().buffer_access) {
-        let err: Error =
-            Unsupported::needs_any_of(Feature::DereferenceLoadedPointer, vec![p.addressed_needs()])
-                .into();
-        return Err(provenance::located(err, e, b, id));
-    }
-    let addressed = p.fields().buffer_access == BufferAccess::Addressed;
     Planner {
         e,
         layouts,
         prov,
-        addressed,
         p,
     }
     .plan(m)
@@ -729,7 +703,6 @@ struct Reprs {
     offsets: Vec<(ValueId, OffsetRange, u8)>,
     strided: Vec<(ValueId, i64, u64)>,
     root_sets: Vec<(ValueId, RootSetId)>,
-    handle_table: Option<Vec<HandleClass>>,
 }
 
 /// How a typed object would hold a type ([`Planner::fit`]).
@@ -748,8 +721,6 @@ struct Planner<'a> {
     /// Moved into the plan: the access leaves read GEP strides and store sizes from it.
     layouts: TypeLayouts,
     prov: Provenance,
-    /// The profile reaches memory by device address (Profile A): escaping roots are wide.
-    addressed: bool,
     /// The profile, whose held forms decide which allocas a typed object can hold.
     p: &'a DeviceProfile,
 }
@@ -781,11 +752,11 @@ impl Planner<'_> {
     }
 
     /// What the accesses through the dynamic root may do to a buffer slot whose root has uses
-    /// `u` ([`SlotPlan::wide`]): on a profile with device addresses, an escaping slot is in the
-    /// dynamic root's reach, so it is written where the dynamic root is written, and read where it
-    /// is read or written (a store through a device address may merge).
+    /// `u` ([`SlotPlan::wide`]): an escaping slot is in the dynamic root's reach, so it is written
+    /// where the dynamic root is written, and read where it is read or written (a store through a
+    /// device address may merge).
     fn wide_access(&self, u: &RootUse) -> AccessSet {
-        if !(self.addressed && u.escapes) {
+        if !u.escapes {
             return AccessSet::UNUSED;
         }
         let d = self.uses(Root::Dynamic);
@@ -813,7 +784,6 @@ impl Planner<'_> {
             offsets,
             strided,
             root_sets,
-            handle_table,
         } = self.reprs(&const_globals, &typed_allocas, &typed_shared, dynamic, m)?;
         let slot_roots = slot_roots(&slots, m)?;
         let const_index = const_index(&const_globals, m)?;
@@ -837,10 +807,6 @@ impl Planner<'_> {
             const_globals,
             const_index,
             blob,
-            needs: MemNeeds {
-                dynamic_roots: dynamic,
-                handle_table,
-            },
             cells: prov.cells,
             abi: prov.abi,
             array_geps: prov.array_geps,
@@ -2195,7 +2161,6 @@ impl Planner<'_> {
             &mut root_sets,
             self.prov.facts.len() + self.prov.const_facts.len(),
         )?;
-        let mut handles = BTreeSet::new();
         let types = self.e.module.types();
         // The two lookup maps below (`InstId` and `GlobalId` keys are both `u32` newtypes).
         m.charge(
@@ -2252,15 +2217,10 @@ impl Planner<'_> {
             let array = handle_array_root(&self.prov.abi, roots);
             let table = buffer_table_root(&self.prov.abi, roots);
             let r = match (class, *space) {
-                (Class::Handle(class), _) => {
-                    if has_dynamic(roots) {
-                        handles.insert(class);
-                    }
-                    Repr::Handle {
-                        class,
-                        cands: f.roots,
-                    }
-                }
+                (Class::Handle(class), _) => Repr::Handle {
+                    class,
+                    cands: f.roots,
+                },
                 (Class::Byte | Class::Unknown, _) if array.is_some() => Repr::HandleArray {
                     class: array.ok_or_else(|| invariant("a handle array without a class"))?,
                 },
@@ -2372,13 +2332,11 @@ impl Planner<'_> {
         offsets.sort_unstable_by_key(|(v, _, _)| *v);
         strided.sort_unstable_by_key(|(v, _, _)| *v);
         root_sets.sort_unstable_by_key(|(v, _)| *v);
-        let handle_table = (!handles.is_empty()).then(|| handles.into_iter().collect());
         Ok(Reprs {
             repr,
             offsets,
             strided,
             root_sets,
-            handle_table,
         })
     }
 }

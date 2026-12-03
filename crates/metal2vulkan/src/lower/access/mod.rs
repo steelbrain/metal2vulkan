@@ -73,9 +73,9 @@
 //! **Pointer values** ([`mod@pointer`]): `null`, `undef`, and `poison` pointers are the null root
 //! (a `select` side, a phi's incoming value, a GEP base, an access's pointer); compares of device
 //! and constant pointers compare offsets within one object and Metal addresses (`SlotGuestBase`
-//! plus displacement, or a wide pointer's root entry) otherwise; on Profile F a stored or converted
-//! static pointer is its Metal address; an instruction on a handle of a family lowered elsewhere is
-//! refused as that family.
+//! plus displacement, or a wide pointer's address) otherwise; a stored or converted static pointer
+//! is its Metal address; an instruction on a handle of a family lowered elsewhere is refused as
+//! that family.
 //!
 //! **Volatile accesses**. A volatile load or store is selected as the same instruction without
 //! `volatile` and then takes its volatile form (`volatile_form`): every word load and store it
@@ -121,7 +121,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::air::abi::{AbiInt, ParamBinding, ParamRole};
 use crate::air::ir::{AddrSpace, CastOp, Const, Inst, InstId, InstKind, Type, Value, ValueId};
 use crate::budget::Meter;
-use crate::device::profile::BufferAccess;
 use crate::device::DeviceProfile;
 use crate::error::{AccessCause, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
@@ -182,7 +181,7 @@ pub enum AccessStrategy {
     Dynamic(dynamic::DynStrategy),
     /// A texture or sampler handle value, or a handle-array offset.
     Handle(handle::HandleStrategy),
-    /// A pointer compare, or a static pointer converted or stored on Profile F.
+    /// A pointer compare, or a static pointer converted or stored.
     Value(pointer::PointerValue),
     /// A pointer stored into or loaded from a forwarding pointer cell.
     Cell(cell::CellStrategy),
@@ -1381,29 +1380,20 @@ fn unwritten_slots(
 /// flat variant (`LoweringInputs::flat_grid`) or a folded variant
 /// (`LoweringInputs::folded_groups`), before its slots' forms are chosen: a kernel with neither a
 /// stage-input descriptor or fetch (`sources`) nor a tile function's attachments, or for a replay
-/// variant also a vertex function whose fetch is all pulled or a fragment function, or for a folded variant
-/// also an object function (whose draw's pieces fold its grid, `bind::mesh_arguments`), on a
-/// profile with device addresses. A replay variant reads every `SlotGuestBase` the selection asked for from its
-/// slot's root entry instead ([`replay_guest_base`]), so the push block holds the root table's
-/// address in its place; and a kernel that reads a grid builtin reads its `DispatchRegion` from the
-/// region record the replay's preprocess writes per command and region ([`replay_region`]), so the
-/// push block holds that record's address in its place. A flat variant reads the record's
-/// `threads_per_grid` whatever builtins it reads, from a replay's record or, bound as any other
-/// kernel, from the record a preprocess writes for its dispatch beside the group counts; and it
-/// runs no emulated simdgroups: its threads return early past the grid, which no workgroup
-/// barrier may follow. A folded variant reads its group counts and every grid builtin's region
-/// from the record a preprocess writes for its dispatch, whatever builtins it reads; its
-/// workgroups past Metal's last threadgroup return early as wholes, so it runs emulated
-/// simdgroups too.
+/// variant also a vertex function whose fetch is all pulled or a fragment function, or for a folded
+/// variant also an object function (whose draw's pieces fold its grid, `bind::mesh_arguments`). A
+/// replay variant reads every `SlotGuestBase` the selection asked for from its slot's root entry
+/// instead ([`replay_guest_base`]), so the push block holds the root table's address in its place;
+/// and a kernel that reads a grid builtin reads its `DispatchRegion` from the region record the
+/// replay's preprocess writes per command and region ([`replay_region`]), so the push block holds
+/// that record's address in its place. A flat variant reads the record's `threads_per_grid`
+/// whatever builtins it reads, from a replay's record or, bound as any other kernel, from the
+/// record a preprocess writes for its dispatch beside the group counts; and it runs no emulated
+/// simdgroups: its threads return early past the grid, which no workgroup barrier may follow. A
+/// folded variant reads its group counts and every grid builtin's region from the record a
+/// preprocess writes for its dispatch, whatever builtins it reads; its workgroups past Metal's last
+/// threadgroup return early as wholes, so it runs emulated simdgroups too.
 fn plan_replay(cx: &mut SelectCx<'_>, sources: &[SlotRef]) -> Result<(), Error> {
-    let p = cx.profile;
-    if p.fields().buffer_access != BufferAccess::Addressed {
-        return Err(Unsupported::needs_any_of(
-            Feature::GpuEncodedIndirectCommands,
-            vec![p.addressed_needs()],
-        )
-        .into());
-    }
     // A replayed command is a compute dispatch with no stage-in region and no tile pass, or a
     // draw whose vertex function fetches no attribute in fixed function: its buffers are the
     // record's, read through the slot table, which a pulled attribute's read reaches and

@@ -14,8 +14,8 @@ use crate::device::description::{
 use crate::device::function_storage;
 use crate::device::metal::MetalDeviceProperties;
 use crate::device::profile::{
-    BufferAccess, DescriptorCaps, DeviceProfile, EnabledCaps, FormatTable, FragmentCaps,
-    FunctionStorage, ImageCaps, Independence, LeafCaps, ProfileFields,
+    DescriptorCaps, DeviceProfile, EnabledCaps, FormatTable, FragmentCaps, FunctionStorage,
+    ImageCaps, Independence, LeafCaps, ProfileFields,
 };
 use crate::device::requirements::{
     ApiVersion, FloatControl, FloatWidth, FormatUsage, ResolveMode, SubgroupOp, VkExtension,
@@ -152,13 +152,6 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
     let ext = |e: VkExtension| desc.extensions.contains(&e);
     let api = desc.api_version;
 
-    // Memory's A/F split: Profile A needs device addresses and 64-bit integers; scalar block layout
-    // is required only where an emitted type needs it, so it does not select the profile.
-    let buffer_access = if has(VkFeature::BufferDeviceAddress) && has(VkFeature::ShaderInt64) {
-        BufferAccess::Addressed
-    } else {
-        BufferAccess::Floor
-    };
     let leaf = LeafCaps {
         int8: has(VkFeature::ShaderInt8),
         int16: has(VkFeature::ShaderInt16),
@@ -239,7 +232,6 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
 
     let (vertex_formats, storage_formats, image_formats) = format_tables(desc);
     ProfileFields {
-        buffer_access,
         leaf,
         subgroup: subgroup_model(desc),
         images,

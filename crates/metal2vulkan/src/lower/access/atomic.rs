@@ -81,10 +81,9 @@
 //! address is naturally aligned (`(bind_offset + offset) & ~(n - 1)`), as Metal atomic objects are.
 //!
 //! **Refused.** 64-bit atomics need `shaderBufferInt64Atomics` / `shaderSharedInt64Atomics`
-//! (`Unsupported{Int64Atomics}`) and, on a buffer, device addresses (the profile's addressed
-//! needs); a 64-bit threadgroup atomic needs a `u64` view of the arena, which is not declared
-//! (`Unsupported{Lowering(Access), NotImplemented}`), as are atomics of other types (pointers,
-//! `half`), under-aligned LLVM atomics, and LLVM atomics through private pointers.
+//! (`Unsupported{Int64Atomics}`); a 64-bit threadgroup atomic needs a `u64` view of the arena,
+//! which is not declared (`Unsupported{Lowering(Access), NotImplemented}`), as are atomics of other
+//! types (pointers, `half`), under-aligned LLVM atomics, and LLVM atomics through private pointers.
 
 use std::borrow::Cow;
 
@@ -96,7 +95,6 @@ use crate::air::ir::{
     Align, AtomicRmwOp, Callee, Inst, InstId, InstKind, Ordering, Type, TypeId, Value, ValueId,
 };
 use crate::budget::Meter;
-use crate::device::profile::BufferAccess;
 use crate::device::requirements::VkFeature;
 use crate::error::{AccessCause, Capability, Error, Feature, Unsupported};
 use crate::lower::emit::EmitCx;
@@ -591,7 +589,6 @@ pub fn select(
         }
         _ => return Err(refuse(AccessCause::AtomicMemory)),
     };
-    let addressed = cx.profile.fields().buffer_access == BufferAccess::Addressed;
     let wide = r.elem == Elem::I64;
     let narrow = match r.elem {
         Elem::I8 => Some(8),
@@ -619,14 +616,6 @@ pub fn select(
         if threadgroup {
             // The arena is a `u32` word array; a `u64` view of it is not declared.
             return Err(refuse(AccessCause::AtomicMemory));
-        }
-        if !addressed {
-            // A buffer's `u64` word is reached through its device address only.
-            return Err(Unsupported::needs_any_of(
-                Feature::Int64Atomics,
-                vec![cx.profile.addressed_needs()],
-            )
-            .into());
         }
     }
     let value = match r.value {

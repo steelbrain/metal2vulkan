@@ -507,9 +507,8 @@ pub struct LoweringInputs {
     /// of the id holds the address of the table's words in place of an element, and a read of
     /// word `w` is checked against the table's size word, so a table whose words pass
     /// `maxStorageBufferRange` is read whole. It declares no snapshot, and states
-    /// `RuntimeFact::FunctionTableRange` with `addressed`. It needs
-    /// device addresses (`Unsupported{BufferRange}` without them). A function that reads no
-    /// table by resource id compiles as without it.
+    /// `RuntimeFact::FunctionTableRange` with `addressed`. A function that reads no table by
+    /// resource id compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub addressed_function_tables: bool,
     /// Colors the fragment function's render pipeline has no attachment for, by color index:

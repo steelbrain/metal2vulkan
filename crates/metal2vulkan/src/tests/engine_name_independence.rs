@@ -11,12 +11,11 @@
 //! The check is metamorphic. Rewrite every identifier outside the contract (global symbols, named
 //! struct, class, and union types, named local values and labels) to a generated placeholder,
 //! assemble both texts (`llvm-as`), and compile every entry point of both libraries on two
-//! committed profiles: one that reaches buffers by device address and one that binds them
-//! (`vk12-floor`, Profile F). Structure and semantics are untouched, so each entry point must
-//! compile to the same final SPIR-V words or be refused with the same typed outcome. The engine
-//! writes no debug names and names every SPIR-V entry point `main`, so the words are compared
-//! whole. A kernel is compiled into a compute pipeline; any other stage is linked alone and
-//! relocated, as `src/tests/golden_hashes.rs` does.
+//! committed profiles: a discrete GPU and the runtime's floor (`runtime-floor`). Structure and
+//! semantics are untouched, so each entry point must compile to the same final SPIR-V words or be
+//! refused with the same typed outcome. The engine writes no debug names and names every SPIR-V
+//! entry point `main`, so the words are compared whole. A kernel is compiled into a compute
+//! pipeline; any other stage is linked alone and relocated, as `src/tests/golden_hashes.rs` does.
 //!
 //! The authored inputs below spell every user identifier as a near-miss of a name the engine does
 //! dispatch on, so a branch that matched loosely (`contains("texture_buffer")`,
@@ -202,8 +201,7 @@ fn rename_names_the_contract_does_not_own(source: &str) -> (String, usize) {
 
 // ---- Compiling ----
 
-/// The two committed profiles every input compiles on: a device that reaches buffers by device
-/// address, and the Vulkan 1.2 floor, which binds them (Profile F).
+/// The two committed profiles every input compiles on: a discrete GPU and the runtime's floor.
 const PROFILES: [&str; 2] = ["nvidia-rtx5080-laptop", "runtime-floor"];
 
 fn devices() -> Vec<(&'static str, Device)> {

@@ -513,9 +513,6 @@ fn a_pointer_slot_read_as_data_stays_an_open_cell() {
         let prof = p(stem);
         match typed_module(&bc, "punned", &prof) {
             Ok((plan, _)) => {
-                assert!(
-                    prof.fields().buffer_access == crate::device::profile::BufferAccess::Addressed
-                );
                 assert_eq!(count(&plan, "access.cell.load"), 0, "{stem}");
                 // Under the identity domains a guest address is the buffer's device address: no
                 // root table.
@@ -526,10 +523,7 @@ fn a_pointer_slot_read_as_data_stays_an_open_cell() {
             }
             Err(Error::Unsupported(u)) => {
                 assert!(
-                    matches!(
-                        u.feature,
-                        Feature::DereferenceLoadedPointer | Feature::PointerToInteger
-                    ),
+                    matches!(u.feature, Feature::DereferenceLoadedPointer),
                     "{stem}: {u:?}"
                 );
             }
@@ -656,9 +650,6 @@ fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
         let prof = p(stem);
         match typed_module(&bc, "split", &prof) {
             Ok((plan, _)) => {
-                assert!(
-                    prof.fields().buffer_access == crate::device::profile::BufferAccess::Addressed
-                );
                 assert_eq!(
                     (
                         count(&plan, "access.cell.store"),
@@ -676,10 +667,7 @@ fn a_copy_that_splits_a_pointer_slot_opens_both_cells() {
             }
             Err(Error::Unsupported(u)) => {
                 assert!(
-                    matches!(
-                        u.feature,
-                        Feature::DereferenceLoadedPointer | Feature::PointerToInteger
-                    ),
+                    matches!(u.feature, Feature::DereferenceLoadedPointer),
                     "{stem}: {u:?}"
                 );
             }
@@ -1419,10 +1407,7 @@ fn pointer_bits_observed_as_an_integer_stay_an_integer() {
                 );
             }
             Err(Error::Unsupported(u)) => assert!(
-                matches!(
-                    u.feature,
-                    Feature::DereferenceLoadedPointer | Feature::PointerToInteger
-                ),
+                matches!(u.feature, Feature::DereferenceLoadedPointer),
                 "{stem}: {u:?}"
             ),
             Err(e) => panic!("{stem}: {e}"),
@@ -1630,10 +1615,7 @@ fn pointer_bits_copied_out_of_the_cells_are_data() {
                 );
             }
             Err(Error::Unsupported(u)) => assert!(
-                matches!(
-                    u.feature,
-                    Feature::DereferenceLoadedPointer | Feature::PointerToInteger
-                ),
+                matches!(u.feature, Feature::DereferenceLoadedPointer),
                 "{stem}: {u:?}"
             ),
             Err(e) => panic!("{stem}: {e}"),

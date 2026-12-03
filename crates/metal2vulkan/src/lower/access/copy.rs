@@ -31,14 +31,11 @@
 //! builder loop), followed by the unrolled tail. A length that is not a constant (the dynamic size)
 //! is a counted loop over `len / unit` units, followed by the tail bytes, each under `if (b < len
 //! mod 4)`. No assumption is made about an `i64` length's high word: between wide endpoints only (a
-//! `memcpy` or `memmove` whose both endpoints are wide, or a wide `memset`), whose allocations'
-//! root entries have `u64` sizes, a `u64` length is counted exactly, with a `u64` counter and
-//! displacements. Every other endpoint is displaced in `u32` (static slots, arenas, the blob: the
-//! offset space), so a length of 2³² or more reaches past every byte it can address: the call is
-//! out of bounds, and it counts as `u32::MAX` bytes, each unit contained. That covers every `i64`
-//! held as two words without `shaderInt64`: such a profile has no device addresses
-//! (`BufferAccess::Floor`), so no wide endpoint, and every window is at most
-//! `maxStorageBufferRange` bytes.
+//! `memcpy` or `memmove` whose both endpoints are wide, or a wide `memset`), which are `u64` device
+//! addresses, a `u64` length is counted exactly, with a `u64` counter and displacements. Every
+//! other endpoint is displaced in `u32` (static slots, arenas, the blob: the offset space), so a
+//! length of 2³² or more reaches past every byte it can address: the call is out of bounds, and it
+//! counts as `u32::MAX` bytes, each unit contained.
 //!
 //! **Overlap.** `memcpy` operands may not overlap (LLVM). A `memmove` of at most
 //! [`UNROLL_UNITS`] constant units loads every unit before storing any, so overlap is exact. A

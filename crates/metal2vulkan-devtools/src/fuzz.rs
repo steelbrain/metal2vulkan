@@ -61,19 +61,12 @@ pub const THREAD_COUNTS: [u32; 2] = [32, 64];
 pub struct Target {
     /// Threads in the dispatch's one threadgroup, one of [`THREAD_COUNTS`].
     pub threads: u32,
-    /// Whether the device reaches buffers by device address (Profile A): a pointer loaded from a
-    /// buffer can be dereferenced. Without it the engine refuses such a program as
-    /// `Unsupported{DereferenceLoadedPointer}`, honestly, so no generator builds one.
-    pub addressed: bool,
 }
 
 impl Default for Target {
-    /// [`THREADS`] threads on a device with device addresses.
+    /// [`THREADS`] threads.
     fn default() -> Target {
-        Target {
-            threads: THREADS,
-            addressed: true,
-        }
+        Target { threads: THREADS }
     }
 }
 

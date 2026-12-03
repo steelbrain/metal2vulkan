@@ -2340,7 +2340,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         primitive_id_output(cx)?;
     }
     if cx.inputs.indirect_range && cx.stage == Stage::Vertex {
-        indirect_range(cx)?;
+        indirect_range(cx);
     }
     // The pass's colors the pipeline lacks, which plain Metal zeroes where a draw covers them.
     if cx.stage == Stage::Fragment {
@@ -2419,50 +2419,23 @@ fn indices_feature(cx: &SelectCx<'_>) -> Feature {
 /// Plan the execution range test of a vertex function compiled under
 /// `LoweringInputs::indirect_range` ([`super::StageIoPlan::indirect_range`]): its range's address
 /// and its command, pushed, and its `Position` output, where it has one. The range is read by
-/// address: a device without device addresses refuses it.
-fn indirect_range(cx: &mut SelectCx<'_>) -> Result<(), Error> {
-    let f = cx.profile.fields();
-    if f.buffer_access != crate::device::profile::BufferAccess::Addressed || !f.leaf.int64 {
-        return Err(Unsupported::needs_any_of(
-            Feature::GpuEncodedIndirectCommands,
-            vec![cx.profile.addressed_needs()],
-        )
-        .into());
-    }
+/// address.
+fn indirect_range(cx: &mut SelectCx<'_>) {
     cx.push.insert(PushField::IndirectRange);
     cx.push.insert(PushField::IndirectSequence);
     cx.push.insert(PushField::IndirectBase);
     let sp = &mut cx.families.stage_io;
     sp.indirect_range = Some(sp.invariant);
-    Ok(())
-}
-
-/// Refuse the de-indexed or private list form ([`indices_feature`]) on a device without device
-/// addresses, naming what it needs: the indices are reached by address.
-fn refuse_unaddressed(cx: &SelectCx<'_>) -> Result<(), Error> {
-    if cx.profile.fields().buffer_access != crate::device::profile::BufferAccess::Addressed {
-        return Err(Unsupported::needs_any_of(
-            indices_feature(cx),
-            vec![cx.profile.addressed_needs()],
-        )
-        .into());
-    }
-    Ok(())
 }
 
 /// Plan the index read of type `ty` of the de-indexed form or the private list form once
 /// ([`super::CapturedIndex`]): its address push field, the de-indexed form's layout, the private
-/// list form's first vertex (as the primitive ID's,
-/// [`first_vertex`]) and its fact, and the vertex index builtin. Refused ([`indices_feature`]) on
-/// a device without device addresses.
-pub(super) fn captured_index(
-    cx: &mut SelectCx<'_>,
-    ty: crate::metal::IndexType,
-) -> Result<(), Error> {
+/// list form's first vertex (as the primitive ID's, [`first_vertex`]) and its fact, and the vertex
+/// index builtin.
+pub(super) fn captured_index(cx: &mut SelectCx<'_>, ty: crate::metal::IndexType) {
     if cx.families.stage_io.captured_index.is_some() {
-        return Ok(());
+        return;
     }
-    refuse_unaddressed(cx)?;
     cx.push.insert(PushField::CaptureIndexAddress);
     let first = match listed(cx) {
         true => {
@@ -2483,7 +2456,6 @@ pub(super) fn captured_index(
         StageBuiltin::VertexIndex,
     );
     sp.captured_index = Some(super::CapturedIndex { vertex, ty, first });
-    Ok(())
 }
 
 /// Plan builtin parameter `b` of AIR type `ty`, a scalar integer, of a vertex function in the
@@ -2502,12 +2474,12 @@ fn captured_param(
     int_scalar(f)?;
     let source = match index {
         Some(index) => {
-            captured_index(cx, index)?;
+            captured_index(cx, index);
             Source::CapturedVertex(f)
         }
         // The private list form's base vertex lies before its list, found from its first vertex.
         None if listed(cx) => {
-            captured_index(cx, crate::metal::IndexType::UInt32)?;
+            captured_index(cx, crate::metal::IndexType::UInt32);
             Source::CapturedBaseVertex(f)
         }
         None => {

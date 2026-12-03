@@ -631,8 +631,6 @@ pub enum Feature {
     SimdgroupMatrix16x16x16,
 
     // ---- Memory ----
-    /// Argument buffers holding buffer pointers (dynamic roots).
-    ArgumentBufferPointers,
     /// Argument buffers holding textures or samplers (handle domain).
     ArgumentBufferTextures,
     /// Argument-buffer members that are pipeline states, ICBs, function tables, or acceleration
@@ -640,8 +638,6 @@ pub enum Feature {
     ArgumentBufferObjects,
     /// Dereferencing a pointer loaded from memory or made from an integer.
     DereferenceLoadedPointer,
-    /// Storing a pointer or converting it to an integer.
-    PointerToInteger,
     /// Comparing pointers with different roots.
     PointerCompare,
     /// A resource handle used as a byte pointer, or conflicting handle provenance.
@@ -662,8 +658,6 @@ pub enum Feature {
     ImageAtomics,
     /// Too many descriptors of one kind in a stage or pipeline.
     DescriptorCount,
-    /// A buffer window beyond the descriptor range limits.
-    BufferRange,
 
     // ---- Arithmetic ----
     /// 64-bit integer arithmetic.

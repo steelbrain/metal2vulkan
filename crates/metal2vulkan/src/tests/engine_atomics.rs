@@ -529,9 +529,7 @@ fn int64_atomics_refuse_by_the_profiles_features() {
                     VkFeature::ShaderBufferInt64Atomics,
                 )
             };
-            let addressed =
-                prof.fields().buffer_access == crate::device::profile::BufferAccess::Addressed;
-            if have && !shared && addressed {
+            if have && !shared {
                 l3(&bc, "wide", &prof, stem);
                 continue;
             }

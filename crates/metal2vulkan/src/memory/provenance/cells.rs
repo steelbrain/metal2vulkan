@@ -1,8 +1,8 @@
 //! Pointer cells: store-to-load forwarding through closed allocas.
 //!
 //! A pointer stored into an alloca and loaded back is, without this, a pointer loaded from
-//! memory: `Dynamic`, resolved at run time through the resident set, which Profile F lacks and
-//! which no handle, arena, or buffer-table pointer can take. When every access to the alloca is
+//! memory: `Dynamic`, the device address it holds, which no handle, arena, or buffer-table pointer
+//! can take. When every access to the alloca is
 //! visible, the loaded pointer is instead one of the pointers stored at its slot, so its fact is
 //! the join of theirs, and the cell holds each pointer in its lowered representation
 //! (`lower::access::cell`).

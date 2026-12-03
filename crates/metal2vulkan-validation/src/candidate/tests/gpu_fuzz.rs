@@ -27,7 +27,7 @@ pub(super) fn device_wait() {
     crate::gpu::wait::set_wait_timeout(CPU_ICD_WAIT).expect("the CPU ICD's device wait");
 }
 
-/// The engine on the test's device, which is opened once here for what it supports.
+/// The engine on the test's device, which is opened once here: a test without it fails here.
 pub(super) fn engine() -> device::Engine {
     device::Engine::open().expect("open the test's device")
 }
@@ -46,27 +46,19 @@ pub(super) mod device {
     use std::collections::BTreeMap;
 
     /// The engine on the test's device.
-    pub(in crate::candidate::tests) struct Engine {
-        /// Whether the opened device reaches buffers by address (Profile A).
-        addressed: bool,
-    }
+    pub(in crate::candidate::tests) struct Engine;
 
     impl Engine {
-        /// Open the test's device once for what the generators may build for it.
+        /// Open the test's device once.
         pub(in crate::candidate::tests) fn open() -> Result<Engine, ExecutorError> {
-            let device = platform::opened_worker_device(crate::gpu::TEST_DEVICE)?;
-            Ok(Engine {
-                addressed: device.device().profile().addressed_needs().is_empty(),
-            })
+            platform::opened_worker_device(crate::gpu::TEST_DEVICE)?;
+            Ok(Engine)
         }
     }
 
     impl Execute for Engine {
         fn target(&self) -> Target {
-            Target {
-                addressed: self.addressed,
-                ..Target::default()
-            }
+            Target::default()
         }
 
         /// Assemble `kernel`, map it onto the candidate's [`ComputeCase`], and run it through

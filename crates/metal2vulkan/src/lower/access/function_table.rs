@@ -40,8 +40,7 @@ use std::borrow::Cow;
 
 use crate::air::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::air::ir::{Callee, Inst, InstKind, ValueId};
-use crate::device::profile::BufferAccess;
-use crate::error::{Error, Feature, Unsupported};
+use crate::error::Error;
 use crate::lower::arith::legal;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{DescriptorCounts, Plan, SelectCx};
@@ -176,13 +175,6 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<TableWord>, E
         false => HandleIds::U64,
     };
     let addressed = cx.inputs.addressed_function_tables;
-    if addressed && cx.profile.fields().buffer_access != BufferAccess::Addressed {
-        return Err(Unsupported::needs_any_of(
-            Feature::BufferRange,
-            vec![cx.profile.addressed_needs()],
-        )
-        .into());
-    }
     let (words, storage_buffers) = match addressed {
         true => (TableWords::Addressed, 1),
         false => (TableWords::Snapshot, 2),

@@ -3,7 +3,7 @@
 //! Total by construction: the match below names every [`RuntimeFact`] variant (no wildcard), and
 //! each arm returns exactly one [`Mechanism`] from the fact and the profile alone.
 
-use crate::device::profile::{BufferAccess, DeviceProfile};
+use crate::device::profile::DeviceProfile;
 use crate::pipeline::facts::{Mechanism, RuntimeFact};
 
 /// The one mechanism by which `profile` honors `fact`.
@@ -148,12 +148,8 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // The binder's region flags a draw whose last object threadgroup along an axis is partial.
         RuntimeFact::PartialObjectThreadgroups => Mechanism::RegionSelected,
         // A separate compile that reads the tables' words through their device addresses, which
-        // a shape whose tables may pass `maxStorageBufferRange` asks for; without device
-        // addresses the binder refuses such a table where it binds it.
-        RuntimeFact::FunctionTableRange { .. } => match f.buffer_access {
-            BufferAccess::Addressed => Mechanism::Variant,
-            BufferAccess::Floor => Mechanism::PlanTimeCheck,
-        },
+        // a shape whose tables may pass `maxStorageBufferRange` asks for.
+        RuntimeFact::FunctionTableRange { .. } => Mechanism::Variant,
         // The binder's regions carry the tile as Metal's threadgroup; the tile pipeline checks its
         // descriptor's flag.
         RuntimeFact::TileThreadgroup { .. } => Mechanism::RegionSelected,

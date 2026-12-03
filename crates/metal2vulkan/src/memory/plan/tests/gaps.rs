@@ -109,7 +109,7 @@ fn a_buffer_table_has_one_slot_per_accessed_element() {
         }),
         Some(1)
     );
-    assert!(!plan.needs.dynamic_roots);
+    assert!(!super::wide_pointers(&plan));
 }
 
 /// A dynamic element index may read any element: the pointer's candidates are every element,
@@ -150,7 +150,7 @@ fn a_dynamic_element_index_reaches_every_element_and_stays_static() {
             ),
         ]
     );
-    assert!(!plan.needs.dynamic_roots);
+    assert!(!super::wide_pointers(&plan));
 }
 
 /// A constant index outside the table reads no element (undefined in Metal): the null
@@ -322,7 +322,6 @@ fn an_argument_buffer_table_element_seeds_its_members() {
             ..
         })
     ));
-    assert_eq!(plan.needs.handle_table, Some(vec![HandleClass::Texture]));
     assert_eq!(
         slot_view(&plan),
         vec![(

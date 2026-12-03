@@ -165,7 +165,6 @@ impl Execute for CpuInterp {
     fn target(&self) -> Target {
         Target {
             threads: self.threads,
-            addressed: self.profile.addressed_needs().is_empty(),
         }
     }
 

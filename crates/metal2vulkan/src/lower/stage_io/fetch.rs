@@ -526,7 +526,7 @@ pub(super) fn select(
     // The de-indexed and private list forms' per-vertex element is the vertex its index names.
     let captured = super::plan::captured_index_type(cx);
     if let (VertexStepFunction::PerVertex, Some(ty)) = (step_function, captured) {
-        super::plan::captured_index(cx, ty)?;
+        super::plan::captured_index(cx, ty);
     }
     // A merged draw's vertex reads its corner's command's vertex and instance
     // (`super::MergedRead`).

@@ -605,9 +605,6 @@ pub struct Provenance {
     pub classes: Vec<Class>,
     /// Every root an instruction reaches, with its uses.
     pub uses: BTreeMap<Root, RootUse>,
-    /// The first dereference of a pointer whose root set contains `Dynamic`, in the device or
-    /// constant space: the instruction and its block.
-    pub dynamic_deref: Option<(BlockId, InstId)>,
     /// Which allocas forward the pointers stored into them.
     pub cells: CellFacts,
     /// The entry's bindings and layouts, indexed once.
@@ -2721,7 +2718,6 @@ fn classify(
         const_facts: cx.const_facts,
         classes: resolved,
         uses,
-        dynamic_deref,
         cells: cx.cells.facts,
         abi: cx.abi,
         array_geps: cx.array_geps,

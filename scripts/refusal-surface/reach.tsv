@@ -25,11 +25,9 @@ feature	ComputeDerivatives	rare	derivatives in a kernel
 feature	QuadOperations	app	quad shuffles in kernels on devices without quad operations there
 feature	SimdgroupMatrix	rare	simdgroup matrix kernels
 feature	SimdgroupMatrix16x16x16	rare	16x16x16 simdgroup matrix products (Metal: Apple10 GPUs and later)
-feature	ArgumentBufferPointers	app	argument buffers holding buffer pointers
 feature	ArgumentBufferTextures	app	argument buffers holding textures and samplers (bindless)
 feature	ArgumentBufferObjects	rare	pipeline states and ICBs in argument buffers
 feature	DereferenceLoadedPointer	app	pointers loaded from argument buffers
-feature	PointerToInteger	rare	pointer to integer casts
 feature	PointerCompare	rare	comparing pointers of different roots
 feature	HandleAsPointer	rare	resource handles used as byte pointers
 feature	ConstantGlobalEscaping	rare	a constant global whose address escapes
@@ -39,7 +37,6 @@ feature	CoherentMemory	rare	coherent(device) accesses
 feature	Int64Atomics	rare	64-bit atomics
 feature	ImageAtomics	rare	texture atomics beyond 32-bit integers
 feature	DescriptorCount	app	many textures or buffers in one stage on a smaller device
-feature	BufferRange	app	a buffer window past a device's descriptor range
 feature	Int64Arithmetic	rare	64-bit integers on a device without shaderInt64
 feature	Float64Arithmetic	rare	doubles (MSL has none outside Apple's own code)
 feature	Format	system	pixel formats a device lacks for a use (CoreVideo's 4:2:x and 10-bit formats among them)

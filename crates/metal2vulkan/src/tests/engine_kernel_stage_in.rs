@@ -16,7 +16,6 @@
 use std::path::Path;
 
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::profile::BufferAccess;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput};
 use crate::library::{FunctionConstantValues, Library};
@@ -471,9 +470,6 @@ fn a_kernel_the_stage_in_region_reaches_is_no_replay_variant() {
     let consts = FunctionConstantValues::defaults();
     let mut checked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
-        if p.fields().buffer_access != BufferAccess::Addressed {
-            continue;
-        }
         for (entry, d) in [
             ("stage_in_fetch", &fetch),
             ("stage_in_region", &region),
