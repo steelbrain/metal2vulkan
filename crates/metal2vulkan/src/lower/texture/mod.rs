@@ -2040,8 +2040,8 @@ fn select_read(
     }
     // Metal's out-of-bounds alpha is the bound format's (1 where it has none): a read the shader
     // checks, or tests against its level views, whose alpha the function observes takes it from the
-    // slot's resource ID's word, or from a heap element's handle. A texture
-    // buffer's swizzle applies to its reads: Metal returns each channel from the source the bound
+    // slot's resource ID's word, or from a heap element's handle. A texture buffer's read takes no
+    // swizzle: the runtime makes no swizzled texture buffer (its `Gap::TextureBufferSwizzle`).
     // A storage slot bound to a swizzled texture applies the swizzle under its variant, to the
     // converted texel, out of bounds too, as plain Metal reads it. A `ulong` texel's swizzle, and a
     // read of fewer lanes, are not measured. So does an extended-range sampled slot of the variant,
