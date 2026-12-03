@@ -96,10 +96,11 @@ pub enum ImageEncoding {
 /// reads (the access targets' checks, `lower::texture::slot`).
 ///
 /// Census names do not all show the encoding they compiled under, so the report keys its rows by
-/// this, taken from the compile, not by the names. An access by device address (a `BufferForm::Psb`
-/// slot or a wide pointer) or to an arena is checked in the shader whatever the profile; the census
-/// names it apart from a descriptor access of the same strategy, so the name, not the module, says
-/// which accesses these encodings apply to.
+/// this, taken from the compile, not by the names. These encodings do not govern an access by
+/// device address (a `BufferForm::Psb` slot or a wide pointer) or to the private arena, which is
+/// checked in the shader whatever the profile, nor one to the threadgroup arena, which no profile
+/// checks; the census names each apart from a descriptor access of the same strategy, so the name,
+/// not the module, says which accesses these encodings apply to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(from = "ContainmentRecord")]
 pub struct Containment {

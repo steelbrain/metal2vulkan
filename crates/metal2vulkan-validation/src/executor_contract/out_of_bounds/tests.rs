@@ -111,7 +111,7 @@ fn the_read_rule_follows_the_mechanism_not_the_case() {
             assert_eq!(rule(form, medium, Check::Shader, true), ReadRule::Zero);
         }
     }
-    // A device address and the arena are checked in the shader whatever the leg.
+    // A device address is checked in the shader whatever the leg.
     assert_eq!(
         rule(F::BufferAtomic, Medium::DeviceAddress, Check::Robust2, true),
         ReadRule::Zero

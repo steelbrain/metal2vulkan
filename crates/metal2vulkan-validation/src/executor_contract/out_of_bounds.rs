@@ -7,9 +7,8 @@
 //!
 //! - **The form and mechanism** of each target are what its compiled module does with it, never
 //!   only what the case says ([`containment`]): a buffer is a storage buffer through its
-//!   descriptor, or a device address; a buffer slot the product reaches through a descriptor view,
-//!   a slot reached by its device address and the threadgroup arena are checked in the shader in
-//!   every leg, except that a kernel whose buffer arguments are bound as storage buffers of set 0
+//!   descriptor, or a device address; a buffer slot the product reaches through a descriptor view
+//!   and a slot reached by its device address are checked in the shader in every leg, except that a kernel whose buffer arguments are bound as storage buffers of set 0
 //!   (`ModuleFacts::robust_views`) leaves its views' loads and stores to its pipeline's
 //!   `robustBufferAccess2` and checks only their atomics in the shader; a texel buffer and an image follow the product's texel containment
 //!   (`DeviceProfile::device_reads_texels` and `device_drops_texel_writes`): a texel buffer is
@@ -17,7 +16,10 @@
 //!   `robustImageAccess` at either level, each otherwise checked in the shader. A buffer reached through a pointer loaded from an argument buffer is a
 //!   device address the resident set resolves, a thread-local array a typed object whose index is
 //!   checked against its length, and an argument buffer's texture array a handle table the loaded
-//!   resource id is looked up in: each checked in the shader in every leg. Under the identity
+//!   resource id is looked up in: each checked in the shader in every leg. The threadgroup arena is
+//!   checked nowhere: no profile checks a threadgroup access, and one past the memory is undefined,
+//!   as in Metal (docs/API.md, "Threadgroup memory"), so the candidate does not run a case reaching
+//!   past it ([`Check::Unchecked`]). Under the identity
 //!   domains (`DevicePolicy`) a loaded pointer is the address it holds, which nothing checks, so
 //!   the candidate does not run the case ([`Check::Unchecked`]), and a loaded resource id's index
 //!   is masked onto the descriptor arrays, whose elements no live texture owns are null
@@ -119,8 +121,9 @@ pub enum Check {
     Padded,
     /// Nothing checks the access: neither the shader nor the device's robustness bounds it (a
     /// pointer loaded from memory under the identity pointer domain, `PointerDomain::Identity`,
-    /// is the device address it holds, used as given, and fixed-function vertex input on a device
-    /// without buffer robustness fetches past its buffer what the device gives). A run would reach
+    /// is the device address it holds, used as given; fixed-function vertex input on a device
+    /// without buffer robustness fetches past its buffer what the device gives; and no profile
+    /// checks a threadgroup access). A run would reach
     /// memory no binding gave the case, so the candidate refuses the case before it makes the
     /// pipeline (`NotSupported::Uncontained`).
     Unchecked,
@@ -235,9 +238,9 @@ pub fn read_rule(form: ContainmentForm, mechanism: Mechanism, written: bool) -> 
         // (its checker rule), so none reaches a byte the in-range indices do not, and the declared
         // read bytes, which only a vertex id outside the buffer's indices reaches, stay zero.
         (Medium::IndexBuffer, _) | (_, Check::Binder | Check::Padded) => ReadRule::Zero,
-        // An in-shader check yields zero for a load and for a skipped atomic; a device address, the
-        // arena, and a typed object take it in every leg.
-        (Medium::DeviceAddress | Medium::Arena | Medium::TypedObject, _)
+        // An in-shader check yields zero for a load and for a skipped atomic; a device address and
+        // a typed object take it in every leg.
+        (Medium::DeviceAddress | Medium::TypedObject, _)
         | (_, Check::Shader | Check::ShaderReads) => ReadRule::Zero,
         // Robust buffer access 2: a load returns zero, an atomic an undefined value.
         (_, Check::Robust2) if form == ContainmentForm::BufferAtomic => ReadRule::Any,
@@ -470,10 +473,13 @@ pub fn containment(
             }
             _ => Err(format!("{} is not a buffer slot", target.resource.label())),
         },
+        // No profile checks a threadgroup access, the arena's or a typed threadgroup object's
+        // index: one past the memory is undefined, as in Metal (docs/API.md, "Threadgroup
+        // memory"), and reads what the device holds there.
         OutOfBoundsResource::ThreadgroupMemory { .. } => made(
             ContainmentForm::Threadgroup,
             Medium::Arena,
-            Check::Shader,
+            Check::Unchecked,
             true,
         ),
         OutOfBoundsResource::ArgumentBufferBuffer { buffer_binding, .. } => {
