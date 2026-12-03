@@ -56,6 +56,7 @@ mod hazard;
 mod heap;
 mod heap_alias;
 mod held_loop_reads;
+mod host_in_place;
 mod image_reads;
 mod imageblock;
 mod import;

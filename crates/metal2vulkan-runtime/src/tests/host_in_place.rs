@@ -1,0 +1,267 @@
+//! A texture over a buffer in host memory's import (`Device::import_host_memory`), under a device
+//! cfg, on every device of the cfg's kind that imports host memory: an RGBA8Unorm texture of 16 by
+//! 4 texels at the device's linear pitch, over a buffer that spans the import. Where the device's
+//! external image query offers its linear image for host memory's handle (on lavapipe, every
+//! image: Mesa's `lvp_formats.c` answers that handle importable), the texture is in place: its
+//! image is bound in the import's own memory, made undefined, as an image for imported memory is
+//! (`VUID-VkImageCreateInfo-pNext-01443`), and moved to the general layout once, in the upload
+//! ahead of the first command buffer submitted after its making, between a save of the bytes under
+//! it and their write-back: one pair of counted copies (`Metrics::over_copies_host_memory`), no
+//! other. Three command buffers, each read exact:
+//!
+//! - the CPU wrote the pages before the texture's making and again after it, before the commit: a
+//!   blit reads both writes through the texture (the save runs on the GPU, after the commit's
+//!   submission), and the pair is the command buffer's only copies;
+//! - the CPU writes the pages again: a blit reads the new bytes, and no copy is counted;
+//! - a blit writes the texture: once the command buffer completed, the pages hold its texels at the
+//!   pitch, every other byte as the CPU wrote it, and no copy is counted.
+//!
+//! No command names the image in the preinitialized layout, and its move home comes before any
+//! command that names it. Where the query offers no such image, the texture is the counted copy,
+//! printed, and the same reads hold.
+
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod on_device {
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::draw::on_device::run;
+    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
+    use crate::texture::TextureObject;
+    use crate::{
+        Buffer, BufferLayout, CommandQueue, IndexClass, MemoryClass, Metrics, PixelFormat, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+    };
+    use std::ptr::NonNull;
+    use std::sync::atomic::Ordering;
+
+    const WIDTH: u32 = 16;
+    const HEIGHT: u32 = 4;
+    const ROW: u64 = WIDTH as u64 * 4;
+
+    /// Writes `byte` over the texels of row `row` of the pages at `pointer`, rows `pitch` apart.
+    fn write_row(pointer: NonNull<u8>, pitch: u64, row: u64, byte: u8) {
+        for x in 0..ROW {
+            // SAFETY: the row's texels lie inside the test's allocation.
+            unsafe { pointer.add((row * pitch + x) as usize).write(byte) };
+        }
+    }
+
+    /// The pages' texels at `pointer`, rows `pitch` apart, as a blit lays them at `ROW`.
+    fn texels(pointer: NonNull<u8>, pitch: u64) -> Vec<u8> {
+        (0..u64::from(HEIGHT))
+            .flat_map(|y| (0..ROW).map(move |x| y * pitch + x))
+            // SAFETY: every texel lies inside the test's allocation.
+            .map(|at| unsafe { pointer.add(at as usize).read() })
+            .collect()
+    }
+
+    /// Reads `texture` by a blit into `out` in a command buffer of its own, and returns the bytes.
+    fn read(name: &str, queue: &CommandQueue, texture: &Texture, out: &Buffer) -> Vec<u8> {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+        let layout = BufferLayout {
+            offset: 0,
+            bytes_per_row: ROW,
+            bytes_per_image: 0,
+        };
+        (encoder.copy_from_texture_to_buffer(
+            texture,
+            TexturePlace::default(),
+            [WIDTH, HEIGHT, 1],
+            out,
+            layout,
+        ))
+        .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
+        encoder.end_encoding();
+        run(name, &command_buffer);
+        let contents = out.contents().expect("Shared");
+        // SAFETY: the buffer's bytes, which no command writes any more.
+        unsafe { std::slice::from_raw_parts(contents.as_ptr(), (ROW * u64::from(HEIGHT)) as usize) }
+            .to_vec()
+    }
+
+    /// The host-memory pair's move from `before` to `after`: its copies and their bytes.
+    fn host_pair(before: &Metrics, after: &Metrics) -> (u64, u64) {
+        (
+            after.over_copies_host_memory - before.over_copies_host_memory,
+            after.over_copy_bytes_host_memory - before.over_copy_bytes_host_memory,
+        )
+    }
+
+    #[test]
+    fn every_device_keeps_a_texture_over_host_memory_in_place_after_one_restore() {
+        let _recording = Recording::start();
+        each_device("host_in_place", |name, _, device| {
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                println!("host_in_place: {name}: imports no host memory; skipped");
+                return;
+            };
+            let handle = device.core().device.handle();
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = ROW.next_multiple_of(answer);
+            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
+            // The CPU's first bytes, before the texture's making.
+            let (pointer, mapping) = host_memory(len, alignment);
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
+            let out_len = ROW * u64::from(HEIGHT);
+            let out_block = (device.take_block(MemoryClass::Shared, 2 * out_len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let out = (device.new_buffer(out_block.id, 0, out_len, None)).expect("a buffer");
+            let source =
+                (device.new_buffer(out_block.id, out_len, out_len, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let start = counters.metrics();
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ;
+            let texture = (buffer.new_texture(&d, Some(first), 0, pitch))
+                .unwrap_or_else(|error| panic!("{name}: a texture over host memory: {error}"));
+            let in_place = texture.copied_over().is_none();
+            let taken = match in_place {
+                true => "in place",
+                false => "copied",
+            };
+            if cfg!(m2v_cpu_icd) {
+                assert!(
+                    in_place,
+                    "{name}: lavapipe offers the linear image: in place"
+                );
+            }
+
+            // The CPU's second bytes, after the making and before the commit.
+            write_row(pointer, pitch, 1, 0xa5);
+            let before = counters.metrics();
+            let first_read = read(name, &queue, &texture, &out);
+            assert!(
+                first_read == texels(pointer, pitch),
+                "{name}: {taken}: the first read holds the CPU's writes before the commit"
+            );
+            let after = counters.metrics();
+            let pair = host_pair(&before, &after);
+            let copies = after.over_copies - before.over_copies;
+            if in_place {
+                // One save and one write-back of the bytes under the image, which hold at least
+                // its texels' rows and at most the import.
+                let spans = (u64::from(HEIGHT) - 1) * pitch + ROW;
+                let (count, bytes) = pair;
+                assert_eq!(
+                    (count, copies),
+                    (2, 2),
+                    "{name}: the first use's pair alone"
+                );
+                assert!(
+                    bytes % 2 == 0 && bytes / 2 >= spans && bytes / 2 <= len,
+                    "{name}: the pair's bytes {bytes}, of {spans} to {len} each"
+                );
+            }
+
+            // The CPU writes again: read with no copy, in place.
+            write_row(pointer, pitch, 2, 0x3c);
+            let before = counters.metrics();
+            let second_read = read(name, &queue, &texture, &out);
+            assert!(
+                second_read == texels(pointer, pitch),
+                "{name}: {taken}: the second read holds the CPU's new bytes"
+            );
+            let after = counters.metrics();
+            if in_place {
+                assert_eq!(
+                    after.over_copies - before.over_copies,
+                    0,
+                    "{name}: a later use copies nothing"
+                );
+            }
+
+            // A blit writes the texture: the pages hold its texels once it completed.
+            let contents = source.contents().expect("Shared");
+            let written: Vec<u8> = (0..out_len).map(|at| (at * 3 + 1) as u8).collect();
+            // SAFETY: the buffer's bytes, which no command uses yet.
+            unsafe {
+                std::ptr::copy_nonoverlapping(written.as_ptr(), contents.as_ptr(), written.len())
+            };
+            // SAFETY: the pages' bytes past the texels, which no command writes.
+            let gaps: Vec<u8> = (0..len)
+                .filter(|at| at % pitch >= ROW)
+                .map(|at| unsafe { pointer.add(at as usize).read() })
+                .collect();
+            let before = counters.metrics();
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let layout = BufferLayout {
+                offset: 0,
+                bytes_per_row: ROW,
+                bytes_per_image: 0,
+            };
+            (encoder.copy_from_buffer(
+                &source,
+                layout,
+                [WIDTH, HEIGHT, 1],
+                &texture,
+                TexturePlace::default(),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert!(
+                texels(pointer, pitch) == written,
+                "{name}: {taken}: the pages hold the blit's texels"
+            );
+            // SAFETY: as above.
+            let gaps_after: Vec<u8> = (0..len)
+                .filter(|at| at % pitch >= ROW)
+                .map(|at| unsafe { pointer.add(at as usize).read() })
+                .collect();
+            assert!(
+                gaps_after == gaps,
+                "{name}: {taken}: every byte past the texels as the CPU wrote it"
+            );
+            let after = counters.metrics();
+            if in_place {
+                assert_eq!(
+                    after.over_copies - before.over_copies,
+                    0,
+                    "{name}: a write copies nothing back"
+                );
+            }
+            let external = no_external_preinitialized(name, handle);
+            assert_eq!(
+                external,
+                usize::from(in_place),
+                "{name}: {taken}: images made with external memory info that commands named"
+            );
+            let moved = moves(handle);
+            assert!(
+                moved.broken.is_empty(),
+                "{name}: {taken}: steps out of order: {:?}",
+                moved.broken
+            );
+            let end = counters.metrics();
+            println!(
+                "host_in_place: {name}: a texture over host memory at pitch {pitch}: {taken}; \
+                 host-memory copies {:?}",
+                host_pair(&start, &end)
+            );
+            drop((
+                queue,
+                command_buffer,
+                texture,
+                out,
+                source,
+                out_block,
+                buffer,
+                import,
+            ));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            free(mapping);
+        });
+    }
+}
