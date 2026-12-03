@@ -1377,7 +1377,9 @@ pub enum Gap {
     IndirectPrivateArena,
     /// A texture of `Memoryless` storage, which only render passes use.
     ///
-    /// Basis: ours (render passes are not built).
+    /// Basis: ours (render passes are built, but a memoryless attachment keeps its contents for
+    /// the whole render encoder, across the renderings the runtime ends and restarts inside it,
+    /// and the image that would hold them is not built).
     MemorylessTexture,
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) with a swizzle other than each channel's
     /// own ([`Buffer::new_texture`](crate::Buffer::new_texture)), which Metal applies to its reads.
