@@ -5,7 +5,8 @@
 //! `engine/mesh_amplified` what Apple's VFX particle meshes declare (members and an
 //! amplification id under function constants, a primitive's render target slice and viewport).
 //! Each mesh function that lowers compiles, on every committed profile whose device lists
-//! `VK_EXT_mesh_shader` (which enables it with `taskShader` and `meshShader`), to a `MeshEXT`
+//! `VK_EXT_mesh_shader` (which enables it with `taskShader` and `meshShader`, beside
+//! `multiDrawIndirect` and `drawIndirectCount`), to a `MeshEXT`
 //! entry that passes L3 (`spirv-val` and requirements within the profile); the entry states its
 //! counts and topology, initializes its outputs and culls past its count, its threadgroup memory
 //! is its workgroup's, and its stage interface lists its user outputs, per vertex or per
@@ -85,30 +86,31 @@ fn refusing_profiles() -> Vec<(String, DeviceProfile)> {
 }
 
 /// Without the extension a mesh or object function is refused (`Unsupported{MeshShading}`), needing
-/// `VK_EXT_mesh_shader` and the stage's feature (`meshShader`, an object function's `taskShader`)
-/// where the profile lacks them.
+/// `VK_EXT_mesh_shader` and each of [`MESH_FEATURES`] the profile lacks.
 #[test]
 fn without_the_extension_mesh_and_object_functions_are_refused() {
     let (Some(order), Some(outputs)) = (fixture("mesh_order"), fixture("mesh_outputs")) else {
         return;
     };
     for (stem, p) in refusing_profiles() {
-        for (bc, entry, feature) in [
-            (&order, "mesh_order_solo", VkFeature::MeshShader),
-            (&outputs, "mesh_outputs_lines", VkFeature::MeshShader),
-            (&outputs, "mesh_outputs_points", VkFeature::MeshShader),
-            (&order, "mesh_order_object", VkFeature::TaskShader),
-            (&order, "mesh_order_mesh", VkFeature::MeshShader),
-        ] {
-            let what = format!("{stem} {entry}");
-            let mut missing = vec![Capability::Extension(VkExtension::ExtMeshShader)];
+        let mut missing = vec![Capability::Extension(VkExtension::ExtMeshShader)];
+        for feature in MESH_FEATURES {
             if !p.enabled().features.contains(&feature) {
                 missing.push(Capability::Feature(feature));
             }
+        }
+        for (bc, entry) in [
+            (&order, "mesh_order_solo"),
+            (&outputs, "mesh_outputs_lines"),
+            (&outputs, "mesh_outputs_points"),
+            (&order, "mesh_order_object"),
+            (&order, "mesh_order_mesh"),
+        ] {
+            let what = format!("{stem} {entry}");
             match compile(bc, entry, &p) {
                 Err(Error::Unsupported(u)) => assert_eq!(
                     (u.feature, &u.needs),
-                    (Feature::MeshShading, &Needs::AnyOf(vec![missing])),
+                    (Feature::MeshShading, &Needs::AnyOf(vec![missing.clone()])),
                     "{what}"
                 ),
                 other => panic!("{what}: {:?}", other.map(|_| ())),

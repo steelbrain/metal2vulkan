@@ -315,42 +315,46 @@ fn mesh_outputs<'e>(cx: &SelectCx<'e>) -> Option<&'e MeshOutputs> {
     })
 }
 
-/// What an object (`TaskEXT`) entry needs enabled, `VK_EXT_mesh_shader` and `taskShader`, and a
-/// mesh (`MeshEXT`) entry, `VK_EXT_mesh_shader` and `meshShader`: the missing ones, as the
-/// refusal names them.
-fn missing_caps(cx: &SelectCx<'_>) -> Vec<Capability> {
-    let enabled = cx.profile.enabled();
+/// The features object and mesh functions need enabled with `VK_EXT_mesh_shader`, all of them for
+/// either stage: `taskShader` and `meshShader` (a mesh render pipeline holds a mesh stage and may
+/// hold an object stage), and `multiDrawIndirect` and `drawIndirectCount`, which a mesh draw's
+/// pieces take (`bind::mesh_arguments`).
+pub const FEATURES: [VkFeature; 4] = [
+    VkFeature::TaskShader,
+    VkFeature::MeshShader,
+    VkFeature::MultiDrawIndirect,
+    VkFeature::DrawIndirectCount,
+];
+
+/// What profile `p` lacks of what an object (`TaskEXT`) or mesh (`MeshEXT`) entry needs enabled,
+/// `VK_EXT_mesh_shader` and every one of [`FEATURES`], as the refusal names them.
+fn missing_caps(p: &DeviceProfile) -> Vec<Capability> {
+    let enabled = p.enabled();
     let mut missing = Vec::new();
     if !enabled.extensions.contains(&VkExtension::ExtMeshShader) {
         missing.push(Capability::Extension(VkExtension::ExtMeshShader));
     }
-    let feature = match cx.stage {
-        Stage::Object => VkFeature::TaskShader,
-        _ => VkFeature::MeshShader,
-    };
-    if !enabled.features.contains(&feature) {
-        missing.push(Capability::Feature(feature));
+    for feature in FEATURES {
+        if !enabled.features.contains(&feature) {
+            missing.push(Capability::Feature(feature));
+        }
     }
     missing
 }
 
-/// Whether profile `p` runs mesh functions: it enables `VK_EXT_mesh_shader` and `meshShader`.
+/// Whether profile `p` runs object and mesh functions: it enables `VK_EXT_mesh_shader` and every
+/// one of [`FEATURES`].
 pub fn mesh_stages(p: &DeviceProfile) -> bool {
-    let enabled = p.enabled();
-    enabled.extensions.contains(&VkExtension::ExtMeshShader)
-        && enabled.features.contains(&VkFeature::MeshShader)
+    missing_caps(p).is_empty()
 }
 
 /// Whether profile `p` compiles an object function folded (`LoweringInputs::folded_groups`), so
 /// that its draws run any object grid Metal runs in pieces within the task stage's limits
-/// (`bind::mesh_arguments`): it runs mesh functions natively, and has `multiDrawIndirect` (a
-/// direct draw's pieces, and `maxDrawIndirectCount` at least 65,535) and `drawIndirectCount` (an
-/// indirect draw's).
+/// (`bind::mesh_arguments`): it runs mesh functions ([`mesh_stages`], whose `multiDrawIndirect`
+/// takes a direct draw's pieces, with `maxDrawIndirectCount` at least 65,535, and whose
+/// `drawIndirectCount` an indirect draw's).
 pub fn folds_object_grids(p: &DeviceProfile) -> bool {
-    let features = &p.enabled().features;
     mesh_stages(p)
-        && features.contains(&VkFeature::MultiDrawIndirect)
-        && features.contains(&VkFeature::DrawIndirectCount)
 }
 
 /// The bytes of the entry's payload (`air.payload`'s `air.arg_type_size`), if it has one.
@@ -456,15 +460,15 @@ pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-/// Plan the entry: an object function needs `VK_EXT_mesh_shader` and `taskShader` enabled, and a
-/// mesh function `VK_EXT_mesh_shader` and `meshShader` (`Unsupported{MeshShading}` naming the
-/// missing ones); a mesh function's shape, its always-declared outputs ([`CULLED`],
+/// Plan the entry: an object or mesh function needs `VK_EXT_mesh_shader` and every one of
+/// [`FEATURES`] enabled (`Unsupported{MeshShading}` naming the missing ones); a mesh function's
+/// shape, its always-declared outputs ([`CULLED`],
 /// [`PRIMITIVE_ID`]). Nothing for any other stage.
 pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if !matches!(cx.stage, Stage::Object | Stage::Mesh) {
         return Ok(());
     }
-    let missing = missing_caps(cx);
+    let missing = missing_caps(cx.profile);
     if !missing.is_empty() {
         return Err(Unsupported::needs_any_of(Feature::MeshShading, vec![missing]).into());
     }

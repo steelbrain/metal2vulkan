@@ -476,8 +476,10 @@ impl Device {
     /// result is a [`RenderPipeline`] whose stages are the object stage (`TASK_EXT`), the mesh
     /// stage (`MESH_EXT`) and the fragment stage: it has no vertex input and no input assembly (its
     /// `GraphicsState::topology` is unused), and Metal's draws of it are `drawMeshThreadgroups` and
-    /// `drawMeshThreads`. A device without `VK_EXT_mesh_shader` and `meshShader` (and `taskShader`
-    /// for an object function) refuses it (`Unsupported{MeshShading}`). A `Compiled` stage must
+    /// `drawMeshThreads`. A device without `VK_EXT_mesh_shader`, `taskShader`, `meshShader`,
+    /// `multiDrawIndirect` and `drawIndirectCount`, all enabled together, refuses it, with or
+    /// without an object function (`Unsupported{MeshShading}` naming the missing ones). A `Compiled`
+    /// stage must
     /// have been compiled under the same inputs and Metal's call stack depth of 1.
     pub fn compile_mesh_pipeline(
         &self,

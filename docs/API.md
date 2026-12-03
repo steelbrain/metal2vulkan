@@ -1173,10 +1173,11 @@ each instance. A fragment function compiled to read Vulkan's `PrimitiveId` behin
 `Device::compile_mesh_pipeline` compiles a `MeshPipelineDescriptor` (an optional object function,
 a mesh function and a fragment function). It draws mesh draws only (`drawMeshThreadgroups:`,
 `drawMeshThreads:` and their indirect forms). The
-stages are task and mesh shaders, which need `VK_EXT_mesh_shader` with `meshShader` (and
-`taskShader` for an object function). A device without them (MoltenVK, older ANV) refuses the
-pipeline and each of its object and mesh functions (`Unsupported{MeshShading}`, naming what it
-lacks).
+stages are task and mesh shaders, which need `VK_EXT_mesh_shader` with `taskShader`, `meshShader`,
+`multiDrawIndirect` and `drawIndirectCount`, all enabled together, whether or not the pipeline has
+an object function (a mesh draw's pieces take the two draw features). A device without any one of
+them (MoltenVK, older ANV) refuses the pipeline and each of its object and mesh functions
+(`Unsupported{MeshShading}`, naming what it lacks).
 
 An object or mesh function that calls a SIMD-group, quad-group or SIMD-group matrix function is
 refused on every device (`Unsupported{SubgroupOperations}`, `QuadOperations` or `SimdgroupMatrix`,
