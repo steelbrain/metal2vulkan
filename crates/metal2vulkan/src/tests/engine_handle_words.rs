@@ -15,10 +15,12 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::device::DevicePolicy;
+use crate::device::{DevicePolicy, DeviceProfile};
 use crate::error::{AccessCause, Cause, Error, Feature, LowerFamily, Unsupported};
+use crate::library::FunctionConstantValues;
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, meter, profile, specialized_entry,
+    AssembleError,
 };
 use crate::spirv::testing::committed_profiles_with;
 
@@ -233,7 +235,10 @@ fn an_observed_handle_word_is_refused() {
 /// words, either way round, or their difference) makes neither a web: both are the guest's bits of
 /// a handle, so the element loads stay refused. So does a compare of one web's word with a raw
 /// resource ID. Each web has a live sink (each sampler samples), and the same two webs with no
-/// instruction observing them compile, so the refusals are the observation's.
+/// instruction observing them compile, so the refusals are the observation's. The refusal alone
+/// cannot tell one web spoiled from both, as the other's sink refuses the module either way, so
+/// the memory analysis's webs are counted too: two with no instruction observing them, none in
+/// each observing form.
 #[test]
 fn every_handle_web_an_instruction_observes_is_refused() {
     let at = "%s = inttoptr i64 %bits to ptr addrspace(2)";
@@ -283,6 +288,10 @@ fn every_handle_web_an_instruction_observes_is_refused() {
             "two webs no instruction observes: refused: {error}"
         ));
     }
+    let found = webs(&bc, "sampler_word_select", &p);
+    if found != 2 {
+        wrong.push(format!("two webs no instruction observes: {found} webs"));
+    }
     for (what, edits) in [
         (
             "two webs compared",
@@ -308,6 +317,10 @@ fn every_handle_web_an_instruction_observes_is_refused() {
         let Some(bc) = variant("sampler_word_select", &edits) else {
             return;
         };
+        let found = webs(&bc, "sampler_word_select", &p);
+        if found != 0 {
+            wrong.push(format!("{what}: {found} webs left"));
+        }
         match compile(&bc, "sampler_word_select", &p) {
             Err(Error::Unsupported(u)) if (&u.feature, &u.cause) == (&want.0, &want.1) => {}
             Err(other) => wrong.push(format!("{what}: another answer: {other}")),
@@ -315,6 +328,15 @@ fn every_handle_web_an_instruction_observes_is_refused() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The word webs the memory analysis finds in entry `name` of `bc` (`memory::provenance::WordWebs`).
+fn webs(bc: &[u8], name: &str, p: &DeviceProfile) -> u32 {
+    let m = &mut meter();
+    let consts = FunctionConstantValues::defaults();
+    let e = specialized_entry(bc, name, p, &consts, &[], m).expect("entry");
+    let memory = crate::memory::plan::analyze_memory(&e, p, m).expect("memory plan");
+    memory.words.count()
 }
 
 /// A web that merges a sampler's bits with a texture's, or whose `inttoptr` makes a texture of a
