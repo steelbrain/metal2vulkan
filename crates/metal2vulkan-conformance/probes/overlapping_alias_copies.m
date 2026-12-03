@@ -19,6 +19,17 @@
 //                      the second, which is read out
 //   heap-private-<shape>-apart
 //                      controls: the second resource placed past the first's bytes
+//   tex-shift          two such textures in a Private placement heap, the second one texture
+//                      alignment on: `copyFromTexture:toTexture:` from the first to the second
+//   tex-half           the second half the texture's bytes on (rounded up to the alignment)
+//   tex-region         both at 0: the region method (`copyFromTexture:sourceSlice:...`) over the
+//                      whole level
+//   tex-region-half    the region method over the whole level, the second half the bytes on
+//   tex-region-part    both at 0: the region method, texels (0, 0) to (31, 31) into (32, 32)
+//   tex-inplace-to     a heap texture at 0 and a linear texture over a heap buffer at 0
+//                      (`newTextureWithDescriptor:offset:bytesPerRow:`): `copyFromTexture:toTexture:`
+//                      from the heap texture to the linear one
+//   tex-inplace-from   the same, from the linear texture to the heap texture
 //   surface-in-up      a 64x16 BGRA8Unorm IOSurface's plane texture and a no-copy buffer over the
 //                      surface's bytes: buffer rows 1-15 into texture rows 0-14
 //   surface-in-down    buffer rows 0-14 into texture rows 1-15
@@ -74,6 +85,9 @@ static const char *kCases[] = {
     "heap-private-b2t",       "heap-private-t2b",       "heap-private-t2t",
     "heap-shared-b2t",        "heap-shared-t2b",        "heap-shared-t2t",
     "heap-private-b2t-apart", "heap-private-t2b-apart", "heap-private-t2t-apart",
+    "tex-shift",              "tex-half",               "tex-region",
+    "tex-region-half",        "tex-region-part",        "tex-inplace-to",
+    "tex-inplace-from",
     "surface-in-up",          "surface-in-down",        "surface-in-right",
     "surface-out-up",         "surface-out-down",       "surface-out-right",
 };
@@ -217,6 +231,122 @@ static int heap_case(MTLStorageMode mode, const char *shape, BOOL apart, const c
         printf(" fnv %016llx\n", (unsigned long long)fnv(out.contents, TEXELS * 4));
         fflush(stdout);
         if (other == 0) wholeRounds++;
+    }
+    printf("SUMMARY %s whole %d of %d\n", name, wholeRounds, ROUNDS);
+    return 0;
+}
+
+// ---- texture to texture in a Private placement heap ---------------------------------------
+
+/// How a `tex-*` case copies: `copyFromTexture:toTexture:` (`WHOLE`), or the region method over
+/// the whole level (`REGION_WHOLE`) or over its 32 x 32 texels at (0, 0) into (32, 32)
+/// (`REGION_PART`).
+typedef enum { WHOLE, REGION_WHOLE, REGION_PART } Method;
+
+/// The second texture at `at` (`0`, `1` the texture alignment, `2` half the texture's bytes rounded
+/// up to it); `inPlace` 1 where the destination, 2 where the source, is a linear texture over a heap
+/// buffer at offset 0 (`newTextureWithDescriptor:offset:bytesPerRow:`) instead of a heap texture.
+static int tex_case(int at, Method method, int inPlace, const char *name) {
+    MTLTextureDescriptor *td =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                           width:SIDE
+                                                          height:SIDE
+                                                       mipmapped:NO];
+    td.usage = MTLTextureUsageShaderRead;
+    td.storageMode = MTLStorageModePrivate;
+    td.hazardTrackingMode = MTLHazardTrackingModeTracked;
+    MTLResourceOptions bo = MTLResourceStorageModePrivate | MTLResourceHazardTrackingModeTracked;
+    MTLSizeAndAlign ts = [gDevice heapTextureSizeAndAlignWithDescriptor:td];
+    NSUInteger second = at == 0 ? 0 : at == 1 ? ts.align : round_up(ts.size / 2, ts.align);
+    printf("READ texture_size %lu texture_align %lu second_at %lu linear_align %lu\n",
+           (unsigned long)ts.size, (unsigned long)ts.align, (unsigned long)second,
+           (unsigned long)[gDevice minimumLinearTextureAlignmentForPixelFormat:td.pixelFormat]);
+    MTLHeapDescriptor *hd = [MTLHeapDescriptor new];
+    hd.type = MTLHeapTypePlacement;
+    hd.storageMode = MTLStorageModePrivate;
+    hd.hazardTrackingMode = MTLHazardTrackingModeTracked;
+    hd.size = round_up(second + ts.size, 1u << 16) + (1u << 16);
+    id<MTLHeap> heap = [gDevice newHeapWithDescriptor:hd];
+    id<MTLTexture> first = [heap newTextureWithDescriptor:td offset:0];
+    id<MTLTexture> other = nil;
+    id<MTLBuffer> under = nil;
+    if (inPlace) {
+        under = [heap newBufferWithLength:ts.size options:bo offset:second];
+        other = [under newTextureWithDescriptor:td offset:0 bytesPerRow:ROW];
+    } else {
+        other = [heap newTextureWithDescriptor:td offset:second];
+    }
+    if (!heap || !first || !other) {
+        printf("READ resource nil heap %d first %d other %d\n", heap != nil, first != nil,
+               other != nil);
+        return 2;
+    }
+    id<MTLTexture> source = inPlace == 2 ? other : first;
+    id<MTLTexture> destination = inPlace == 2 ? first : other;
+    id<MTLBuffer> src = [gDevice newBufferWithLength:TEXELS * 4 options:MTLResourceStorageModeShared];
+    id<MTLBuffer> out = [gDevice newBufferWithLength:TEXELS * 4 options:MTLResourceStorageModeShared];
+    MTLSize whole = MTLSizeMake(SIDE, SIDE, 1);
+    MTLOrigin zero = MTLOriginMake(0, 0, 0);
+    int half = SIDE / 2, wholeRounds = 0;
+    for (uint32_t round = 0; round < ROUNDS; round++) {
+        uint32_t *words = (uint32_t *)src.contents;
+        for (uint32_t i = 0; i < TEXELS; i++) words[i] = 0x80000000u | (round << 16) | i;
+        memset(out.contents, 0xEE, TEXELS * 4);
+
+        id<MTLCommandBuffer> cb = [gQueue commandBuffer];
+        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+        [blit copyFromBuffer:src sourceOffset:0 sourceBytesPerRow:ROW
+            sourceBytesPerImage:ROW * SIDE sourceSize:whole toTexture:source
+               destinationSlice:0 destinationLevel:0 destinationOrigin:zero];
+        [blit endEncoding];
+        run(cb, "write");
+
+        cb = [gQueue commandBuffer];
+        blit = [cb blitCommandEncoder];
+        if (method == WHOLE) {
+            [blit copyFromTexture:source toTexture:destination];
+        } else {
+            BOOL part = method == REGION_PART;
+            [blit copyFromTexture:source sourceSlice:0 sourceLevel:0 sourceOrigin:zero
+                       sourceSize:(part ? MTLSizeMake(half, half, 1) : whole)
+                        toTexture:destination destinationSlice:0 destinationLevel:0
+                destinationOrigin:(part ? MTLOriginMake(half, half, 0) : zero)];
+        }
+        [blit endEncoding];
+        run(cb, "copy");
+
+        cb = [gQueue commandBuffer];
+        blit = [cb blitCommandEncoder];
+        [blit copyFromTexture:destination sourceSlice:0 sourceLevel:0 sourceOrigin:zero
+                   sourceSize:whole toBuffer:out destinationOffset:0
+       destinationBytesPerRow:ROW destinationBytesPerImage:ROW * SIDE];
+        [blit endEncoding];
+        run(cb, "read");
+
+        const uint32_t *got = (const uint32_t *)out.contents;
+        int source_words = 0, other_words = 0, region = 0, firstOther = -1;
+        for (int y = 0; y < SIDE; y++) {
+            for (int x = 0; x < SIDE; x++) {
+                int i = y * SIDE + x, from = i;
+                if (method == REGION_PART) {
+                    if (x < half || y < half) continue;
+                    from = (y - half) * SIDE + (x - half);
+                }
+                region++;
+                if (got[i] == words[from]) {
+                    source_words++;
+                } else {
+                    other_words++;
+                    if (firstOther < 0) firstOther = i;
+                }
+            }
+        }
+        printf("READ %s round %u region %d source %d other %d", name, round, region, source_words,
+               other_words);
+        if (firstOther >= 0) printf(" first_other %d word 0x%08x", firstOther, got[firstOther]);
+        printf(" fnv %016llx\n", (unsigned long long)fnv(out.contents, TEXELS * 4));
+        fflush(stdout);
+        if (other_words == 0) wholeRounds++;
     }
     printf("SUMMARY %s whole %d of %d\n", name, wholeRounds, ROUNDS);
     return 0;
@@ -398,6 +528,15 @@ int main(int argc, char **argv) {
             char base[8] = {0};
             strncpy(base, shape, 3);
             rc = heap_case(mode, base, strstr(shape, "-apart") != NULL, name);
+        } else if (strncmp(name, "tex-", 4) == 0) {
+            const char *t = name + 4;
+            if (strcmp(t, "shift") == 0) rc = tex_case(1, WHOLE, 0, name);
+            else if (strcmp(t, "half") == 0) rc = tex_case(2, WHOLE, 0, name);
+            else if (strcmp(t, "region") == 0) rc = tex_case(0, REGION_WHOLE, 0, name);
+            else if (strcmp(t, "region-half") == 0) rc = tex_case(2, REGION_WHOLE, 0, name);
+            else if (strcmp(t, "region-part") == 0) rc = tex_case(0, REGION_PART, 0, name);
+            else if (strcmp(t, "inplace-to") == 0) rc = tex_case(0, WHOLE, 1, name);
+            else rc = tex_case(0, WHOLE, 2, name);
         } else {
             rc = surface_case(name + 8, name);
         }
