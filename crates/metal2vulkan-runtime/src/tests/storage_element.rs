@@ -40,12 +40,13 @@
 //! format.
 //!
 //! And the same texture over a buffer, of `PixelFormatView` usage too and without it, written
-//! through its `RGBA8Unorm` view, on every device, over a Shared block and host memory's import,
-//! with the device's own linear image query and with one that refuses the image extended for its
-//! views' storage (a device-test stand-in): where the optimal image takes the storage usage for
-//! the view, the write lands in the buffer's bytes, in place or through the counted copy named
-//! `OverCause::ViewStorage`; `Buffer::new_texture_in_place` refuses for that cause, making no
-//! texture; a texture of `PixelFormatView` usage that no shader writes stays in place.
+//! through its `RGBA8Unorm` view, on every device, over a Shared block, host memory's import and a
+//! dma-buf's, with the device's own linear image query and with one that refuses the image
+//! extended for its views' storage (a device-test stand-in): where the optimal image takes the
+//! storage usage for the view, the write lands in the buffer's bytes, in place or through the
+//! counted copy named `OverCause::ViewStorage`; `Buffer::new_texture_in_place` refuses for that
+//! cause, making no texture; a texture of `PixelFormatView` usage that no shader writes stays in
+//! place.
 //!
 //! `llvm-as` assembles the functions; without it the tests skip visibly.
 
@@ -927,19 +928,90 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         }
     }
 
+    /// A dma-buf's one import of a memfd, through `/dev/udmabuf`, and a buffer over it.
+    #[cfg(target_os = "linux")]
+    struct DmaImport {
+        buffer: Buffer,
+        import: crate::Block,
+        file: std::fs::File,
+        released: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl DmaImport {
+        /// An import of `len` bytes rounded up to a page; `None`, printed, where the host has no
+        /// `/dev/udmabuf`, the device imports no dma-buf, or it takes no type for this one.
+        fn new(name: &str, device: &Device, len: u64) -> Option<DmaImport> {
+            use crate::tests::import::on_device::{memfd, udmabuf};
+            let len = len.next_multiple_of(4096);
+            let memfd = memfd(len);
+            let Some(fd) = udmabuf(&memfd, 0, len) else {
+                println!("view storage: {name}: no /dev/udmabuf here; no dma-buf arm");
+                return None;
+            };
+            if device.core().imports.dma_buf.is_none() {
+                println!("view storage: {name}: imports no dma-buf; no dma-buf arm");
+                return None;
+            }
+            let (release, released) = releasing();
+            let import = match device.import_dma_buf(fd, len, release) {
+                Ok((import, _)) => import,
+                Err(Error::Limit(
+                    crate::Limit::ImportType { .. } | crate::Limit::ImportCoherence { .. },
+                )) => {
+                    println!("view storage: {name}: no type taken for the dma-buf; no dma-buf arm");
+                    return None;
+                }
+                Err(error) => panic!("{name}: the dma-buf's import: {error}"),
+            };
+            let buffer = (device.new_buffer(import.id, 0, len, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            Some(DmaImport {
+                buffer,
+                import,
+                file: std::fs::File::from(memfd),
+                released,
+            })
+        }
+
+        /// The memfd's first `len` bytes.
+        fn bytes(&self, len: u64) -> Vec<u8> {
+            use std::os::unix::fs::FileExt;
+            let mut bytes = vec![0; len as usize];
+            (self.file.read_exact_at(&mut bytes, 0)).expect("the memfd's bytes");
+            bytes
+        }
+
+        /// Lets the import go and waits for its release.
+        fn end(self, device: &Device) {
+            let DmaImport {
+                buffer,
+                import,
+                released,
+                ..
+            } = self;
+            drop((buffer, import));
+            wait_until(device, "the release", || released.load(Ordering::SeqCst));
+        }
+    }
+
     /// The two textures of [`written`] over a buffer, each written through its `RGBA8Unorm` view
     /// by `rrp_sw_rwwrite_f`, on every device, over a Shared block of the runtime's and, where the
-    /// device imports it, host memory's import: first as the device's own queries make them, then
-    /// with the linear image query refusing the image extended for its views' storage (the device
-    /// tests' stand-in, `Core`'s `extended_linear_refused`, for a device whose linear tiling or
-    /// external image query does). Where the device's optimal image of the texture takes the
-    /// storage usage for that view, the write lands in the buffer's bytes in both: in place where
-    /// the linear image takes it too, else through the counted copy, which
-    /// `Buffer::texture_copy_cause` and the form made name `OverCause::ViewStorage` (host memory's
-    /// import on a discrete device is copied for `OverCause::HostMemory` first) and whose copies
-    /// count in `Metrics::over_copies_view_storage`. Where the optimal image does not take it, the
-    /// write is `Gap::StorageElement`, `StorageElementCase::Unextended`, in both. Prints each
-    /// answer, the device's own query's among them.
+    /// device imports them, host memory's import and (on Linux, through `/dev/udmabuf`) a
+    /// dma-buf's: first as the device's own queries make them, then with the linear image query
+    /// refusing the image extended for its views' storage (the device tests' stand-in, `Core`'s
+    /// `extended_linear_refused`, for a device whose linear tiling or external image query does).
+    /// Where the device's optimal image of the texture takes the storage usage for that view, the
+    /// write lands in the buffer's bytes in both: in place where the linear image takes it too,
+    /// else through the counted copy, whose copies count in `Metrics::over_copies_view_storage`
+    /// exactly where `Buffer::texture_copy_cause` and the form made name `OverCause::ViewStorage`.
+    /// Under the stand-in that is the answer wherever the device's own was in place or
+    /// `ViewStorage`, and the device's own answer elsewhere (`OverCause::HostMemory` over host
+    /// memory on a discrete device, a dma-buf's on a device without the foreign queue family).
+    /// Where the optimal image does not take it, the write is `Gap::StorageElement`,
+    /// `StorageElementCase::Unextended`, in both. Prints each answer, the device's own among
+    /// them, which says whether its linear query, external for an import, makes the extended
+    /// image.
     #[test]
     fn every_device_lands_a_write_through_a_view_of_a_texture_over_a_buffer() {
         let Some(library) = library() else {
@@ -963,30 +1035,40 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
             };
             let host = HostImport::new(name, &device, len);
-            let unified = device.has_unified_memory();
+            #[cfg(target_os = "linux")]
+            let dma = DmaImport::new(name, &device, len);
+            let mut memories: Vec<(&str, &Buffer, Box<dyn Fn() -> Vec<u8> + '_>)> =
+                vec![("a Shared block", &shared, Box::new(shared_bytes))];
+            if let Some(host) = &host {
+                let pointer = host.pointer;
+                let bytes = move || {
+                    // SAFETY: the allocation is alive and `len` bytes long at least; the work
+                    // that wrote it completed.
+                    unsafe { std::slice::from_raw_parts(pointer.as_ptr(), len as usize) }.to_vec()
+                };
+                memories.push(("host memory's import", &host.buffer, Box::new(bytes)));
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(dma) = &dma {
+                memories.push((
+                    "a dma-buf's import",
+                    &dma.buffer,
+                    Box::new(|| dma.bytes(len)),
+                ));
+            }
             let mut arena = Arena::new(&device);
             let mut index = 1;
             for (usage, d) in written() {
                 let stores = optimal_stores(name, &device, &d);
+                // The device's own answer over each memory, which the stand-in's follows.
+                let mut own = Vec::new();
                 for refused in [false, true] {
                     (device.core().extended_linear_refused).store(refused, Ordering::Relaxed);
                     let arm = match refused {
                         false => "its own query",
                         true => "a linear query that refuses the extended image",
                     };
-                    let mut memories: Vec<(&str, &Buffer, Box<dyn Fn() -> Vec<u8> + '_>)> =
-                        vec![("a Shared block", &shared, Box::new(shared_bytes))];
-                    if let Some(host) = &host {
-                        let pointer = host.pointer;
-                        let bytes = move || {
-                            // SAFETY: the allocation is alive and `len` bytes long at least; the
-                            // work that wrote it completed.
-                            unsafe { std::slice::from_raw_parts(pointer.as_ptr(), len as usize) }
-                                .to_vec()
-                        };
-                        memories.push(("host memory's import", &host.buffer, Box::new(bytes)));
-                    }
-                    for (memory, buffer, bytes) in &memories {
+                    for (at, (memory, buffer, bytes)) in memories.iter().enumerate() {
                         let label = format!("{name}: {usage}: {arm}: over {memory}");
                         let w = written_through_a_view(
                             &label,
@@ -997,13 +1079,16 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                             index,
                         );
                         index += 2;
-                        let host_copied = *memory == "host memory's import" && !unified;
-                        if refused && stores {
-                            let cause = match host_copied {
-                                true => OverCause::HostMemory,
-                                false => OverCause::ViewStorage,
-                            };
-                            assert_eq!(w.answer, Some(cause), "{label}: the cause");
+                        match refused {
+                            false => own.push(w.answer),
+                            true if stores => {
+                                let cause = match own[at] {
+                                    None | Some(OverCause::ViewStorage) => OverCause::ViewStorage,
+                                    Some(cause) => cause,
+                                };
+                                assert_eq!(w.answer, Some(cause), "{label}: the cause");
+                            }
+                            true => assert_eq!(w.answer, own[at], "{label}: as its own"),
                         }
                         let viewed = w.answer == Some(OverCause::ViewStorage);
                         assert_eq!(
@@ -1041,9 +1126,14 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 }
             }
             (device.core().extended_linear_refused).store(false, Ordering::Relaxed);
+            drop(memories);
             drop(shared);
             if let Some(host) = host {
                 host.end(&device);
+            }
+            #[cfg(target_os = "linux")]
+            if let Some(dma) = dma {
+                dma.end(&device);
             }
         });
     }
@@ -1114,8 +1204,15 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let host = HostImport::new(name, &device, len);
             let counters = device.counters();
             let still = || (counters.gauges().textures, counters.metrics().over_copies);
+            // Each texture asked about stays until every make is refused, so that no texture's
+            // release, which the reaper counts when it frees it, moves the gauge while one is.
+            let mut kept = Vec::new();
             for (usage, d) in written() {
-                if !optimal_stores(name, &device, &d) {
+                let plain = (device.new_texture_for_views(&d))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let stores = (plain.object().image_usage()).contains(vk::ImageUsageFlags::STORAGE);
+                kept.push(plain);
+                if !stores {
                     println!(
                         "view storage in place: {name}: {usage}: the optimal image stores no \
                          view; not run"
@@ -1163,7 +1260,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 }
                 (device.core().extended_linear_refused).store(false, Ordering::Relaxed);
             }
-            drop(shared);
+            drop((kept, shared));
             if let Some(host) = host {
                 host.end(&device);
             }
