@@ -1226,8 +1226,12 @@ fn deferred_and_never_reviewed(note: PrecisionNote, label: &str) {
             artifact: None,
             output_words: None,
         });
-        row.comparison = ComparisonClass::Unbounded([note].into());
-        row.status = noted_if_different(row.status);
+        // The class the census derives: unbounded by a note that explains a difference, exact
+        // under one only recorded, whose difference stays a mismatch.
+        row.comparison = row.census.as_ref().unwrap().comparison_class();
+        if row.comparison != ComparisonClass::Exact {
+            row.status = noted_if_different(row.status);
+        }
         assert!(row.class_holds());
         row
     };
@@ -2020,8 +2024,9 @@ fn unbounded_by(row: CandidateObservation, notes: &[PrecisionNote]) -> Candidate
 
 /// A row left unbounded by `HalfOutputFastMathBlend` (a fast-math function's `half` color output
 /// into a blend Metal's compiler fuses and regroups per pipeline) shows the fast-math regrouping
-/// cause, as one left unbounded by `FastMathRewrites` does; one left unbounded by
-/// `HalfOutputPrecision` alone (a module without fast math) does not.
+/// cause, as one left unbounded by `FastMathRewrites` does; one that records only
+/// `HalfOutputPrecision` (a module without fast math; a recorded note, its row's class exact) does
+/// not.
 #[test]
 fn a_fast_math_blend_of_a_half_output_shows_the_regrouping_cause() {
     let blend = case(1, "half_blend");
@@ -2029,7 +2034,13 @@ fn a_fast_math_blend_of_a_half_output_shows_the_regrouping_cause() {
     let regrouping = Cause::FastMathRegrouping;
     assert!(regrouping.shown_by(&row(&[PrecisionNote::HalfOutputFastMathBlend])));
     assert!(regrouping.shown_by(&row(&[PrecisionNote::FastMathRewrites])));
-    assert!(!regrouping.shown_by(&row(&[PrecisionNote::HalfOutputPrecision])));
+    let mut recorded = noting(
+        new_row(&blend, GPU, &DEVICE, &METAL),
+        &[PrecisionNote::HalfOutputPrecision],
+    );
+    recorded.comparison = recorded.census.as_ref().unwrap().comparison_class();
+    assert!(recorded.class_holds());
+    assert!(!regrouping.shown_by(&recorded));
     assert!(!Cause::AppleReading.shown_by(&row(&[PrecisionNote::HalfOutputFastMathBlend])));
 }
 

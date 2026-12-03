@@ -5,7 +5,7 @@
 //! that reaches it and allows its difference. Each note's row of the derivation table
 //! ([`allowance`]) says what it allows: a bound on a word of a structurally known float lane, within
 //! which the word matches; no bound, under which the word is a noted difference, recorded with the
-//! notes that can explain it and counted apart (unless a C3 answer gap holds its case open); or
+//! notes that can explain it and counted apart (unless an answer gap holds its case open); or
 //! nothing, the note being only recorded. A word no reaching note excuses is a mismatch
 //! (`crate::observation::CandidateStatus`).
 //!
@@ -231,41 +231,50 @@ impl UlpTable {
 ///   measured up to about `3e-4` off Metal's on the probes (more where the varying's range is
 ///   wider), and the interpolated value is ordinary data later words use: a difference is a
 ///   mismatch for review, never accepted or explained by the note.
-/// - `ExtrapolatedInterpolation`: unbounded: the device's read of a perspective input at a sample
-///   or an offset is first-order, off by the input's curvature across the distance (up to about
-///   1.0 on the pull-model lane's geometry), and the value is ordinary data later words use.
+/// - `ExtrapolatedInterpolation`: [`Allowance::Recorded`]. The device's read of a perspective input
+///   at a sample or an offset is first-order, off by the input's curvature across the distance (up
+///   to about 1.0 on the pull-model lane's geometry), and the value is ordinary data later words
+///   use: a difference is a mismatch for review.
 /// - `QuadsSplitByClipping`: [`Allowance::Recorded`]. A quad a clipping seam crosses runs once per
 ///   piece, which moves a count, a ballot, or a reduction by whole lanes: a difference is a
-///   mismatch for review, which C3 names as the answer gap of a case that meets it.
-/// - `FragmentSimdgroupGrouping`: unbounded: a fragment function's simdgroup holds the pixels the
-///   device's rasterizer packs together, not Apple's, which moves a sum, a ballot, or a shuffle by
-///   whole pixels; and a quad of a function that discards holds every covered pixel where Apple's
-///   GPU may run some as helpers, which moves a ballot of a helper query by whole lanes.
+///   mismatch for review, which validation names as the answer gap of a case that meets it.
+/// - `FragmentSimdgroupGrouping`: [`Allowance::Recorded`]. A fragment function's simdgroup holds
+///   the pixels the device's rasterizer packs together, not Apple's, which moves a sum, a ballot,
+///   or a shuffle by whole pixels; and a quad of a function that discards holds every covered pixel
+///   where Apple's GPU may run some as helpers, which moves a ballot of a helper query by whole
+///   lanes: a difference is a mismatch for review, deferred until an exact path exists.
 /// - `VertexSimdgroupGrouping`: unbounded: a vertex function's simdgroup or quad holds the vertices
 ///   the device packs into a subgroup, not Apple's, which moves a sum, a vote, or a shuffle by
 ///   whole vertices.
-/// - `BlendedWriteRounding`: unbounded: a blended half-float channel under
+/// - `BlendedWriteRounding`: [`Allowance::Recorded`]. A blended half-float channel under
 ///   `textureWriteRoundingMode` 2 stores the device's rounding of the blend's result, which no
-///   Vulkan blend states, where Metal rounds it to nearest even.
-/// - `CoverageReadsRoundedAlpha`: unbounded: a fragment whose alpha lies near a coverage
-///   threshold may cover one sample more or fewer than Metal's, which moves every channel a
-///   resolve or a later blend reads there.
-/// - `DeviceAlphaCoverage`: unbounded: the device's alpha to coverage may cover other samples
-///   than Metal's, a whole fragment stored or dropped at one sample, which moves every channel a
-///   resolve or a later blend reads there.
-/// - `RotatedBlendRounding`: unbounded: an `ARGB8Unorm` attachment whose blend is not exact by
-///   construction may store a channel one code apart from Metal's, which moves every later word
-///   that reads it.
+///   Vulkan blend states, where Metal rounds it to nearest even: a difference is a mismatch for
+///   review, deferred until an exact path exists.
+/// - `CoverageReadsRoundedAlpha`: [`Allowance::Recorded`]. A fragment whose alpha lies near a
+///   coverage threshold may cover one sample more or fewer than Metal's, which moves every channel
+///   a resolve or a later blend reads there: a difference is a mismatch for review, deferred until
+///   an exact path exists.
+/// - `DeviceAlphaCoverage`: [`Allowance::Recorded`]. The device's alpha to coverage may cover
+///   other samples than Metal's, a whole fragment stored or dropped at one sample, which moves
+///   every channel a resolve or a later blend reads there: a difference is a mismatch for review.
+/// - `RotatedBlendRounding`: [`Allowance::Recorded`]. An `ARGB8Unorm` attachment whose blend is
+///   not exact by construction may store a channel one code apart from Metal's, which moves every
+///   later word that reads it: a difference is a mismatch for review, deferred until an exact path
+///   exists.
+/// - `HalfOutputPrecision`, `DevicePointSize`, `LoopedSampleOutputs`, `NativeLogicOperation` and
+///   `UnorderedFetchWithinDraw`: [`Allowance::Recorded`]. Each note's documentation keeps a
+///   difference a mismatch for review.
 /// - `DeviceDenormals`: [`Allowance::DenormalBoundary`]. The device's own arithmetic at the
-///   denormal boundary (the owner's rule 1): Metal flushes before rounding on some operations (a
-///   product, its negation and a fused multiply-add whose exact result lies just below `2^-126`
-///   answer `+0`, where a device that rounds first answers `2^-126`) and keeps a denormal on
-///   others (`sin`, `tan`, `asinh`), and the device may answer either. A word where both answers
-///   lie at or below the smallest normal is excused; nothing above it is, though a flushed operand
-///   can carry its difference to any later value. C3 tells which differing values it causes
-///   ([`value_difference`]).
-/// - `NativeNanEncoding`: [`Allowance::BothNan`]. A NaN result's sign and payload are the
-///   device's: a word where both answers are NaNs is excused, and no other.
+///   denormal boundary: Metal flushes before rounding on some operations (a product, a fused
+///   multiply-add, `dot` and `mix` whose exact result lies just below `2^-126` answer a zero,
+///   where a device that rounds first answers `2^-126`) and keeps a denormal on
+///   others (`sin`, `tan`, `asin`, `sinh`, `asinh`, `atanh`), and the device may answer either. A
+///   word where both answers lie at or below the smallest normal is excused; nothing above it is,
+///   though a flushed operand can carry its difference to any later value. [`value_difference`]
+///   tells which differing values it causes.
+/// - `NativeNanEncoding`: [`Allowance::BothNan`]. A NaN's sign and payload are the device's, in a
+///   result and in a payload moved through loads, stores and selects: a word where both answers
+///   are NaNs is excused, and no other.
 /// - `DeviceNanEncoding`: [`Allowance::Recorded`]. Metal canonicalizes NaNs, a device need not, and
 ///   every `float` operation the device performs is exposed to it; a `half` texel's NaN is the
 ///   device's decode where Metal hands back the texel's own: a difference it causes stays a
@@ -315,6 +324,18 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         N::LinkedSamplerNumbering => Allowance::Recorded,
         N::DeviceInterpolationOffset => Allowance::Recorded,
         N::DeviceInterpolation | N::QuadsSplitByClipping => Allowance::Recorded,
+        // Each note's documentation keeps a difference a mismatch for review.
+        N::ExtrapolatedInterpolation
+        | N::FragmentSimdgroupGrouping
+        | N::BlendedWriteRounding
+        | N::CoverageReadsRoundedAlpha
+        | N::DeviceAlphaCoverage
+        | N::RotatedBlendRounding
+        | N::HalfOutputPrecision
+        | N::DevicePointSize
+        | N::LoopedSampleOutputs
+        | N::UnorderedFetchWithinDraw
+        | N::NativeLogicOperation => Allowance::Recorded,
         N::GradFromBias
         | N::DeviceTranscendentals
         | N::PixelSamplerScaling
@@ -339,18 +360,9 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::CubeGradientFootprint
         | N::SrgbTexelDecode
         | N::QuadsCountedBeforeDiscard
-        | N::ExtrapolatedInterpolation
-        | N::FragmentSimdgroupGrouping
-        | N::BlendedWriteRounding
-        | N::CoverageReadsRoundedAlpha
-        | N::DeviceAlphaCoverage
-        | N::RotatedBlendRounding
-        | N::HalfOutputPrecision
         | N::AnisotropicFilter
         | N::DeviceAnisotropicFilter
-        | N::DevicePointSize
         | N::ClippedCoverageSplit
-        | N::LoopedSampleOutputs
         | N::HalfOutputFastMathBlend
         | N::DeviceSampling
         | N::NativeTranscendentals
@@ -364,8 +376,6 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::NativeDot
         | N::NativeMix
         | N::DevicePackConversion
-        | N::UnorderedFetchWithinDraw
-        | N::NativeLogicOperation
         | N::CappedLodBias
         | N::DeviceReconvergence
         | N::SimdgroupAccessOrder

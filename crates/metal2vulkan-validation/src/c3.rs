@@ -863,15 +863,13 @@ fn near_equivalent_bound(note: PrecisionNote) -> &'static str {
     }
 }
 
-/// The deferred near-equivalent `row` ran, if it records one: in its comparison class, which its
-/// executed modules' precision notes derive.
+/// The deferred near-equivalent `row` ran, if it records one: among its executed modules'
+/// precision notes, whether a note explains a difference or is only recorded.
 fn deferred_note(row: &CandidateObservation) -> Option<PrecisionNote> {
-    let ComparisonClass::Unbounded(notes) = &row.comparison else {
-        return None;
-    };
+    let census = row.census.as_ref()?;
     DEFERRED_NEAR_EQUIVALENTS
         .into_iter()
-        .find(|note| notes.contains(note))
+        .find(|note| census.all_notes().any(|recorded| recorded == *note))
 }
 
 /// Why the product refuses one of `case`'s rasterization-rate maps (the render pass's, or a

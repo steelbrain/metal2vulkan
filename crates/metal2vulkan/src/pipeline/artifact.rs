@@ -1080,7 +1080,7 @@ pub enum PrecisionNote {
     /// the viewport is exact only within the viewport limits).
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
-    /// mismatch for review, which C3 names as the answer gap of a case that meets it.
+    /// mismatch for review, which validation names as the answer gap of a case that meets it.
     QuadsSplitByClipping,
     /// A fragment function runs a simdgroup operation (a reduction, scan, vote, ballot, shuffle,
     /// broadcast or AGX multiply-add) or reads its `[[thread_index_in_simdgroup]]`, or discards,
@@ -1116,7 +1116,7 @@ pub enum PrecisionNote {
     /// exists on such a device.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
-    /// mismatch for review, deferred in C3 until an exact path exists.
+    /// mismatch for review, deferred until an exact path exists.
     FragmentSimdgroupGrouping,
     /// A fragment function writes a float to a half-float color channel of a render pipeline
     /// under `TextureWriteRoundingMode::NearestEven` that blends with factors other than one and
@@ -1128,7 +1128,7 @@ pub enum PrecisionNote {
     /// not built.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
-    /// mismatch for review, deferred in C3 until an exact path exists.
+    /// mismatch for review, deferred until an exact path exists.
     BlendedWriteRounding,
     /// A fragment function writes an attachment held with its channels rotated (`ARGB8Unorm`)
     /// whose blend is not exact by construction (`LoweringInputs::rotated_blends`): every blend but
@@ -1139,7 +1139,7 @@ pub enum PrecisionNote {
     /// 440 swept blend states on an M4). No query states how a device's blend rounds.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
-    /// mismatch for review, deferred in C3 until an exact path exists.
+    /// mismatch for review, deferred until an exact path exists.
     RotatedBlendRounding,
     /// The sampler resource IDs a pipeline state takes for the constexpr samplers of the visible
     /// functions its stage links may be other than Metal's: two or more linked functions bring
@@ -1212,7 +1212,7 @@ pub enum PrecisionNote {
     /// where a `float` output would otherwise store as written.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
-    /// mismatch for review, deferred in C3 until an exact path exists.
+    /// mismatch for review, deferred until an exact path exists.
     HalfOutputPrecision,
     /// The module samples a texture through an anisotropic sampler with Metal's anisotropic
     /// filter emulated by the device's samples at explicit levels (`lower::sampler::anisotropic`),
@@ -1801,7 +1801,7 @@ pub enum PrecisionNote {
     /// Metal does (MoltenVK), and needs Metal's coverage pattern, which is not modelled.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
-    /// mismatch for review, deferred in C3 until an exact path exists.
+    /// mismatch for review, deferred until an exact path exists.
     CoverageReadsRoundedAlpha,
     /// Native device coverage: a render pipeline covers by alpha (`alphaToCoverageEnabled`, kept
     /// where its fragment function writes a four-component float to attachment 0,

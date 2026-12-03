@@ -272,7 +272,8 @@ impl ExecutedCensus {
         })
     }
 
-    fn all_notes(&self) -> impl Iterator<Item = PrecisionNote> + '_ {
+    /// Every note the run's modules and its rate-map pass recorded.
+    pub fn all_notes(&self) -> impl Iterator<Item = PrecisionNote> + '_ {
         self.modules
             .iter()
             .flat_map(|module| module.precision.iter().copied())
