@@ -2431,19 +2431,30 @@ made, with no lock, and never rewritten for layouts.
   through `access::read_write` where they lack the read bit, is `Gap::StorageElement`
   (`VUID-vkCmdDispatch-OpTypeImage-07029`, `-07030`), whatever its format; so is, with no slot,
   one that may reach it beyond its slots after `use_resource` declared a write of it where they
-  lack the write bit. A write through an argument buffer or a resource ID with no such
-  declaration is outside documented Metal and is not refused: where they lack the write bit it
-  writes the texture buffer's storage element without a format, outside Vulkan's valid usage
+  lack the write bit. The slot's declaration without a format is made on every device, whatever
+  its formats' buffer features: the floor's Vulkan 1.3 enables the SPIR-V capabilities
+  `StorageImageReadWithoutFormat` and `StorageImageWriteWithoutFormat` whatever
+  `shaderStorageImageReadWithoutFormat` answers, so a state over such a function is made, and the
+  refusal is the draw's or dispatch's, per texture buffer it binds. A nil texture at the slot
+  reads a texel-buffer element no object owns, a null descriptor (the floor's `nullDescriptor`),
+  which is no view and asks no format's bit. A write through an argument buffer or a resource ID with no
+  such declaration is outside documented Metal and is not refused: where they lack the write bit
+  it writes the texture buffer's storage element without a format, outside Vulkan's valid usage
   (`VUID-vkCmdDispatch-OpTypeImage-07029`), as such a read is (`-07030`), and Vulkan does not
   define what it does. The UHD Graphics 630's Windows
   driver (101.2145) answers neither bit for any format: there it holds every format with a word
-  layout as words, and a texture buffer of a format without one (those Vulkan requires as a
-  storage texel buffer) that a function writes or reads through `access::read_write` is refused,
-  but at a slot a texture atomic updates, and one it reads through `access::read` runs. A device
-  that holds a format with a word layout as its own view, which takes the write bit, and lacks
-  the read bit refuses a read of it through `access::read_write` alike. No further form is built
-  for these; that changes on a second device above the floor whose formats lack those buffer
-  features, or on a guest's walk that meets the refusal on any device.
+  layout as words, which a function writes and reads through `access::read_write` at a slot
+  through the words (the device test `texture_buffer_words`'
+  `every_device_reads_and_writes_texture_buffers_of_formats_held_as_words`), and a texture buffer
+  of a format without one (those Vulkan requires as a storage texel buffer) that a function writes
+  or reads through `access::read_write` is refused at that draw or dispatch, but at a slot a
+  texture atomic updates, and one it reads through `access::read` runs. On any device whose
+  buffer features lack `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for a format held as
+  its own view, a read of a texture buffer of that format through `access::read_write` at a slot
+  is refused at the draw or dispatch alike, a format with a word layout held so (which takes the
+  write bit) among them. No further form is built for these; that changes on a second device
+  above the floor whose formats lack those buffer features, or on a guest's walk that meets the
+  refusal on any device.
 - ANV on an Intel Iris Xe Graphics (RPL-P) holds `BGRA8Unorm`, `B5G6R5Unorm`, `BGR5A1Unorm` and
   `BGR10A2Unorm` as their own views: their Vulkan formats' buffer features take a uniform texel
   buffer, a storage texel buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, the
@@ -4422,9 +4433,9 @@ cache is answered compile-required on both.
     test `tests::reflection_answers` reaches it with the translator's tile pipeline of
     `engine/k10ts_tile_grid`, which the identity domains refuse with that text, and compares the
     refusal's text across every make;
-  - with no symbol, a storage texture access without a format that the device's
-    `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does not take
-    and the formats' own bits do not grant: no test yet;
+  - with no symbol, a storage texture's access without a format, not a texture buffer's, that the
+    device's `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does
+    not take and the formats' own bits do not grant: no test yet;
   - a bicubic sample of a 1D texture ("a bicubic filter of a 1D texture"): the translator test
     `a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field` asserts the text;
   - an argument buffer's texture of a type the identity arrays hold no element of (a texture
