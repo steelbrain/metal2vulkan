@@ -52,7 +52,8 @@ use crate::device::requirements::{VkFeature, VkLimit};
 use crate::device::subgroup::{self, SimdClass, SubgroupRequirement, Tier};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, DiagName, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
+    Capability, DiagName, Error, Feature, ImageblockCause, InternalError, InternalKind,
+    LowerFamily, Unsupported,
 };
 use crate::lower::dispatch::DispatchPlan;
 use crate::lower::push;
@@ -768,7 +769,9 @@ pub fn param_family(stage: Stage, role: &ParamRole) -> Result<LowerFamily, Error
         {
             LowerFamily::Fragment
         }
-        ParamRole::Imageblock(_) => return refuse(Feature::Imageblocks),
+        ParamRole::Imageblock(_) => {
+            return Err(Unsupported::imageblocks(ImageblockCause::Stage).into())
+        }
         ParamRole::AccelerationStructure { .. } => LowerFamily::RayTracing,
         ParamRole::FunctionTable(_) => return refuse(Feature::DynamicCall),
         // Its only readers are intersect calls, which read its words.
@@ -2482,7 +2485,7 @@ mod tests {
             let explicit = if stage == Stage::Kernel {
                 Ok(LowerFamily::Access)
             } else {
-                Err(Unsupported::not_implemented(Feature::Imageblocks).into())
+                Err(Unsupported::imageblocks(ImageblockCause::Stage).into())
             };
             assert_eq!(
                 param_family(stage, &imageblock(ImageblockKind::Explicit, false)),
@@ -2503,7 +2506,7 @@ mod tests {
             let data = if stage == Stage::Fragment {
                 Ok(LowerFamily::Fragment)
             } else {
-                Err(Unsupported::not_implemented(Feature::Imageblocks).into())
+                Err(Unsupported::imageblocks(ImageblockCause::Stage).into())
             };
             assert_eq!(
                 param_family(stage, &imageblock(ImageblockKind::Data, false)),

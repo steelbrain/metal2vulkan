@@ -196,6 +196,7 @@ surface! {
         enum Cause N;
         enum AccessCause N;
         enum TessellationCause N;
+        enum ImageblockCause N;
         enum PrivateRenderField N;
         enum RuntimeInput N;
         enum DescriptorError N;

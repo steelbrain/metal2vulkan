@@ -10,7 +10,9 @@ use crate::air::abi::{
 use crate::air::intrinsics::{AirIntrinsic, Fragment as AirFragment, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
-use crate::error::{Attachment, Capability, Error, Feature, TessellationCause, Unsupported};
+use crate::error::{
+    Attachment, Capability, Error, Feature, ImageblockCause, TessellationCause, Unsupported,
+};
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{Form, Held};
 use crate::lower::select::SelectCx;
@@ -2097,7 +2099,7 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         }
         // An imageblock output is not implemented.
         if let OutputRole::ImageblockData(_) = &o.role {
-            return Err(Unsupported::not_implemented(Feature::Imageblocks).into());
+            return Err(Unsupported::imageblocks(ImageblockCause::FragmentData).into());
         }
         // A stencil output on a device without stencil export is no output: each return keeps
         // the fragment only where the output holds the bit the draw pushes, and the consumer

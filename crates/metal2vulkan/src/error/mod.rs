@@ -185,7 +185,8 @@ impl From<crate::air::error::Error> for Error {
 impl From<crate::air::error::Unsupported> for Unsupported {
     /// The front end's refusal, not implemented. Its `Tessellation` is one structure, a
     /// control-point input used other than through its function or that function called on
-    /// another pointer, so it names that cause; the front end's other refusals name none.
+    /// another pointer, and its `Imageblocks` one, a multisample imageblock's operation, so each
+    /// names that cause; the front end's other refusals name none.
     fn from(u: crate::air::error::Unsupported) -> Unsupported {
         let crate::air::error::Unsupported {
             feature,
@@ -195,6 +196,9 @@ impl From<crate::air::error::Unsupported> for Unsupported {
         let cause = match feature {
             crate::air::error::Feature::Tessellation => {
                 Some(Cause::Tessellation(TessellationCause::ControlPointInput))
+            }
+            crate::air::error::Feature::Imageblocks => {
+                Some(Cause::Imageblocks(ImageblockCause::MultisampleOperation))
             }
             _ => None,
         };
@@ -429,6 +433,15 @@ impl Unsupported {
         Unsupported {
             cause: Some(Cause::Tessellation(cause)),
             ..Unsupported::not_implemented(Feature::Tessellation)
+        }
+    }
+
+    /// The imageblocks' refusal of the structure `cause` names (`Feature::Imageblocks`, not
+    /// implemented).
+    pub(crate) fn imageblocks(cause: ImageblockCause) -> Unsupported {
+        Unsupported {
+            cause: Some(Cause::Imageblocks(cause)),
+            ..Unsupported::not_implemented(Feature::Imageblocks)
         }
     }
 }
@@ -755,12 +768,10 @@ pub enum Feature {
     Tessellation,
     MeshShading,
     TileShading,
-    /// An imageblock outside the forms implemented: a multisample imageblock's operation (its
-    /// sample count, the colors a pixel holds, a color's coverage mask, or a store to the samples
-    /// a coverage mask selects); a fragment imageblock on a layered or amplified pass, written
-    /// under alpha to coverage, or whose write a test may drop where no form runs the test first;
-    /// or an explicit layout, imageblock data operand or slice write of a shape not modelled. Tile
-    /// functions run on single-sample passes; fragment imageblocks hold a block per sample.
+    /// An imageblock outside the forms implemented, its cause named (`ImageblockCause`): a
+    /// multisample imageblock's operation, a fragment function's imageblock view, or an explicit
+    /// imageblock's stage, parameters, layout, data operands, memory or slice write of a shape not
+    /// modelled. Tile functions run on single-sample passes.
     Imageblocks,
     RayTracing,
     Tensors,
@@ -1034,6 +1045,8 @@ pub enum Cause {
     Access(AccessCause),
     /// Tessellation's refusal (`Feature::Tessellation`, [`Needs::NotImplemented`]).
     Tessellation(TessellationCause),
+    /// The imageblocks' refusal (`Feature::Imageblocks`, [`Needs::NotImplemented`]).
+    Imageblocks(ImageblockCause),
 }
 
 impl fmt::Display for Cause {
@@ -1041,6 +1054,7 @@ impl fmt::Display for Cause {
         match self {
             Cause::Access(cause) => write!(f, "{cause:?}"),
             Cause::Tessellation(cause) => write!(f, "{cause:?}"),
+            Cause::Imageblocks(cause) => write!(f, "{cause:?}"),
         }
     }
 }
@@ -1233,6 +1247,52 @@ pub enum TessellationCause {
     /// An attribute outside the patch input of a post-tessellation vertex function: a vertex
     /// input, which is not a post-tessellation input Metal defines.
     VertexInput,
+}
+
+/// The structure an imageblock the translator does not implement met (`Feature::Imageblocks`,
+/// [`Needs::NotImplemented`]): the stage it is in, the kernel's imageblock parameters and their
+/// layout, an intrinsic's operands, or the use of its memory. Refusals that meet the same
+/// structure name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImageblockCause {
+    /// A pointer into the imageblock's memory (its address space) that `air.imageblock_data` does
+    /// not make, in a function that is not a tile function: the imageblock parameter's own value
+    /// taken as a pointer.
+    CellPointer,
+    /// An imageblock intrinsic `air.imageblock_data` called with operands other than
+    /// `(coord, 0, 0)`, the form every `imageblock::data(ushort2)` passes.
+    DataOperands,
+    /// An explicit imageblock without a data size (`air.imageblock_data_size` missing or 0).
+    DataSize,
+    /// A fragment function's imageblock view (`[[imageblock_data]]`), as an input or an output.
+    FragmentData,
+    /// A kernel's explicit imageblock whose layout the threadgroup arena does not model: an
+    /// alignment that is not a power of two, cells past 4 GiB, or an explicit imageblock beside
+    /// an implicit one it does not alias.
+    Layout,
+    /// An imageblock intrinsic in a kernel that declares no imageblock.
+    Missing,
+    /// A multisample imageblock's operation, which does not decode: its sample count, the colors
+    /// its pixel holds or a color's coverage mask, or a store to the samples of a coverage mask.
+    MultisampleOperation,
+    /// The imageblock parameter's value used other than through its intrinsics: a kernel reaches
+    /// its explicit imageblock only through `air.imageblock_data`, the extent queries and slice
+    /// writes.
+    ParameterValue,
+    /// A slice write of the imageblock to a texture (`write_imageblock_slice`) of a shape not
+    /// modelled: its origin operand not the constant zero, its trailing flag not the constant
+    /// `false`, a field pointer that is not one exact in-cell offset of imageblock cells, a
+    /// texture that is no static slot or heap element, or an element type or texel class the
+    /// write does not hold.
+    SliceWrite,
+    /// An imageblock in a function whose stage has none of its kind: an explicit imageblock, or an
+    /// imageblock intrinsic, outside a kernel or a tile function, or an imageblock view outside a
+    /// fragment function.
+    Stage,
+    /// A kernel with more than one explicit imageblock, or more than one implicit one:
+    /// `air.imageblock_data` names none of them.
+    TwoImageblocks,
 }
 
 /// A pipeline input that the caller did not supply.

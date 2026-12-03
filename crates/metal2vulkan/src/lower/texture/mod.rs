@@ -214,7 +214,7 @@ use crate::air::intrinsics::{
 };
 use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::sampler::Sampling;
@@ -1850,7 +1850,7 @@ pub fn select(
                 slice::select(cx, (at, t), &ops, ImageRef::Slot(index), m)
             }
             // A slice write to a switched or null texture is not modelled yet.
-            _ => Err(Unsupported::not_implemented(Feature::Imageblocks).into()),
+            _ => Err(Unsupported::imageblocks(ImageblockCause::SliceWrite).into()),
         };
     }
     if sampling {

@@ -29,7 +29,8 @@
 //! past the imageblock's extent in either axis is clipped to it (the cells past it are not the
 //! imageblock's; Metal leaves them undefined).
 //!
-//! Only these are pinned (else `Unsupported{Imageblocks, NotImplemented}`): the origin operand the
+//! Only these are pinned (else `Unsupported{Imageblocks, NotImplemented}`,
+//! `ImageblockCause::SliceWrite`): the origin operand the
 //! constant zero, the trailing flag the constant `false`, the flag a constant, a field pointer
 //! whose roots are all imageblock cells at one exact in-cell offset (in a tile function whose pass
 //! keeps fewer bytes of its cells, `LoweringInputs::kept_imageblock_bytes`, a field within them),
@@ -47,7 +48,7 @@
 use crate::air::intrinsics::{Elem, TexRole, Texture};
 use crate::air::ir::{InstId, Value, ValueId};
 use crate::budget::Meter;
-use crate::error::{Error, Feature, RuntimeInput, Unsupported};
+use crate::error::{Error, ImageblockCause, RuntimeInput, Unsupported};
 use crate::lower::access::imageblock;
 use crate::lower::arith::legal::held_on;
 use crate::lower::arith::{FloatFmt, Form, Held};
@@ -104,7 +105,7 @@ impl Slice {
 }
 
 fn imageblocks() -> Error {
-    Unsupported::not_implemented(Feature::Imageblocks).into()
+    Unsupported::imageblocks(ImageblockCause::SliceWrite).into()
 }
 
 /// Whether `v` is the constant `i1` `b`.

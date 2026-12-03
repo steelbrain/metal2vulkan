@@ -53,7 +53,7 @@ use super::provenance::{
     ALIGN_LOG_CAP,
 };
 use super::window;
-use crate::air::abi::{AbiInt, Access, ImageblockKind, ParamRole};
+use crate::air::abi::{AbiInt, Access, ImageblockArg, ImageblockKind, ParamRole};
 use crate::air::ir::{
     AddrSpace, Const, ConstId, GlobalId, InstId, InstKind, Type, TypeId, TypeLayouts, Value,
     ValueId, ValueIndex,
@@ -62,7 +62,9 @@ use crate::air::Entry;
 use crate::budget::{tree_bytes, vec_bytes, Meter};
 use crate::device::profile::{BufferAccess, PointerDomain};
 use crate::device::DeviceProfile;
-use crate::error::{AccessCause, Error, Feature, InternalError, InternalKind, Limit, Unsupported};
+use crate::error::{
+    AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind, Limit, Unsupported,
+};
 use crate::pipeline::interface::{AccessSet, Window};
 use crate::pipeline::sym::{SlotClass, SlotRef};
 
@@ -150,6 +152,9 @@ pub struct ArenaLayout {
     pub dynamic: Vec<DynamicRegion>,
     /// The threadgroup arena's imageblock, last.
     pub imageblock: Option<ImageblockRegion>,
+    /// Why the threadgroup arena has no imageblock where the entry's imageblock parameters give
+    /// it none: the cause a use of the imageblock refuses with (`lower::access::imageblock`).
+    pub imageblock_refused: Option<ImageblockCause>,
     /// The arena keeps its first word ([`NULL_WORD`] bytes) for the null pointer: no object lies
     /// at offset 0, so a pointer into it that may be null is null at offset 0, the value zero
     /// bytes hold. The private arena keeps it when some pointer into it may be null
@@ -1574,7 +1579,10 @@ impl Planner<'_> {
                 align: 16,
             });
         }
-        arena.imageblock = self.imageblock();
+        (arena.imageblock, arena.imageblock_refused) = match self.imageblock() {
+            Ok(region) => (region, None),
+            Err(cause) => (None, Some(cause)),
+        };
         Ok(arena)
     }
 
@@ -1827,12 +1835,16 @@ impl Planner<'_> {
         Ok((order?, known))
     }
 
-    /// The threadgroup arena's imageblock region, when it has a model.
+    /// The threadgroup arena's imageblock region, when it has a model; `None` for an entry with
+    /// no imageblock, and the cause where its imageblock parameters give it none, which
+    /// `lower::access::imageblock` refuses a use with.
     ///
     /// A kernel's explicit imageblock parameter: exactly one explicit imageblock with an
     /// `air.imageblock_data_size` and a power-of-two `air.arg_type_align_size`, unaliased.
-    /// `air.imageblock_data` names no imageblock, so a kernel with two has none;
-    /// `lower::access::imageblock` refuses a use without one. The cell stride is the data size
+    /// `air.imageblock_data` names no imageblock, so a kernel with two has none
+    /// ([`ImageblockCause::TwoImageblocks`]); one without a data size is
+    /// [`ImageblockCause::DataSize`], and another layout without a model
+    /// [`ImageblockCause::Layout`]. The cell stride is the data size
     /// rounded up to the alignment (Metal's own sizes already are multiples): the layout is
     /// unobservable, and a stride that is not would misalign every other cell's fields. A cell
     /// pointer may reach past the data size (a `{half v}` cell stored as a `half2`, a slice of a
@@ -1845,7 +1857,7 @@ impl Planner<'_> {
     /// texels at their offsets); with only one implicit imageblock, its layout's members' extent
     /// rounded up to a word. No function observes the stride. `lower::access::tile` checks the layouts against each other and the
     /// attachments.
-    fn imageblock(&self) -> Option<ImageblockRegion> {
+    fn imageblock(&self) -> Result<Option<ImageblockRegion>, ImageblockCause> {
         let of = |kind: ImageblockKind| {
             self.e.ep.params.iter().filter_map(move |b| match &b.role {
                 ParamRole::Imageblock(arg) if arg.kind == kind => Some((b, arg)),
@@ -1857,13 +1869,13 @@ impl Planner<'_> {
         let (first_explicit, second_explicit) = (explicit.next(), explicit.next());
         let (first_implicit, second_implicit) = (implicit.next(), implicit.next());
         if second_explicit.is_some() || second_implicit.is_some() {
-            return None;
+            return Err(ImageblockCause::TwoImageblocks);
         }
+        let layout = ImageblockCause::Layout;
         match (first_explicit, first_implicit) {
-            // An unaliased explicit imageblock beside an implicit one has no model.
             (Some((b, arg)), implicit) if arg.alias_implicit || implicit.is_none() => {
-                let size = arg.data_size.filter(|n| *n > 0)?;
-                let align = b.ty.align.filter(|a| a.is_power_of_two())?;
+                let size = (arg.data_size.filter(|n| *n > 0)).ok_or(ImageblockCause::DataSize)?;
+                let align = (b.ty.align.filter(|a| a.is_power_of_two())).ok_or(layout)?;
                 // A tile function's cells are whole words, which its staging zeroes where no
                 // attachment texel covers them (`lower::access::tile`).
                 let align = if arg.alias_implicit {
@@ -1873,27 +1885,33 @@ impl Planner<'_> {
                 };
                 let size = match arg.alias_implicit {
                     true => size,
-                    false => size.max(self.imageblock_reach()?),
+                    false => size.max(self.imageblock_reach().ok_or(layout)?),
                 };
-                Some(ImageblockRegion {
+                Ok(Some(ImageblockRegion {
                     param: b.param,
-                    cell_bytes: size.checked_next_multiple_of(align)?,
-                })
+                    cell_bytes: size.checked_next_multiple_of(align).ok_or(layout)?,
+                }))
             }
-            (None, Some((b, arg))) => {
-                let layout = self.e.structs.get(usize::try_from(arg.layout?.0).ok()?)?;
-                let mut end = 0u32;
-                for m in &layout.members {
-                    let n = m.size.checked_mul(m.array_len.max(1))?;
-                    end = end.max(m.offset.checked_add(n)?);
-                }
-                Some(ImageblockRegion {
-                    param: b.param,
-                    cell_bytes: end.checked_next_multiple_of(4)?.max(4),
-                })
-            }
-            _ => None,
+            (None, Some((b, arg))) => Ok(Some(ImageblockRegion {
+                param: b.param,
+                cell_bytes: self.implicit_cell_bytes(arg).ok_or(layout)?,
+            })),
+            (None, None) => Ok(None),
+            // An unaliased explicit imageblock beside an implicit one has no model.
+            (Some(_), _) => Err(layout),
         }
+    }
+
+    /// An implicit imageblock's cell bytes: its layout's members' extent rounded up to a word,
+    /// `None` for a layout it does not name or past 4 GiB.
+    fn implicit_cell_bytes(&self, arg: &ImageblockArg) -> Option<u32> {
+        let layout = self.e.structs.get(usize::try_from(arg.layout?.0).ok()?)?;
+        let mut end = 0u32;
+        for m in &layout.members {
+            let n = m.size.checked_mul(m.array_len.max(1))?;
+            end = end.max(m.offset.checked_add(n)?);
+        }
+        Some(end.checked_next_multiple_of(4)?.max(4))
     }
 
     /// The end of the widest access through a kernel's cell pointers (`air.imageblock_data`):
@@ -2285,12 +2303,12 @@ impl Planner<'_> {
                 // implicit imageblock.
                 (_, AddrSpace::ThreadgroupImageblock) => {
                     if !roots.iter().all(|r| imageblock_cell(self.e, *r)) {
-                        let feature = if self.tile_shading() {
-                            Feature::TileShading
+                        let refusal = if self.tile_shading() {
+                            Unsupported::not_implemented(Feature::TileShading)
                         } else {
-                            Feature::Imageblocks
+                            Unsupported::imageblocks(ImageblockCause::CellPointer)
                         };
-                        return Err(Unsupported::not_implemented(feature).into());
+                        return Err(refusal.into());
                     }
                     Repr::TgPtr
                 }

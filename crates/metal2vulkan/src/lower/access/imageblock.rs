@@ -24,14 +24,16 @@
 //! (`access::tile`); a kernel compiled without tile inputs that reaches one is
 //! `NeedsInput(TileAttachments)`.
 //!
-//! Refused: an imageblock outside a kernel, a kernel with two explicit imageblocks
-//! (`imageblock_data` names none), one without a data size, and `imageblock_data` operands other
-//! than `(coord, 0, 0)` are `Unsupported{Imageblocks, NotImplemented}`.
+//! Refused (`Unsupported{Imageblocks, NotImplemented}`, each naming its `ImageblockCause`): an
+//! imageblock outside a kernel (`Stage`), a kernel with two explicit imageblocks
+//! (`imageblock_data` names none: `TwoImageblocks`), one without a data size (`DataSize`) or of a
+//! layout the arena does not model (`Layout`), an intrinsic in a kernel with no imageblock
+//! (`Missing`), and `imageblock_data` operands other than `(coord, 0, 0)` (`DataOperands`).
 
 use crate::air::abi::{ImageblockKind, ParamRole};
 use crate::air::intrinsics::{AirIntrinsic, Imageblock};
 use crate::air::ir::{Callee, Const, Inst, InstKind, Value, ValueId};
-use crate::error::{Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
@@ -93,8 +95,8 @@ impl ImageblockStrategy {
     }
 }
 
-fn imageblocks() -> Error {
-    Unsupported::not_implemented(Feature::Imageblocks).into()
+fn imageblocks(cause: ImageblockCause) -> Error {
+    Unsupported::imageblocks(cause).into()
 }
 
 /// What a use of the imageblock reaches: a tile function stages the attachments whose cells it
@@ -131,14 +133,14 @@ pub(crate) fn use_imageblock(cx: &mut SelectCx<'_>, cells: CellUse) -> Result<u3
         return Err(super::tile::needs_tile());
     }
     if cx.stage != Stage::Kernel {
-        return Err(imageblocks());
+        return Err(imageblocks(ImageblockCause::Stage));
     }
-    let cell_bytes = cx
-        .memory
-        .tg_arena
-        .imageblock
-        .map(|r| r.cell_bytes)
-        .ok_or_else(imageblocks)?;
+    let arena = &cx.memory.tg_arena;
+    let cell_bytes = match (arena.imageblock, arena.imageblock_refused) {
+        (Some(region), _) => region.cell_bytes,
+        (None, Some(cause)) => return Err(imageblocks(cause)),
+        (None, None) => return Err(imageblocks(ImageblockCause::Missing)),
+    };
     place_region(cx, cell_bytes)?;
     Ok(cell_bytes)
 }
@@ -199,7 +201,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<ImageblockStr
             // Every `imageblock::data(ushort2)` passes `(coord, 0, 0)`; other values have no
             // Metal meaning this lowering knows.
             if !is_zero(cx, index) || !is_zero(cx, tail) {
-                return Err(imageblocks());
+                return Err(imageblocks(ImageblockCause::DataOperands));
             }
             let cell_bytes = use_imageblock(cx, CellUse::ReadWrite)?;
             ImageblockStrategy::Cell {

@@ -12,7 +12,7 @@
 //!   entry-wrapper hook of `lower::emit`); inside it a discard only records `discarded`, and `main`
 //!   kills after the critical section.
 //! - **Imageblocks**: an `[[imageblock_data]]` input or output is not implemented
-//!   (`Unsupported{Imageblocks, NotImplemented}`).
+//!   (`Unsupported{Imageblocks, NotImplemented}`, `ImageblockCause::FragmentData`).
 //! - **Sample count** (`get_num_samples`): Metal's header spells `get_num_samples()` as the call
 //!   with operand 0, the pipeline's rasterization sample count. It reads the `SpecKey::SampleCount`
 //!   specialization constant (`RuntimeFact::SampleCount`, default 1), which the binder sets to the
@@ -57,7 +57,7 @@ use crate::air::intrinsics::{AirIntrinsic, Fragment};
 use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value};
 use crate::budget::Meter;
 use crate::device::subgroup::OpBits;
-use crate::error::{Attachment, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{Attachment, Error, Feature, ImageblockCause, LowerFamily, Unsupported};
 use crate::lower::arith::legal::{form_on, Form};
 use crate::lower::arith::ops;
 use crate::lower::emit::{EmitCx, FamilyDecls};
@@ -410,7 +410,7 @@ pub(super) fn load_coverage(
 /// input is not implemented.
 pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
     if let ParamRole::Imageblock(_) = &b.role {
-        return Err(Unsupported::not_implemented(Feature::Imageblocks).into());
+        return Err(Unsupported::imageblocks(ImageblockCause::FragmentData).into());
     }
     let c = color::select_param(cx, b).map_err(|e| match b.role {
         ParamRole::ColorInput {

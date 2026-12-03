@@ -125,7 +125,9 @@ use crate::budget::Meter;
 use crate::device::profile::{BufferAccess, Limits};
 use crate::device::requirements::VkLimit;
 use crate::device::DeviceProfile;
-use crate::error::{AccessCause, Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{
+    AccessCause, Capability, Error, Feature, ImageblockCause, LowerFamily, Unsupported,
+};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{DescriptorCounts, FamilyPlans, Plan, SelectCx, SlotChoice};
 use crate::lower::strategy::FamilyStrategy;
@@ -965,7 +967,9 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         ParamRole::Threadgroup(_) | ParamRole::Payload { .. } => local::select_param(cx, b),
         // The imageblock's value (a struct holding its opaque base) has no lowered form: a kernel
         // reaches the imageblock only through its intrinsics.
-        ParamRole::Imageblock(_) => Err(Unsupported::not_implemented(Feature::Imageblocks).into()),
+        ParamRole::Imageblock(_) => {
+            Err(Unsupported::imageblocks(ImageblockCause::ParameterValue).into())
+        }
         _ => Err(refuse(AccessCause::Parameter)),
     }
 }
