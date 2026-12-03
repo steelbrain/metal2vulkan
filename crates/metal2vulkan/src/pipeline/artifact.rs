@@ -1445,7 +1445,13 @@ pub enum PrecisionNote {
     /// Metal's (the product of two `half` values is exact in `float`, so only the two roundings
     /// differ); a `float` one, and a 16-bit one, within half a unit in the last place of the
     /// product plus half a unit in the last place of the result, in its own format (Vulkan lets
-    /// `Fma` round the product and then the sum). Validation derives no tolerance from it.
+    /// `Fma` round the product and then the sum). The stated exception: an unfused product can
+    /// overflow where Metal's fused result is finite, and the overflow is the device's answer. A
+    /// 16-bit product of magnitude `65520` or more rounds to the infinity of its sign, so the
+    /// result is that infinity where Metal's is finite, or a NaN where the addend is the infinity
+    /// of the other sign and Metal's result is that infinity (lavapipe:
+    /// `fma(256.0h, 256.0h, -65504.0h)` answers `inf` where Metal answers 32). Validation derives
+    /// no tolerance from it.
     NativeFma,
     /// Native device sampling (a texel conversion): the module hands a read, sample or gather
     /// with a `float` result the device's own conversion of the texel's codes. Recorded for every

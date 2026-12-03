@@ -2373,7 +2373,11 @@ category, and says what makes an operation carry the note and what may differ. E
   device that computes `half` in 16 bits under the 16-bit float controls, a `half` one is the
   device's 16-bit `Fma` on the `half` operands. Recorded bound: a `half` result
   held in `float` within one `half` ulp of Metal's; a `float` one, and a 16-bit one, within half an
-  ulp of the product plus half an ulp of the result, in its own format.
+  ulp of the product plus half an ulp of the result, in its own format, but where the unfused
+  product overflows: an unfused `half` product can overflow where Metal's fused result is finite,
+  and the overflow is the device's answer (a 16-bit product of magnitude `65520` or more is the
+  infinity of its sign, so `fma(256.0h, 256.0h, -65504.0h)` answers `inf` on lavapipe where Metal
+  answers 32).
 - `metal2vulkan-degrade-device-texel-conversion` (precision).
   `PrecisionNote::DeviceTexelConversion`: Native device sampling (a texel conversion): the module
   hands a read, sample or gather with a `float` result the device's own conversion of the texel's
