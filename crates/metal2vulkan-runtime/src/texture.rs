@@ -3417,12 +3417,15 @@ fn planned(
 }
 
 /// Whether a format held so gives Metal's values through its view, with no conversion in the
-/// shader.
+/// shader but the one every identity function makes where a texture's word names it: an
+/// extended-range format held as the UNORM codes of its bits (`ExtendedRangeUnorm`), whose
+/// `float` sample, gather and read map the codes to Metal's values.
 fn viewed(emulation: FormatEmulation) -> bool {
     matches!(
         emulation,
         FormatEmulation::Direct
             | FormatEmulation::SwizzledView
+            | FormatEmulation::ExtendedRangeUnorm
             | FormatEmulation::AlphaInRed
             | FormatEmulation::RotatedView
             | FormatEmulation::XChannel

@@ -545,8 +545,9 @@ pub(crate) struct HeapElement {
 fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<SValue> {
     let access = &cx.plan.families.access;
     // Every handle carries its word's low bits where the function reads a heap texture's border
-    // texels (`AccessPlan::heap_border`).
-    if access.heap_border {
+    // texels (`AccessPlan::heap_border`) or maps an extended-range texture's codes
+    // (`AccessPlan::heap_extended`, beside `extended_unorm::HANDLE_EXTENDED`).
+    if access.heap_border || access.heap_extended {
         let element = u32s(fb, 1, crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
         return fb.binary(BinOp::BitwiseAnd, h, element);
     }
@@ -1738,6 +1739,73 @@ fn cube_face_texel(
     Ok((texel, inb))
 }
 
+/// The device's texel `texel` (a `vec4` of `f32`) of a `float` sampled colour image read at
+/// `image`, as Metal reads it where the texture's word names an extended-range format held as
+/// UNORM codes (`extended_unorm`): each channel by its code. A storage image's, a depth
+/// texture's, a texture buffer's, another class's and a slot's held raw
+/// (`ImageDecl::extended`) are `texel`.
+fn extended_texel(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    (image, decl): (ImageRef, &ImageDecl),
+    texel: SValue,
+    in_range: Option<super::extended_unorm::InRange<'_>>,
+) -> BResult<SValue> {
+    use super::extended_unorm::{self as xr, Lanes, Word};
+    let held = decl.usage == ImageUsage::Sampled
+        && decl.texel == TexelClass::Float
+        && !decl.depth
+        && decl.dim != Dim::Buffer
+        && decl.extended.is_none();
+    if !held {
+        return Ok(texel);
+    }
+    let word = match image {
+        ImageRef::Slot(index) => Word::Slot(identity_id(cx, fb, index)?.1),
+        ImageRef::Heap { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
+    };
+    xr::decoded(
+        cx,
+        fb,
+        word,
+        texel,
+        (Lanes::Texel, xr::Source::Texel),
+        in_range,
+    )
+}
+
+/// Whether a sampled read the device's robustness bounds is inside image `img`: its level below
+/// the level count (where it has one), its coordinate `coord` (`n` lanes) below the size at that
+/// level, and its sample below the sample count.
+fn unchecked_in_range(
+    fb: &mut FunctionBuilder<'_>,
+    img: SValue,
+    (coord, n): (SValue, u8),
+    level: Option<SValue>,
+    sample: Option<SValue>,
+) -> BResult<SValue> {
+    let mut ok = None;
+    let size = match level {
+        Some(l) => {
+            let levels = fb.query(ImageQuery::Levels, img)?;
+            ok = Some(fb.binary(BinOp::ULessThan, l, levels)?);
+            // A size query's level must be the image's.
+            let clamped = clamp_below(fb, l, levels, 1)?;
+            fb.query(ImageQuery::SizeLod(clamped), img)?
+        }
+        None => fb.query(ImageQuery::Size, img)?,
+    };
+    let lt = fb.binary(BinOp::ULessThan, coord, size)?;
+    let inside = if n == 1 { lt } else { fb.unary(UnOp::All, lt)? };
+    let mut ok = and(fb, ok, inside)?;
+    if let Some(s) = sample {
+        let samples = fb.query(ImageQuery::Samples, img)?;
+        let within = fb.binary(BinOp::ULessThan, s, samples)?;
+        ok = fb.binary(BinOp::LogicalAnd, ok, within)?;
+    }
+    Ok(ok)
+}
+
 fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<ReadTexel> {
     // A two-plane 3D texture's read takes its first texel ([`planes_volume`]).
     let volume = decl_of(cx, &r.image).is_some_and(|d| planes_volume(&d));
@@ -1770,6 +1838,7 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
             return Err(cx.fail("a cube element's read of another form"));
         }
         let (texel, inb) = cube_face_texel(cx, fb, r, &decl, img)?;
+        let texel = extended_texel(cx, fb, (r.image, &decl), texel, None)?;
         let oob = out_of_bounds_texel(cx, fb, &decl, &r.image, r.alpha, flagged)?;
         let texel = fb.select(inb, texel, oob)?;
         let texel = from_image(fb, &decl, r.texel, texel)?;
@@ -1869,8 +1938,20 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         true => fb.fetch(img, coord, &ops)?,
         false => fb.read(img, coord, &ops, mem)?,
     };
-    // An extended-range texel's value, decoded from its raw code before Metal's out-of-bounds
-    // texel is selected.
+    // An extended-range texel's value: a texture held as UNORM codes mapped where its word names
+    // one, a slot's raw code decoded, before Metal's out-of-bounds texel is selected. A read the
+    // device's robustness bounds tests its operands in the arm, whose zero texel is not Metal's.
+    let bounds: Option<super::extended_unorm::InRange<'_>> =
+        match (r.checked(), &through, sampled, volume) {
+            (false, None, true, false) => {
+                let n = coord_len(&decl);
+                Some(Box::new(move |fb: &mut FunctionBuilder<'_>| {
+                    unchecked_in_range(fb, img, (coord, n), level, sample)
+                }))
+            }
+            _ => None,
+        };
+    let texel = extended_texel(cx, fb, (r.image, &decl), texel, bounds)?;
     let texel = match r.extended {
         Some(form) => {
             let half = r.texel.conv == TexelConv::F16;

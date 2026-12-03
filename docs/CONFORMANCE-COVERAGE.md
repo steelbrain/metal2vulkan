@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8276 |
+| ledger rows (a case whose gap is recorded) | 8320 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2601,6 +2601,50 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-b5g6r5unorm` | The device's own answer (rule 1): a linear sample of a packed 16-bit unorm texture through a swizzled view: the device filters its own decode of the codes (a 5-… |
 | `extended-swizzles-b5g6r5unorm` | The device's own answer (rule 1): a read, nearest sample or gather of a packed 16-bit unorm texel through a swizzled view: the device widens a 5- or 6-bit code … |
 | `extended-swizzles-b5g6r5unorm` | The device's own answer (rule 1): a read, nearest sample or gather of a packed 16-bit unorm texel through a swizzled view: the device widens a 5- or 6-bit code … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgr10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
+| `extended-swizzles-bgra10xr` | A known gap of the runtime (its README, Known gaps of textures): the texture is held as the UNORM codes of its bits, and a nearest or linear sample or a gather … |
 | `extended-swizzles-bgr5a1unorm` | The device's own answer (rule 1): a read, nearest sample or gather of a packed 16-bit unorm texel through a swizzled view: the device widens a 5- or 6-bit code … |
 | `extended-swizzles-bgr5a1unorm` | The device's own answer (rule 1): a read, nearest sample or gather of a packed 16-bit unorm texel through a swizzled view: the device widens a 5- or 6-bit code … |
 | `extended-swizzles-bgr5a1unorm` | The device's own answer (rule 1): a read, nearest sample or gather of a packed 16-bit unorm texel through a swizzled view: the device widens a 5- or 6-bit code … |
@@ -9551,8 +9595,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-srgb-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-gradient-bgra10xr-unblended-x1` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
 | `xr-gradient-bgra10xr-unblended-x4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
-| `xr-planes-bgr10xr-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR). r… |
-| `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR). r… |
+| `xr-planes-bgr10xr-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR). … |
+| `xr-planes-bgr10xr-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRA10_XR_sR… |
 | `xr-planes-bgr10xr-srgb-bgra10xr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-planes-bgr10xr-srgb-bgra10xr-srgb` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGR10_XR_sRG… |
 | `xr-two-plane-samples-p2-lc-f` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A8_2P_X… |

@@ -153,7 +153,7 @@ use crate::error::{
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::FamilyStrategy;
-use crate::lower::texture::{ImageDecl, TexelClass, TexelForm};
+use crate::lower::texture::{ImageDecl, TexelClass, TexelConv, TexelForm};
 use crate::memory::handles::ENTRY_FIELD_WORDS;
 use crate::metal::sampler::SamplerUse;
 use crate::pipeline::interface::SamplerSlot;
@@ -894,6 +894,21 @@ impl Sampling {
             }
             _ => 0,
         };
+        // A `float` colour texture's arm for an extended-range texture's codes.
+        let float = matches!(
+            self.texel.map(|f| f.conv),
+            Some(TexelConv::F16 | TexelConv::F32)
+        );
+        let coded = match &self.op {
+            SampleOp::Sample { dref: None, .. }
+            | SampleOp::PixelFetch { .. }
+            | SampleOp::Gather { dref: None, .. }
+                if float && !self.depth =>
+            {
+                crate::lower::texture::extended_unorm::ARM_WORDS
+            }
+            _ => 0,
+        };
         // The slot's parent tests in Metal's offset rule, on each plane axis of the bicubic
         // footprint that places the offset.
         let parent = match self.offset_base {
@@ -902,6 +917,7 @@ impl Sampling {
         };
         base + wrap
             + heap
+            + coded
             + half
             + centre
             + word

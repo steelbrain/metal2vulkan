@@ -1233,7 +1233,10 @@ pub fn emit(
 /// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) moved to `HANDLE_ALPHA_ONE` where the function's
 /// handles carry it (`memory::handles::Lookup::Flagged`'s `alpha`), and the word's low bits
 /// above the index where the function reads an argument buffer's texture through a sampler, whose
-/// border texels they hold (`AccessPlan::heap_border`), or reaches an argument buffer's texture
+/// border texels they hold (`AccessPlan::heap_border`), or samples, gathers or reads an argument
+/// buffer's texture as a `float` sampled image, with `lower::texture::extended_unorm`'s
+/// `HANDLE_EXTENDED` where the word names a format held as UNORM codes
+/// (`AccessPlan::heap_extended`), or reaches an argument buffer's texture
 /// buffer held as words and its stage's `SpecKey::TexelBufferWords` holds
 /// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
 /// the mask keeps any value it holds inside the arrays: a bad ID reads the element at its masked
@@ -1264,10 +1267,11 @@ fn emit_identity_handle(
             return Err(cx.fail(format!("an identity handle of the {other:?} form")));
         }
     };
-    // Where the function reads an argument buffer's texture through a sampler, or reaches an
-    // argument buffer's texture buffer held as words, the word's low bits, which the heap accesses
-    // mask off.
-    let border = cx.plan.families.access.heap_border;
+    // Where the function reads an argument buffer's texture through a sampler, samples, gathers or
+    // reads one as a `float` sampled image, or reaches an argument buffer's texture buffer held as
+    // words, the word's low bits, which the heap accesses mask off.
+    let extended = cx.plan.families.access.heap_extended;
+    let border = cx.plan.families.access.heap_border || extended;
     let h = match border || cx.plan.families.texture.words.heap {
         true => {
             use crate::lower::texture::{HANDLE_WORD, HANDLE_WORD_SHIFT};
@@ -1286,6 +1290,26 @@ fn emit_identity_handle(
                 }
             };
             fb.binary(BinOp::BitwiseOr, h, carried)?
+        }
+        false => h,
+    };
+    // Where the function maps an argument buffer's extended-range texture's codes, whether the
+    // word names such a format (`lower::texture::extended_unorm`).
+    let h = match extended {
+        true => {
+            use crate::lower::texture::extended_unorm::{FIRST, HANDLE_EXTENDED, SPAN};
+            use crate::metal::resource_word::TextureWord;
+            let word = fb.composite_extract(id, &[1])?;
+            let shift = k32(fb, TextureWord::PIXEL_FORMAT_SHIFT)?;
+            let format = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
+            let first = k32(fb, FIRST)?;
+            let past = fb.binary(BinOp::ISub, format, first)?;
+            let span = k32(fb, SPAN)?;
+            let named = fb.binary(BinOp::ULessThanEqual, past, span)?;
+            let bit = k32(fb, HANDLE_EXTENDED)?;
+            let none = k32(fb, 0)?;
+            let bit = fb.select(named, bit, none)?;
+            fb.binary(BinOp::BitwiseOr, h, bit)?
         }
         false => h,
     };

@@ -145,6 +145,14 @@ fn direct_formats_round_trip() {
         match candidates[0].emulation {
             FormatEmulation::Direct => back.entry(candidates[0].format).or_default().push(pf),
             FormatEmulation::ExtendedRange => {}
+            // `BGR10_XR`'s and `BGRA10_XR`'s bits in the UNORM format of the same bits, which
+            // `BGR10A2Unorm` and `RGBA16Unorm` hold directly.
+            FormatEmulation::ExtendedRangeUnorm => {
+                assert!(
+                    matches!(pf, PixelFormat::BGR10XR | PixelFormat::BGRA10XR),
+                    "{pf:?}"
+                )
+            }
             FormatEmulation::RotatedView => assert_eq!(pf, PixelFormat::ARGB8Unorm),
             FormatEmulation::YCbCr => assert!(ycbcr_format(pf).is_some(), "{pf:?}"),
             // An RGBX format's bytes are its RGBA twin's, which converts in the shader.

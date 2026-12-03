@@ -837,6 +837,12 @@ pub struct AccessPlan {
     /// (`docs/RESOURCE-ID.md`), as they do a slot's: each heap handle carries its word's low bits
     /// (`lower::texture::HANDLE_WORD`), which the read takes them from.
     pub heap_border: bool,
+    /// A heap texture's `float` sample, gather or read of a sampled image maps an extended-range
+    /// texture's UNORM codes to Metal's values (`lower::texture::extended_unorm`), which the
+    /// texture's word decides: each heap handle carries its word's low bits
+    /// (`lower::texture::HANDLE_WORD`) and, where the word names such a format,
+    /// `extended_unorm::HANDLE_EXTENDED`.
+    pub heap_extended: bool,
     /// The relaxed atomic loads an exit of a loop holding them depends on ([`atomic::spin`]): each
     /// acquires its memory. Planned before any instruction is selected.
     pub spins: BTreeSet<InstId>,

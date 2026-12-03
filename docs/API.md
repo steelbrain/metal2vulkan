@@ -205,7 +205,24 @@ the runtime's, the command line's, the compile worker's and every validation too
   class index one array. No variant is chosen there: a
   texture reads through the plain form whatever texture its ID names, its `float` or `half` reads
   take the device's sRGB decode with `PrecisionNote::SrgbTexelDecode`, and no texture is sparse
-  (the runtime makes none). A texture slot sampled through a runtime sampler slot
+  (the runtime makes none). A `BGR10_XR` or `BGRA10_XR` texture is held in the
+  UNORM format of its bits (`FormatEmulation::ExtendedRangeUnorm`: `A2R10G10B10_UNORM_PACK32`,
+  alpha read as one, and `R16G16B16A16_UNORM` viewed with red and blue exchanged), so every
+  `float` or `half` sample, gather and read of a sampled colour image, at a slot or through an
+  argument buffer, keeps the device's value and tests the texture's word (a slot's pushed ID's; a
+  member's carried in its handle, bit 30 and the word's low bits): where it names one of those
+  formats, each lane that holds a channel's code (by the word's border texels) is mapped from the
+  field's normalized value `u` to Metal's value, `(u · m - 384) / 510` (`m` 1023, or `65535 / 64`
+  for a 16-bit field), a read's and a gather's code first taken whole, alpha's clamped to
+  `[384, 894]`, and the quotient formed as two products whose sum rounds once, each operation
+  decorated `NoContraction` so no device factors it into one product: Metal's correctly
+  rounded value at every code. A read the device's robustness bounds tests its operands in that
+  branch and reads a code lane outside as 0, Metal's out-of-bounds texel. A sample is the
+  device's filter of the codes, which the map keeps. Not built yet: a sample past the edge
+  through a border address mode reads the device's border in code space (opaque white `1.2529`,
+  `BGRA10_XR`'s `1.2549`; black `-0.7529`) where Metal's is 0 or 1, and a sample of a `BGRA10_XR`
+  texel whose fields' low 6 bits are not zero filters them in (within `63/64` of a code step);
+  both are the runtime's known gaps. A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's
   word from that ID. One sampled through a constexpr sampler samples the element at the index the

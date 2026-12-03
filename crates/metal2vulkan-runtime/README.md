@@ -1926,9 +1926,17 @@ made, with no lock, and never rewritten for layouts.
 - A format is made where the translator's format table maps it for the usage on the device
   (`vk_format`) to the format itself or to one whose view gives Metal's values (a swizzled or
   rotated view, alpha held in red, an RGBX format, a depth or stencil aspect of a combined
-  format), and the device's image format query takes the image. Elsewhere it is
-  `Gap::TextureFormat`: the shaders of the identity domains read a texture through its view alone,
-  so a format whose texels the shader converts (extended range, bfloat, YCbCr, decoded,
+  format), and the device's image format query takes the image. `BGR10_XR` and `BGRA10_XR` are
+  made in the UNORM format of their bits (`A2R10G10B10_UNORM_PACK32`, `R16G16B16A16_UNORM`) for
+  shader reads, whose codes every identity function's `float` sample, gather and read maps to
+  Metal's values where the texture's word names them (docs/API.md). Their render targets are not
+  built yet: a texture of either with `RenderTarget` usage, or on a device whose format query
+  lacks that format for the usage, is `Gap::TextureFormat` (a render pipeline with an attachment
+  of either is made, writing their raw texels, so no draw reaches it), and one made for shader
+  writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
+  identity domains read a texture through its view alone, so another format whose texels the
+  shader converts (the
+  extended-range `_sRGB` and two-plane formats, the padded 10-bit ones, bfloat, YCbCr, decoded,
   copies-only, 24-bit depth held as 32-bit float) is not made. Past the query's extent, layers or
   sample counts it is `Limit::TextureSize` or `Limit::TextureSamples`.
 - Refused as Metal refuses each descriptor (`Refusal::TextureZeroExtent`,
@@ -2362,6 +2370,15 @@ made, with no lock, and never rewritten for layouts.
 
 ### Known gaps of textures
 
+- Every `float` or `half` sample, gather and read of a sampled colour image tests its texture's
+  word for `BGR10_XR` and `BGRA10_XR` and maps their codes in a branch (docs/API.md): on a texture
+  of any other format the read pays the word's test and the branch.
+- A sample of a `BGR10_XR` or `BGRA10_XR` texture past its edge through a sampler's
+  `ClampToBorderColor` or `ClampToZero` reads the device's border colour as a code (opaque white
+  as `1.2529`, `BGRA10_XR`'s `1.2549`; black as `-0.7529`) where Metal reads 0 or 1, and a linear
+  sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
+  low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
+  filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
 - A texture buffer with a swizzle other than each channel's own is `Gap::TextureBufferSwizzle`:
   Metal applies it to the reads, and neither a buffer view nor a `gpuResourceID` carries one.
 - A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) is `Gap::TextureView`

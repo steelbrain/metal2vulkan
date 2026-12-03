@@ -98,7 +98,11 @@ where the device's answer for its format differs with the usage, bit 11. A slot'
 buffer's texture's, takes the border texel an index outside the level reads on a border axis from
 bits 0-11 of the word, for the sampler's border color; a texture buffer's whose word has bit 13
 set, from the border texels of the format its code names, as an argument buffer's texture buffer
-held as words does from the code its handle carries. The runtime writes a slot's ID, so its index is an element;
+held as words does from the code its handle carries. A `float` or `half` sample, gather or read of a
+sampled colour image tests the word's format for `BGR10_XR` (554) and `BGRA10_XR` (552), whose
+images hold their codes as UNORM, and maps each lane that bits 0-11 mark as a channel's
+(docs/API.md); a function that makes such a read of an argument buffer's texture carries the
+test in bit 30 of the texture's handle, beside the word's bits 0-13. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
 ID reads the element at `index & 0xFFFF`, never one outside the arrays.
 

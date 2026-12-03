@@ -9888,6 +9888,7 @@ variant	metal2vulkan::metal::format::FormatEmulation::DepthInCombined	DepthInCom
 variant	metal2vulkan::metal::format::FormatEmulation::DepthWidened	DepthWidened
 variant	metal2vulkan::metal::format::FormatEmulation::Direct	Direct
 variant	metal2vulkan::metal::format::FormatEmulation::ExtendedRange	ExtendedRange
+variant	metal2vulkan::metal::format::FormatEmulation::ExtendedRangeUnorm	ExtendedRangeUnorm
 variant	metal2vulkan::metal::format::FormatEmulation::RotatedView	RotatedView
 variant	metal2vulkan::metal::format::FormatEmulation::StencilInCombined	StencilInCombined
 variant	metal2vulkan::metal::format::FormatEmulation::SwizzledView	SwizzledView

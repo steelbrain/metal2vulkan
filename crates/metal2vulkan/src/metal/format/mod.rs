@@ -136,6 +136,17 @@ pub enum FormatEmulation {
     /// (`LoweringInputs::extended_range_colors`); admitted for those usages only (no filter, blend,
     /// or texel buffer).
     ExtendedRange,
+    /// `BGR10_XR` or `BGRA10_XR` ([`ExtendedRange`]'s bytes), held in the UNORM format of the
+    /// same bits: `A2R10G10B10_UNORM_PACK32`, its alpha read as one (Metal reads `BGR10_XR`'s
+    /// alpha as 1), and `R16G16B16A16_UNORM`, viewed with red and blue exchanged (its fields are
+    /// blue, green, red and alpha from the lowest). The sampled view reads each channel's field
+    /// over its maximum; under the identity domains a function's `float` sample, gather and read
+    /// of a sampled image maps that to Metal's value where the texture's word names one of these
+    /// formats (`lower::texture::extended_unorm`): exact for a texel read and gathered, the
+    /// device's filter of the codes for a sample. Copies and blits move the bytes unchanged.
+    /// Admitted for sampling, whose filters and reductions the map keeps (it is increasing and
+    /// affine); a device whose format query lacks the usage is refused the texture.
+    ExtendedRangeUnorm,
     /// Apple's two-plane YCbCr formats this crate holds ([`ycbcr`]), which Metal makes only over
     /// an IOSurface's two planes and reads as RGB: held as texels of exactly Metal's values,
     /// which the consumer computes from the planes' bytes (Metal's conversion,
@@ -255,6 +266,10 @@ impl FormatEmulation {
                     U::SampledImage | U::StorageImage | U::ColorAttachment
                 )
             }
+            FormatEmulation::ExtendedRangeUnorm => matches!(
+                usage,
+                U::SampledImage | U::SampledImageFilterLinear | U::SampledImageFilterMinmax
+            ),
             FormatEmulation::YCbCr => {
                 matches!(usage, U::SampledImage | U::SampledImageFilterLinear)
             }
@@ -1342,12 +1357,39 @@ fn make_repr(pf: PixelFormat) -> Repr {
             red_blue_twin(F::A2B10G10R10_UNORM_PACK32),
         ]),
         // Apple's extended-range formats: 10-bit codes `c` of the value `(c - 384) / 510`
-        // (sRGB-encoded in the `_sRGB` twins), which no Vulkan format has, held raw in the
-        // integer format of their bytes.
-        P::BGR10XR | P::BGR10XRSRGB => color(vec![combined(F::R32_UINT, E::ExtendedRange)]),
-        P::BGRA10XR | P::BGRA10XRSRGB => {
-            color(vec![combined(F::R16G16B16A16_UINT, E::ExtendedRange)])
-        }
+        // (sRGB-encoded in the `_sRGB` twins), which no Vulkan format has. The `_sRGB` twins are
+        // held raw in the integer format of their bytes.
+        // `BGR10_XR` and `BGRA10_XR` in the UNORM format of their bits, whose fields a function
+        // maps to Metal's values ([`FormatEmulation::ExtendedRangeUnorm`]); a color attachment of
+        // either in its bytes' integer format, raw, as before (their render targets are not built).
+        P::BGR10XR => color(vec![
+            Candidate {
+                format: F::A2R10G10B10_UNORM_PACK32,
+                components: vk::ComponentMapping {
+                    r: S::IDENTITY,
+                    g: S::IDENTITY,
+                    b: S::IDENTITY,
+                    a: S::ONE,
+                },
+                emulation: E::ExtendedRangeUnorm,
+            },
+            combined(F::R32_UINT, E::ExtendedRange),
+        ]),
+        P::BGRA10XR => color(vec![
+            Candidate {
+                format: F::R16G16B16A16_UNORM,
+                components: vk::ComponentMapping {
+                    r: S::B,
+                    g: S::G,
+                    b: S::R,
+                    a: S::A,
+                },
+                emulation: E::ExtendedRangeUnorm,
+            },
+            combined(F::R16G16B16A16_UINT, E::ExtendedRange),
+        ]),
+        P::BGR10XRSRGB => color(vec![combined(F::R32_UINT, E::ExtendedRange)]),
+        P::BGRA10XRSRGB => color(vec![combined(F::R16G16B16A16_UINT, E::ExtendedRange)]),
         // Two planes, the extended-range color word and an alpha byte, held side by side in one
         // image.
         P::RGB10A82PXR10 | P::RGB10A82PXR10SRGB => {
@@ -2690,10 +2732,11 @@ fn held_storage_choice(
     // into: Metal drops a write-only slot's writes to a 4:2:0 or 4:2:2 format
     // ([`writes_dropped`]); the 4:4:4 formats' writes, which Metal stores into both planes, and a
     // slot that reads and writes any of them, are not modelled.
-    // Nor does a function write a texture held for copies alone ([`copies_only`]).
+    // Nor does a function write a texture held for copies alone ([`copies_only`]), nor one held as
+    // the UNORM codes of an extended-range format's bits, whose writes are not built.
     if matches!(
         candidates[0].emulation,
-        FormatEmulation::YCbCr | FormatEmulation::CopiesOnly
+        FormatEmulation::YCbCr | FormatEmulation::CopiesOnly | FormatEmulation::ExtendedRangeUnorm
     ) {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }

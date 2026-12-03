@@ -1922,7 +1922,44 @@ pub(super) fn held_value(
     let Some(form) = s.texel else {
         return Err(cx.fail("a sample without a texel form"));
     };
+    let texel = extended_value(cx, fb, s, image, texel)?;
     held_texel(fb, image.texel, form, texel)
+}
+
+/// The device's value `texel` of sampling `s` of a `float` colour texture, as Metal reads it where
+/// the texture's word names an extended-range format held as UNORM codes
+/// (`lower::texture::extended_unorm`): a sample's filter, and a fetch's texel and a gather's
+/// texels by their codes. A depth texture's, a comparison's and another class's are `texel`.
+fn extended_value(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    s: &Sampling,
+    image: super::CombinedImage,
+    texel: SValue,
+) -> BResult<SValue> {
+    use crate::lower::texture::extended_unorm::{self as xr, Lanes, Word};
+    if image.texel != TexelClass::Float || s.depth {
+        return Ok(texel);
+    }
+    let (lanes, source) = match &s.op {
+        SampleOp::Sample { dref: None, .. } => (Lanes::Texel, xr::Source::Filtered),
+        SampleOp::PixelFetch { .. } => (Lanes::Texel, xr::Source::Texel),
+        SampleOp::Gather {
+            component,
+            dref: None,
+            ..
+        } => (Lanes::Gather(*component), xr::Source::Texel),
+        _ => return Ok(texel),
+    };
+    let word = match s.source {
+        Source::Combined(key) => {
+            Word::Slot(crate::lower::texture::identity_id(cx, fb, key.texture)?.1)
+        }
+        Source::Heap { handle, .. }
+        | Source::HeapSampler { handle, .. }
+        | Source::HeapArray { handle, .. } => Word::Heap(cx.operand(fb, handle)?),
+    };
+    xr::decoded(cx, fb, word, texel, (lanes, source), None)
 }
 
 #[cfg(test)]

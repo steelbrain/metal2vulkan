@@ -1388,6 +1388,14 @@ fn select_extended(
 /// decoded as `t`. `arm` is set for an arm of a switch-at-use: with `Some(true)`, a fragment
 /// implicit-LOD sample reads the gradients its switch hoisted, so that the arms share one emulation
 /// (SEMANTICS 1012, `Sampling::shared_shape`).
+/// A heap element's `float` sample or gather of a colour texture without a comparison maps an
+/// extended-range texture's codes where its word names one (`AccessPlan::heap_extended`).
+fn heap_extended(cx: &mut SelectCx<'_>, integer: bool, compare: bool, depth: bool) {
+    if !integer && !compare && !depth {
+        cx.families.access.heap_extended = true;
+    }
+}
+
 fn select_one(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,
@@ -1858,6 +1866,7 @@ fn select_one(
             Source::Combined(key)
         }
         (ImageRef::Heap { group, handle }, SamplerArg::Static(sampler, _)) => {
+            heap_extended(cx, integer, compare, shape.depth);
             let key = HeapKey {
                 group,
                 sampler,
@@ -1868,6 +1877,7 @@ fn select_one(
         }
         // An argument buffer's sampler is read from the sampler array of its use.
         (ImageRef::Heap { group, handle }, SamplerArg::Heap(sampler)) => {
+            heap_extended(cx, integer, compare, shape.depth);
             let key = HeapSamplerKey { group, compare };
             cx.families.sampler.heap_samplers.insert(key);
             Source::HeapSampler {
