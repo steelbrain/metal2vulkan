@@ -35,6 +35,8 @@ mod on_device {
     const LINE: usize = 8;
     /// The constexpr sampler's index the test gives the kernel.
     const CONSTEXPR: u32 = 1;
+    /// The bytes a dispatch's 16 threads write.
+    const OUT_BYTES: usize = XS.len() * PER_THREAD * 16;
 
     /// The texel-space `x` of each point; the kernel reads `uv = (x / 8, 0.5)`.
     const XS: [f32; 16] = [
@@ -218,7 +220,7 @@ mod on_device {
             );
 
             // The 2D texture and the 2D array's two layers hold zeros: their samples are not read.
-            let zeros = vec![0; 4 * 4 * 16];
+            let zeros = [0; 4 * 4 * 16];
             let plane = (TextureType::Type2D, PixelFormat::RGBA32Float);
             let plane = texture(&device, plane, [4, 4, 1], 1, &zeros);
             let array = (TextureType::Type2DArray, PixelFormat::RGBA32Float);
@@ -235,7 +237,7 @@ mod on_device {
             let points: Vec<f32> = (XS.iter()).flat_map(|x| [x / WIDTH as f32, 0.5]).collect();
             let coords = buffers.of(&device, &floats(&points));
             let outs: Vec<_> = (METAL.iter())
-                .map(|_| buffers.of(&device, &vec![0xab; XS.len() * PER_THREAD * 16]))
+                .map(|_| buffers.of(&device, &[0xab; OUT_BYTES]))
                 .collect();
             let queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
