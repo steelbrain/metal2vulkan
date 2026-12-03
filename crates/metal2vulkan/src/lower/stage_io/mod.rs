@@ -428,6 +428,12 @@ pub struct StageIoPlan {
     /// A fragment function's depth output, which each return gives Metal's answer
     /// (`clamp_depth`).
     pub depth_clamp: Option<DepthClamp>,
+    /// A vertex function compiled under `LoweringInputs::depth_range_fold` that stores its
+    /// position: the fold each return applies to it (`fold_depth_range`).
+    pub depth_fold: Option<DepthFold>,
+    /// Under `LoweringInputs::depth_range_fold`, the function's own `ClipDistance` object and
+    /// how many of its elements the function writes, the fold's two following them.
+    pub own_clip: Option<(usize, u32)>,
     /// The render pipeline's private masks a fragment function applies itself
     /// (`LoweringInputs::sample_mask`), which each return ANDs into the function's own
     /// `[[sample_mask]]` output or stores as it.
@@ -567,6 +573,17 @@ pub struct RotatedSecond {
 pub struct DepthClamp {
     pub object: usize,
     pub range: bool,
+}
+
+/// How a vertex function compiled under `LoweringInputs::depth_range_fold` stores its position
+/// (`fold_depth_range`): its `Position` object, whose z each return stores as
+/// `znear * w + (zfar - znear) * z` (`PushField::DepthRangeFold`), and its `ClipDistance` object,
+/// whose elements `first` and `first + 1` it stores `z` and `w - z` to, of the z it returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct DepthFold {
+    pub position: usize,
+    pub clip: usize,
+    pub first: u32,
 }
 
 impl StageIoPlan {
@@ -1808,6 +1825,7 @@ pub fn emit_return(
     let (outputs, returned, point) = (plan.outputs.clone(), plan.returned, plan.point_size_default);
     let seconds = plan.rotated_seconds.clone();
     let depth_clamp = plan.depth_clamp;
+    let depth_fold = plan.depth_fold;
     let stencil_bits = plan.stencil_bits;
     let primitive_id = plan.primitive_id;
     // The private masks: the pixel's ANDed into the function's own `[[sample_mask]]` output
@@ -1851,6 +1869,10 @@ pub fn emit_return(
                         };
                         clamp_depth(fb, part, kill, range)?
                     }
+                    None => part,
+                };
+                let part = match depth_fold.filter(|f| f.position == o.link.object) {
+                    Some(f) => fold_depth_range(cx, fb, part, f)?,
                     None => part,
                 };
                 let part = match private_mask.filter(|m| m.object == o.link.object) {
@@ -2501,6 +2523,44 @@ fn clamp_depth(
     let negative_inf = u(fb, f32::NEG_INFINITY.to_bits())?;
     let negative_nan = fb.binary(BinOp::UGreaterThan, bits, negative_inf)?;
     fb.select(negative_nan, zero, ranged)
+}
+
+/// The position `position` (a `float4`) of a vertex function compiled under
+/// `LoweringInputs::depth_range_fold`, its z folded through the draw's viewport depth range
+/// (`DepthFold`): `znear * w + (zfar - znear) * z`, `[znear, zfar - znear]` the bits of
+/// `PushField::DepthRangeFold`, so a viewport of depths `[0, 1]` maps it to Metal's window z,
+/// `znear + z / w * (zfar - znear)`. It stores `z` and `w - z`, of the z the function returned,
+/// to the fold's two clip distances, which clip the draw to Metal's `0 <= z <= w` where the
+/// consumer's depth clamping leaves z unclipped. The arithmetic is the device's
+/// (`PrecisionNote::DeviceArithmetic`).
+fn fold_depth_range(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    position: SValue,
+    fold: DepthFold,
+) -> BResult<SValue> {
+    let f32_ = fb.module().ty(SType::Float { width: 32 })?;
+    let range = cx.push_field(fb, PushField::DepthRangeFold)?;
+    let word = |fb: &mut FunctionBuilder<'_>, i: u32| -> BResult<SValue> {
+        let bits = fb.composite_extract(range, &[i])?;
+        fb.convert(ConvOp::Bitcast, bits, f32_)
+    };
+    let (near, span) = (word(fb, 0)?, word(fb, 1)?);
+    let z = fb.composite_extract(position, &[2])?;
+    let w = fb.composite_extract(position, &[3])?;
+    let at_near = fb.binary(BinOp::FMul, near, w)?;
+    let across = fb.binary(BinOp::FMul, span, z)?;
+    let folded = fb.binary(BinOp::FAdd, at_near, across)?;
+    let g = global(cx, fold.clip)?;
+    let base = fb.module().global_value(g)?;
+    let below_w = fb.binary(BinOp::FSub, w, z)?;
+    for (k, distance) in [(fold.first, z), (fold.first + 1, below_w)] {
+        let at = fb.u32_const(k)?;
+        let at = fb.module().const_value(at)?;
+        let p = fb.access_chain(base, &[at])?;
+        fb.store(p, distance, MemAccess::default())?;
+    }
+    fb.composite_insert(folded, position, &[2])
 }
 
 /// A vertex function's index `index` (an integer held zero-extended in its 32-bit container)

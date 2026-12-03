@@ -126,6 +126,67 @@ fn needs(f: Feature, v: VkFeature) -> Error {
     Unsupported::needs(f, Capability::Feature(v)).into()
 }
 
+/// `declared` clip distances fit the device: at most `maxClipDistances`, and, where the depth
+/// range `fold` adds two of its own, at most `maxCombinedClipAndCullDistances` too (no Metal
+/// function writes a cull distance).
+fn clip_distances_fit(cx: &SelectCx<'_>, declared: u32, fold: bool) -> Result<(), Error> {
+    let limits = cx.profile.fields().limits;
+    let mut bounds = vec![(VkLimit::MaxClipDistances, limits.max_clip_distances)];
+    if fold {
+        bounds.push((
+            VkLimit::MaxCombinedClipAndCullDistances,
+            limits.max_combined_clip_and_cull_distances,
+        ));
+    }
+    match bounds.into_iter().find(|&(_, bound)| declared > bound) {
+        Some((past, bound)) => Err(limit(
+            Feature::ClipDistance,
+            past,
+            u64::from(declared),
+            bound,
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The depth range fold of a vertex function compiled under `LoweringInputs::depth_range_fold`
+/// that stores its position (`DepthFold`): its two clip distances follow its own, or are the
+/// whole of a `ClipDistance` it declares for them, and it reads `PushField::DepthRangeFold`. A
+/// function that stores no position has nothing to fold.
+fn depth_range_fold(cx: &mut SelectCx<'_>) -> Result<(), Error> {
+    let Some(position) = cx.families.stage_io.invariant else {
+        return Ok(());
+    };
+    let (clip, first) = match cx.families.stage_io.own_clip {
+        Some(own) => own,
+        None => {
+            if !cx.profile.fields().fragment.clip_distance {
+                return Err(needs(Feature::ClipDistance, VkFeature::ShaderClipDistance));
+            }
+            clip_distances_fit(cx, 2, true)?;
+            let object = builtin(
+                &mut cx.families.stage_io,
+                B::ClipDistance,
+                IoDir::Output,
+                Shape::F32Array(2),
+                StageBuiltin::ClipDistance { count: 2 },
+            );
+            (object, 0)
+        }
+    };
+    cx.facts.insert(RuntimeFact::DepthRangeFold);
+    cx.push.insert(PushField::DepthRangeFold);
+    // The fold's z is the device's arithmetic, not Metal's viewport transform's rounding: on
+    // every function compiled under it, whatever the range.
+    cx.precision.insert(PrecisionNote::DeviceArithmetic);
+    cx.families.stage_io.depth_fold = Some(super::DepthFold {
+        position,
+        clip,
+        first,
+    });
+    Ok(())
+}
+
 fn limit(f: Feature, limit: VkLimit, required: u64, available: u32) -> Error {
     Unsupported::needs(
         f,
@@ -2335,6 +2396,9 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.inputs.region_viewports && cx.stage == Stage::Vertex {
         region_viewport(cx, &outputs, returned)?;
     }
+    if cx.inputs.depth_range_fold && cx.stage == Stage::Vertex {
+        depth_range_fold(cx)?;
+    }
     // The primitive ID a fragment function reads from its varying.
     if cx.inputs.primitive_id_varying && cx.stage == Stage::Vertex {
         primitive_id_output(cx)?;
@@ -2684,24 +2748,25 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             if array_size.is_some_and(|a| a != count) || count == 0 {
                 return Err(cx.invariant("a clip distance array of another size"));
             }
-            if count > limits.max_clip_distances {
-                return Err(limit(
-                    Feature::ClipDistance,
-                    VkLimit::MaxClipDistances,
-                    u64::from(count),
-                    limits.max_clip_distances,
-                ));
-            }
+            // Under the depth range fold, two more follow the function's own
+            // (`depth_range_fold`).
+            let fold = cx.inputs.depth_range_fold;
+            let declared = count + if fold { 2 } else { 0 };
+            clip_distances_fit(cx, declared, fold)?;
             let f = io_form(cx, elem)?;
             float_lanes(f, 1)?;
-            out(
+            let link = out(
                 cx,
                 B::ClipDistance,
-                Shape::F32Array(count),
+                Shape::F32Array(declared),
                 place,
                 f,
-                StageBuiltin::ClipDistance { count },
-            )
+                StageBuiltin::ClipDistance { count: declared },
+            );
+            if fold {
+                cx.families.stage_io.own_clip = Some((link.object, count));
+            }
+            link
         }
         OutputRole::RenderTargetArrayIndex | OutputRole::ViewportArrayIndex if vertex => {
             let (index, spirv, contract) = match o.role {

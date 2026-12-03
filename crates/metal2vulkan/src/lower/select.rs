@@ -1779,7 +1779,8 @@ fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
         | PushField::IndirectRange
         | PushField::IndirectSequence
         | PushField::IndirectBase => true,
-        PushField::RootTableAddress
+        PushField::DepthRangeFold
+        | PushField::RootTableAddress
         | PushField::CaptureIndexAddress
         | PushField::MergedDrawAddress
         | PushField::AmplificationId

@@ -1848,7 +1848,12 @@ category, and says what makes an operation carry the note and what may differ. E
   constexpr sampler clamped to the edge fetches its texel.
 - `metal2vulkan-degrade-device-arithmetic` (precision). `PrecisionNote::DeviceArithmetic`: Float
   division, remainder, square root, fused multiply-add, and dot products use Vulkan's precision
-  bounds (e.g. 2.5 ULP division, a possibly unfused `Fma`) rather than correct rounding.
+  bounds (e.g. 2.5 ULP division, a possibly unfused `Fma`) rather than correct rounding. A
+  vertex function compiled under `LoweringInputs::depth_range_fold` records it on every such
+  compile, whatever the range: its position's z is `znear * w + (zfar - znear) * z`, which the
+  device then divides by `w`, where Metal's viewport transform computes
+  `znear + z / w * (zfar - znear)`; the two round differently, so the depth a draw of it stores,
+  tests and reads in `[[position]].z` can differ from Metal's in its last bits.
 - `metal2vulkan-degrade-device-signed-zero-inf-nan` (precision).
   `PrecisionNote::DeviceSignedZeroInfNan`: Float operations LLVM requires to keep signed zeros,
   infinities, and NaNs run without `SignedZeroInfNanPreserve`, which the device does not support at
