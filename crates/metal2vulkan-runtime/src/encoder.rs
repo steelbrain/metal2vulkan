@@ -355,6 +355,8 @@ struct Last {
     content: u64,
     module: Module,
     local: [u32; 3],
+    /// It is the module's words twin (`pipeline::Twins`).
+    words: bool,
     pipeline: vk::Pipeline,
 }
 
@@ -1310,8 +1312,18 @@ impl ComputeCommandEncoder {
         if direct.is_some_and(|(_, groups, _)| groups.contains(&0)) {
             return Ok(());
         }
+        // The module's words twin where a texture buffer held as words is bound where it reaches
+        // one.
+        let textures = &self.textures;
+        let words = kernel.binds_words(
+            core,
+            |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),
+        );
         let vk_pipeline = match self.last {
-            Some(last) if (last.content, last.module, last.local) == (inner.id, module, local) => {
+            Some(last)
+                if (last.content, last.module, last.local, last.words)
+                    == (inner.id, module, local, words) =>
+            {
                 last.pipeline
             }
             _ => {
@@ -1325,7 +1337,7 @@ impl ComputeCommandEncoder {
                 // A variant past the kernel's cells is held by the command buffer from its first
                 // dispatch, so no make evicts it while the command buffer is not retired.
                 let site = inner.first_use(variant);
-                kernel.pipeline(core, variant, site, |listed| {
+                kernel.pipeline(core, (variant, words), site, |listed| {
                     recording(&mut self.building).hold_variant(listed)
                 })?
             }
@@ -1334,6 +1346,7 @@ impl ComputeCommandEncoder {
             content: inner.id,
             module,
             local,
+            words,
             pipeline: vk_pipeline,
         });
         let interface = &kernel.interface;

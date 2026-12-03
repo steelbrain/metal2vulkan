@@ -296,6 +296,9 @@ struct Texels {
     /// The format's storage texel buffers are written through an image declared without a
     /// format ([`TexelForm`]'s `writes`).
     writes: bool,
+    /// It holds its texels as words ([`TexelForm`]'s `words`), counted live
+    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
+    words: bool,
 }
 
 /// A texture's view of its image's shadow (`TextureInner::shadow`).
@@ -1352,6 +1355,9 @@ impl Drop for TextureInner {
         // After its elements: the view goes once nothing reaches it through them.
         if let Body::Texels(texels) = &self.body {
             core.pool.release(core, Free::TexelView(texels.view));
+            if texels.words {
+                core.counters.fall(Gauge::WordTextureBuffers);
+            }
         }
         // Its element is null, or another texture's: its view of the shadow goes before the
         // shadow, which its image holds.
@@ -4464,6 +4470,13 @@ impl Transfer {
 }
 
 impl TextureInner {
+    /// Whether it is a texture buffer held as words
+    /// (`metal2vulkan::metal::format::texel_buffer_form`), for which a draw or dispatch that binds
+    /// it where a function reaches it runs its words twin.
+    pub(crate) fn held_as_words(&self) -> bool {
+        matches!(&self.body, Body::Texels(texels) if texels.words)
+    }
+
     /// Checks a copy of `region` of `level` and `slice` with `len` bytes, rows `bytes_per_row`
     /// and images `bytes_per_image` apart. `None` for an empty region, which copies nothing.
     fn copy(
@@ -7406,6 +7419,7 @@ impl Device {
                 view,
                 elements,
                 writes: form.writes,
+                words: form.words.is_some(),
             }),
             format: form.format,
             storage_reads: form.reads,
@@ -7432,6 +7446,9 @@ impl Device {
             shadow: None,
             levels: Mutex::new(None),
         };
+        if form.words.is_some() {
+            core.counters.rise(Gauge::WordTextureBuffers);
+        }
         Ok(Texture {
             inner: Arc::new(inner),
             device: self.clone(),

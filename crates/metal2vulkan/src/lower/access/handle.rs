@@ -1048,7 +1048,8 @@ pub fn emit(
 /// (`TextureWord::OUT_OF_BOUNDS_ALPHA_ONE`) moved to `HANDLE_ALPHA_ONE` where the function's
 /// handles carry it (`memory::handles::Lookup::Flagged`'s `alpha`), and the word's low bits
 /// above the index where the function reaches an argument buffer's texture buffer held as words
-/// (`lower::texture::HANDLE_WORD`). The program writes the ID, so
+/// and its stage's `SpecKey::TexelBufferWords` holds (`lower::texture::HANDLE_WORD`). The program
+/// writes the ID, so
 /// the mask keeps any value it holds inside the arrays: a bad ID reads the element at its masked
 /// index. The admission allows no other form (`select::identity_admits`).
 fn emit_identity_handle(
@@ -1087,6 +1088,10 @@ fn emit_identity_handle(
             let low = fb.binary(BinOp::BitwiseAnd, word, bits)?;
             let shift = k32(fb, HANDLE_WORD_SHIFT)?;
             let carried = fb.binary(BinOp::ShiftLeftLogical, low, shift)?;
+            // Only where the stage's `SpecKey::TexelBufferWords` holds.
+            let gate = crate::lower::texture::words_gate(cx, fb)?;
+            let none = k32(fb, 0)?;
+            let carried = fb.select(gate, carried, none)?;
             fb.binary(BinOp::BitwiseOr, h, carried)?
         }
         false => h,

@@ -90,6 +90,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
     Draws {
         buffers: Vec::new(),
         textures: Vec::new(),
+        texel_buffers: Vec::new(),
         usages: Vec::new(),
         storage_reads: Vec::new(),
         formatless: Vec::new(),
@@ -2012,7 +2013,11 @@ mod on_device {
             let compiled = &state.inner.compiled;
             let pipeline = ok(
                 name,
-                compiled.pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, Raster::default()),
+                compiled.pipeline(
+                    vk::PrimitiveTopology::TRIANGLE_LIST,
+                    Raster::default(),
+                    false,
+                ),
             );
             let layout =
                 |vertex, fragment| IndirectDrawLayout::new(vertex, fragment).expect("a layout");
@@ -2024,7 +2029,7 @@ mod on_device {
             };
             let other = ok(
                 name,
-                compiled.pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, clamped),
+                compiled.pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, clamped, false),
             );
             let before = indirect.held().1;
             ok(
@@ -2105,8 +2110,11 @@ mod on_device {
             let indirect = (core.indirect.as_ref()).expect("the extension");
             let pipeline = ok(
                 name,
-                (state.inner.compiled)
-                    .pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, Raster::default()),
+                (state.inner.compiled).pipeline(
+                    vk::PrimitiveTopology::TRIANGLE_LIST,
+                    Raster::default(),
+                    false,
+                ),
             );
             let layout = IndirectDrawLayout::new(31, 31).expect("a layout");
             let room = core.translator.profile().push_window() / 8 - 1;
@@ -2164,7 +2172,11 @@ mod on_device {
                 let compiled = &state.inner.compiled;
                 let pipeline = ok(
                     name,
-                    compiled.pipeline(vk::PrimitiveTopology::TRIANGLE_LIST, Raster::default()),
+                    compiled.pipeline(
+                        vk::PrimitiveTopology::TRIANGLE_LIST,
+                        Raster::default(),
+                        false,
+                    ),
                 );
                 let layout = IndirectDrawLayout::new(3, 1).expect("a layout");
                 let shape = |capacity| {

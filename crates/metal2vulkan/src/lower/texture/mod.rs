@@ -188,7 +188,7 @@ pub(crate) use emit::{
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
 pub use status::StatusUse;
-pub(crate) use words::{HANDLE_WORD, HANDLE_WORD_SHIFT};
+pub(crate) use words::{gate as words_gate, HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 use crate::lower::access::handle::HandleTarget;
 use crate::memory::handles::{Candidate, HeapGroups};

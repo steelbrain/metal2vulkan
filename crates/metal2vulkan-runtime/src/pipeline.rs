@@ -78,7 +78,7 @@ use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::{VkLimit, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::error::{Capability, Error as TranslationError, Feature, Needs, Unsupported};
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
-use metal2vulkan::metal::{BindingAccess, BindingType, TextureUsage};
+use metal2vulkan::metal::{BindingAccess, BindingType, TextureType, TextureUsage};
 use metal2vulkan::pipeline::{
     arena_bytes, threadgroup_constants, AccessSet, BindingSource, BufferKind, CombinedSampler,
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
@@ -563,7 +563,7 @@ const LISTED_VARIANTS: usize = 56;
 /// made, so makes of different variants run at once and one variant is made once at a time.
 #[derive(Default)]
 struct Variants {
-    cells: [OnceLock<(Variant, vk::Pipeline)>; VARIANT_CELLS],
+    cells: [OnceLock<(Variant, Twins)>; VARIANT_CELLS],
     more: Mutex<More>,
     /// Signalled when a make ends, made or failed: a dispatch waiting for its pending variant
     /// looks again.
@@ -593,7 +593,27 @@ struct Making {
 /// idle, and stays idle while the lock is held.
 pub(crate) struct Listed {
     variant: Variant,
-    pipeline: vk::Pipeline,
+    pipeline: Twins,
+}
+
+/// A variant's `VkPipeline`s: its module's specialized with `SpecKey::TexelBufferWords` false,
+/// and, where the module declares that constant ([`Interface::words`]), its words twin, the same
+/// module specialized with it true, made in the same make; null where the module declares none.
+#[derive(Clone, Copy)]
+pub(crate) struct Twins {
+    plain: vk::Pipeline,
+    words: vk::Pipeline,
+}
+
+impl Twins {
+    /// The pipeline a dispatch that binds a texture buffer held as words where the kernel reaches
+    /// it runs (`words`), or the plain one.
+    fn of(self, words: bool) -> vk::Pipeline {
+        match words && self.words != vk::Pipeline::null() {
+            true => self.words,
+            false => self.plain,
+        }
+    }
 }
 
 impl crate::kept::Handle for Arc<Listed> {
@@ -624,7 +644,7 @@ impl Variants {
     /// The pipeline of the variant of `size`, threadgroup memory `lengths` (the imageblock's size
     /// with them) and `tiles`, where its cell holds it, read with no lock; `more`, the list past
     /// the cells, where they are all full.
-    fn in_cells(&self, (size, lengths, tiles): Key<'_>) -> Result<vk::Pipeline, bool> {
+    fn in_cells(&self, (size, lengths, tiles): Key<'_>) -> Result<Twins, bool> {
         for cell in &self.cells {
             match cell.get() {
                 Some((variant, pipeline)) if variant.is(size, lengths, tiles) => {
@@ -639,7 +659,7 @@ impl Variants {
     }
 
     /// The pipeline of the variant `key` where it is made, read under the lock `more` is.
-    fn made(&self, more: &More, key: Key<'_>) -> Option<vk::Pipeline> {
+    fn made(&self, more: &More, key: Key<'_>) -> Option<Twins> {
         match self.in_cells(key) {
             Ok(pipeline) => Some(pipeline),
             Err(false) => None,
@@ -654,7 +674,7 @@ impl Variants {
         more: &mut More,
         key: Key<'_>,
         hold: &mut impl FnMut(&Arc<Listed>),
-    ) -> Option<vk::Pipeline> {
+    ) -> Option<Twins> {
         match self.in_cells(key) {
             Ok(pipeline) => Some(pipeline),
             Err(false) => None,
@@ -676,9 +696,12 @@ impl Variants {
         core: &Core,
         more: &'m mut More,
         variant: Variant,
-        pipeline: vk::Pipeline,
+        pipeline: Twins,
     ) -> Option<&'m Arc<Listed>> {
         core.counters.rise(Gauge::KernelVariants);
+        if pipeline.words != vk::Pipeline::null() {
+            core.counters.rise(Gauge::WordPipelines);
+        }
         // Only a making fills a cell, under the lock: the empty one stays empty until this.
         if let Some(cell) = self.cells.iter().find(|cell| cell.get().is_none()) {
             let _ = cell.set((variant, pipeline));
@@ -701,7 +724,7 @@ impl Variants {
     }
 
     /// Every pipeline, taken out to give back.
-    fn drain(&mut self) -> impl Iterator<Item = vk::Pipeline> + '_ {
+    fn drain(&mut self) -> impl Iterator<Item = Twins> + '_ {
         let more = self.more.get_mut().unwrap_or_else(PoisonError::into_inner);
         (self.cells.iter_mut())
             .filter_map(|cell| cell.take().map(|(_, pipeline)| pipeline))
@@ -709,10 +732,14 @@ impl Variants {
     }
 }
 
-/// Gives a kernel's variant's `pipeline` to the reaper, no longer counted live.
-fn give_back(core: &Core, pipeline: vk::Pipeline) {
+/// Gives a kernel's variant's `pipeline`s to the reaper, no longer counted live.
+fn give_back(core: &Core, pipeline: Twins) {
     core.counters.fall(Gauge::KernelVariants);
-    core.reaper.give(Job::Free(Free::Pipeline(pipeline)));
+    core.reaper.give(Job::Free(Free::Pipeline(pipeline.plain)));
+    if pipeline.words != vk::Pipeline::null() {
+        core.counters.fall(Gauge::WordPipelines);
+        core.reaper.give(Job::Free(Free::Pipeline(pipeline.words)));
+    }
 }
 
 /// A variant entered as pending under [`Variants`]'s lock, for the thread that makes it, started
@@ -726,7 +753,7 @@ struct Pending<'a, H: FnMut(&Arc<Listed>)> {
     variant: DispatchVariant,
     start: VariantStart,
     began: u64,
-    made: Option<(Variant, vk::Pipeline)>,
+    made: Option<(Variant, Twins)>,
     hold: &'a mut H,
 }
 
@@ -826,6 +853,9 @@ pub(crate) struct Interface {
     pub(crate) imageblock: Option<u32>,
     /// The kernel's specialization constants: each one's id and what sets it.
     pub(crate) constants: Vec<(u32, Constant)>,
+    /// Where the kernel declares `SpecKey::TexelBufferWords`, what a dispatch reads to pick its
+    /// words twin ([`Kernel::binds_words`]).
+    pub(crate) words: Option<WordReach>,
     /// The index of each threadgroup memory argument the kernel takes, in the order of
     /// [`Variant::lengths`]' words.
     pub(crate) threadgroups: Vec<u32>,
@@ -890,6 +920,16 @@ impl Memory {
     }
 }
 
+/// The texture buffers of a kernel that declares `SpecKey::TexelBufferWords`
+/// ([`Interface::words`]).
+pub(crate) struct WordReach {
+    /// Its texture buffer slots.
+    pub(crate) slots: Vec<u32>,
+    /// It reaches a texture buffer through a handle (an argument buffer's texture), which no slot
+    /// names.
+    pub(crate) handles: bool,
+}
+
 /// What sets a specialization constant.
 #[derive(Clone, Copy)]
 pub(crate) enum Constant {
@@ -907,6 +947,8 @@ pub(crate) enum Constant {
     /// tile; 0 for every other launch, whose region states the pipeline's own threadgroup size,
     /// so the kernel takes `L` from its workgroup size and reads no decode.
     MultiRegion,
+    /// `TexelBufferWords`: 1 for a variant's words twin ([`Twins`]), 0 for its plain pipeline.
+    TexelWords,
 }
 
 /// A parameter and where it goes.
@@ -1851,6 +1893,7 @@ pub(crate) fn interface(
     let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
+    let mut texel_buffers = Vec::new();
     for (slot, used) in &translated.slots {
         match (slot.stage, slot.class, used) {
             (Stage::Kernel, SlotClass::Buffer, SlotInterface::Buffer(buffer))
@@ -1870,6 +1913,9 @@ pub(crate) fn interface(
                 }
                 if texture.storage && !texture.declared_format {
                     formatless.push(slot.index);
+                }
+                if texture.texture_type == TextureType::TextureBuffer {
+                    texel_buffers.push(slot.index);
                 }
             }
             (Stage::Kernel, SlotClass::Sampler, SlotInterface::Sampler(_)) => {}
@@ -2029,6 +2075,7 @@ pub(crate) fn interface(
         return Err(KernelInputKind::Specialization);
     }
     let mut constants = Vec::new();
+    let mut words = None;
     for constant in &stage.specialization.constants {
         if constant.size != 4 {
             return Err(KernelInputKind::Specialization);
@@ -2050,6 +2097,18 @@ pub(crate) fn interface(
             SpecKey::StageInReach => continue,
             SpecKey::ImageblockWidth => Constant::Imageblock(0),
             SpecKey::ImageblockHeight => Constant::Imageblock(1),
+            // Whether the dispatch binds a texture buffer held as words where the kernel reaches
+            // it: each variant's words twin, made with its plain pipeline ([`Twins`]).
+            SpecKey::TexelBufferWords {
+                stage: Stage::Kernel,
+                handles,
+            } => {
+                words = Some(WordReach {
+                    slots: texel_buffers.clone(),
+                    handles,
+                });
+                Constant::TexelWords
+            }
             _ => return Err(KernelInputKind::Specialization),
         };
         constants.push((constant.id, set));
@@ -2102,6 +2161,7 @@ pub(crate) fn interface(
         imageblock,
         fields,
         constants,
+        words,
         threadgroups,
         max_total_threads,
         metal_max_total_threads,
@@ -2840,18 +2900,19 @@ impl Kernel {
     /// that make, also a first-use wait counted in that make's [`VariantMake::waits`], and makes
     /// it itself where that one failed. One of the kernel's first [`VARIANT_CELLS`] variants is
     /// found with no lock and no hold; one past them `hold` takes for the dispatch's command
-    /// buffer, under the kernel's lock.
+    /// buffer, under the kernel's lock. The variant's words twin where `words`
+    /// ([`Kernel::binds_words`]), made with the plain one.
     pub(crate) fn pipeline(
         &self,
         core: &Core,
-        variant: DispatchVariant,
+        (variant, words): (DispatchVariant, bool),
         site: FirstUse,
         mut hold: impl FnMut(&Arc<Listed>),
     ) -> Result<vk::Pipeline, Error> {
         let variants = &self.variants;
         let key = variant.key();
         if let Ok(pipeline) = variants.in_cells(key) {
-            return Ok(pipeline);
+            return Ok(pipeline.of(words));
         }
         let began = host_time();
         let waited =
@@ -2863,7 +2924,7 @@ impl Kernel {
                 if waits {
                     waited(core);
                 }
-                return Ok(pipeline);
+                return Ok(pipeline.of(words));
             }
             let Some(at) = more.pending(key) else {
                 break;
@@ -2882,7 +2943,7 @@ impl Kernel {
         let start = VariantStart::FirstUse;
         let pipeline = self.make_pending(core, more, variant, start, Some(began), &mut hold)?;
         waited(core);
-        Ok(pipeline)
+        Ok(pipeline.of(words))
     }
 
     /// Whether the variant `key` is made: read from its cell with no lock, and past the cells under
@@ -2932,7 +2993,7 @@ impl Kernel {
         start: VariantStart,
         wait: Option<u64>,
         hold: &mut impl FnMut(&Arc<Listed>),
-    ) -> Result<vk::Pipeline, Error> {
+    ) -> Result<Twins, Error> {
         more.pending.push(Making {
             variant,
             waits: u32::from(wait.is_some()),
@@ -2954,14 +3015,47 @@ impl Kernel {
             lengths: *lengths,
             tiles,
         };
-        let pipeline = self.make(core, &made)?;
+        let plain = self.make(core, &made, false)?;
+        // The words twin, in the same make: a dispatch that binds a texture buffer held as words
+        // makes no pipeline its plain twin would not.
+        let words = match self.interface.words {
+            Some(_) => {
+                let began = host_time();
+                match self.make(core, &made, true) {
+                    Ok(words) => {
+                        core.counters
+                            .word_pipeline(host_time().saturating_sub(began));
+                        words
+                    }
+                    Err(error) => {
+                        core.reaper.give(Job::Free(Free::Pipeline(plain)));
+                        return Err(error);
+                    }
+                }
+            }
+            None => vk::Pipeline::null(),
+        };
+        let pipeline = Twins { plain, words };
         pending.made = Some((made, pipeline));
         Ok(pipeline)
     }
 
+    /// Whether a dispatch runs the words twin, `held` answering whether a texture slot holds a
+    /// texture buffer held as words: where the kernel declares `SpecKey::TexelBufferWords`
+    /// ([`Interface::words`]), such a texture at a texture buffer slot it declares, or, where it
+    /// reaches a texture buffer through a handle, a live texture buffer held as words on the
+    /// device ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
+    pub(crate) fn binds_words(&self, core: &Core, held: impl Fn(u32) -> bool) -> bool {
+        let Some(reach) = &self.interface.words else {
+            return false;
+        };
+        reach.slots.iter().any(|&slot| held(slot))
+            || reach.handles && core.counters.live(Gauge::WordTextureBuffers) > 0
+    }
+
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes
-    /// each, in order.
-    fn specialization(&self, variant: &Variant) -> (Vec<u32>, Vec<u8>) {
+    /// each, in order: its words twin's where `words`.
+    fn specialization(&self, variant: &Variant, words: bool) -> (Vec<u32>, Vec<u8>) {
         let constants = &self.interface.constants;
         let ids: Vec<u32> = constants.iter().map(|&(id, _)| id).collect();
         let threadgroup = threadgroup_constants(variant.size);
@@ -2975,6 +3069,7 @@ impl Kernel {
                 Constant::ThreadgroupLength(at) => variant.lengths.as_slice()[at],
                 Constant::Imageblock(axis) => variant.lengths.imageblock[axis],
                 Constant::MultiRegion => u32::from(variant.tiles),
+                Constant::TexelWords => u32::from(words),
             })
             .flat_map(u32::to_ne_bytes)
             .collect();
@@ -3001,12 +3096,13 @@ impl Kernel {
     /// For the device tests: the words a create of `variant` makes its shader module of.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn driver_words(&self, variant: &Variant) -> Result<Vec<u32>, Error> {
-        let (ids, data) = self.specialization(variant);
+        let (ids, data) = self.specialization(variant, false);
         self.create(&ids, &data).specialize(self.code.words())
     }
 
-    fn make(&self, core: &Core, variant: &Variant) -> Result<vk::Pipeline, Error> {
-        let (ids, data) = self.specialization(variant);
+    /// The `VkPipeline` of `variant`, its words twin's where `words`.
+    fn make(&self, core: &Core, variant: &Variant, words: bool) -> Result<vk::Pipeline, Error> {
+        let (ids, data) = self.specialization(variant, words);
         let stage = self.create(&ids, &data);
         let words = stage.specialize(self.code.words())?;
         // The translator pins a size only for a stage the device lists in

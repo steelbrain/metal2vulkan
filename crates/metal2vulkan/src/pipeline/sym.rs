@@ -729,6 +729,18 @@ pub enum SpecKey {
     /// `OpSpecConstantOp`: the size a driver reads from the composite's parts as declared is the
     /// one the body computes with.
     WorkgroupSize(Axis),
+    /// Boolean: the stage's texture buffers may be held as words (default false). Declared, under
+    /// the identity domains on a profile that holds some colour format's texture buffer as words
+    /// (`metal::format::texel_buffer_form`), by a stage that reads, writes or queries the width
+    /// of a texture buffer. Where it is false each such access is the texture's own view's alone,
+    /// and every arm of the words (`lower::texture::words`), with the word bits a handle carries,
+    /// is dead code at pipeline creation; where it is true each access tests its texture's word
+    /// and takes the words' routine where the device holds the format as words. `handles`: the
+    /// stage reaches a texture buffer through a handle (an argument buffer's texture), which no
+    /// texture slot of it names. A binder sets it true for a draw or dispatch that binds a texture
+    /// buffer held as words at a texture buffer slot the stage declares, or, where `handles`, while
+    /// a texture buffer held as words may be reached through a handle.
+    TexelBufferWords { stage: Stage, handles: bool },
 }
 
 impl SpecKey {

@@ -693,18 +693,23 @@ pub(crate) struct HeapElement {
 /// The element of heap handle `h` (as the function's handle-table search yields it): the handle
 /// masked to its element where the search carries anything beside it
 /// (`memory::handles::Lookup::element_mask`), or, under the identity domains, where the handle
-/// carries its word's low bits (`words::HANDLE_WORD`), else the handle itself.
+/// carries its word's low bits (`words::HANDLE_WORD`, where the stage's
+/// `SpecKey::TexelBufferWords` holds), else the handle itself.
 fn heap_element_index(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>, h: SValue) -> BResult<SValue> {
     let form = cx.plan.families.access.lookup();
     let carried = cx.plan.families.access.identity && cx.plan.families.texture.words.heap;
-    let element = match carried {
-        true => Some(crate::pipeline::link::IDENTITY_TEXTURES - 1),
-        false => form.element_mask(),
+    let mask = match (carried, form.element_mask()) {
+        (false, None) => return Ok(h),
+        (false, Some(element)) => u32s(fb, 1, element)?,
+        // The word's bits, which the handle carries only where the stage's
+        // `SpecKey::TexelBufferWords` holds (`words::gate`).
+        (true, plain) => {
+            let gate = super::words::gate(cx, fb)?;
+            let words = u32s(fb, 1, crate::pipeline::link::IDENTITY_TEXTURES - 1)?;
+            let plain = u32s(fb, 1, plain.unwrap_or(u32::MAX))?;
+            fb.select(gate, words, plain)?
+        }
     };
-    let Some(element) = element else {
-        return Ok(h);
-    };
-    let mask = u32s(fb, 1, element)?;
     fb.binary(BinOp::BitwiseAnd, h, mask)
 }
 

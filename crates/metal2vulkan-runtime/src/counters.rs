@@ -503,6 +503,10 @@ pub(crate) enum Gauge {
     Kernels,
     /// [`Gauges::kernel_variants`].
     KernelVariants,
+    /// [`Gauges::word_pipelines`].
+    WordPipelines,
+    /// [`Gauges::word_texture_buffers`].
+    WordTextureBuffers,
     /// [`Gauges::kernel_entries`].
     KernelEntries,
     /// [`Gauges::render_contents`].
@@ -815,6 +819,8 @@ struct Atomics {
     first_use_sites: [[AtomicU64; 3]; FIRST_USE_SITES],
     /// The makes ahead of a dispatch: their count and total nanoseconds.
     made_ahead: [AtomicU64; 2],
+    /// The words twins made: their count and total nanoseconds.
+    word_pipelines_made: [AtomicU64; 2],
     /// The pipelines `finish_pipeline` calls made: their count and total nanoseconds.
     finished: [AtomicU64; 2],
     /// [`Metrics::failed_finishes`].
@@ -954,6 +960,8 @@ struct Atomics {
     pipelines: AtomicU64,
     kernels: AtomicU64,
     kernel_variants: AtomicU64,
+    word_pipelines: AtomicU64,
+    word_texture_buffers: AtomicU64,
     kernel_entries: AtomicU64,
     render_contents: AtomicU64,
     attachment_views: AtomicU64,
@@ -1185,6 +1193,14 @@ impl Counters {
     /// `nanos` nanoseconds ([`Metrics::made_ahead_variants`]).
     pub(crate) fn made_ahead(&self, nanos: u64) {
         let [count, total] = &self.atomics.made_ahead;
+        count.fetch_add(1, Relaxed);
+        total.fetch_add(nanos, Relaxed);
+    }
+
+    /// One more words twin made, for `nanos` nanoseconds of its make
+    /// ([`Metrics::word_pipelines_created`]).
+    pub(crate) fn word_pipeline(&self, nanos: u64) {
+        let [count, total] = &self.atomics.word_pipelines_made;
         count.fetch_add(1, Relaxed);
         total.fetch_add(nanos, Relaxed);
     }
@@ -1879,6 +1895,11 @@ impl Counters {
             .is_ok()
     }
 
+    /// The live resources of `gauge`'s kind.
+    pub(crate) fn live(&self, gauge: Gauge) -> u64 {
+        self.gauge(gauge).load(Relaxed)
+    }
+
     /// One fewer live resource of `gauge`'s kind.
     pub(crate) fn fall(&self, gauge: Gauge) {
         self.gauge(gauge).fetch_sub(1, Relaxed);
@@ -1912,6 +1933,8 @@ impl Counters {
             Gauge::Pipelines => &a.pipelines,
             Gauge::Kernels => &a.kernels,
             Gauge::KernelVariants => &a.kernel_variants,
+            Gauge::WordPipelines => &a.word_pipelines,
+            Gauge::WordTextureBuffers => &a.word_texture_buffers,
             Gauge::KernelEntries => &a.kernel_entries,
             Gauge::RenderContents => &a.render_contents,
             Gauge::AttachmentViews => &a.attachment_views,
@@ -1995,6 +2018,7 @@ impl Counters {
         ]
         .map(first_use);
         let made_ahead = (a.made_ahead.each_ref()).map(|n| n.load(Relaxed));
+        let word_pipelines = (a.word_pipelines_made.each_ref()).map(|n| n.load(Relaxed));
         let finished = (a.finished.each_ref()).map(|n| n.load(Relaxed));
         let part = |part: Part| {
             let [count, bytes, total, _, over_1, over_5, over_20] = &a.parts[part as usize];
@@ -2132,6 +2156,8 @@ impl Counters {
             first_use_unfinished_wait_max_nanos: unfinished[2],
             made_ahead_variants: made_ahead[0],
             made_ahead_variant_nanos: made_ahead[1],
+            word_pipelines_created: word_pipelines[0],
+            word_pipeline_nanos: word_pipelines[1],
             finished_pipelines: finished[0],
             finished_pipeline_nanos: finished[1],
             failed_finishes: a.failed_finishes.load(Relaxed),
@@ -2335,6 +2361,8 @@ impl Counters {
             pipelines: a.pipelines.load(Relaxed),
             kernels: a.kernels.load(Relaxed),
             kernel_variants: a.kernel_variants.load(Relaxed),
+            word_pipelines: a.word_pipelines.load(Relaxed),
+            word_texture_buffers: a.word_texture_buffers.load(Relaxed),
             kernel_entries: a.kernel_entries.load(Relaxed),
             render_contents: a.render_contents.load(Relaxed),
             attachment_views: a.attachment_views.load(Relaxed),
@@ -2808,6 +2836,17 @@ pub struct Metrics {
     pub made_ahead_variants: u64,
     /// The nanoseconds of the [`made_ahead_variants`](Self::made_ahead_variants), in total.
     pub made_ahead_variant_nanos: u64,
+    /// Words twins made ([`Gauges::word_pipelines`]): the second `VkPipeline` of each make of a
+    /// module that declares `SpecKey::TexelBufferWords`, also counted in
+    /// [`pipelines_created`](Self::pipelines_created). Only a device that holds some format's
+    /// texture buffer as words makes them.
+    pub word_pipelines_created: u64,
+    /// The nanoseconds of [`host_time`](crate::host_time) the
+    /// [`word_pipelines_created`](Self::word_pipelines_created) took, in total, each its
+    /// specialization and its driver's create: also counted in
+    /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos) and in the time of the make
+    /// that made it.
+    pub word_pipeline_nanos: u64,
     /// The states' main pipelines that `finish_pipeline` calls made on their callers' threads,
     /// after the state's creation answered
     /// ([`ComputePipelineState::finish_pipeline`](crate::ComputePipelineState::finish_pipeline),
@@ -3765,6 +3804,16 @@ pub struct Gauges {
     /// past them, which it keeps for later dispatches, and those past them that command buffers
     /// not yet retired held at its last make.
     pub kernel_variants: u64,
+    /// Words twins: `VkPipeline`s of modules that declare `SpecKey::TexelBufferWords`,
+    /// specialized with it true, each made in the same make as its plain pipeline, which a draw or
+    /// dispatch that binds a texture buffer held as words runs; also counted in
+    /// [`kernel_variants`](Self::kernel_variants)' kernels' variants and in a render content's
+    /// pipelines. Only a device that holds some format's texture buffer as words makes them.
+    pub word_pipelines: u64,
+    /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form`): while
+    /// any lives, a draw or dispatch of a stage that reaches a texture buffer through a handle runs
+    /// its words twin ([`word_pipelines`](Self::word_pipelines)).
+    pub word_texture_buffers: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.
     pub kernel_entries: u64,

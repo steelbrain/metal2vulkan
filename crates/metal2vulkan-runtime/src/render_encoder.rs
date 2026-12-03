@@ -2995,7 +2995,13 @@ impl RenderCommandEncoder {
         };
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
-        let pipeline = compiled.pipeline(topology, self.raster)?;
+        let tables = &self.tables;
+        let words = compiled.binds_words(|table, slot| {
+            tables[table]
+                .texture(slot)
+                .is_some_and(|t| t.held_as_words())
+        });
+        let pipeline = compiled.pipeline(topology, self.raster, words)?;
         let discards = compiled.discards();
         let writes_memory = draws.writes_memory;
         let building = (self.building.as_ref())
@@ -3499,7 +3505,13 @@ impl RenderCommandEncoder {
             }));
         };
         let (topology, _) = executed_topology(buffer);
-        let pipeline = compiled.pipeline(topology, self.raster)?;
+        let tables = &self.tables;
+        let words = compiled.binds_words(|table, slot| {
+            tables[table]
+                .texture(slot)
+                .is_some_and(|t| t.held_as_words())
+        });
+        let pipeline = compiled.pipeline(topology, self.raster, words)?;
         let made = (&**compiled, self.raster, pipeline);
         let shape = indirect.shape(
             &self.core,

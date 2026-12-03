@@ -7,8 +7,11 @@
 //! past its width (`resource_word::TextureWord::of_texture_buffer`); the module takes the codes its
 //! device holds as words from its profile (`metal::format::texel_buffer_word_codes`), and declares
 //! nothing of this where there are none. A texture-buffer slot's read, write and width query test
-//! the code against those ([`Words`]): where the device does not hold it as words the access is the
-//! texture's own view's, as it is for every other texture buffer; elsewhere a read or write calls
+//! the code against those ([`Words`]), under the stage's `SpecKey::TexelBufferWords` ([`gate`]):
+//! where that is false, as it is by default, the test and every arm of the words are dead code at
+//! pipeline creation and each access is the texture's own view's alone. Where the device does
+//! not hold the code as words the access is the texture's own view's, as it is for every other
+//! texture buffer; elsewhere a read or write calls
 //! one of the module's routines ([`Routine`]), defined once and kept out of line (`DontInline`),
 //! which takes the texel's word from the view's element and converts it by the code, its cases
 //! the profile's codes alone. The width is the view's words times the
@@ -397,7 +400,9 @@ pub(super) fn emit(
     w: &Words,
 ) -> BResult<Option<SValue>> {
     let (element, word) = element_word(cx, fb, w.image)?;
-    let held = held_test(fb, word, cx.plan.families.texture.words.codes)?;
+    let test = held_test(fb, word, cx.plan.families.texture.words.codes)?;
+    let gate = gate(cx, fb)?;
+    let held = fb.binary(BinOp::LogicalAnd, gate, test)?;
     let routine = match w.routine {
         Some(r) => match cx.decl.families.texture.words.routines.get(&r) {
             Some(f) => Some(*f),
@@ -472,6 +477,19 @@ pub(super) fn emit(
     };
     let Merged(m) = fb.if_(cx, held, words, Some(other))?;
     Ok(m.first().copied())
+}
+
+/// The stage's `SpecKey::TexelBufferWords`, a `bool` fixed at pipeline creation (false by
+/// default), which gates each site's test and the word bits a handle carries: where it is false
+/// they are dead code, and each access is its texture's own view's alone.
+pub(crate) fn gate(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
+    let ty = fb.module().ty(SType::Bool)?;
+    let key = crate::pipeline::sym::SpecKey::TexelBufferWords {
+        stage: cx.plan.stage,
+        handles: cx.plan.families.texture.words.heap,
+    };
+    let c = fb.module().spec(key, ty, ConstBits(0))?;
+    fb.module().const_value(c)
 }
 
 /// Whether word `word` (`u32`) names a format of `codes` ([`WordsPlan::codes`]): where `codes` are

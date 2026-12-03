@@ -1395,6 +1395,8 @@ field	metal2vulkan-runtime::Gauges.textures	pub textures: u64
 field	metal2vulkan-runtime::Gauges.textures_copied_over	pub textures_copied_over: u64
 field	metal2vulkan-runtime::Gauges.threads	pub threads: [u64; THREADS]
 field	metal2vulkan-runtime::Gauges.timestamp_pools	pub timestamp_pools: u64
+field	metal2vulkan-runtime::Gauges.word_pipelines	pub word_pipelines: u64
+field	metal2vulkan-runtime::Gauges.word_texture_buffers	pub word_texture_buffers: u64
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
@@ -1665,6 +1667,8 @@ field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
 field	metal2vulkan-runtime::Metrics.upload_waits	pub upload_waits: u64
 field	metal2vulkan-runtime::Metrics.visibility_interrupts_refused	pub visibility_interrupts_refused: u64
 field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counter: u64
+field	metal2vulkan-runtime::Metrics.word_pipeline_nanos	pub word_pipeline_nanos: u64
+field	metal2vulkan-runtime::Metrics.word_pipelines_created	pub word_pipelines_created: u64
 field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
 field	metal2vulkan-runtime::Metrics.zero_writes	pub zero_writes: Timed
 field	metal2vulkan-runtime::OverCopyKind.cause	pub cause: OverCause
@@ -10275,6 +10279,7 @@ variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef
 variant	metal2vulkan::pipeline::SpecKey::SamplerState	SamplerState { slot: SlotRef, fields: u32 }
 variant	metal2vulkan::pipeline::SpecKey::SparseTexture	SparseTexture(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::StageInReach	StageInReach
+variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureSwizzle	TextureSwizzle(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)
 variant	metal2vulkan::pipeline::SpecKey::TgOffset	TgOffset(u32)

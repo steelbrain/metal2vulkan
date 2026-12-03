@@ -266,6 +266,10 @@ pub(crate) struct Draws {
     pub(crate) buffers: Vec<(usize, u32, Access)>,
     /// Each texture slot a function uses, likewise.
     pub(crate) textures: Vec<(usize, u32, Access)>,
+    /// Each texture buffer slot a function uses, with its function: where a texture buffer held as
+    /// words is bound at one, a draw of a content with a words twin runs it
+    /// ([`RenderCompiled::binds_words`]).
+    pub(crate) texel_buffers: Vec<(usize, u32)>,
     /// Each texture slot a function uses, with its function and the usage Metal asks of the
     /// texture bound there (`crate::pipeline::slot_usage`).
     pub(crate) usages: Vec<(usize, u32, TextureUsage)>,
@@ -395,19 +399,14 @@ pub(crate) struct RenderCompiled {
     /// makes a pipeline for the loop; a draw that reads none is valid with it. A content that can
     /// read no texture never reads an attachment other than as one.
     pub(crate) flags: vk::PipelineCreateFlags,
-    /// The content's main `VkPipeline`: the triangle class's, or a post-tessellation vertex
-    /// function's patch class's, its only class, at the default [`Raster`].
-    primary: Main,
-    /// The line or the point class's `VkPipeline` at the default raster state, by its list
-    /// topology, a main one too, where the descriptor names that class
-    /// (`inputPrimitiveTopology`).
-    named: Option<(vk::PrimitiveTopology, Main)>,
-    /// The content's other `VkPipeline`s, each by its class's list topology and its raster state,
-    /// each made by the first draw that takes it: the line and the point class's at the default
-    /// raster state where the descriptor names neither, and those under other raster states. At
-    /// most 15: the triangle or patch class's seven other raster states, and four of each other
-    /// class.
-    later: Mutex<Vec<(vk::PrimitiveTopology, Raster, vk::Pipeline)>>,
+    /// The content's `VkPipeline`s of [`stages`](Self::stages).
+    cells: Cells,
+    /// The line or the point class's list topology, where the descriptor names that class
+    /// (`inputPrimitiveTopology`): its `VkPipeline` at the default raster state is a main one too
+    /// ([`Cells::named`]).
+    named: Option<vk::PrimitiveTopology>,
+    /// The words twin, where a stage declares `SpecKey::TexelBufferWords`.
+    words: Option<Box<RenderWords>>,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
     /// writes no size 1 pixel wide (the module writes `PointSize` 1.0). Under any other class
@@ -465,8 +464,47 @@ pub(crate) struct Raster {
     pub(crate) positions: bool,
 }
 
-/// One of a content's main `VkPipeline`s ([`RenderCompiled::primary`],
-/// [`RenderCompiled::named`]): made by a state's [`RenderPipelineState::finish_pipeline`] call,
+/// A render content's `VkPipeline`s of one set of stage modules: its plain modules' or its words
+/// twin's ([`RenderWords`]).
+#[derive(Default)]
+struct Cells {
+    /// The main `VkPipeline`: the triangle class's, or a post-tessellation vertex function's patch
+    /// class's, its only class, at the default [`Raster`].
+    primary: Main,
+    /// The named class's `VkPipeline` at the default raster state, a main one too, where the
+    /// descriptor names the line or the point class ([`RenderCompiled::named`]).
+    named: Main,
+    /// The other `VkPipeline`s, each by its class's list topology and its raster state, each made
+    /// by the first draw that takes it: the line and the point class's at the default raster state
+    /// where the descriptor names neither, and those under other raster states. At most 15: the
+    /// triangle or patch class's seven other raster states, and four of each other class.
+    later: Mutex<Vec<(vk::PrimitiveTopology, Raster, vk::Pipeline)>>,
+}
+
+impl Cells {
+    /// Every `VkPipeline` made: a main one no call or draw made, or whose make failed, is none.
+    fn made(&mut self) -> Vec<vk::Pipeline> {
+        let later = self.later.get_mut().unwrap_or_else(|e| e.into_inner());
+        (self.primary.get().into_iter())
+            .chain(self.named.get())
+            .chain(later.iter().map(|&(.., pipeline)| pipeline))
+            .collect()
+    }
+}
+
+/// A render content's words twin: each stage's module specialized with
+/// `SpecKey::TexelBufferWords` true, whose `VkPipeline`s a draw that binds a texture buffer held
+/// as words where a function reaches it runs, each made in the same make as the plain one of its
+/// class and raster state, counted ([`Gauges::word_pipelines`](crate::Gauges::word_pipelines)).
+struct RenderWords {
+    stages: Vec<Module>,
+    cells: Cells,
+    /// A stage reaches a texture buffer through a handle (an argument buffer's texture), which no
+    /// slot names.
+    handles: bool,
+}
+
+/// One of a content's main `VkPipeline`s ([`Cells::primary`], [`Cells::named`]): made by a state's [`RenderPipelineState::finish_pipeline`] call,
 /// or by the first draw that needs it, which waits for a make in flight. It is made by one thread
 /// at a time; a make that failed keeps nothing, and the next call or draw makes it again.
 #[derive(Default)]
@@ -936,6 +974,7 @@ fn draws(
     }
     let mut buffers = Vec::new();
     let mut textures = Vec::new();
+    let mut texel_buffers = Vec::new();
     let mut usages = Vec::new();
     let mut storage_reads = Vec::new();
     let mut formatless = Vec::new();
@@ -950,6 +989,9 @@ fn draws(
             (SlotClass::Texture, SlotInterface::Texture(texture)) => {
                 textures.push((at, slot.index, texture_access(texture.access)));
                 usages.push((at, slot.index, slot_usage(texture)));
+                if texture.texture_type == metal2vulkan::metal::TextureType::TextureBuffer {
+                    texel_buffers.push((at, slot.index));
+                }
                 if texture.storage && texture.access.read {
                     storage_reads.push((at, slot.index));
                 }
@@ -1166,6 +1208,7 @@ fn draws(
     let draws = Draws {
         buffers,
         textures,
+        texel_buffers,
         usages,
         storage_reads,
         formatless,
@@ -1472,61 +1515,46 @@ impl RenderCompiled {
         let samples = lowered.raster_sample_count;
         let mut stages = Vec::new();
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
+        // Where a stage declares `SpecKey::TexelBufferWords`, whether one reaches a texture buffer
+        // through a handle: the content's words twin is made beside it.
+        let mut handles = None;
         for stage in &pipeline.stages {
-            let mut values = Vec::new();
             for constant in &stage.specialization.constants {
-                let value: u32 = match (constant.key, constant.size) {
-                    (SpecKey::SampleCount, 4) => samples,
-                    (SpecKey::AmplificationCount, 4) => 1,
-                    _ => {
-                        release(core, &stages);
-                        return Err(Error::Unsupported(Gap::RenderPipeline {
-                            kind: RenderPipelineKind::Specialization,
-                        }));
-                    }
-                };
-                values.push((constant.id, u64::from(value)));
+                if let SpecKey::TexelBufferWords { handles: h, .. } = constant.key {
+                    handles = Some(handles.unwrap_or(false) | h);
+                }
             }
-            // The stage's constants fixed at the content's values, so the driver is handed no
-            // specialization, as a kernel's module is.
-            let words = match specialize(&stage.spirv, &values) {
-                Ok(words) => words,
+            match stage_module(core, stage, samples, false) {
+                Ok(module) => stages.push(module),
                 Err(error) => {
                     release(core, &stages);
-                    return Err(Error::translation(error));
+                    return Err(error);
                 }
-            };
-            // The translator's entry points hold no NUL; one that did would name no entry point.
-            let Ok(entry) = CString::new(stage.entry_point.as_str()) else {
-                release(core, &stages);
-                return Err(Error::Unsupported(Gap::RenderPipeline {
-                    kind: RenderPipelineKind::SynthesizedStages,
-                }));
-            };
-            let flags = vk::PipelineShaderStageCreateFlags::from_raw(stage.stage_flags.as_raw());
-            let kind = vk::ShaderStageFlags::from_raw(stage.stage.as_raw());
-            let info = vk::ShaderModuleCreateInfo::default().code(&words);
-            // SAFETY: the words are the translator's SPIR-V with its constants fixed, valid where
-            // the translator's are, for the features device creation enabled.
-            let module = match unsafe { core.device.create_shader_module(&info, None) } {
-                Ok(module) => module,
-                Err(result) => {
-                    release(core, &stages);
-                    return Err(Error::Vulkan {
-                        call: "vkCreateShaderModule",
-                        result,
-                    });
-                }
-            };
-            stages.push(Module {
-                module,
-                entry,
-                stage: kind,
-                flags,
-                subgroup_size: stage.required_subgroup_size,
-            });
+            }
             notes.extend(stage.precision_notes.iter().copied());
         }
+        // The words twin's modules: each stage's specialized with the constant true.
+        let words = match handles {
+            Some(handles) => {
+                let mut twin = Vec::new();
+                for stage in &pipeline.stages {
+                    match stage_module(core, stage, samples, true) {
+                        Ok(module) => twin.push(module),
+                        Err(error) => {
+                            release(core, &stages);
+                            release(core, &twin);
+                            return Err(error);
+                        }
+                    }
+                }
+                Some(Box::new(RenderWords {
+                    stages: twin,
+                    cells: Cells::default(),
+                    handles,
+                }))
+            }
+            None => None,
+        };
         notes.sort_unstable();
         notes.dedup();
         core.counters.rise(Gauge::RenderContents);
@@ -1549,9 +1577,9 @@ impl RenderCompiled {
                 true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
                 false => vk::PipelineCreateFlags::empty(),
             },
-            primary: Main::default(),
-            named: named.map(|list| (list, Main::default())),
-            later: Mutex::new(Vec::new()),
+            cells: Cells::default(),
+            named,
+            words,
             rasterizes_points: pipeline.graphics.writes_point_size
                 || lowered.input_primitive_topology == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
@@ -1575,14 +1603,15 @@ impl RenderCompiled {
     /// named class's, each counted as made, both tried where the first fails. Err: the first
     /// make's error, the call counted as failed.
     fn finish(&self) -> Result<(), Error> {
+        let cells = &self.cells;
         let primary = (
             self.class(vk::PrimitiveTopology::TRIANGLE_LIST),
-            &self.primary,
+            &cells.primary,
         );
-        let named = (self.named.as_ref()).map(|(list, named)| (*list, named));
+        let named = self.named.map(|list| (list, &cells.named));
         let mut failed = None;
         for (class, main) in std::iter::once(primary).chain(named) {
-            match main.make_ahead(|| self.make(class, Raster::default())) {
+            match main.make_ahead(|| self.make_twinned(class, Raster::default())) {
                 Ok(Some(nanos)) => self.core.counters.finished(nanos),
                 Ok(None) => {}
                 Err(error) => failed = failed.or(Some(error)),
@@ -1636,6 +1665,7 @@ impl RenderCompiled {
         &self,
         topology: vk::PrimitiveTopology,
         raster: Raster,
+        words: bool,
     ) -> Result<vk::Pipeline, Error> {
         use vk::PrimitiveTopology as T;
         if raster.positions && self.interpolates_at_sample {
@@ -1650,28 +1680,62 @@ impl RenderCompiled {
             lines: raster.lines && polygons,
             positions: raster.positions,
         };
+        let plain = self.found(&self.cells, (class, raster), || {
+            self.make_twinned(class, raster)
+        })?;
+        match (words, &self.words) {
+            (true, Some(twin)) => self.found(&twin.cells, (class, raster), || {
+                self.make_twin(twin, class, raster)
+            }),
+            _ => Ok(plain),
+        }
+    }
+
+    /// Whether a draw with `tables` bound runs the words twin: where a stage declares
+    /// `SpecKey::TexelBufferWords`, a texture buffer held as words bound at a texture buffer slot
+    /// a function declares, or, where one reaches a texture buffer through a handle, a live texture
+    /// buffer held as words on the device
+    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)). `held` answers
+    /// whether a function's slot holds such a texture.
+    pub(crate) fn binds_words(&self, held: impl Fn(usize, u32) -> bool) -> bool {
+        let Some(twin) = &self.words else {
+            return false;
+        };
+        (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot))
+            || twin.handles && self.core.counters.live(Gauge::WordTextureBuffers) > 0
+    }
+
+    /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not:
+    /// a main one by [`Main::pipeline`], another by the first draw that takes it, a first-use
+    /// wait, as [`RenderCompiled::pipeline`] counts them.
+    fn found(
+        &self,
+        cells: &Cells,
+        (class, raster): (vk::PrimitiveTopology, Raster),
+        make: impl FnOnce() -> Result<vk::Pipeline, Error>,
+    ) -> Result<vk::Pipeline, Error> {
+        use vk::PrimitiveTopology as T;
+        let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
         let counters = &self.core.counters;
         if polygons && raster == Raster::default() {
-            return (self.primary).pipeline(counters, || self.make(class, raster));
+            return (cells.primary).pipeline(counters, make);
         }
-        if let Some((list, named)) = &self.named {
-            if (*list, raster) == (class, Raster::default()) {
-                return named.pipeline(counters, || self.make(class, raster));
-            }
+        if self.named == Some(class) && raster == Raster::default() {
+            return (cells.named).pipeline(counters, make);
         }
-        let mut later = lock(&self.later);
+        let mut later = lock(&cells.later);
         if let Some(&(.., made)) = (later.iter()).find(|&&(c, r, _)| (c, r) == (class, raster)) {
             return Ok(made);
         }
         let began = host_time();
-        let made = self.make(class, raster)?;
+        let made = make()?;
         later.push((class, raster, made));
         let site = match (class, raster == Raster::default()) {
             (T::LINE_LIST, true) => FirstUse::Lines,
             (T::POINT_LIST, true) => FirstUse::Points,
             _ => FirstUse::Raster,
         };
-        (self.core.counters).first_use_wait(site, host_time().saturating_sub(began));
+        counters.first_use_wait(site, host_time().saturating_sub(began));
         Ok(made)
     }
 
@@ -1679,11 +1743,50 @@ impl RenderCompiled {
     /// ones first.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn made_flags(&self) -> Vec<vk::PipelineCreateFlags> {
-        let named = (self.named.as_ref()).and_then(|(_, named)| named.get());
-        let made = usize::from(self.primary.get().is_some())
-            + usize::from(named.is_some())
-            + lock(&self.later).len();
+        let cells = &self.cells;
+        let made = usize::from(cells.primary.get().is_some())
+            + usize::from(cells.named.get().is_some())
+            + lock(&cells.later).len();
         vec![self.flags; made]
+    }
+
+    /// The plain `VkPipeline` of `class` under `raster`, and, where the content has a words twin,
+    /// the twin's of the same class and raster state in the same make, kept in its cells: a draw
+    /// that binds a texture buffer held as words then makes nothing its plain pipeline's draw
+    /// would not. The twin's make is counted
+    /// ([`Metrics::word_pipelines_created`](crate::Metrics::word_pipelines_created)); where it
+    /// fails, the plain one is given back and the error answered.
+    fn make_twinned(
+        &self,
+        class: vk::PrimitiveTopology,
+        raster: Raster,
+    ) -> Result<vk::Pipeline, Error> {
+        let plain = self.make(&self.stages, class, raster)?;
+        let Some(twin) = &self.words else {
+            return Ok(plain);
+        };
+        let make = || self.make_twin(twin, class, raster);
+        let cells = &twin.cells;
+        let made = match (class, raster == Raster::default()) {
+            (vk::PrimitiveTopology::TRIANGLE_LIST | vk::PrimitiveTopology::PATCH_LIST, true) => {
+                cells.primary.make_ahead(make).map(drop)
+            }
+            (class, true) if self.named == Some(class) => cells.named.make_ahead(make).map(drop),
+            _ => {
+                let mut later = lock(&cells.later);
+                match (later.iter()).any(|&(c, r, _)| (c, r) == (class, raster)) {
+                    true => Ok(()),
+                    false => make().map(|made| later.push((class, raster, made))),
+                }
+            }
+        };
+        match made {
+            Ok(()) => Ok(plain),
+            Err(error) => {
+                (self.core.reaper).give(Job::Free(Free::Pipeline(plain)));
+                Err(error)
+            }
+        }
     }
 
     /// Whether the content's `VkPipeline`s render into `pass`'s attachments: its colour formats are
@@ -1748,17 +1851,39 @@ impl RenderCompiled {
             .fold(0, |bits, &color| bits | 1 << color)
     }
 
+    /// The words twin's `VkPipeline` of `class` under `raster`, counted live and made
+    /// ([`Metrics::word_pipelines_created`](crate::Metrics::word_pipelines_created)).
+    fn make_twin(
+        &self,
+        twin: &RenderWords,
+        class: vk::PrimitiveTopology,
+        raster: Raster,
+    ) -> Result<vk::Pipeline, Error> {
+        let began = host_time();
+        let made = self.make(&twin.stages, class, raster)?;
+        self.core
+            .counters
+            .word_pipeline(host_time().saturating_sub(began));
+        self.core.counters.rise(Gauge::WordPipelines);
+        Ok(made)
+    }
+
     /// A `VkPipeline` of the content for draws of the class of `topology`, a list topology, under
     /// `raster`, made through the device's pipeline data, rendering dynamically into the
     /// descriptor's attachment formats. A draw sets its own topology within the class as dynamic
     /// state. A patch list takes the translator's control points per patch.
-    fn make(&self, topology: vk::PrimitiveTopology, raster: Raster) -> Result<vk::Pipeline, Error> {
+    fn make(
+        &self,
+        stages: &[Module],
+        topology: vk::PrimitiveTopology,
+        raster: Raster,
+    ) -> Result<vk::Pipeline, Error> {
         let core = &self.core;
         let fixed = &self.fixed;
         // A stage at the subgroup size the translator pins, as a kernel's is: one it pins none for
         // runs at the device's own size.
-        let mut subgroups = subgroup_sizes(&self.stages);
-        let stages = stage_infos(&self.stages, &mut subgroups);
+        let mut subgroups = subgroup_sizes(stages);
+        let stages = stage_infos(stages, &mut subgroups);
         let mut divided = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()
             .vertex_binding_divisors(&fixed.divisors);
         let mut vertex_input = vk::PipelineVertexInputStateCreateInfo::default()
@@ -1881,6 +2006,56 @@ impl RenderCompiled {
             unsafe { core.device.create_graphics_pipelines(cache, &[info], None) }
         })
     }
+}
+
+/// The module of `stage`, its specialization constants fixed at the content's values: the
+/// descriptor's raster `samples`, and `SpecKey::TexelBufferWords` true for the words twin
+/// (`words`), so the driver is handed no specialization, as a kernel's module is.
+///
+/// Err: [`RenderPipelineKind::Specialization`] for a constant a draw does not set;
+/// [`RenderPipelineKind::SynthesizedStages`] for an entry point a C string cannot name; the
+/// translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
+fn stage_module(
+    core: &Core,
+    stage: &metal2vulkan::pipeline::StageModule,
+    samples: u32,
+    words: bool,
+) -> Result<Module, Error> {
+    let mut values = Vec::new();
+    for constant in &stage.specialization.constants {
+        let value: u32 = match (constant.key, constant.size) {
+            (SpecKey::SampleCount, 4) => samples,
+            (SpecKey::AmplificationCount, 4) => 1,
+            (SpecKey::TexelBufferWords { .. }, 4) => u32::from(words),
+            _ => {
+                return Err(Error::Unsupported(Gap::RenderPipeline {
+                    kind: RenderPipelineKind::Specialization,
+                }));
+            }
+        };
+        values.push((constant.id, u64::from(value)));
+    }
+    let words = specialize(&stage.spirv, &values).map_err(Error::translation)?;
+    // The translator's entry points hold no NUL; one that did would name no entry point.
+    let Ok(entry) = CString::new(stage.entry_point.as_str()) else {
+        return Err(Error::Unsupported(Gap::RenderPipeline {
+            kind: RenderPipelineKind::SynthesizedStages,
+        }));
+    };
+    let flags = vk::PipelineShaderStageCreateFlags::from_raw(stage.stage_flags.as_raw());
+    let kind = vk::ShaderStageFlags::from_raw(stage.stage.as_raw());
+    let info = vk::ShaderModuleCreateInfo::default().code(&words);
+    // SAFETY: the words are the translator's SPIR-V with its constants fixed, valid where the
+    // translator's are, for the features device creation enabled.
+    let module = unsafe { core.device.create_shader_module(&info, None) }
+        .map_err(Error::vulkan("vkCreateShaderModule"))?;
+    Ok(Module {
+        module,
+        entry,
+        stage: kind,
+        flags,
+        subgroup_size: stage.required_subgroup_size,
+    })
 }
 
 /// Gives `stages`' modules to the reaper: a creation that failed after making them.
@@ -2150,13 +2325,17 @@ impl Drop for RenderCompiled {
         // it retired.
         self.core.counters.fall(Gauge::RenderContents);
         // Only what was made: a main pipeline no call or draw made, or whose make failed, is none.
-        let named = (self.named.iter()).filter_map(|(_, named)| named.get());
-        let later = self.later.get_mut().unwrap_or_else(|e| e.into_inner());
-        let later = later.iter().map(|&(.., pipeline)| pipeline);
-        for pipeline in (self.primary.get().into_iter()).chain(named).chain(later) {
+        for pipeline in self.cells.made() {
             (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
         }
         release(&self.core, &self.stages);
+        if let Some(twin) = &mut self.words {
+            for pipeline in twin.cells.made() {
+                self.core.counters.fall(Gauge::WordPipelines);
+                (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
+            }
+            release(&self.core, &twin.stages);
+        }
     }
 }
 
