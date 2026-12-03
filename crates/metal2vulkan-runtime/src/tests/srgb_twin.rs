@@ -28,7 +28,13 @@
 //!   (`Metrics::translations_at_encode` rises by one), the draw onto the other format's twin and
 //!   one onto an `RGBA8Unorm` texture lowering nothing; where the texture has no twin's storage
 //!   view the draw is `Gap::StorageElement` of slot 0, `StorageElementCase::Absent`. It prints,
-//!   per device and function, the variant's make and the largest distance from the MSL encode.
+//!   per device and function, the variant's make and the largest distance from the MSL encode;
+//! - a render state's sRGB variant is kept in the device's map of contents beside its content:
+//!   filled past a cap of 2 by another state's content and variant, the map holds 2, and a variant
+//!   it forgot is lowered again at its state's next draw onto a twin (on a device whose textures
+//!   have their twins' storage views); with the device dropped every render content is gone (the
+//!   gauges' settle in `each_device`). It prints the translation time of the float fragment
+//!   writer's state and of its variant.
 //!
 //! `llvm-as` assembles the fixture; without it the tests skip visibly.
 
@@ -544,6 +550,72 @@ mod on_device {
                     );
                 }
             }
+        });
+    }
+
+    #[test]
+    fn every_device_keeps_a_render_states_srgb_variant_in_the_bounded_map_of_contents() {
+        let Some(library) = fixture("fpv_srgb_draw_storage") else {
+            return;
+        };
+        each_device("sRGB draw variants", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let [rgba, bgra] =
+                [0, 1].map(|at| texture(name, &device, FORMATS[at].0, 1 + at as u32));
+            if !(rgba.encodes() && bgra.encodes()) {
+                println!("{name}: a texture without its twin's storage view; nothing to keep");
+                return;
+            }
+            let unorm = texture(name, &device, PixelFormat::RGBA8Unorm, 3);
+            device.core().kernels.set_cap(2);
+            let counters = device.counters();
+            let entries = || counters.gauges().kernel_entries;
+            let at_encode = || counters.metrics().translations_at_encode;
+            let nanos = || counters.metrics().translation_nanos;
+            let mut buffers = Buffers::new(&device);
+            let width = buffers.of(&device, &WIDTH.to_le_bytes());
+            let values = buffers.of(&device, &written("fpv_srgb_fragment_write").0);
+            let fragment = |writer| ("fpv_srgb_cover", Some(writer));
+            let begun = nanos();
+            let float = render_state(name, &device, &library, fragment("fpv_srgb_fragment_write"));
+            let plain = nanos() - begun;
+            let run = |state: &RenderPipelineState, texture: &Texture| {
+                (draw(&device, (state, true), texture, &values, &width))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+            };
+            let (begun, encoded) = (nanos(), at_encode());
+            run(&float, &rgba);
+            let variant = nanos() - begun;
+            assert_eq!(at_encode() - encoded, 1, "{name}: one make at encode");
+            run(&float, &bgra);
+            run(&float, &unorm);
+            assert_eq!(at_encode() - encoded, 1, "{name}: a reuse makes nothing");
+            assert_eq!(entries(), 2, "{name}: the state's content and its variant");
+            // The half writer's content and its variant fill the map past its cap: the float
+            // writer's content goes, then its variant.
+            let half = render_state(
+                name,
+                &device,
+                &library,
+                fragment("fpv_srgb_fragment_write_half"),
+            );
+            run(&half, &rgba);
+            assert_eq!(at_encode() - encoded, 2, "{name}: the half variant made");
+            assert_eq!(entries(), 2, "{name}: the map holds its cap");
+            run(&float, &rgba);
+            assert_eq!(
+                at_encode() - encoded,
+                3,
+                "{name}: a forgotten variant made again"
+            );
+            assert_eq!(entries(), 2, "{name}: the map holds its cap");
+            drop((float, half, rgba, bgra, unorm));
+            println!(
+                "{name}: one sRGB variant a render state, kept in a map of 2 filled past its cap, \
+                 a forgotten one made again at its next draw; fpv_srgb_fragment_write's state \
+                 took {plain} ns of translation, its sRGB variant {variant} ns"
+            );
         });
     }
 }
