@@ -636,6 +636,10 @@ pub fn phi_incoming(
     phi: ValueId,
     src: ValueId,
 ) -> BResult<SValue> {
+    // A handle phi's constant handle, or a handle word's.
+    if let Some(x) = super::handle::phi_constant(cx, fb, phi, src)? {
+        return Ok(x);
+    }
     // A null thread pointer into an arena that keeps its first word for null is offset 0
     // (`memory::plan::ArenaLayout::null_word`); the families whose offsets have no null refuse
     // a phi with a constant incoming value (`access::local::lowered_pointer`).
