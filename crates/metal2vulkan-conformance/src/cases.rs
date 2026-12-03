@@ -47,6 +47,7 @@ pub mod blend_interactions;
 pub mod blend_sweeps;
 pub mod blit_encoder_commands;
 pub mod blit_indirect_commands;
+pub mod block_writes_only;
 pub mod border_swizzles;
 pub mod buffer_bind_off_alignment;
 pub mod buffer_blits;
@@ -618,6 +619,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     cases.push(Box::new(srgb_storage_writes::SrgbStorageWrites));
+    cases.push(Box::new(block_writes_only::BlockWritesOnlyWrites));
     cases.push(Box::new(
         srgb_storage_fragment_writes::SrgbStorageFragmentWrites,
     ));
