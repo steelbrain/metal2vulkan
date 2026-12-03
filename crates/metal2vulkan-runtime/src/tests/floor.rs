@@ -8,11 +8,11 @@ use crate::floor::{
     choose, decide, flag_names, limits, vulkan_name, BelowFloor, Features, IndirectCommandLimits,
     MemoryTypes, Missing, Queried, ALPHA_TO_ONE, ATTACHMENT_READS, ATTACHMENT_READ_EXTENSIONS,
     BARYCENTRICS, BARYCENTRIC_EXTENSIONS, BORDER_SWIZZLE, BORDER_SWIZZLE_EXTENSIONS,
-    DEVICE_EXTENSIONS, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS, INSTANCE_EXTENSIONS,
-    LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL, OPTIONAL_EXTENSIONS,
-    OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK, PORTABILITY,
-    PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY, SHARED_MEMORY,
-    STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
+    DEVICE_EXTENSIONS, DYNAMIC_STATE_EPILOGS, FAULT_REPORTS, FILL_MODES, INDIRECT_COMMANDS,
+    INSTANCE_EXTENSIONS, LINEAR_ATTACHMENTS, MEMORY_FLAG_NAMES, MIN_LOD_CLAMPS, OPTIONAL,
+    OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS, PIPELINE_ROBUSTNESS, PIXEL_INTERLOCK,
+    PORTABILITY, PORTABILITY_STATED, PRIVATE_MEMORY, QUAD_CONTROL, REQUIRED, RING_MEMORY,
+    SHARED_MEMORY, STEP_RATES, TIMESTAMP_BITS, TIME_DOMAINS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -1820,6 +1820,41 @@ fn the_fault_report_is_enabled_where_listed_and_reported() {
     assert_eq!(answer(&device), (true, true), "listed and reported");
 }
 
+/// A device that lists `VK_EXT_extended_dynamic_state` is given it, and `extendedDynamicState`
+/// where it reports it: RADV of Mesa 26.3.1 makes the cache of the fragment epilogs a depth or
+/// stencil output under a dynamic test enable draws through only with that feature (or a few
+/// others) enabled, and without it crashes at such a draw. One that reports the feature without
+/// listing the extension is given neither.
+#[test]
+fn the_extended_dynamic_state_is_enabled_where_listed_and_reported() {
+    let name = ash::ext::extended_dynamic_state::NAME;
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        (
+            capabilities.extensions.contains(&name),
+            capabilities
+                .features
+                .extended_dynamic_state
+                .extended_dynamic_state
+                == vk::TRUE,
+        )
+    };
+    let mut device = at_the_floor();
+    assert_eq!(answer(&device), (false, false), "at the floor");
+    device
+        .features
+        .extended_dynamic_state
+        .extended_dynamic_state = vk::TRUE;
+    assert_eq!(answer(&device), (false, false), "reported, not listed");
+    device.extensions.push(name.to_owned());
+    assert_eq!(answer(&device), (true, true), "listed and reported");
+    device
+        .features
+        .extended_dynamic_state
+        .extended_dynamic_state = vk::FALSE;
+    assert_eq!(answer(&device), (true, false), "listed, not reported");
+}
+
 /// A device that lists `VK_KHR_maintenance8` and reports `maintenance8` has both enabled, and the
 /// translator is told of both, so a sample at a texel offset the shader computes takes it as its
 /// own `Offset` operand; a device at the floor has neither, and the translator, told of neither,
@@ -2146,6 +2181,10 @@ fn the_readme_states_the_floor() {
             ["Pipeline-robustness feature", "Structure", "Used for"],
             PIPELINE_ROBUSTNESS,
         ),
+        (
+            ["Dynamic-state-epilog feature", "Structure", "Used for"],
+            DYNAMIC_STATE_EPILOGS,
+        ),
     ] {
         let stated: BTreeSet<(String, String)> = table(&section, &header)
             .into_iter()
@@ -2331,6 +2370,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut maintenance5,
             mut maintenance8,
             mut pipeline_robustness,
+            mut extended_dynamic_state,
         } = capabilities.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .features(core)
@@ -2385,6 +2425,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         }
         if enabled(ash::ext::pipeline_robustness::NAME) {
             features = features.push_next(&mut pipeline_robustness);
+        }
+        if enabled(ash::ext::extended_dynamic_state::NAME) {
+            features = features.push_next(&mut extended_dynamic_state);
         }
         let extensions: Vec<*const c_char> = capabilities
             .extensions

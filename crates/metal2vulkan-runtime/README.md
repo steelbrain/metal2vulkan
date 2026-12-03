@@ -6401,6 +6401,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_device_fault` | device, where listed | a lost device's fault report, read once at its first loss (`DeviceLoss::fault`), through the fault-report feature below |
 | `VK_EXT_pipeline_robustness` | device, where listed | a kernel's buffers bound as storage buffers of set 0, contained by its pipeline's robust buffer access 2, through the pipeline-robustness feature below (Bound kernel buffers) |
 | `VK_KHR_maintenance8` | device, where listed | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand, through the optional feature `maintenance8` below |
+| `VK_EXT_extended_dynamic_state` | device, where listed | no state of its own (every render pipeline's dynamic state is Vulkan 1.3's): RADV of Mesa 26.3.1 makes its fragment epilogs' cache only on a device that enables a few features, its `extendedDynamicState` among them, and without it crashes at a draw whose fragment function writes a depth or stencil output (Dynamic-state epilogs, below) |
 | `VK_EXT_sample_locations` | device, where listed | a render pass's sample positions (`RenderPassDescriptor::sample_positions`), as the dynamic sample locations of pipelines made for them, where its properties hold what `Device::programmable_sample_positions_supported` asks; it has no feature |
 | `VK_EXT_custom_border_color` | device, where reported from the image | Vulkan requires it of a device that enables the border swizzle below; none of its features is enabled |
 | `VK_EXT_border_color_swizzle` | device, where reported from the image | an opaque-black border sampled through a view whose component mapping is not the identity, defined and read through that mapping (Border swizzle, below) |
@@ -6861,6 +6862,24 @@ does their `DRM_FORMAT_MOD_LINEAR` modifier for each of those formats it is list
 | Linear-attachment feature | Structure | Used for |
 |---|---|---|
 | `linearColorAttachment` | `VkPhysicalDeviceLinearColorAttachmentFeaturesNV` | a `LINEAR` surface plane rendered as a linear colour attachment |
+
+### Dynamic-state epilogs
+
+Where the device lists `VK_EXT_extended_dynamic_state`, device creation enables it, and its feature
+below where the device reports it. It adds no form and no state: the depth and stencil test
+enables every render pipeline takes as dynamic are Vulkan 1.3's, which need no feature. RADV of
+Mesa 26.3.1 draws a fragment function's `[[depth]]` or `[[stencil]]` output under those dynamic
+enables through a fragment epilog, and makes the device's cache of epilogs only where the device
+enables this feature, graphics pipeline libraries, shader objects or one of a few extended
+dynamic state 3 features; on a device that enables none, the first such draw dereferenced the
+cache's null operations inside `vkCmdDrawIndexed` (a Ryzen 9800X3D's Radeon 610M, visionOS's
+RealityKit drawing at its first app launch). Mesa's main makes the cache on every device since its
+commit 108edde0 (2026-11-24). The translator's description states the extension and the feature,
+which it already counts on every Vulkan 1.3 device, so no answer changes.
+
+| Dynamic-state-epilog feature | Structure | Used for |
+|---|---|---|
+| `extendedDynamicState` | `VkPhysicalDeviceExtendedDynamicStateFeaturesEXT` | RADV's cache of fragment epilogs, which a depth or stencil output under a dynamic test enable draws through |
 
 ### Fault reports
 
