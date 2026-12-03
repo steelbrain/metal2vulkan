@@ -22,31 +22,31 @@ bb0:
   %i1 = getelementptr inbounds <4 x float>, %a2, %i0
   %i2 = load <4 x float>, %i1, align 16
   %i3 = shufflevector <2 x float> %i2, <4 x float> poison, <0, 1>
-  %i4 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i4 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i5 = extractvalue <4 x float> %i4, 0
   %i6 = mul i32 %a4, i32 5
   %i7 = zext %i6 to i64
   %i8 = getelementptr inbounds <4 x float>, %a3, %i7
   store %i5, %i8, align 16
-  %i10 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c28, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i10 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c28, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i11 = extractvalue <4 x float> %i10, 0
   %i12 = add i32 %i6, i32 1
   %i13 = zext %i12 to i64
   %i14 = getelementptr inbounds <4 x float>, %a3, %i13
   store %i11, %i14, align 16
-  %i16 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c29, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i16 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c29, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i17 = extractvalue <4 x float> %i16, 0
   %i18 = add i32 %i6, i32 2
   %i19 = zext %i18 to i64
   %i20 = getelementptr inbounds <4 x float>, %a3, %i19
   store %i17, %i20, align 16
-  %i22 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c30, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i22 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c30, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i23 = extractvalue <4 x float> %i22, 0
   %i24 = add i32 %i6, i32 3
   %i25 = zext %i24 to i64
   %i26 = getelementptr inbounds <4 x float>, %a3, %i25
   store %i23, %i26, align 16
-  %i28 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c31, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i28 = tail call %t9 @f3 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c31, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i29 = extractvalue <4 x float> %i28, 0
   %i30 = add i32 %i6, i32 4
   %i31 = zext %i30 to i64
@@ -61,31 +61,31 @@ bb0:
   %i1 = getelementptr inbounds <4 x float>, %a2, %i0
   %i2 = load <4 x float>, %i1, align 16
   %i3 = shufflevector <2 x float> %i2, <4 x float> poison, <0, 1>
-  %i4 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i4 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
   %i5 = extractvalue <4 x float> %i4, 0
   %i6 = mul i32 %a4, i32 5
   %i7 = zext %i6 to i64
   %i8 = getelementptr inbounds <4 x float>, %a3, %i7
   store %i5, %i8, align 16
-  %i10 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c28, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i10 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c28, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
   %i11 = extractvalue <4 x float> %i10, 0
   %i12 = add i32 %i6, i32 1
   %i13 = zext %i12 to i64
   %i14 = getelementptr inbounds <4 x float>, %a3, %i13
   store %i11, %i14, align 16
-  %i16 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c29, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i16 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c29, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
   %i17 = extractvalue <4 x float> %i16, 0
   %i18 = add i32 %i6, i32 2
   %i19 = zext %i18 to i64
   %i20 = getelementptr inbounds <4 x float>, %a3, %i19
   store %i17, %i20, align 16
-  %i22 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c30, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i22 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c30, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
   %i23 = extractvalue <4 x float> %i22, 0
   %i24 = add i32 %i6, i32 3
   %i25 = zext %i24 to i64
   %i26 = getelementptr inbounds <4 x float>, %a3, %i25
   store %i23, %i26, align 16
-  %i28 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, %i3, i1 1, <2 x i32> c31, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i28 = tail call %t9 @f4 [air Texture(Texture { op: Gather { component: Some(X), compare: false, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, %i3, i1 1, <2 x i32> c31, i32 0, i32 0) arg0( Ref nocapture ) arg1( Ref nocapture )
   %i29 = extractvalue <4 x float> %i28, 0
   %i30 = add i32 %i6, i32 4
   %i31 = zext %i30 to i64
@@ -101,35 +101,35 @@ bb0:
   %i2 = load <4 x float>, %i1, align 16
   %i3 = shufflevector <2 x float> %i2, <4 x float> poison, <0, 1>
   %i4 = extractelement %i2, i64 2
-  %i5 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i5 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i6 = extractvalue float %i5, 0
   %i7 = insertelement <4 x float> c34, %i6, i64 0
   %i8 = mul i32 %a4, i32 5
   %i9 = zext %i8 to i64
   %i10 = getelementptr inbounds <4 x float>, %a3, %i9
   store %i7, %i10, align 16
-  %i12 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c28, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i12 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c28, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i13 = extractvalue float %i12, 0
   %i14 = insertelement <4 x float> c34, %i13, i64 0
   %i15 = add i32 %i8, i32 1
   %i16 = zext %i15 to i64
   %i17 = getelementptr inbounds <4 x float>, %a3, %i16
   store %i14, %i17, align 16
-  %i19 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c29, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i19 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c29, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i20 = extractvalue float %i19, 0
   %i21 = insertelement <4 x float> c34, %i20, i64 0
   %i22 = add i32 %i8, i32 2
   %i23 = zext %i22 to i64
   %i24 = getelementptr inbounds <4 x float>, %a3, %i23
   store %i21, %i24, align 16
-  %i26 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c30, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i26 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c30, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i27 = extractvalue float %i26, 0
   %i28 = insertelement <4 x float> c34, %i27, i64 0
   %i29 = add i32 %i8, i32 3
   %i30 = zext %i29 to i64
   %i31 = getelementptr inbounds <4 x float>, %a3, %i30
   store %i28, %i31, align 16
-  %i33 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c31, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i33 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: true, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a0, %a1, i32 1, %i3, %i4, i1 1, <2 x i32> c31, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i34 = extractvalue float %i33, 0
   %i35 = insertelement <4 x float> c34, %i34, i64 0
   %i36 = add i32 %i8, i32 4

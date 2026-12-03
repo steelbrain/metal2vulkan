@@ -91,7 +91,7 @@ bb0:
   %i0 = shufflevector <2 x i32> %a3, <3 x i32> poison, <0, 1>
   %i1 = extractelement %a3, i64 2
   %i2 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
-  %i3 = tail call %t21 @f10 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i2, %i0, %i1, i32 1) arg0( Ref nocapture )
+  %i3 = tail call %t21 @f10 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i2, %i0, %i1, i32 1) arg0( Ref nocapture )
   %i4 = extractvalue <4 x i32> %i3, 0
   %i5 = extractelement %a3, i64 1
   %i6 = getelementptr inbounds %t28, %a2, i64 0, i32 0
@@ -143,7 +143,7 @@ bb0:
   %i0 = shufflevector <2 x i32> %a3, <3 x i32> poison, <0, 1>
   %i1 = extractelement %a3, i64 2
   %i2 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
-  %i3 = tail call %t23 @f11 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i2, i32 1, %i0, %i1, i32 1) arg0( Ref nocapture )
+  %i3 = tail call %t23 @f11 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i2, i32 1, %i0, %i1, i32 1) arg0( Ref nocapture )
   %i4 = extractvalue float %i3, 0
   %i5 = extractelement %a3, i64 1
   %i6 = getelementptr inbounds %t28, %a2, i64 0, i32 0
@@ -195,7 +195,7 @@ bb0:
   %i0 = shufflevector <2 x i32> %a3, <3 x i32> poison, <0, 1>
   %i1 = extractelement %a3, i64 2
   %i2 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
-  %i3 = tail call %t21 @f10 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i2, %i0, %i1, i32 1) arg0( Ref nocapture )
+  %i3 = tail call %t21 @f10 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i2, %i0, %i1, i32 1) arg0( Ref nocapture )
   %i4 = extractvalue <4 x i32> %i3, 0
   %i5 = extractelement %a3, i64 1
   %i6 = getelementptr inbounds %t28, %a2, i64 0, i32 0

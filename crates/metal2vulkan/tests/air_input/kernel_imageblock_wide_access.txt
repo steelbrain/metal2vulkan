@@ -31,7 +31,7 @@ bb0:
 bb1:
   %i13 = shl <2 x i32> %a3, <2 x i32> c25
   %i14 = tail call <2 x i16> @f2 [air Convert(Convert { dst: NumTy { elem: I16, lanes: 2 }, dst_kind: Unsigned, src: NumTy { elem: I32, lanes: 2 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i13)
-  tail call void @f7 [air Texture(Texture { op: WriteImageblockSlice, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 2 }, sign: None }), coord16: true, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i0, i1 0, <2 x i16> zeroinitializer, <2 x i16> undef, %i14, i16 0, i1 0, i32 2) arg0( nocapture ) arg1( nocapture )
+  tail call void @f7 [air Texture(Texture { op: WriteImageblockSlice, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 2 }, sign: None }), coord16: true, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i0, i1 0, <2 x i16> zeroinitializer, <2 x i16> undef, %i14, i16 0, i1 0, i32 2) arg0( nocapture ) arg1( nocapture )
   br bb2
 bb2:
   ret void
@@ -59,7 +59,7 @@ bb0:
 bb1:
   %i13 = shl <2 x i32> %a3, <2 x i32> c25
   %i14 = tail call <2 x i16> @f2 [air Convert(Convert { dst: NumTy { elem: I16, lanes: 2 }, dst_kind: Unsigned, src: NumTy { elem: I32, lanes: 2 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i13)
-  tail call void @f7 [air Texture(Texture { op: WriteImageblockSlice, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 2 }, sign: None }), coord16: true, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i0, i1 0, <2 x i16> zeroinitializer, <2 x i16> undef, %i14, i16 0, i1 0, i32 2) arg0( nocapture ) arg1( nocapture )
+  tail call void @f7 [air Texture(Texture { op: WriteImageblockSlice, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 2 }, sign: None }), coord16: true, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i0, i1 0, <2 x i16> zeroinitializer, <2 x i16> undef, %i14, i16 0, i1 0, i32 2) arg0( nocapture ) arg1( nocapture )
   br bb2
 bb2:
   ret void

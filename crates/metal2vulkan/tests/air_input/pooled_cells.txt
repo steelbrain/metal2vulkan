@@ -392,7 +392,7 @@ bb9:
   %i63 = getelementptr inbounds %t32, %i57, %i60, i32 0, i32 0
   %i64 = load ptr addrspace(1), %i63, align 8
   %i65 = tail call ptr addrspace(2) @f7 [air Sampler(GetReadSampler)]()
-  %i66 = tail call %t15 @f8 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i64, %i65, %i62, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
+  %i66 = tail call %t15 @f8 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i64, %i65, %i62, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
   %i67 = extractvalue <4 x float> %i66, 0
   %i68 = extractelement %i67, i64 0
   ret %i68

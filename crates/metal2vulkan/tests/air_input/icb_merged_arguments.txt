@@ -136,7 +136,7 @@ bb0:
   %i3 = getelementptr inbounds %t36, %a2, i64 0, i32 0, i32 0
   %i4 = load ptr addrspace(1), %i3, align 8
   %i5 = tail call ptr addrspace(2) @f12 [air Sampler(GetReadSampler)]()
-  %i6 = tail call %t25 @f13 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i4, %i5, %i2, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
+  %i6 = tail call %t25 @f13 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i4, %i5, %i2, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
   %i7 = extractvalue <4 x float> %i6, 0
   %i8 = extractelement %i7, i64 0
   %i9 = fmul reassoc nnan ninf nsz arcp contract afn float %i8, float 0x437F0000
@@ -144,7 +144,7 @@ bb0:
   %i11 = tail call i32 @f5 [air Convert(Convert { dst: NumTy { elem: I32, lanes: 1 }, dst_kind: Unsigned, src: NumTy { elem: F32, lanes: 1 }, src_kind: Float, src_fp8: None, rounding: None, saturate: false })](%i10)
   %i12 = getelementptr inbounds %t36, %a2, i64 0, i32 1, i32 0
   %i13 = load ptr addrspace(1), %i12, align 8
-  %i14 = tail call %t25 @f13 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i13, %i5, %i2, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
+  %i14 = tail call %t25 @f13 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i13, %i5, %i2, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
   %i15 = extractvalue <4 x float> %i14, 0
   %i16 = extractelement %i15, i64 0
   %i17 = fmul reassoc nnan ninf nsz arcp contract afn float %i16, float 0x437F0000

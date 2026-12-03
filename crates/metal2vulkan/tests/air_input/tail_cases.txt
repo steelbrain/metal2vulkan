@@ -30,8 +30,8 @@ bb0:
   %i2 = select ptr addrspace(1) %i1, %a1, %a2
   %i3 = shufflevector <2 x float> %a0, <4 x float> poison, <0, 1>
   %i4 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i3, <2 x float> c31
-  %i5 = tail call reassoc nnan ninf nsz arcp contract afn float @f3 [air Texture(Texture { op: CalculateLod { clamped: false }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i2, ptr addrspace(2) @g0, %i4, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
-  %i6 = tail call reassoc nnan ninf nsz arcp contract afn float @f4 [air Texture(Texture { op: CalculateLod { clamped: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i2, ptr addrspace(2) @g0, %i4, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i5 = tail call reassoc nnan ninf nsz arcp contract afn float @f3 [air Texture(Texture { op: CalculateLod { clamped: false }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i2, ptr addrspace(2) @g0, %i4, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i6 = tail call reassoc nnan ninf nsz arcp contract afn float @f4 [air Texture(Texture { op: CalculateLod { clamped: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i2, ptr addrspace(2) @g0, %i4, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i7 = insertelement <4 x float> c35, %i5, i64 0
   %i8 = insertelement %i7, %i6, i64 1
   ret %i8
@@ -54,17 +54,17 @@ bb0:
   %i12 = insertelement %i9, %i11, i64 2
   %i13 = getelementptr inbounds %t26, %a0, i64 0, i32 0, i32 0
   %i14 = load ptr addrspace(1), %i13, align 8
-  %i15 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: false }, image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i14, ptr addrspace(2) @g1, %i12, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i15 = tail call %t15 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: false }, image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i14, ptr addrspace(2) @g1, %i12, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i16 = extractvalue <4 x float> %i15, 0
-  %i17 = tail call i32 @f6 [air Texture(Texture { op: Query(NumMipLevels), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%i14) arg0( Ref nocapture )
+  %i17 = tail call i32 @f6 [air Texture(Texture { op: Query(NumMipLevels), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i14) arg0( Ref nocapture )
   %i18 = tail call reassoc nnan ninf nsz arcp contract afn float @f2 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i17)
   %i19 = insertelement %i16, %i18, i64 1
-  %i20 = tail call i32 @f7 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%i14, i32 0) arg0( Ref nocapture )
+  %i20 = tail call i32 @f7 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i14, i32 0) arg0( Ref nocapture )
   %i21 = tail call reassoc nnan ninf nsz arcp contract afn float @f2 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i20)
   %i22 = insertelement %i19, %i21, i64 2
   %i23 = getelementptr inbounds %t26, %a0, i64 0, i32 1, i32 0
   %i24 = load ptr addrspace(1), %i23, align 8
-  %i25 = tail call i32 @f8 [air Texture(Texture { op: Query(ArraySize), image: ImageShape { dim: Cube, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%i24) arg0( Ref nocapture )
+  %i25 = tail call i32 @f8 [air Texture(Texture { op: Query(ArraySize), image: ImageShape { dim: Cube, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%i24) arg0( Ref nocapture )
   %i26 = tail call reassoc nnan ninf nsz arcp contract afn float @f2 [air Convert(Convert { dst: NumTy { elem: F32, lanes: 1 }, dst_kind: Float, src: NumTy { elem: I32, lanes: 1 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i25)
   %i27 = insertelement %i22, %i26, i64 3
   %i28 = zext %a2 to i64

@@ -1,5 +1,5 @@
-//! Textures and samplers: `air.<op>_{texture,depth}_<dim>[.i16][.<s|u>].<type>` and
-//! `air.get_read_sampler`.
+//! Textures and samplers: `air.<op>_{texture,depth}_<dim>[.device_coherent][.i16][.<s|u>].<type>`
+//! and `air.get_read_sampler`.
 //!
 //! The operand layout of each operation is derived from the variant ([`Texture::layout`]); every
 //! position carries a [`TexRole`]. The layouts are the ones Apple's compiler emits, read from the
@@ -27,6 +27,11 @@
 //!   offset) without the status is not a form of it.
 //! - **write** `void (tex, coord, [cube: face], [array: layer], texel, [not buffer: lod],
 //!   i32 access)`.
+//! - a read, block read or write of a texture of MSL's `memory_coherence_device` names it
+//!   `.device_coherent` after the stem, before `.i16` ([`Texture::device_coherent`]), with the
+//!   operands of the same access to a texture of the default threadgroup coherence: Apple's
+//!   compiler (macOS 27's metal 32023) names a 2D, 3D and texture buffer's read and write so, at
+//!   32-bit and 16-bit coordinates.
 //! - **block_read** (Metal 4.1's `block_read<W, H>` and `sparse_block_read<W, H>` of a 2D, 2D
 //!   array, or 2D depth texture) `void (tex, smp, <2 x i32> coord, [array: i32 layer],
 //!   <2 x i32> offset, i32 lod, i32 access, ptr out, ptr status, <2 x i32> size)`: the `W x H`
@@ -259,6 +264,12 @@ pub struct Texture {
     /// operation without it, and [`Texture::access`] is then `None`. `true` for an operation
     /// whose layout states none in either form.
     pub states_access: bool,
+    /// The name's `device_coherent` token, first after the stem
+    /// (`air.read_texture_2d.device_coherent.u.v4i32`): a read, block read or write of a texture
+    /// of MSL's `memory_coherence_device`, coherent at device scope, whose argument and operands
+    /// are those of the same access to a texture of the default threadgroup coherence. `false`
+    /// for every other access and operation, which no such token names.
+    pub device_coherent: bool,
 }
 
 /// What one texture operand position is.
@@ -701,6 +712,10 @@ impl Texture {
         let mut tokens = tail
             .map(|t| t.split('.').collect::<Vec<_>>())
             .unwrap_or_default();
+        let device_coherent = tokens.first() == Some(&"device_coherent");
+        if device_coherent {
+            tokens.remove(0);
+        }
         let coord16 = tokens.first() == Some(&"i16") && tokens.len() > 1;
         if coord16 {
             tokens.remove(0);
@@ -752,7 +767,12 @@ impl Texture {
             status: true,
             access: None,
             states_access: true,
+            device_coherent,
         };
+        // Only a read, a block read and a write name a coherence.
+        if device_coherent && !matches!(t.op, TexOp::Read | TexOp::BlockRead | TexOp::Write) {
+            return None;
+        }
         // The `ulong` stems take a `ulong` texel, and the others none.
         let ulong_stem = matches!(op_name, OpName::UlongAtomic(_));
         let ulong_atomic = matches!(t.op, TexOp::Atomic(_)) && t.ulong();

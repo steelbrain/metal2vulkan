@@ -109,7 +109,7 @@ bb0:
   %i0 = shufflevector <2 x float> %a0, <4 x float> poison, <0, 1>
   %i1 = tail call <2 x i32> @f6 [air Convert(Convert { dst: NumTy { elem: I32, lanes: 2 }, dst_kind: Unsigned, src: NumTy { elem: F32, lanes: 2 }, src_kind: Float, src_fp8: None, rounding: None, saturate: false })](%i0)
   %i2 = tail call ptr addrspace(2) @f10 [air Sampler(GetReadSampler)]()
-  %i3 = tail call %t23 @f11 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(ReadWrite), states_access: true })](%a2, %i2, %i1, <2 x i32> zeroinitializer, i32 0, i32 3) arg0( Ref nocapture )
+  %i3 = tail call %t23 @f11 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(ReadWrite), states_access: true, device_coherent: false })](%a2, %i2, %i1, <2 x i32> zeroinitializer, i32 0, i32 3) arg0( Ref nocapture )
   %i4 = extractvalue <4 x i32> %i3, 0
   %i5 = extractelement %i4, i64 0
   %i6 = tail call i32 @f9 [air Math(Math { f: Popcount, precision: Precise, ty: NumTy { elem: I32, lanes: 1 } })](%a1)
@@ -122,7 +122,7 @@ bb0:
   %i13 = select i32 %i8, %i12, %i10
   %i14 = insertelement <4 x i32> poison, %i13, i64 0
   %i15 = shufflevector <4 x i32> %i14, <4 x i32> poison, <0, 0, 0, 0>
-  tail call void @f12 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(ReadWrite), states_access: true })](%a2, %i1, %i15, i32 0, i32 3) arg0( nocapture )
+  tail call void @f12 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(ReadWrite), states_access: true, device_coherent: false })](%a2, %i1, %i15, i32 0, i32 3) arg0( nocapture )
   ret void
 }
 

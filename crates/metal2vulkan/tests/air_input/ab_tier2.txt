@@ -26,7 +26,7 @@ bb0:
   %i0 = getelementptr inbounds %t18, %a0, i64 0, i32 0, i32 0
   %i1 = load ptr addrspace(1), %i0, align 8
   %i2 = tail call ptr addrspace(2) @f3 [air Sampler(GetReadSampler)]()
-  %i3 = tail call %t11 @f4 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i1, %i2, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
+  %i3 = tail call %t11 @f4 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i1, %i2, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
   %i4 = extractvalue <4 x float> %i3, 0
   store %i4, %a1, align 16
   ret void
@@ -40,7 +40,7 @@ bb0:
   %i3 = getelementptr inbounds %t18, %i1, %i2, i32 0, i32 0
   %i4 = load ptr addrspace(1), %i3, align 8
   %i5 = tail call ptr addrspace(2) @f3 [air Sampler(GetReadSampler)]()
-  %i6 = tail call %t11 @f4 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i4, %i5, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
+  %i6 = tail call %t11 @f4 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i4, %i5, <2 x i32> zeroinitializer, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
   %i7 = extractvalue <4 x float> %i6, 0
   %i8 = getelementptr inbounds <4 x float>, %a1, %i2
   store %i7, %i8, align 16

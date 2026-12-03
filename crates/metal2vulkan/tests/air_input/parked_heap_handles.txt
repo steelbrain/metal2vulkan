@@ -56,7 +56,7 @@ bb1:
   br %i29, bb2, bb1, !llvm.loop LoopHints { unroll: Default, must_progress: true }
 bb2:
   %i31 = call reassoc nnan ninf nsz arcp contract afn <4 x float> @f2(%i0, %i15) "no-builtins"="" arg0( align 16 dereferenceable(112) )
-  %i32 = tail call %t13 @f9 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i8, %i6, <2 x float> c32, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i32 = tail call %t13 @f9 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i8, %i6, <2 x float> c32, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i33 = extractvalue <4 x float> %i32, 0
   %i34 = fadd reassoc nnan ninf nsz arcp contract afn <4 x float> %i33, %i31
   %i35 = zext %a4 to i64
@@ -146,7 +146,7 @@ bb0:
   %i12 = load ptr addrspace(2), %i11, align 16
   %i13 = getelementptr inbounds %t26, %a0, i64 0, i32 4, i32 0
   %i14 = load ptr addrspace(1), %i13, align 8
-  %i15 = tail call %t13 @f9 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i14, %i12, <2 x float> c32, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i15 = tail call %t13 @f9 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i14, %i12, <2 x float> c32, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i16 = extractvalue <4 x float> %i15, 0
   %i17 = fadd reassoc nnan ninf nsz arcp contract afn <4 x float> %i10, %i16
   ret %i17
@@ -235,7 +235,7 @@ bb1:
   br %i29, bb2, bb1, !llvm.loop LoopHints { unroll: Default, must_progress: true }
 bb2:
   %i31 = call reassoc nnan ninf nsz arcp contract afn <4 x float> @f7(%i0, %i15) "no-builtins"="" arg0( align 16 dereferenceable(112) )
-  %i32 = tail call %t13 @f9 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i8, %i6, <2 x float> c32, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i32 = tail call %t13 @f9 [air Texture(Texture { op: Sample { compare: false, lod: Level, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i8, %i6, <2 x float> c32, i1 1, <2 x i32> zeroinitializer, i1 1, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i33 = extractvalue <4 x float> %i32, 0
   %i34 = fadd reassoc nnan ninf nsz arcp contract afn <4 x float> %i33, %i31
   %i35 = zext %a4 to i64

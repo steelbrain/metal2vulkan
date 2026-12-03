@@ -32,7 +32,7 @@ bb0:
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i8 = getelementptr inbounds %t16, %i0, i64 0, i64 0
-  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i10 = load <4 x float>, %i8, align 16
   %i11 = getelementptr inbounds %t16, %i0, i64 0, i64 1
   %i12 = load <4 x float>, %i11, align 16
@@ -56,7 +56,7 @@ bb0:
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i8 = getelementptr inbounds %t19, %i0, i64 0, i64 0
-  call void @f11 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i7, %i4, <2 x i32> c44, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c45) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f11 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Unsigned) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i7, %i4, <2 x i32> c44, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c45) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i10 = load <4 x i32>, %i8, align 16
   %i11 = getelementptr inbounds %t19, %i0, i64 0, i64 1
   %i12 = load <4 x i32>, %i11, align 16
@@ -79,7 +79,7 @@ bb0:
   %i5 = extractelement %i3, i64 2
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = getelementptr inbounds %t16, %i0, i64 0, i64 0
-  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, ptr addrspace(2) @g0, %i4, <2 x i32> c46, %i5, i32 1, %i7, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, ptr addrspace(2) @g0, %i4, <2 x i32> c46, %i5, i32 1, %i7, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i9 = load <4 x float>, %i7, align 16
   %i10 = getelementptr inbounds %t16, %i0, i64 0, i64 1
   %i11 = load <4 x float>, %i10, align 16
@@ -102,7 +102,7 @@ bb0:
   %i5 = extractelement %i3, i64 2
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = getelementptr inbounds %t19, %i0, i64 0, i64 0
-  call void @f12 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Signed) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, ptr addrspace(2) @g0, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i7, ptr addrspace(0) zeroinitializer, <2 x i32> c45) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f12 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: I32, lanes: 4 }, sign: Some(Signed) }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, ptr addrspace(2) @g0, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i7, ptr addrspace(0) zeroinitializer, <2 x i32> c45) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i9 = load <4 x i32>, %i7, align 16
   %i10 = getelementptr inbounds %t19, %i0, i64 0, i64 1
   %i11 = load <4 x i32>, %i10, align 16
@@ -126,7 +126,7 @@ bb0:
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i8 = getelementptr inbounds %t22, %i0, i64 0, i64 0
-  call void @f13 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f13 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i10 = load <4 x half>, %i8, align 8
   %i11 = getelementptr inbounds %t22, %i0, i64 0, i64 1
   %i12 = load <4 x half>, %i11, align 8
@@ -152,7 +152,7 @@ bb0:
   %i8 = bitcast %i0 to ptr addrspace(0)
   %i9 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i10 = getelementptr inbounds %t16, %i0, i64 0, i64 0
-  call void @f14 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i9, %i4, %i6, <2 x i32> zeroinitializer, %i7, i32 1, %i10, ptr addrspace(0) zeroinitializer, <2 x i32> c45) arg0( Ref nocapture ) arg1( Ref nocapture ) arg7( Mod nocapture ) arg8( Mod nocapture )
+  call void @f14 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i9, %i4, %i6, <2 x i32> zeroinitializer, %i7, i32 1, %i10, ptr addrspace(0) zeroinitializer, <2 x i32> c45) arg0( Ref nocapture ) arg1( Ref nocapture ) arg7( Mod nocapture ) arg8( Mod nocapture )
   %i12 = load <4 x float>, %i10, align 16
   %i13 = getelementptr inbounds %t16, %i0, i64 0, i64 1
   %i14 = load <4 x float>, %i13, align 16
@@ -175,7 +175,7 @@ bb0:
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i8 = getelementptr inbounds %t23, %i0, i64 0, i64 0
-  call void @f15 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f15 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 1, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i10 = load float, %i8, align 4
   %i11 = getelementptr inbounds %t23, %i0, i64 0, i64 1
   %i12 = load float, %i11, align 4
@@ -201,7 +201,7 @@ bb0:
   %i8 = getelementptr inbounds %t25, %i1, i64 0, i64 0
   %i9 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i10 = getelementptr inbounds %t16, %i0, i64 0, i64 0
-  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i9, %i5, <2 x i32> zeroinitializer, %i6, i32 1, %i10, %i8, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i9, %i5, <2 x i32> zeroinitializer, %i6, i32 1, %i10, %i8, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i12 = load <4 x float>, %i10, align 16
   %i13 = getelementptr inbounds %t16, %i0, i64 0, i64 1
   %i14 = load <4 x float>, %i13, align 16
@@ -233,7 +233,7 @@ bb0:
   %i6 = bitcast %i0 to ptr addrspace(0)
   %i7 = tail call ptr addrspace(2) @f9 [air Sampler(GetReadSampler)]()
   %i8 = getelementptr inbounds %t16, %i0, i64 0, i64 0
-  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(ReadWrite), states_access: true })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 3, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
+  call void @f10 [air Texture(Texture { op: BlockRead, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(ReadWrite), states_access: true, device_coherent: false })](%a0, %i7, %i4, <2 x i32> zeroinitializer, %i5, i32 3, %i8, ptr addrspace(0) zeroinitializer, <2 x i32> c40) arg0( Ref nocapture ) arg1( Ref nocapture ) arg6( Mod nocapture ) arg7( Mod nocapture )
   %i10 = load <4 x float>, %i8, align 16
   %i11 = getelementptr inbounds %t16, %i0, i64 0, i64 1
   %i12 = load <4 x float>, %i11, align 16

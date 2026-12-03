@@ -24,19 +24,19 @@ bb0:
   %i7 = insertelement %i6, %i3, i64 1
   %i8 = insertelement %i7, %i5, i64 2
   %i9 = shufflevector <2 x i32> %a3, <3 x i32> poison, <0, 1>
-  tail call void @f2 [air Texture(Texture { op: Write, image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a0, %i9, %i4, %i8, i32 0, i32 2) arg0( nocapture )
-  tail call void @f3 [air Texture(Texture { op: Write, image: ImageShape { dim: Cube, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i9, %i4, i32 1, %i8, i32 0, i32 2) arg0( nocapture )
+  tail call void @f2 [air Texture(Texture { op: Write, image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a0, %i9, %i4, %i8, i32 0, i32 2) arg0( nocapture )
+  tail call void @f3 [air Texture(Texture { op: Write, image: ImageShape { dim: Cube, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i9, %i4, i32 1, %i8, i32 0, i32 2) arg0( nocapture )
   %i12 = or i32 %i0, %i2
   %i13 = or i32 %i12, %i4
   %i14 = icmp eq %i13, i32 0
   br %i14, bb1, bb2
 bb1:
-  %i16 = tail call i32 @f4 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0, i32 0) arg0( Ref nocapture )
+  %i16 = tail call i32 @f4 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0, i32 0) arg0( Ref nocapture )
   store %i16, %a2, align 4
-  %i18 = tail call i32 @f5 [air Texture(Texture { op: Query(Height), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0, i32 0) arg0( Ref nocapture )
+  %i18 = tail call i32 @f5 [air Texture(Texture { op: Query(Height), image: ImageShape { dim: Cube, array: false, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0, i32 0) arg0( Ref nocapture )
   %i19 = getelementptr inbounds i32, %a2, i64 1
   store %i18, %i19, align 4
-  %i21 = tail call i32 @f6 [air Texture(Texture { op: Query(ArraySize), image: ImageShape { dim: Cube, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a1) arg0( Ref nocapture )
+  %i21 = tail call i32 @f6 [air Texture(Texture { op: Query(ArraySize), image: ImageShape { dim: Cube, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a1) arg0( Ref nocapture )
   %i22 = getelementptr inbounds i32, %a2, i64 2
   store %i21, %i22, align 4
   br bb2

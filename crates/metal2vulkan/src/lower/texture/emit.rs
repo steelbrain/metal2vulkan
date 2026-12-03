@@ -23,6 +23,7 @@ use super::{
 };
 use super::{NullArm, Prelude, Switch, TextureStrategy, Write};
 use crate::memory::handles::{HANDLE_ALPHA_ONE, NEUTRAL_ELEMENT, NULL_HANDLE};
+use crate::memory::leaf::Coherence;
 
 pub(super) mod through;
 
@@ -2702,11 +2703,12 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         sample,
         ..ImageOperands::default()
     };
-    // A storage read takes the function's coherence; a sampled image is read-only.
+    // A storage read takes the function's coherence, or a device-coherent texture's; a sampled
+    // image is read-only.
     let mem = if sampled {
         TexelMemory::PRIVATE
     } else {
-        texel_memory(cx, fb, &r.image)?
+        texel_memory(cx, fb, &r.image, r.coherent)?
     };
     let access = move |fb: &mut FunctionBuilder<'_>, sparse: bool| -> BResult<SValue> {
         match (sampled, sparse) {
@@ -3256,7 +3258,7 @@ fn write(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResul
         }
         ImageRef::Slot(_) => texel,
     };
-    let mem = texel_memory(cx, fb, &w.image)?;
+    let mem = texel_memory(cx, fb, &w.image, w.coherent)?;
     // A write to a sparse texture is dropped.
     let kept = sparse_writes_kept(cx, fb, &w.image)?;
     let within = and_kept(fb, within, kept)?;
@@ -3330,15 +3332,19 @@ fn volume_write(
     Ok((at, stored))
 }
 
-/// The texel operands of a storage-image read or write of `image`: the function's coherence
-/// (`sync::memory_model`) and, for a volatile image under the Vulkan model, `VolatileTexel`
-/// ([`super::volatile_texel`]).
+/// The texel operands of a storage-image read or write of `image`: the access's own coherence
+/// where it has one (`coherent`, a device-coherent texture's: [`super::Read::coherent`]), else the
+/// function's (`sync::memory_model`), and, for a volatile image under the Vulkan model,
+/// `VolatileTexel` ([`super::volatile_texel`]).
 fn texel_memory(
     cx: &EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     image: &ImageRef,
+    coherent: Option<Coherence>,
 ) -> BResult<TexelMemory> {
-    let mem = crate::lower::sync::memory_model::coherence(cx.plan).texel(fb)?;
+    let coherence =
+        coherent.unwrap_or_else(|| crate::lower::sync::memory_model::coherence(cx.plan));
+    let mem = coherence.texel(fb)?;
     Ok(mem.with_volatile(super::volatile_texel(cx.plan, image)))
 }
 
@@ -3418,7 +3424,7 @@ fn slice<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BR
     fb.store(counter, first, MemAccess::default())?;
     let dims = coord_len(&decl);
     let s = *s;
-    let mem = texel_memory(cx, fb, &s.image)?;
+    let mem = texel_memory(cx, fb, &s.image, None)?;
     let body: LoopFn<'_, EmitCx<'c>> = Box::new(move |fb, cx, lc| {
         let k = fb.load(counter, MemAccess::default())?;
         let done = fb.binary(BinOp::UGreaterThanEqual, k, n)?;

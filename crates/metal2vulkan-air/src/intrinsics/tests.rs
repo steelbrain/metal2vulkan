@@ -277,6 +277,11 @@ fn math_conversion_and_atomic_families_decode() {
         "air.atomic.global.and.u.i32",
         "air.load.system_coherent.volatile.i32.p1i32",
         "air.store.device_coherent.v4f32.p1v4f32",
+        // A texture of MSL's `memory_coherence_device`, as Apple's compiler names its accesses.
+        "air.read_texture_2d.device_coherent.u.v4i32",
+        "air.write_texture_2d.device_coherent.i16.v4f16",
+        "air.read_texture_buffer_1d.device_coherent.u.v4i32",
+        "air.write_texture_3d.device_coherent.v4f32",
     ] {
         air(name);
     }
@@ -300,6 +305,10 @@ fn math_conversion_and_atomic_families_decode() {
         "air.atomic.global.xchg.u.i32",   // exchange takes no sign
         "air.atomic.region.add.u.i32",    // unknown space
         "air.load.somewhat_coherent.i32.p1i32",
+        // Only a texture's read, block read and write name a coherence, before `.i16`.
+        "air.sample_texture_2d.device_coherent.v4f32",
+        "air.atomic_fetch_add_explicit_texture_2d.device_coherent.u.i32",
+        "air.read_texture_2d.i16.device_coherent.v4f16",
     ] {
         assert_eq!(classify_self(name), DeclClass::Unknown, "{name}");
     }

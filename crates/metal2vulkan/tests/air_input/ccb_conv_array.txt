@@ -106,9 +106,9 @@ bb3:
 bb4:
   br %i28, bb64, bb5
 bb5:
-  %i40 = tail call i32 @f4 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0, i32 0) arg0( Ref nocapture )
+  %i40 = tail call i32 @f4 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0, i32 0) arg0( Ref nocapture )
   %i41 = insertelement <2 x i32> undef, %i40, i64 0
-  %i42 = tail call i32 @f5 [air Texture(Texture { op: Query(Height), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0, i32 0) arg0( Ref nocapture )
+  %i42 = tail call i32 @f5 [air Texture(Texture { op: Query(Height), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0, i32 0) arg0( Ref nocapture )
   %i43 = insertelement %i41, %i42, i64 1
   %i44 = add <2 x i32> %i43, <2 x i32> c84
   %i45 = load i8, ptr addrspace(2) @g16, align 1, !range [(0, 2)]
@@ -168,7 +168,7 @@ bb9:
 bb10:
   %i95 = phi <2 x i32> [%i89, bb7], [%i20, bb9]
   %i96 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i97 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i96, %i95, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i97 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i96, %i95, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i98 = extractvalue <4 x half> %i97, 0
   br bb11
 bb11:
@@ -259,7 +259,7 @@ bb14:
 bb15:
   %i181 = phi <2 x i32> [%i175, bb12], [%i52, bb14]
   %i182 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i183 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i182, %i181, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i183 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i182, %i181, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i184 = extractvalue <4 x half> %i183, 0
   br bb16
 bb16:
@@ -350,7 +350,7 @@ bb19:
 bb20:
   %i267 = phi <2 x i32> [%i261, bb17], [%i56, bb19]
   %i268 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i269 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i268, %i267, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i269 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i268, %i267, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i270 = extractvalue <4 x half> %i269, 0
   br bb21
 bb21:
@@ -441,7 +441,7 @@ bb24:
 bb25:
   %i353 = phi <2 x i32> [%i347, bb22], [%i60, bb24]
   %i354 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i355 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i354, %i353, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i355 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i354, %i353, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i356 = extractvalue <4 x half> %i355, 0
   br bb26
 bb26:
@@ -532,7 +532,7 @@ bb29:
 bb30:
   %i439 = phi <2 x i32> [%i433, bb27], [%i63, bb29]
   %i440 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i441 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i440, %i439, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i441 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i440, %i439, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i442 = extractvalue <4 x half> %i441, 0
   br bb31
 bb31:
@@ -623,7 +623,7 @@ bb34:
 bb35:
   %i525 = phi <2 x i32> [%i519, bb32], [%i67, bb34]
   %i526 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i527 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i526, %i525, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i527 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i526, %i525, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i528 = extractvalue <4 x half> %i527, 0
   br bb36
 bb36:
@@ -714,7 +714,7 @@ bb39:
 bb40:
   %i611 = phi <2 x i32> [%i605, bb37], [%i71, bb39]
   %i612 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i613 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i612, %i611, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i613 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i612, %i611, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i614 = extractvalue <4 x half> %i613, 0
   br bb41
 bb41:
@@ -805,7 +805,7 @@ bb44:
 bb45:
   %i697 = phi <2 x i32> [%i691, bb42], [%i75, bb44]
   %i698 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i699 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i698, %i697, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i699 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i698, %i697, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i700 = extractvalue <4 x half> %i699, 0
   br bb46
 bb46:
@@ -896,7 +896,7 @@ bb49:
 bb50:
   %i783 = phi <2 x i32> [%i777, bb47], [%i79, bb49]
   %i784 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i785 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i784, %i783, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i785 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i784, %i783, %i87, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i786 = extractvalue <4 x half> %i785, 0
   br bb51
 bb51:
@@ -996,9 +996,9 @@ bb54:
   br %i32, bb57, bb55
 bb55:
   %i879 = tail call <2 x i32> @f2 [air Convert(Convert { dst: NumTy { elem: I32, lanes: 2 }, dst_kind: Signed, src: NumTy { elem: I16, lanes: 2 }, src_kind: Unsigned, src_fp8: None, rounding: None, saturate: false })](%i33)
-  %i880 = tail call i32 @f4 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0, i32 0) arg0( Ref nocapture )
+  %i880 = tail call i32 @f4 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0, i32 0) arg0( Ref nocapture )
   %i881 = insertelement <2 x i32> undef, %i880, i64 0
-  %i882 = tail call i32 @f5 [air Texture(Texture { op: Query(Height), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0, i32 0) arg0( Ref nocapture )
+  %i882 = tail call i32 @f5 [air Texture(Texture { op: Query(Height), image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0, i32 0) arg0( Ref nocapture )
   %i883 = insertelement %i881, %i882, i64 1
   %i884 = add <2 x i32> %i883, <2 x i32> c84
   %i885 = add nuw i32 %i873, %i871
@@ -1045,7 +1045,7 @@ bb61:
 bb62:
   %i920 = phi <2 x i32> [%i912, bb59], [%i910, bb61]
   %i921 = tail call ptr addrspace(2) @f8 [air Sampler(GetReadSampler)]()
-  %i922 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i921, %i920, %i869, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i922 = tail call %t25 @f9 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i921, %i920, %i869, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i923 = extractvalue <4 x half> %i922, 0
   br bb63
 bb63:
@@ -1212,7 +1212,7 @@ bb73:
   br bb74
 bb74:
   %i1076 = phi <4 x half> [%i1074, bb73], [%i1070, bb72], [%i1065, bb71], [%i1059, bb70], [%i1057, bb69], [%i1052, bb68], [%i1044, bb67], [%i1041, bb66]
-  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i14, %i13, %i1076, i32 0, i32 2) arg0( nocapture )
+  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i14, %i13, %i1076, i32 0, i32 2) arg0( nocapture )
   switch %i1042, bb82 [ 1: bb75 2: bb76 3: bb77 4: bb78 5: bb79 6: bb80 7: bb81 ]
 bb75:
   %i1079 = tail call reassoc nnan ninf nsz arcp contract afn <4 x half> @f11 [air Math(Math { f: FMax, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i1040, <4 x half> zeroinitializer)
@@ -1256,7 +1256,7 @@ bb81:
 bb82:
   %i1111 = phi <4 x half> [%i1109, bb81], [%i1105, bb80], [%i1100, bb79], [%i1094, bb78], [%i1092, bb77], [%i1087, bb76], [%i1079, bb75], [%i1040, bb74]
   %i1112 = or i32 %i13, i32 1
-  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i14, %i1112, %i1111, i32 0, i32 2) arg0( nocapture )
+  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i14, %i1112, %i1111, i32 0, i32 2) arg0( nocapture )
   switch %i1042, bb90 [ 1: bb83 2: bb84 3: bb85 4: bb86 5: bb87 6: bb88 7: bb89 ]
 bb83:
   %i1115 = tail call reassoc nnan ninf nsz arcp contract afn <4 x half> @f11 [air Math(Math { f: FMax, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i1039, <4 x half> zeroinitializer)
@@ -1300,7 +1300,7 @@ bb89:
 bb90:
   %i1147 = phi <4 x half> [%i1145, bb89], [%i1141, bb88], [%i1136, bb87], [%i1130, bb86], [%i1128, bb85], [%i1123, bb84], [%i1115, bb83], [%i1039, bb82]
   %i1148 = or i32 %i13, i32 2
-  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i14, %i1148, %i1147, i32 0, i32 2) arg0( nocapture )
+  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i14, %i1148, %i1147, i32 0, i32 2) arg0( nocapture )
   switch %i1042, bb98 [ 1: bb91 2: bb92 3: bb93 4: bb94 5: bb95 6: bb96 7: bb97 ]
 bb91:
   %i1151 = tail call reassoc nnan ninf nsz arcp contract afn <4 x half> @f11 [air Math(Math { f: FMax, precision: Precise, ty: NumTy { elem: F16, lanes: 4 } })](%i1038, <4 x half> zeroinitializer)
@@ -1344,7 +1344,7 @@ bb97:
 bb98:
   %i1183 = phi <4 x half> [%i1181, bb97], [%i1177, bb96], [%i1172, bb95], [%i1166, bb94], [%i1164, bb93], [%i1159, bb92], [%i1151, bb91], [%i1038, bb90]
   %i1184 = or i32 %i13, i32 3
-  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i14, %i1184, %i1183, i32 0, i32 2) arg0( nocapture )
+  tail call void @f16 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: true, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i14, %i1184, %i1183, i32 0, i32 2) arg0( nocapture )
   br bb99
 bb99:
   ret void

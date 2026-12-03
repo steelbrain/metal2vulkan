@@ -112,7 +112,8 @@ pub const THROUGH_WORDS: u32 = 128;
 
 /// A routine of the module's texture buffers held as words. `nonuniform`: its element index may
 /// differ between invocations (an argument buffer's texture), so it indexes the array
-/// `NonUniform`.
+/// `NonUniform`. `coherent`: its accesses are a device-coherent texture buffer's under the Vulkan
+/// memory model (`Read::coherent`), whose words it reads and writes coherent at `Device` scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Routine {
     /// A read of a texture buffer of numeric class `class` (`Float`, `Sint` or `Uint`), through
@@ -122,9 +123,14 @@ pub enum Routine {
         class: TexelClass,
         storage: bool,
         nonuniform: bool,
+        coherent: bool,
     },
     /// A write of a texture buffer of numeric class `class`, of a `vec4` of `f32` or `u32`.
-    Write { class: TexelClass, nonuniform: bool },
+    Write {
+        class: TexelClass,
+        nonuniform: bool,
+        coherent: bool,
+    },
 }
 
 /// The texture buffers held as words a function reaches.
@@ -258,13 +264,18 @@ pub(super) fn wrap(
                 class,
                 storage,
                 nonuniform,
+                coherent: r.coherent == Some(Coherence::Device),
             })
         }
         (TextureStrategy::Write(w), Some(class)) => {
             if w.cross.is_some() || w.texel.lanes != 4 {
                 return Err(not_built());
             }
-            Some(Routine::Write { class, nonuniform })
+            Some(Routine::Write {
+                class,
+                nonuniform,
+                coherent: w.coherent == Some(Coherence::Device),
+            })
         }
         (
             TextureStrategy::Query(super::QueryOp {
@@ -390,12 +401,19 @@ pub(super) fn declare(
             false => d.uniform = Some(g),
         }
     }
+    // A device-coherent texture buffer's routine makes its words available and visible at
+    // `Device` scope (`Routine`'s `coherent`, only under the Vulkan model).
+    let device = |coherent: bool| match coherent {
+        true => Coherence::Device,
+        false => coherence,
+    };
     for &r in &plan.routines {
         let f = match r {
             Routine::Read {
                 class,
                 storage,
                 nonuniform,
+                coherent,
             } => {
                 let g = match storage {
                     true => d.storage,
@@ -407,9 +425,14 @@ pub(super) fn declare(
                     storage,
                     nonuniform,
                 };
-                define_read(mb, (class, plan.codes.any()), array, (coherence, volatile))?
+                let memory = (device(coherent), volatile);
+                define_read(mb, (class, plan.codes.any()), array, memory)?
             }
-            Routine::Write { class, nonuniform } => {
+            Routine::Write {
+                class,
+                nonuniform,
+                coherent,
+            } => {
                 let Some(g) = d.storage else { continue };
                 let array = Array {
                     global: g,
@@ -420,7 +443,7 @@ pub(super) fn declare(
                     mb,
                     (class, plan.codes.any(), plan.half_up),
                     array,
-                    (coherence, volatile),
+                    (device(coherent), volatile),
                 )?
             }
         };

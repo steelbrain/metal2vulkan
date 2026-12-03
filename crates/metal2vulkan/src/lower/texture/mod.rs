@@ -194,6 +194,7 @@ pub(crate) use words::{gate as words_gate, HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 use crate::lower::access::handle::HandleTarget;
 use crate::memory::handles::{Candidate, HeapGroups};
+use crate::memory::leaf::Coherence;
 use crate::pipeline::lower_inputs::StorageImageClass;
 use crate::pipeline::sym::{ImageAccess, ImageHandleClass};
 #[cfg(test)]
@@ -395,6 +396,10 @@ pub struct Read {
     /// read per other class, the read itself for every other member. A `half` read's arms merge
     /// the texel's `half` bits, widened once after the merge (`emit::read_crossed`).
     pub heap_cross: Vec<Read>,
+    /// A read of a texture of MSL's `memory_coherence_device` (`Texture::device_coherent`): its
+    /// coherence, as a buffer's `*_coherent` access takes it ([`device_coherent`]), in place of
+    /// the function's.
+    pub coherent: Option<Coherence>,
 }
 
 /// The estimated words of a storage heap read's unreadable guard ([`Read::heap_unreadable`]): the
@@ -575,6 +580,10 @@ pub struct Write {
     /// ([`mode_rounded_write`]): an `RGB9E5Float` word the module computes rounds its mantissas
     /// half up, as Metal's mode 2 stores it (`emit::rgb9e5_word`), else toward zero.
     pub half_up: bool,
+    /// A write to a texture of MSL's `memory_coherence_device` (`Texture::device_coherent`): its
+    /// coherence, as a buffer's `*_coherent` access takes it ([`device_coherent`]), in place of
+    /// the function's.
+    pub coherent: Option<Coherence>,
 }
 
 /// A write's declared texel and the bound format of a texture of another numeric class
@@ -2681,7 +2690,38 @@ fn select_image(
         }
     }
     let s = select_image_op(cx, (at, inst), t, ops, (image, texel), m)?;
+    let s = device_coherent(cx, t, s)?;
     words::wrap(cx, (image, shape.dim), texel.map(|(_, c)| c), s)
+}
+
+/// `s`, the strategy of `t`, with the coherence of a read or write of a texture of MSL's
+/// `memory_coherence_device` (`Texture::device_coherent`): coherent at device scope, as a buffer's
+/// `*_coherent` access is (`sync::memory_model::coherent_access`: `MakeTexelVisible` on a read
+/// and `MakeTexelAvailable` on a write, at `Device`, under the Vulkan model; elsewhere `GLSL450`
+/// with every storage image `Coherent`). A heap read's siblings take the same.
+fn device_coherent(
+    cx: &mut SelectCx<'_>,
+    t: &crate::air::intrinsics::Texture,
+    s: TextureStrategy,
+) -> Result<TextureStrategy, Error> {
+    if !t.device_coherent {
+        return Ok(s);
+    }
+    let coherence = crate::lower::sync::memory_model::coherent_access(cx);
+    match s {
+        TextureStrategy::Read(mut r) => {
+            r.coherent = Some(coherence);
+            for sibling in &mut r.heap_cross {
+                sibling.coherent = Some(coherence);
+            }
+            Ok(TextureStrategy::Read(r))
+        }
+        TextureStrategy::Write(mut w) => {
+            w.coherent = Some(coherence);
+            Ok(TextureStrategy::Write(w))
+        }
+        _ => Err(cx.invariant("a device-coherent texture access that is no read or write")),
+    }
 }
 
 /// [`select_image`]'s strategy of `t`'s operation on `image`, of texel `texel` where it has one.
@@ -3100,6 +3140,7 @@ fn select_read_as(
         declared,
         heap_class: as_class,
         heap_cross: Vec::new(),
+        coherent: None,
     })
 }
 
@@ -3369,6 +3410,7 @@ fn select_write(
         cross,
         saturate,
         half_up,
+        coherent: None,
     }))
 }
 

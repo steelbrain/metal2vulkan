@@ -48,7 +48,7 @@ bb0:
   %i7 = zext %i6 to i64
   %i8 = getelementptr inbounds <4 x float>, %a2, %i7
   %i9 = load <4 x float>, %i8, align 16
-  tail call void @f6 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i1, %i9, i32 0, i32 2) arg0( nocapture )
+  tail call void @f6 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i1, %i9, i32 0, i32 2) arg0( nocapture )
   ret <4 x float> zeroinitializer
 }
 
@@ -66,7 +66,7 @@ bb0:
   %i7 = zext %i6 to i64
   %i8 = getelementptr inbounds <4 x half>, %a2, %i7
   %i9 = load <4 x half>, %i8, align 8
-  tail call void @f7 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i1, %i9, i32 0, i32 2) arg0( nocapture )
+  tail call void @f7 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i1, %i9, i32 0, i32 2) arg0( nocapture )
   ret <4 x float> zeroinitializer
 }
 
@@ -80,7 +80,7 @@ bb0:
   %i5 = insertelement <2 x i32> undef, %i4, i64 0
   %i6 = udiv i32 %a0, %i3
   %i7 = insertelement %i5, %i6, i64 1
-  tail call void @f6 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true })](%a1, %i7, %i2, i32 0, i32 2) arg0( nocapture )
+  tail call void @f6 [air Texture(Texture { op: Write, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Write), states_access: true, device_coherent: false })](%a1, %i7, %i2, i32 0, i32 2) arg0( nocapture )
   ret void
 }
 

@@ -38,7 +38,7 @@ bb0:
   %i0 = getelementptr inbounds %t19, %a0, i64 0, i32 0, i32 0
   %i1 = load ptr addrspace(1), %i0, align 8
   %i2 = tail call ptr addrspace(2) @f4 [air Sampler(GetReadSampler)]()
-  %i3 = tail call %t11 @f5 [air Texture(Texture { op: Read, image: ImageShape { dim: Buffer, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%i1, %i2, %a2, i32 1) arg0( Ref nocapture )
+  %i3 = tail call %t11 @f5 [air Texture(Texture { op: Read, image: ImageShape { dim: Buffer, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%i1, %i2, %a2, i32 1) arg0( Ref nocapture )
   %i4 = extractvalue <4 x float> %i3, 0
   %i5 = zext %a2 to i64
   %i6 = getelementptr inbounds <4 x float>, %a1, %i5
@@ -52,7 +52,7 @@ bb0:
   %i1 = getelementptr inbounds %t21, %a0, i64 0, i32 0, i32 0
   %i2 = load ptr addrspace(1), %i1, align 8
   %i3 = tail call ptr addrspace(2) @f4 [air Sampler(GetReadSampler)]()
-  %i4 = tail call %t11 @f6 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%i2, %i3, %i0, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
+  %i4 = tail call %t11 @f6 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%i2, %i3, %i0, <2 x i32> zeroinitializer, i32 0, i32 0) arg0( Ref nocapture )
   %i5 = extractvalue <4 x float> %i4, 0
   %i6 = zext %a2 to i64
   %i7 = getelementptr inbounds <4 x float>, %a1, %i6

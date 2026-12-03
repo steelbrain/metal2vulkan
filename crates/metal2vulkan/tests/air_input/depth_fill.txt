@@ -64,7 +64,7 @@ bb0:
   %i2 = lshr i32 %a2, i32 2
   %i3 = insertelement %i1, %i2, i64 1
   %i4 = tail call ptr addrspace(2) @f6 [air Sampler(GetReadSampler)]()
-  %i5 = tail call %t18 @f7 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i4, i32 1, %i3, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
+  %i5 = tail call %t18 @f7 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: false, depth: true }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 1 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i4, i32 1, %i3, <2 x i32> zeroinitializer, i32 0, i32 1) arg0( Ref nocapture )
   %i6 = extractvalue float %i5, 0
   %i7 = zext %a2 to i64
   %i8 = getelementptr inbounds float, %a1, %i7

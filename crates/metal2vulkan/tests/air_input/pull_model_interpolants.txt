@@ -223,9 +223,9 @@ bb0:
 
 define %t25 @f13 "pm_read_samples" "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins"="" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" %a1( Mod nocapture "air-buffer-no-alias"="" ) {
 bb0:
-  %i0 = tail call i32 @f40 [air Texture(Texture { op: Query(NumSamples), image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0) arg0( Ref nocapture )
+  %i0 = tail call i32 @f40 [air Texture(Texture { op: Query(NumSamples), image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0) arg0( Ref nocapture )
   %i1 = extractelement %a2, i64 1
-  %i2 = tail call i32 @f41 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true })](%a0) arg0( Ref nocapture )
+  %i2 = tail call i32 @f41 [air Texture(Texture { op: Query(Width), image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: None, coord16: false, form: Current, status: true, access: None, states_access: true, device_coherent: false })](%a0) arg0( Ref nocapture )
   %i3 = mul i32 %i2, %i1
   %i4 = extractelement %a2, i64 0
   %i5 = add i32 %i3, %i4
@@ -234,7 +234,7 @@ bb0:
   %i8 = add i32 %i6, %i7
   %i9 = shufflevector <2 x i32> %a2, <3 x i32> poison, <0, 1>
   %i10 = tail call ptr addrspace(2) @f42 [air Sampler(GetReadSampler)]()
-  %i11 = tail call %t46 @f43 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true })](%a0, %i10, %i9, %i7, i32 1) arg0( Ref nocapture )
+  %i11 = tail call %t46 @f43 [air Texture(Texture { op: Read, image: ImageShape { dim: D2, array: false, ms: true, depth: false }, texel: Some(Texel { ty: NumTy { elem: F32, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Read), states_access: true, device_coherent: false })](%a0, %i10, %i9, %i7, i32 1) arg0( Ref nocapture )
   %i12 = extractvalue <4 x float> %i11, 0
   %i13 = zext %i8 to i64
   %i14 = getelementptr inbounds <4 x float>, %a1, %i13

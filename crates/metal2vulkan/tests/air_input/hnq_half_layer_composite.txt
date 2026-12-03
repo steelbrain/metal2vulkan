@@ -123,7 +123,7 @@ bb2:
   %i24 = insertelement %i20, %i23, i64 1
   %i25 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i24, %i7
   %i26 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i25, %a1
-  %i27 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a5, %a11, %i26, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i27 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a5, %a11, %i26, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i28 = extractvalue <4 x half> %i27, 0
   %i29 = zext %i16 to i64
   %i30 = getelementptr inbounds %t40, %i5, i64 0, %i29
@@ -176,7 +176,7 @@ bb6:
   %i73 = insertelement %i69, %i72, i64 1
   %i74 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i73, %i59
   %i75 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i74, %a1
-  %i76 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a6, %a11, %i75, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i76 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a6, %a11, %i75, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i77 = extractvalue <4 x half> %i76, 0
   %i78 = zext %i65 to i64
   %i79 = getelementptr inbounds %t40, %i4, i64 0, %i78
@@ -229,7 +229,7 @@ bb10:
   %i122 = insertelement %i118, %i121, i64 1
   %i123 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i122, %i108
   %i124 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i123, %a1
-  %i125 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a7, %a11, %i124, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i125 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a7, %a11, %i124, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i126 = extractvalue <4 x half> %i125, 0
   %i127 = zext %i114 to i64
   %i128 = getelementptr inbounds %t40, %i3, i64 0, %i127
@@ -291,7 +291,7 @@ bb14:
   %i180 = insertelement %i176, %i179, i64 1
   %i181 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i180, %i163
   %i182 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i181, %a2
-  %i183 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a8, %a11, %i182, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i183 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a8, %a11, %i182, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i184 = extractvalue <4 x half> %i183, 0
   %i185 = zext %i172 to i64
   %i186 = getelementptr inbounds %t40, %i2, i64 0, %i185
@@ -344,7 +344,7 @@ bb18:
   %i229 = insertelement %i225, %i228, i64 1
   %i230 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i229, %i215
   %i231 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i230, %a2
-  %i232 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a9, %a11, %i231, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i232 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a9, %a11, %i231, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i233 = extractvalue <4 x half> %i232, 0
   %i234 = zext %i221 to i64
   %i235 = getelementptr inbounds %t40, %i1, i64 0, %i234
@@ -397,7 +397,7 @@ bb22:
   %i278 = insertelement %i274, %i277, i64 1
   %i279 = fmul reassoc nnan ninf nsz arcp contract afn <2 x float> %i278, %i264
   %i280 = fadd reassoc nnan ninf nsz arcp contract afn <2 x float> %i279, %a2
-  %i281 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true })](%a10, %a11, %i280, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
+  %i281 = tail call %t16 @f5 [air Texture(Texture { op: Sample { compare: false, lod: Bias, offset: true }, image: ImageShape { dim: D2, array: false, ms: false, depth: false }, texel: Some(Texel { ty: NumTy { elem: F16, lanes: 4 }, sign: None }), coord16: false, form: Current, status: true, access: Some(Sample), states_access: true, device_coherent: false })](%a10, %a11, %i280, i1 1, <2 x i32> zeroinitializer, i1 0, float 0x0, float 0x0, i32 0) convergent arg0( Ref nocapture ) arg1( Ref nocapture )
   %i282 = extractvalue <4 x half> %i281, 0
   %i283 = zext %i270 to i64
   %i284 = getelementptr inbounds %t40, %i0, i64 0, %i283

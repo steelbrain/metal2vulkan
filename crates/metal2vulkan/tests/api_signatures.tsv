@@ -1124,6 +1124,7 @@ field	metal2vulkan-air::intrinsics::Signature.ret	pub ret: Operand
 field	metal2vulkan-air::intrinsics::SimdgroupSize.ty	pub ty: Elem
 field	metal2vulkan-air::intrinsics::Texture.access	pub access: Option<Access>
 field	metal2vulkan-air::intrinsics::Texture.coord16	pub coord16: bool
+field	metal2vulkan-air::intrinsics::Texture.device_coherent	pub device_coherent: bool
 field	metal2vulkan-air::intrinsics::Texture.form	pub form: Form
 field	metal2vulkan-air::intrinsics::Texture.image	pub image: ImageShape
 field	metal2vulkan-air::intrinsics::Texture.op	pub op: TexOp
