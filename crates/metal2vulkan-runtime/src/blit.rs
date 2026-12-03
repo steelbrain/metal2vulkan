@@ -206,7 +206,8 @@ impl BlitCommandEncoder {
     /// Metal's validation takes as a copy of entire texture surfaces; [`Refusal::AliasingCopy`]
     /// for any other copy between two textures whose memory meets where one is placed in a heap,
     /// which Metal's validation stops; with a texture buffer,
-    /// what those calls refuse ([`Refusal::BufferCopyOverlap`] for regions whose bytes meet);
+    /// what those calls refuse ([`Refusal::BufferCopyOverlap`] for regions of one buffer whose
+    /// bytes meet);
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_texture(
         &mut self,
@@ -474,7 +475,8 @@ impl BlitCommandEncoder {
     /// them; [`Refusal::AliasingCopy`] for a texture placed in a heap whose memory meets the
     /// region's bytes, as Metal's validation stops a copy between a buffer and a texture that
     /// alias in a placement heap;
-    /// [`Refusal::BufferCopyOverlap`] for a texture buffer whose bytes meet the region's;
+    /// [`Refusal::BufferCopyOverlap`] for a texture buffer over the buffer whose bytes meet the
+    /// region's;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_buffer(
         &mut self,
@@ -566,11 +568,19 @@ impl BlitCommandEncoder {
     /// where the device keeps one), between a fill's two barriers. A size of 0 copies nothing. The
     /// command buffer keeps both buffers until it retires. Any offsets and any size copy, each byte
     /// of the range and no other, as plain Metal's copy does on macOS though its documentation
-    /// asks for multiples of 4 there.
+    /// asks for multiples of 4 there. Two buffers whose ranges' bytes meet (placed over each other
+    /// in a heap, [`Device::new_heap_buffer`](crate::Device::new_heap_buffer), or in one block)
+    /// are aliases, which Metal's validation copies between ("blitting between aliasing resources
+    /// is defined on a placement heap only when using a blit method copying entire texture
+    /// surfaces, or when copying between buffers"): the copy leaves the source's bytes from before
+    /// it, as memmove does and an Apple M3 Max does, in chunks no longer than the shift between
+    /// the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
+    /// first, an execution barrier between two; a shift of `n` bytes takes `size / n` commands,
+    /// rounded up. The same bytes copy nothing.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::BufferCopyRange`] for
-    /// a range past either buffer's end; [`Refusal::BufferCopyOverlap`] for a source and a
-    /// destination that share bytes;
+    /// a range past either buffer's end; [`Refusal::BufferCopyOverlap`] for one buffer's ranges
+    /// that share bytes;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_buffer_to_buffer(
         &mut self,
@@ -594,7 +604,9 @@ impl BlitCommandEncoder {
             }
         };
         let (from, to) = (span(source), span(destination));
-        let Some(region) = buffer_to_buffer(from, source_offset, to, destination_offset, size)?
+        let same = source.id() == destination.id();
+        let Some(chunks) =
+            buffer_to_buffer(from, source_offset, to, destination_offset, size, same)?
         else {
             return Ok(());
         };
@@ -635,17 +647,25 @@ impl BlitCommandEncoder {
             held.wrote(destination.shared_range(held.atom));
         }
         let earlier = [memory_barrier(Reach::Commands)];
+        let between = [between()];
         let written = [written()];
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps both buffers until
-        // it retires; the region lies in each buffer's device range and its source and
+        // it retires; each chunk's region lies in each buffer's device range and its source and
         // destination share no byte (`buffer_to_buffer`).
         unsafe {
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&earlier),
             );
-            device.cmd_copy_buffer(command, from.buffer, to.buffer, &[region]);
+            for (n, region) in chunks.regions().enumerate() {
+                if n > 0 {
+                    let dependency = vk::DependencyInfo::default().memory_barriers(&between);
+                    device.cmd_pipeline_barrier2(command, &dependency);
+                    building.count(Metric::BlitBarriers);
+                }
+                device.cmd_copy_buffer(command, from.buffer, to.buffer, &[region]);
+            }
             device.cmd_pipeline_barrier2(
                 command,
                 &vk::DependencyInfo::default().memory_barriers(&written),
@@ -1675,16 +1695,22 @@ impl Span {
 }
 
 /// Checks a copy of `size` bytes from `source_offset` in `source` to `destination_offset` in
-/// `destination`: the region of `vkCmdCopyBuffer` to record, `None` for a size of 0.
+/// `destination`, `same` where they are one buffer: the `vkCmdCopyBuffer` regions to record,
+/// `None` for a size of 0 and for two buffers' ranges on the same bytes, every byte already its
+/// own. Ranges of two buffers whose bytes meet (two buffers placed over each other in a heap, or
+/// in one block) copy as memmove does, the answer an Apple M3 Max gives: in chunks no longer than
+/// the shift between them ([`BufferChunks`]).
 ///
-/// Err: [`Refusal::BufferCopyRange`]; [`Refusal::BufferCopyOverlap`].
+/// Err: [`Refusal::BufferCopyRange`]; [`Refusal::BufferCopyOverlap`] for one buffer's ranges
+/// whose bytes meet.
 pub(crate) fn buffer_to_buffer(
     source: Span,
     source_offset: u64,
     destination: Span,
     destination_offset: u64,
     size: u64,
-) -> Result<Option<vk::BufferCopy>, Error> {
+    same: bool,
+) -> Result<Option<BufferChunks>, Error> {
     for (span, offset) in [(source, source_offset), (destination, destination_offset)] {
         if offset.checked_add(size).is_none_or(|end| end > span.len) {
             return Err(Error::Refused(Refusal::BufferCopyRange {
@@ -1701,18 +1727,57 @@ pub(crate) fn buffer_to_buffer(
         source.base + source_offset,
         destination.base + destination_offset,
     );
-    if source.buffer == destination.buffer && from < to + size && to < from + size {
+    let meets = source.buffer == destination.buffer && from < to + size && to < from + size;
+    if meets && same {
         return Err(Error::Refused(Refusal::BufferCopyOverlap {
             source_offset,
             destination_offset,
             size,
         }));
     }
-    Ok(Some(vk::BufferCopy {
-        src_offset: from,
-        dst_offset: to,
+    if meets && from == to {
+        return Ok(None);
+    }
+    Ok(Some(BufferChunks {
+        from,
+        to,
         size,
+        chunk: match meets {
+            true => from.abs_diff(to),
+            false => size,
+        },
     }))
+}
+
+/// A copy between buffers, checked: `size` bytes from `from` to `to` in the `VkBuffer`s shaders
+/// reach, one `vkCmdCopyBuffer` a chunk of `chunk` bytes, the last chunk the rest. Ranges apart
+/// copy as one chunk. Ranges whose bytes meet copy in chunks no longer than the shift between
+/// them, so that no command's source and destination share a byte
+/// (`VUID-vkCmdCopyBuffer-pRegions-00117`), and the chunk at the end the shift points to goes
+/// first, so that no chunk reads a byte an earlier one wrote: every hazard between two chunks is a
+/// write after a read, which an execution barrier between them orders ([`between`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BufferChunks {
+    pub(crate) from: u64,
+    pub(crate) to: u64,
+    pub(crate) size: u64,
+    pub(crate) chunk: u64,
+}
+
+impl BufferChunks {
+    /// Its copy commands' regions, in the order they run: one a chunk.
+    pub(crate) fn regions(self) -> impl Iterator<Item = vk::BufferCopy> {
+        let count = self.size.div_ceil(self.chunk);
+        let last_first = self.to > self.from;
+        (0..count).map(move |k| {
+            let at = self.chunk * if last_first { count - 1 - k } else { k };
+            vk::BufferCopy {
+                src_offset: self.from + at,
+                dst_offset: self.to + at,
+                size: self.chunk.min(self.size - at),
+            }
+        })
+    }
 }
 
 /// A buffer's side of a copy: the `VkBuffer` shaders reach it through, its offset there, its

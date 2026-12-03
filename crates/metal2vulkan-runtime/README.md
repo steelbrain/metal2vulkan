@@ -3403,9 +3403,20 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   m3-max-69613; an AMD Radeon Pro 5300M and an Intel UHD Graphics 630 on macOS 26.7.1, job
   m3-max-69614; probe `blit_buffer_copy_unaligned.m` in the conformance crate). Refused, as
   Metal's validation stops it: a range past either buffer's end (`Refusal::BufferCopyRange`).
-  Refused too: a source and a destination that share bytes, one buffer's overlapping ranges or
-  two buffers that overlap in one block (`Refusal::BufferCopyOverlap`), which `vkCmdCopyBuffer`
-  forbids and the runtime does not emulate.
+  Refused too: one buffer's ranges that share bytes (`Refusal::BufferCopyOverlap`), as Apple's
+  page for the call allows the same buffer only "if size is less than the distance between
+  sourceOffset and destinationOffset". Two buffers whose ranges share bytes (placed over each
+  other in a heap, or in one block) are aliases, which Metal's validation names among the
+  defined copies between aliases in a placement heap ("... or when copying between buffers"):
+  the copy leaves the source's bytes from before it, as memmove does and as an Apple M3 Max does
+  between two buffers at offset 0 of a placement heap, 64 KiB with the destination 4 or 4096
+  bytes past the source and the reverse (probe `overlapping_alias_copies.m` in the conformance
+  crate, job m3-max-81544; the validation layer ends that process inside its own aliasing check,
+  "-[MTLDebugBuffer width]: unrecognized selector"). No `vkCmdCopyBuffer` reads a byte it writes
+  (`VUID-vkCmdCopyBuffer-pRegions-00117`), so the copy goes in chunks no longer than the shift
+  between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
+  first, an execution barrier between two: a shift of n bytes takes the size over n commands,
+  rounded up. Two ranges on the same bytes copy nothing.
 - `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each word,
   between the same two barriers, a fill of a Shared buffer marking the segment as a copy into
   one does. Refused (`Refusal::FillRange`), as Metal's validation stops them: an empty range and

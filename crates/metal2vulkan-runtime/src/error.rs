@@ -1021,18 +1021,21 @@ pub enum Refusal {
         /// That buffer's length.
         len: u64,
     },
-    /// A copy between buffers whose source and destination share bytes: one buffer's
-    /// overlapping ranges, or two buffers that overlap in one block.
+    /// A copy within one buffer whose source and destination ranges share bytes. Two buffers
+    /// whose ranges share bytes (placed over each other in a heap, or in one block) are aliases,
+    /// and copy as memmove does
+    /// ([`BlitCommandEncoder::copy_from_buffer_to_buffer`](crate::BlitCommandEncoder::copy_from_buffer_to_buffer)).
     ///
-    /// Basis: ours (Metal states no result for such a copy, and the bytes one leaves differ by
-    /// device: plain Metal runs it, its API validation on, and on an Apple M3 Max, macOS 27.0.1,
-    /// arm64 and x86_64 under Rosetta (job m3-max-80419), and on a Radeon Pro 5300M, macOS 26.7.1
-    /// (job m3-max-80501), every overlap equals memmove's, forward and backward, Shared and
-    /// Private, 64 bytes to 16 MiB in five runs each; on that Mac's UHD Graphics 630 a forward
-    /// overlap, destination above source, of 64 KiB and up differs from memmove's in each of five
-    /// runs, at the same first byte and in the same count of bytes, while the smaller and the
-    /// backward ones equal it. `vkCmdCopyBuffer` reads no byte it also writes,
-    /// `VUID-vkCmdCopyBuffer-pRegions-00117`, and the runtime does not emulate one).
+    /// Basis: metal-documented (Apple's page for `copy(from:sourceOffset:to:destinationOffset:size:)`:
+    /// "You can pass the same buffer to the sourceBuffer and destinationBuffer parameters if size
+    /// is less than the distance between sourceOffset and destinationOffset". The bytes plain
+    /// Metal leaves differ by device: it runs the copy, its API validation on, and on an Apple M3
+    /// Max, macOS 27.0.1, arm64 and x86_64 under Rosetta (job m3-max-80419), and on a Radeon Pro
+    /// 5300M, macOS 26.7.1 (job m3-max-80501), every overlap equals memmove's, forward and
+    /// backward, Shared and Private, 64 bytes to 16 MiB in five runs each; on that Mac's UHD
+    /// Graphics 630 a forward overlap, destination above source, of 64 KiB and up differs from
+    /// memmove's in each of five runs, at the same first byte and in the same count of bytes,
+    /// while the smaller and the backward ones equal it).
     BufferCopyOverlap {
         /// The offset in the source.
         source_offset: u64,

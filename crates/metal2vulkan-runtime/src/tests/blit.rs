@@ -52,9 +52,12 @@
 //!   alone is one submission and three barriers, the segment's end reaching the host, and copies
 //!   no byte of the runtime's own.
 //! - A copy between buffers takes ranges inside both buffers (`Refusal::BufferCopyRange`), at any
-//!   offsets and of any size, and a source and a destination that share no byte
-//!   (`Refusal::BufferCopyOverlap`), one buffer's ranges or two buffers' in one block; a size of 0
-//!   copies nothing. Under a device cfg its bytes land where it names, between two buffers of one
+//!   offsets and of any size, and, within one buffer, a source and a destination that share no
+//!   byte (`Refusal::BufferCopyOverlap`); a size of 0 copies nothing. Two buffers' ranges in one
+//!   block whose bytes meet copy in chunks no longer than the shift between them, the end the
+//!   shift points to first, and on the same bytes copy nothing. Under a device cfg such copies
+//!   between buffers placed over each other in a heap leave memmove's bytes, as an Apple M3 Max
+//!   does (job m3-max-81544), at a blit barrier a chunk more than a copy's one. Under a device cfg its bytes land where it names, between two buffers of one
 //!   block and within one buffer, everything around them kept, at one submission and three
 //!   barriers alone, copying no byte of the runtime's own; at offsets and sizes of no whole words
 //!   too, each byte of the range and no other, as plain Metal's copy (probe
@@ -75,8 +78,8 @@
 //!   synchronized a device copy or a Managed texture.
 
 use crate::blit::{
-    buffer_copy, buffer_to_buffer, fill_range, texture_copy, BufferCopy, BufferLayout, ImageCopy,
-    Lies, Side, Slabs, Span, TexturePlace,
+    buffer_copy, buffer_to_buffer, fill_range, texture_copy, BufferChunks, BufferCopy,
+    BufferLayout, ImageCopy, Lies, Side, Slabs, Span, TexturePlace,
 };
 use crate::error::{Error, Gap, Refusal};
 use crate::texture::{CopyUnit, Placed, Rows};
@@ -1259,10 +1262,15 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
 }
 
 #[test]
-fn a_copy_between_buffers_takes_ranges_inside_both_that_share_no_byte() {
+fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_that_meet() {
     use ash::vk::Handle;
     let one = vk::Buffer::from_raw(1);
     let span = |buffer, base, len| Span { buffer, base, len };
+    let regions = |chunks: Option<BufferChunks>| {
+        (chunks.expect("a region").regions())
+            .map(|r| (r.src_offset, r.dst_offset, r.size))
+            .collect::<Vec<_>>()
+    };
     // Offsets in the device's buffer are each buffer's in its block plus its own.
     let region = buffer_to_buffer(
         span(one, 256, 64),
@@ -1270,26 +1278,25 @@ fn a_copy_between_buffers_takes_ranges_inside_both_that_share_no_byte() {
         span(vk::Buffer::from_raw(2), 0, 32),
         4,
         16,
+        false,
     )
-    .expect("a copy")
-    .expect("a region");
+    .expect("a copy");
+    assert_eq!(regions(region), [(264, 4, 16)]);
+    // Two buffers of one block, side by side, and one buffer's two ranges, apart: one region.
     assert_eq!(
-        (region.src_offset, region.dst_offset, region.size),
-        (264, 4, 16)
+        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 64, 64), 0, 64, false).unwrap()),
+        [(0, 64, 64)]
     );
-    // Two buffers of one block, side by side, and one buffer's two ranges, apart.
-    assert!(
-        buffer_to_buffer(span(one, 0, 64), 0, span(one, 64, 64), 0, 64).is_ok_and(|r| r.is_some())
-    );
-    assert!(
-        buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 32, 32).is_ok_and(|r| r.is_some())
+    assert_eq!(
+        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 32, 32, true).unwrap()),
+        [(0, 32, 32)]
     );
     // A size of 0 copies nothing, wherever it is.
     assert!(matches!(
-        buffer_to_buffer(span(one, 0, 64), 64, span(one, 0, 64), 0, 0),
+        buffer_to_buffer(span(one, 0, 64), 64, span(one, 0, 64), 0, 0, true),
         Ok(None)
     ));
-    let refused = |result: Result<Option<vk::BufferCopy>, Error>| match result {
+    let refused = |result: Result<Option<BufferChunks>, Error>| match result {
         Err(Error::Refused(refusal)) => refusal,
         other => panic!("{:?}", other.map(|r| r.is_some())),
     };
@@ -1300,7 +1307,8 @@ fn a_copy_between_buffers_takes_ranges_inside_both_that_share_no_byte() {
                 offset,
                 span(one, 128, 256),
                 0,
-                size
+                size,
+                false
             )),
             Refusal::BufferCopyRange {
                 offset,
@@ -1316,7 +1324,8 @@ fn a_copy_between_buffers_takes_ranges_inside_both_that_share_no_byte() {
             0,
             span(one, 0, 64),
             60,
-            8
+            8,
+            false
         )),
         Refusal::BufferCopyRange {
             offset: 60,
@@ -1333,23 +1342,25 @@ fn a_copy_between_buffers_takes_ranges_inside_both_that_share_no_byte() {
             span(vk::Buffer::from_raw(2), 0, 64),
             to,
             size,
+            false,
         )
-        .expect("a copy")
-        .expect("a region");
+        .expect("a copy");
         assert_eq!(
-            (region.src_offset, region.dst_offset, region.size),
-            (256 + from, to, size),
+            regions(region),
+            [(256 + from, to, size)],
             "{from} {to} {size}"
         );
     }
-    // One buffer's overlapping ranges, and two buffers of one block that overlap.
+    // One buffer's overlapping ranges: refused, as Apple's page for the copy allows one buffer
+    // only where the size is less than the offsets' distance.
     assert_eq!(
         refused(buffer_to_buffer(
             span(one, 0, 64),
             0,
             span(one, 0, 64),
             16,
-            32
+            32,
+            true
         )),
         Refusal::BufferCopyOverlap {
             source_offset: 0,
@@ -1357,20 +1368,24 @@ fn a_copy_between_buffers_takes_ranges_inside_both_that_share_no_byte() {
             size: 32
         }
     );
+    // Two buffers of one block that overlap: chunks no longer than the shift, the end the shift
+    // points to first, the last chunk the rest; on the same bytes, nothing.
     assert_eq!(
-        refused(buffer_to_buffer(
-            span(one, 32, 64),
-            0,
-            span(one, 0, 64),
-            0,
-            64
-        )),
-        Refusal::BufferCopyOverlap {
-            source_offset: 0,
-            destination_offset: 0,
-            size: 64
-        }
+        regions(buffer_to_buffer(span(one, 32, 64), 0, span(one, 0, 64), 0, 64, false).unwrap()),
+        [(32, 0, 32), (64, 32, 32)]
     );
+    assert_eq!(
+        regions(buffer_to_buffer(span(one, 0, 64), 0, span(one, 0, 64), 16, 40, false).unwrap()),
+        [(32, 48, 8), (16, 32, 16), (0, 16, 16)]
+    );
+    assert_eq!(
+        regions(buffer_to_buffer(span(one, 0, 64), 5, span(one, 3, 64), 0, 9, false).unwrap()),
+        [(5, 3, 2), (7, 5, 2), (9, 7, 2), (11, 9, 2), (13, 11, 1)]
+    );
+    assert!(matches!(
+        buffer_to_buffer(span(one, 0, 64), 8, span(one, 4, 64), 4, 32, false),
+        Ok(None)
+    ));
 }
 
 #[test]
