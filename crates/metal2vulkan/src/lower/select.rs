@@ -1877,16 +1877,6 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
             format!("state of a bound texture or sampler beyond its resource ID ({f:?})"),
         ));
     }
-    // The module holds the blob's words (`memory::blob`) up to its bound.
-    if let Some(blob) = &plan.families.access.blob {
-        let bytes = blob.bytes.len() as u64;
-        if bytes > crate::memory::blob::MODULE_BYTES {
-            return Some((
-                IdentityCause::ConstantBlob,
-                format!("constant data of {bytes} bytes read through memory"),
-            ));
-        }
-    }
     // A bound kernel's storage views are set 0's storage buffers, one a view slot.
     let bound = match views {
         true => (plan.slots.iter().flatten())

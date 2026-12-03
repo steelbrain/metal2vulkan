@@ -17,10 +17,10 @@
 use std::sync::Arc;
 
 use crate::air::ir::{CastOp, Const, Inst, InstId, InstKind, Value, ValueId};
-use crate::error::{AccessCause, Error};
+use crate::error::{AccessCause, DiagName, Error, IdentityCause, Unsupported};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
-use crate::memory::blob::{BlobUse, ModuleWords};
+use crate::memory::blob::{BlobUse, ModuleWords, MODULE_BYTES};
 use crate::memory::contain;
 use crate::memory::leaf::{self, k32, Leaf, WordMem};
 use crate::memory::plan::{ConstGlobalForm, MemoryPlan};
@@ -143,7 +143,9 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
 }
 
 /// Record that the function reads the blob, its bytes shared with the memory plan's: the module's
-/// words, with no descriptor.
+/// words, with no descriptor. A blob past [`MODULE_BYTES`] is refused here, at the first read
+/// through memory, naming its size (`Unsupported{IdentityDomains}`, not implemented: the module
+/// holds no such blob's words).
 pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.families.access.blob.is_some() {
         return Ok(());
@@ -152,6 +154,13 @@ pub fn use_blob(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         Some(b) => Arc::clone(&b.bytes),
         None => return Err(cx.invariant("a blob pointer without a blob")),
     };
+    let len = bytes.len() as u64;
+    if len > MODULE_BYTES {
+        let form = format!("constant data of {len} bytes read through memory");
+        return Err(Unsupported::identity(IdentityCause::ConstantBlob)
+            .naming(DiagName::new(form))
+            .into());
+    }
     cx.families.access.blob = Some(BlobUse { bytes });
     Ok(())
 }
