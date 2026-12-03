@@ -3495,10 +3495,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   asks a barrier between two aliases' uses to reach every byte they share). A copy so needs no
   hazard tracking and leaves none: a command buffer of one copy has three barriers, the segment's
   end among them. The encoder owes nothing at its end.
-- Refused: what Metal's validation refuses, textures of two pixel formats or two sample counts
-  (`Refusal::TextureCopyMismatch`), and a region outside either texture or off its block grid
-  (`Refusal::TextureRegion`), a size past the block the level's edge rounds up to among them
-  (8 x 4 at a level of 4 x 2, which the validation layer stops and plain Metal answers
+- Refused: textures of two pixel formats or two sample counts, which Apple's page for the copy
+  rules out and whose copy the Macs answer apart (`Refusal::TextureCopyMismatch`, whose doc has
+  the measured rows), and what Metal's validation refuses, a region outside either texture or off
+  its block grid (`Refusal::TextureRegion`), a size past the block the level's edge rounds up to
+  among them (8 x 4 at a level of 4 x 2, which the validation layer stops and plain Metal answers
   differently by each call). A size of no whole blocks that stops at the source level's edge
   and inside the destination's level is off the destination's grid too: 4 x 2 texels of a
   compressed level of 4 x 2 into the second block of a level of 8 x 4, the size Apple's page

@@ -67,7 +67,7 @@ impl Refusal {
             Refusal::TextureViewSlices { .. } => RefusalBasis::MetalDocumented,
             Refusal::TextureViewFormat { .. } => RefusalBasis::MetalMeasured,
             Refusal::MipmapFormat { .. } => RefusalBasis::MetalMeasured,
-            Refusal::TextureCopyMismatch { .. } => RefusalBasis::MetalMeasured,
+            Refusal::TextureCopyMismatch { .. } => RefusalBasis::MetalDocumented,
             Refusal::AliasingCopy { .. } => RefusalBasis::MetalMeasured,
             Refusal::ManagedTextureBytes { .. } => RefusalBasis::Ours,
             Refusal::BufferTextureLayout { .. } => RefusalBasis::Ours,

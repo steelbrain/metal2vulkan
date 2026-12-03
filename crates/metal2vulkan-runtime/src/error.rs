@@ -813,12 +813,29 @@ pub enum Refusal {
     /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)
     /// between textures of two pixel formats, or of two sample counts.
     ///
-    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `blit_copy_format_pairs.m` in
-    /// the conformance crate: Metal's validation layer stops every pair of two formats it was
-    /// given, sRGB, integer, float, channel order, depth and compressed pairs among them, with
-    /// `[sourceTexture pixelFormat](...) must equal [destinationTexture pixelFormat](...)`, and a
-    /// source of four samples into one of one with
-    /// `[sourceTexture sampleCount](4) must equal [destinationTexture sampleCount](1)`).
+    /// Apple documents one pixel format and one sample count for the copy (the basis), and outside
+    /// that rule the Macs answer apart. The probe `blit_copy_format_pairs.m` in the conformance
+    /// crate copies a 4x4 region of Private textures (and on the M3 Max of Shared ones too) between
+    /// ten pairs of formats of one texel size, `R8Unorm` into `R8Uint`, `R8Snorm` and `R8Sint`,
+    /// `R8Uint` into `R8Unorm`, `RG8Unorm` into `R16Uint`, `R16Float` into `R16Uint`, and
+    /// `RGBA8Unorm` into `R32Uint`, `RGBA8Uint`, `BGRA8Unorm` and `RGBA8Unorm_sRGB`, plainly and
+    /// under Metal's API validation layer. On the Apple M3 Max (macOS 27.0.1), plain Metal copies
+    /// the bytes as they are, and the validation layer stops every pair with
+    /// `[sourceTexture pixelFormat](...) must equal [destinationTexture pixelFormat](...)`, as it
+    /// stops sRGB, float, depth and compressed pairs and a source of four samples into one of one
+    /// (`[sourceTexture sampleCount](4) must equal [destinationTexture sampleCount](1)`). On the
+    /// AMD Radeon Pro 5300M (macOS 26.7.1), Metal copies the bytes as they are, plainly and under
+    /// the validation layer. On the Intel UHD Graphics 630 of the same MacBook (macOS 26.7.1), the
+    /// copy completes, plainly and under the validation layer, and leaves the destination
+    /// unwritten. macOS 26.7.1's validation layer takes a depth or compressed pair of one texel or
+    /// block size too, and stops a pair of two texel sizes, `R8Unorm` into `RGBA8Unorm`, with
+    /// `[sourceTexture pixelFormat](...) must be compatible with [destinationTexture
+    /// pixelFormat](...)`, and two sample counts as macOS 27.0.1's does.
+    ///
+    /// Basis: metal-documented (Apple's page for the region copy,
+    /// `copy(from:sourceSlice:sourceLevel:sourceOrigin:sourceSize:to:...:destinationOrigin:)`, on
+    /// the destination texture: "The pixel format is the same as `sourceTexture`. The sample count
+    /// is the same as `sourceTexture`.").
     TextureCopyMismatch {
         /// The source texture's pixel format.
         source: PixelFormat,
