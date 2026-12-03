@@ -20,6 +20,9 @@
 //! 1 for a format without alpha, bit 12 of the word), a write outside it is dropped, as Metal
 //! drops it, the padding of the last word included.
 //!
+//! A texture buffer of a word layout carries its fields in its word's border texels; a slot's
+//! read through a sampler of one takes its format's from its code ([`border_texels`]).
+//!
 //! A read converts each channel as Metal reads it: a normalized code `c` of `n` bits to
 //! `c / (2^n - 1)` correctly rounded ([`unorm_values`]: the code's repeating binary expansion,
 //! normalized to 32 significant bits with a sticky bit, converted once), a signed one to
@@ -126,12 +129,13 @@ fn held(codes: u64) -> impl Iterator<Item = TexelWords> {
 }
 
 /// Under the identity domains, where a function reaches an argument buffer's texture buffer held as
-/// words ([`WordsPlan::heap`]), each texture handle carries the low 13 bits of its resource ID's
-/// word (`TextureWord::TEXEL_BUFFER_FIELDS` and the out-of-bounds alpha) from bit
+/// words ([`WordsPlan::heap`]), each texture handle carries the low 14 bits of its resource ID's
+/// word (`TextureWord::TEXEL_BUFFER_FIELDS`, the out-of-bounds alpha and
+/// `TextureWord::TEXEL_BUFFER_LAYOUT`) from bit
 /// [`HANDLE_WORD_SHIFT`], above its element (below `pipeline::link::IDENTITY_TEXTURES`, 16 bits) and
 /// below `memory::handles::HANDLE_ALPHA_ONE`; every heap access then masks its handle to the
 /// element (`emit::heap_element_index`).
-pub(crate) const HANDLE_WORD: u32 = 0x1fff;
+pub(crate) const HANDLE_WORD: u32 = 0x3fff;
 
 /// The lowest bit of a handle's [`HANDLE_WORD`] field.
 pub(crate) const HANDLE_WORD_SHIFT: u32 = 16;
@@ -140,7 +144,11 @@ const _: () = assert!(crate::pipeline::link::IDENTITY_TEXTURES <= 1 << HANDLE_WO
 const _: () =
     assert!((HANDLE_WORD << HANDLE_WORD_SHIFT) & crate::memory::handles::HANDLE_ALPHA_ONE == 0);
 const _: () = assert!(
-    (TextureWord::TEXEL_BUFFER_FIELDS | TextureWord::OUT_OF_BOUNDS_ALPHA_ONE) & !HANDLE_WORD == 0
+    (TextureWord::TEXEL_BUFFER_FIELDS
+        | TextureWord::OUT_OF_BOUNDS_ALPHA_ONE
+        | TextureWord::TEXEL_BUFFER_LAYOUT)
+        & !HANDLE_WORD
+        == 0
 );
 
 /// The module-scope objects of [`WordsPlan`].
@@ -492,32 +500,105 @@ pub(crate) fn gate(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SVa
     fb.module().const_value(c)
 }
 
-/// Whether word `word` (`u32`) names a format of `codes` ([`WordsPlan::codes`]): where `codes` are
-/// every format's, whether its code is not 0; else the code's bit of `codes`.
+/// Whether word `word` (`u32`) names a format of `codes` ([`WordsPlan::codes`]): a texture
+/// buffer's word of a word layout (`TextureWord::TEXEL_BUFFER_LAYOUT`, which every other word
+/// clears, its bits 2-7 then a border texel's) where `codes` are every format's; else, besides,
+/// the code's bit of `codes`.
 fn held_test(fb: &mut FunctionBuilder<'_>, word: SValue, codes: u64) -> BResult<SValue> {
     let every = held(u64::MAX).fold(0u64, |all, w| all | 1 << w.code);
-    let zero = ku(fb, 0)?;
+    let layout = layout_test(fb, word)?;
     if codes == every {
-        let field = ku(fb, TextureWord::TEXEL_BUFFER_WORDS)?;
-        let code = fb.binary(BinOp::BitwiseAnd, word, field)?;
-        return fb.binary(BinOp::INotEqual, code, zero);
+        return Ok(layout);
     }
-    // The code's bit: of the low half of `codes` below 32, of the high half from 32.
+    let code = code_of(fb, word)?;
+    let bit = code_in(fb, code, codes)?;
+    fb.binary(BinOp::LogicalAnd, layout, bit)
+}
+
+/// Whether word `word` (`u32`) is a texture buffer's of a word layout
+/// (`TextureWord::TEXEL_BUFFER_LAYOUT`).
+fn layout_test(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
+    let flag = ku(fb, TextureWord::TEXEL_BUFFER_LAYOUT)?;
+    let flag = fb.binary(BinOp::BitwiseAnd, word, flag)?;
+    let zero = ku(fb, 0)?;
+    fb.binary(BinOp::INotEqual, flag, zero)
+}
+
+/// The code field of word `word` (`u32`, `TextureWord::TEXEL_BUFFER_WORDS`), 0 to 63.
+fn code_of(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
     let shift = ku(fb, TextureWord::TEXEL_BUFFER_CODE_SHIFT)?;
     let code = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
     let field = ku(fb, 63)?;
-    let code = fb.binary(BinOp::BitwiseAnd, code, field)?;
+    fb.binary(BinOp::BitwiseAnd, code, field)
+}
+
+/// Whether bit `code` (`u32`, 0 to 63) of `mask` is set: of its low half below 32, of its high
+/// half from 32.
+fn code_in(fb: &mut FunctionBuilder<'_>, code: SValue, mask: u64) -> BResult<SValue> {
     let thirty_two = ku(fb, 32)?;
     let low = fb.binary(BinOp::ULessThan, code, thirty_two)?;
-    let lo = ku(fb, codes as u32)?;
-    let hi = ku(fb, (codes >> 32) as u32)?;
+    let lo = ku(fb, mask as u32)?;
+    let hi = ku(fb, (mask >> 32) as u32)?;
     let half = fb.select(low, lo, hi)?;
     let place = ku(fb, 31)?;
     let at = fb.binary(BinOp::BitwiseAnd, code, place)?;
     let bit = fb.binary(BinOp::ShiftRightLogical, half, at)?;
     let one = ku(fb, 1)?;
     let bit = fb.binary(BinOp::BitwiseAnd, bit, one)?;
+    let zero = ku(fb, 0)?;
     fb.binary(BinOp::INotEqual, bit, zero)
+}
+
+/// The border texels each word layout's format has under each channel's own swizzle
+/// (`metal::sampler::border_texels`), in the layout of `TextureWord::BORDER_TEXELS`, with the
+/// codes of the formats that have them (bit `c` for code `c`): one entry a value, the value most
+/// codes have last.
+fn border_groups() -> Vec<(u32, u64)> {
+    let mut groups: BTreeMap<u32, u64> = BTreeMap::new();
+    for &pf in WORD_FORMATS.iter() {
+        let (Some(w), Some(bits)) = (
+            texel_words(pf),
+            crate::metal::sampler::border_texels(pf, crate::metal::TextureSwizzleChannels::DEFAULT),
+        ) else {
+            continue;
+        };
+        *groups.entry(bits).or_default() |= 1 << w.code;
+    }
+    let mut groups: Vec<(u32, u64)> = groups.into_iter().collect();
+    groups.sort_by_key(|&(bits, codes)| (codes.count_ones(), std::cmp::Reverse(bits)));
+    groups
+}
+
+/// The border texels (`TextureWord::BORDER_TEXELS`' layout) of the format whose code word `word`
+/// (`u32`) of a texture buffer of a word layout carries in their place
+/// (`TextureWord::TEXEL_BUFFER_LAYOUT`): that format's ([`border_groups`]), chosen by the code
+/// among the few values the word layouts' formats take.
+pub(super) fn border_texels(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue> {
+    let groups = border_groups();
+    let Some((&(most, _), rest)) = groups.split_last() else {
+        return ku(fb, 0);
+    };
+    let code = code_of(fb, word)?;
+    let mut bits = ku(fb, most)?;
+    for &(value, codes) in rest {
+        let is = code_in(fb, code, codes)?;
+        let value = ku(fb, value)?;
+        bits = fb.select(is, value, bits)?;
+    }
+    Ok(bits)
+}
+
+/// Where a texture buffer slot's word holds a word layout's fields
+/// (`TextureWord::TEXEL_BUFFER_LAYOUT`), its format's border texels from its code
+/// ([`border_texels`]), else `bits`, the word's own border texels.
+pub(super) fn slot_border_texels(
+    fb: &mut FunctionBuilder<'_>,
+    word: SValue,
+    bits: SValue,
+) -> BResult<SValue> {
+    let coded = border_texels(fb, word)?;
+    let layout = layout_test(fb, word)?;
+    fb.select(layout, coded, bits)
 }
 
 /// The fields of word `word` (`u32`) a routine reads.
@@ -1398,7 +1479,32 @@ fn kf4(fb: &mut FunctionBuilder<'_>, v: [f32; 4]) -> BResult<SValue> {
 
 #[cfg(test)]
 mod tests {
-    use super::{leftover, rep_top};
+    use super::{border_groups, leftover, rep_top, texel_words, WORD_FORMATS};
+    use crate::metal::TextureSwizzleChannels;
+
+    /// Each word layout's code is in one of [`border_groups`]' entries, whose value is its
+    /// format's border texels, as its texture word holds them; the last entry is one most codes
+    /// share, and the entries are few (by the channels the formats have).
+    #[test]
+    fn each_code_takes_its_format_s_border_texels() {
+        let groups = border_groups();
+        for &pf in WORD_FORMATS.iter() {
+            let code = texel_words(pf).expect("a word layout").code;
+            let word =
+                crate::metal::resource_word::TextureWord::of(pf, TextureSwizzleChannels::DEFAULT)
+                    .expect("a word")
+                    .0;
+            let bits = word & crate::metal::resource_word::TextureWord::BORDER_TEXELS;
+            let of: Vec<u32> = (groups.iter())
+                .filter(|&&(_, codes)| codes >> code & 1 == 1)
+                .map(|&(value, _)| value)
+                .collect();
+            assert_eq!(of, [bits], "{pf:?}");
+        }
+        let most = groups.iter().map(|(_, codes)| codes.count_ones()).max();
+        assert_eq!(groups.last().map(|(_, codes)| codes.count_ones()), most);
+        assert!(groups.len() <= 5, "{groups:x?}");
+    }
 
     /// The routine's arithmetic of [`super::unorm_values`], on the CPU.
     fn mirror(c: u32, n: u32) -> f32 {

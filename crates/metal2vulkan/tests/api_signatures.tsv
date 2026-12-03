@@ -86,6 +86,7 @@ assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	pub co
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT_SHIFT	pub const PIXEL_FORMAT_SHIFT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_CODE_SHIFT	pub const TEXEL_BUFFER_CODE_SHIFT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_FIELDS	pub const TEXEL_BUFFER_FIELDS: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_LAYOUT	pub const TEXEL_BUFFER_LAYOUT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING	pub const TEXEL_BUFFER_PACKING: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING_SHIFT	pub const TEXEL_BUFFER_PACKING_SHIFT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDING	pub const TEXEL_BUFFER_PADDING: u32
@@ -244,6 +245,7 @@ assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT_SHIFT	16
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_CODE_SHIFT	2
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_FIELDS	Self::TEXEL_BUFFER_PADDING | Self::TEXEL_BUFFER_WORDS | Self::TEXEL_BUFFER_PACKING | Self::TEXEL_BUFFER_WIDE
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_LAYOUT	1 <<13
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING	0b11 <<Self::TEXEL_BUFFER_PACKING_SHIFT
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING_SHIFT	8
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDING	0b11

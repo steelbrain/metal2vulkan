@@ -95,7 +95,8 @@ alpha of 1 from bit 12 of the word. A texture buffer whose word names a format t
 as words takes its format, its texels per word, whether a texel is two words and its padding from
 bits 0-10 of its word. A slot's `read` through a sampler (MSL 4.1) takes the border
 texel an index outside the level reads on a border axis from bits 0-11 of the word, for the
-sampler's border color. The runtime writes a slot's ID, so its index is an element;
+sampler's border color; a texture buffer's whose word has bit 13 set, from the border texels of
+the format its code names. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
 ID reads the element at `index & 0xFFFF`, never one outside the arrays.
 
@@ -151,19 +152,22 @@ no word.
 ## The texture buffer word
 
 `metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer(pixelFormat, width)`: the
-texture word of its format under each channel's own swizzle, with bits 0-11 replaced, as no
-texture buffer is sampled or read through a sampler:
+texture word of its format under each channel's own swizzle. Where the format has a word layout,
+bit 13 is set and bits 0-11 hold the layout's fields in place of the border texels; a read
+through a sampler of such a texture buffer takes its format's border texels from its code. Every
+other texture buffer's word is its texture word, border texels included:
 
-| Bits | Field |
-|---|---|
-| 0-1 | a format with a word layout: the texels the last word holds past `width`, 0 to 3; otherwise 0 |
-| 2-7 | a format with a word layout: its code, 1 to 39 (below); otherwise 0 |
-| 8-9 | a format with a word layout: the base-2 logarithm of the texels one word holds, 0, 1 or 2; otherwise 0 |
-| 10 | a format with a word layout: a texel is two words, the low word first; otherwise 0 |
-| 11 | 0 |
-| 12 | the format has no alpha, as in the texture word |
-| 13-15 | 0 |
-| 16-31 | the `MTLPixelFormat` raw value |
+| Bits | A format with a word layout | Any other format |
+|---|---|---|
+| 0-1 | the texels the last word holds past `width`, 0 to 3 | the border texels |
+| 2-7 | its code, 1 to 39 (below) | the border texels |
+| 8-9 | the base-2 logarithm of the texels one word holds, 0, 1 or 2 | the border texels |
+| 10 | a texel is two words, the low word first | the border texels |
+| 11 | 0 | the border texels |
+| 12 | the format has no alpha | the format has no alpha |
+| 13 | 1 | 0 |
+| 14-15 | 0 | 0 |
+| 16-31 | the `MTLPixelFormat` raw value | the `MTLPixelFormat` raw value |
 
 A format has a word layout where it is a colour format whose Vulkan format Vulkan does not
 require as a storage texel buffer (its mandatory format tables), or that has no Vulkan format of
@@ -171,8 +175,8 @@ its own, and the word carries its fields on every device (`metal::format::texel_
 so the word is the same on every device. A device holds a texture buffer of such a format as words
 where it lacks the format's own Vulkan format, held directly, as a uniform texel buffer, a storage
 texel buffer or a storage texel buffer written without a format (`metal::format::texel_buffer_form`);
-a module holds that answer for the profile it is compiled for, and tests a word's code only
-where its stage's `SpecKey::TexelBufferWords` is set (the runtime's words twin). The view is then of `R32_UINT`, its
+a module holds that answer for the profile it is compiled for, and tests a word's bit 13 and
+code only where its stage's `SpecKey::TexelBufferWords` is set (the runtime's words twin). The view is then of `R32_UINT`, its
 texels packed in the buffer's bytes as Metal lays them out: a texel of `b` bytes, `w` texels wide,
 views `⌈w · b / 4⌉` words, and its width is the words times its texels per word, halved where a
 texel is two words, less its padding. Elsewhere the view is of the format's own Vulkan format,
