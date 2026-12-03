@@ -5272,14 +5272,15 @@ cache is answered compile-required on both.
   its compile, so neither the device's map of contents nor the cache directory holds one, and a
   guest that makes one state many times compiles it each time. An object or mesh function with a
   `[[threadgroup(n)]]` argument is refused at the creation (`Gap::RenderPipeline`), as
-  `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not built. Each stage's thread
-  maximum is Metal's (the descriptor's required size, else its maximum, else the function's, else
-  1024), capped by the stage's Vulkan limit (`maxTaskWorkGroupInvocations` and
-  `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device whose limit is below Metal's answers
-  less than an M3 Max. The mesh lowering (docs/API.md, "Mesh pipelines") has never been compared
-  with Metal on a GPU. No replay stream or live session has used one; harvested guest functions
-  declare them, and validation's committed object and mesh cases qualify on Metal alone (its
-  `mesh_render_pipeline` requirement).
+  `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not built; they are built when
+  the first replay stream, consumer walk or guest makes a mesh state whose object or mesh function
+  declares one. Each stage's thread maximum is Metal's (the descriptor's required size, else its
+  maximum, else the function's, else 1024), capped by the stage's Vulkan limit
+  (`maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device
+  whose limit is below Metal's answers less than an M3 Max. The mesh lowering (docs/API.md, "Mesh
+  pipelines") has never been compared with Metal on a GPU. No replay stream or live session has used
+  one; harvested guest functions declare them, and validation's committed object and mesh cases
+  qualify on Metal alone (its `mesh_render_pipeline` requirement).
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is
