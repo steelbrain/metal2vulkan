@@ -100,7 +100,6 @@ assoc-const	metal2vulkan::metal::sampler::SamplerWord::BORDER	pub const BORDER: 
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::BORDER_SHIFT	pub const BORDER_SHIFT: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::COMPARE	pub const COMPARE: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::COMPARE_SHIFT	pub const COMPARE_SHIFT: u32
-assoc-const	metal2vulkan::metal::sampler::SamplerWord::CUBIC	pub const CUBIC: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::FIELDS	pub const FIELDS: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX	pub const LEVEL_MAX: u32
 assoc-const	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX_SHIFT	pub const LEVEL_MAX_SHIFT: u32
@@ -269,8 +268,7 @@ assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::BORDER	0b11 <<Self:
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::BORDER_SHIFT	14
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::COMPARE	0b111 <<Self::COMPARE_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::COMPARE_SHIFT	16
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::CUBIC	1 <<30
-assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::FIELDS	(1 <<31) - 1
+assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::FIELDS	(1 <<30) - 1
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX	0xf <<Self::LEVEL_MAX_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MAX_SHIFT	26
 assoc-const-value	metal2vulkan::metal::sampler::SamplerWord::LEVEL_MIN	0xf <<Self::LEVEL_MIN_SHIFT

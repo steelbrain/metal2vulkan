@@ -1177,8 +1177,8 @@ fn select_extended(
     if volume && (shape.array || gather.is_some() || !measured) {
         return Err(refused());
     }
-    // Metal's bicubic filter: a constexpr bicubic sampler's. The consumer makes no device sampler
-    // of a cubic descriptor (`docs/RESOURCE-ID.md`), so a runtime sampler's is never one.
+    // Metal's bicubic filter: a constexpr bicubic sampler's. A runtime sampler's is never one: a
+    // `Cubic` descriptor filters as nearest (`docs/RESOURCE-ID.md`).
     let cubic = match sampler {
         SamplerArg::Static(SamplerRef::Slot(_), _) => None,
         SamplerArg::Static(r, _) => super::bicubic::state(r)?,
@@ -1452,7 +1452,7 @@ fn select_one(
     // fetches).
     let integer = texel(t, 4).is_ok_and(|(_, class)| class != TexelClass::Float);
     // Metal's bicubic filter: every operation through such a sampler passes its checks. A runtime
-    // sampler is never one (the consumer makes no device sampler of a cubic descriptor).
+    // sampler is never one (a `Cubic` descriptor filters as nearest).
     let bicubic = match stat {
         Some((SamplerRef::Slot(_), _)) => None,
         Some((r, _)) => super::bicubic::state(r)?,

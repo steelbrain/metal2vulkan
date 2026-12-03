@@ -106,10 +106,10 @@ Element `i` of each sampler array is a device sampler made of the sampler whose 
 one per use, which the shader picks by the instruction and the texture's numeric type: binding 2
 for a plain sample, 3 for a depth comparison, and 4 for a texture of an integer format, every
 filter nearest. The consumer makes each from the descriptor (its reduction mode and anisotropy
-included); it makes none of a descriptor whose min or mag filter is cubic. A shader takes a
-runtime sampler slot's ID from the slot's push field, samples through the element its low word
-indexes, and reads the word's fields where a sample depends on them (pixel coordinates, a nearest
-pixel sampler).
+included); a min or mag filter of `Cubic`, Metal's undeclared raw value 2, is made as nearest
+(`docs/API.md`, accepted differences). A shader takes a runtime sampler slot's ID from the slot's
+push field, samples through the element its low word indexes, and reads the word's fields where a
+sample depends on them (pixel coordinates, a nearest pixel sampler).
 
 A sampled cube's or cube array's element is its cube view, whose texels no fetch addresses, so a
 `read` of it by face (`read(coord, face, lod)`, and with the cube index for a cube array) samples
@@ -129,8 +129,7 @@ address modes. A shader takes an argument buffer's sampler's ID from the member'
 samples through the element of its use's array that its low word indexes, and reads the word's
 fields as a runtime sampler slot's. The program writes the ID, so the shader compares its index
 with the arrays' length: an index of 4,000 or more reads element 0, the default sampler, never one
-outside the arrays. The runtime makes no sampler of a cubic filter, so no live ID's word carries
-bit 30, and the shader does not test it.
+outside the arrays.
 
 ## The texture word
 
@@ -197,7 +196,8 @@ format keeps its code. A texture buffer whose words overflow a `u32` has no word
 ## The sampler word
 
 `metal2vulkan::metal::sampler::SamplerWord::of(descriptor)`. Each field holds its
-`MTLSamplerDescriptor` value's raw Metal value, so the default descriptor's word is 0:
+`MTLSamplerDescriptor` value's raw Metal value, so the default descriptor's word is 0. A `Cubic`
+`minFilter` or `magFilter` (raw value 2) is the nearest filter's word:
 
 | Bits | Field |
 |---|---|
@@ -212,8 +212,7 @@ format keeps its code. A texture buffer whose words overflow a `u32` has no word
 | 21 | `maxAnisotropy` is above 1 |
 | 22-25 | the level a nearest mip filter reads at `lodMinClamp` |
 | 26-29 | 15 less the level a nearest mip filter reads at `lodMaxClamp` |
-| 30 | `minFilter` or `magFilter` is `Cubic` |
-| 31 | 0 |
+| 30-31 | 0 |
 
 The level a nearest mip filter reads at a clamp `c`: take `c` below 0 as 0, and below 64 truncate
 it onto sixty-fourths of a level; if the result is 15 or more the level is 15; otherwise, with `L`

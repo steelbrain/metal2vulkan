@@ -29,9 +29,10 @@
 //! **A runtime sampler** reads its pushed resource ID's word (`PushField::SlotGuestBase`): the
 //! sample is linear where the word states linear minification and magnification, else nearest; the
 //! taps follow the word's address modes, border color, and coordinates, and its level the word's
-//! mip filter (below). No check refuses a bound word that states anything else but a cubic filter
-//! (below): mixed filters sample as nearest, where Metal's sample is not measured. That is an open
-//! gap, which no consumer meets while the runtime makes no texture of these formats.
+//! mip filter (below). No check refuses a bound word that states anything else: mixed filters
+//! sample as nearest, where Metal's sample is not measured, and so does a `Cubic` filter, whose word
+//! is the nearest filter's. That is an open gap, which no consumer meets while the runtime makes no
+//! texture of these formats.
 //!
 //! **Levels and layers.** A sample reads the level Metal's rule reads (`level`, the rule measured
 //! on the other formats: the level rounded to `half`, clamped into the sampler's clamp and the
@@ -96,12 +97,12 @@
 //! 2 x 6 and 1 x 1, sampled at each texel's centre and at random coordinates up to 0.15 of the
 //! texture past its edges, 2,304 per texture, through constexpr bicubic samplers under clamp to
 //! edge, repeat, mirrored repeat, clamp to zero and the opaque-black and opaque-white borders, with
-//! pixel coordinates, and with a constant offset under clamp to edge and repeat, and through a
-//! runtime sampler whose filters are `Cubic` (a constexpr sampler of its state, as for the other
-//! formats, `bicubic::cubic_state`), with `float` results and, under clamp to edge, `half` ones:
-//! 3,317,760 lanes): the footprint, the weights, the addressing, a mirrored axis and a level below
-//! four texels are the other formats' (`bicubic`), each tap the decoded texel or the border texel
-//! through the format's channels. The sum is the device's arithmetic (`bicubic::routines::Plane`:
+//! pixel coordinates, and with a constant offset under clamp to edge and repeat, and on Metal
+//! through a runtime sampler whose filters are `Cubic`, with `float` results and, under clamp to
+//! edge, `half` ones: 3,317,760 lanes): the footprint, the weights, the addressing, a mirrored axis
+//! and a level below four texels are the other formats' (`bicubic`), each tap the decoded texel or
+//! the border texel through the format's channels. The sum is the device's arithmetic
+//! (`bicubic::routines::Plane`:
 //! the Catmull-Rom weights computed from the fraction, the decoded taps summed by its multiply and
 //! add, a level below four texels its `FMix` of the inner taps), clamped into the decoded values of
 //! the format's codes 0 and 1023 (a color lane's `(0 - 384) / 510` and `(1023 - 384) / 510`, an

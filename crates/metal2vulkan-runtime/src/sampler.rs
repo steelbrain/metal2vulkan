@@ -25,13 +25,13 @@
 use crate::arrays::{Owner, ResourceId};
 use crate::counters::Gauge;
 use crate::device::{lock, Core, Device};
-use crate::error::{Error, Gap, Limit};
+use crate::error::{Error, Limit};
 use crate::reaper::Free;
 use ash::vk;
 use metal2vulkan::bind::SamplerDescriptor;
 use metal2vulkan::device::DeviceProfile;
 use metal2vulkan::metal::sampler::{lod_clamps_read_alike, vk_sampler, SamplerUse, SamplerWord};
-use metal2vulkan::metal::{CompareFunction, SamplerMinMagFilter};
+use metal2vulkan::metal::CompareFunction;
 use metal2vulkan::pipeline::{CombinedSampler, PrecisionNote};
 use metal2vulkan::vk::{BorderColor, SamplerAddressMode, SamplerDesc};
 use std::collections::HashMap;
@@ -457,8 +457,12 @@ impl Device {
     /// buffer not yet retired, is taken at once, as a texture's is
     /// ([`Device::new_texture`](crate::Device::new_texture)): the earlier one's going leaves it.
     ///
+    /// A minification or magnification filter of `Cubic` (`MTLSamplerMinMagFilterCubic`, a raw
+    /// value 2 the SDK headers do not declare) is made and filters as nearest, as an x86 Mac's
+    /// does, where an Apple-silicon Mac filters it over a wider footprint (`docs/API.md`, accepted
+    /// differences): its device samplers and its word are the nearest filter's.
+    ///
     /// Err: [`Refusal::IndicesNotGranted`](crate::Refusal::IndicesNotGranted);
-    /// [`Gap::CubicSampler`];
     /// [`Error::Translation`] where the translator makes no device sampler of the descriptor;
     /// [`Limit::DeviceSamplers`] past the device's `maxSamplerAllocationCount`; [`Error::Vulkan`]
     /// where `vkCreateSampler` fails.
@@ -467,9 +471,6 @@ impl Device {
         descriptor: &SamplerDescriptor,
         index: u32,
     ) -> Result<SamplerState, Error> {
-        if [descriptor.min_filter, descriptor.mag_filter].contains(&SamplerMinMagFilter::Cubic) {
-            return Err(Error::Unsupported(Gap::CubicSampler));
-        }
         let core = self.core();
         let uses = uses_of(core, descriptor)?;
         let samplers = take_samplers(core, &uses)?;

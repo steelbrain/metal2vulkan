@@ -242,9 +242,11 @@ PRIVATE = {
         ("MTLPixelFormatRGB10A8Uint_2P", 650),
     ],
     # Metal's own name for the raw value 2 of `minFilter` and `magFilter`, which a sampler
-    # descriptor's description prints (an Apple M4 on macOS 27.0.1): Metal makes
-    # a sampler state of it, and samples through it with its bicubic filter. The
-    # descriptor keeps two bits; 3 stops the process in `newSamplerStateWithDescriptor:`.
+    # descriptor's description prints (an Apple M4 on macOS 27.0.1): Metal makes a sampler state
+    # of it on every Mac measured, and samples through it with a bicubic filter on an Apple M3 Max
+    # and an Apple M4 (macOS 27.0.1) and as nearest on a Radeon Pro 5300M and an Intel UHD Graphics
+    # 630 (macOS 26.7.1). The descriptor keeps two bits; 3 stops the process in
+    # `newSamplerStateWithDescriptor:`.
     "MTLSamplerMinMagFilter": [("MTLSamplerMinMagFilterCubic", 2)],
     # The `functionType` Metal answers for a Core Image kernel library's extern function (`TYPE` 5,
     # from `newFunctionWithName:` or `newExternFunctionWithName:`), whose description prints
@@ -271,6 +273,12 @@ PRIVATE = {
 # A doc comment for a `PRIVATE` enumerator, emitted on its variant after the enumerator's name, for
 # a value whose meaning a consumer of the variant needs.
 PRIVATE_DOCS = {
+    "MTLSamplerMinMagFilterCubic": [
+        "Not declared by the SDK headers: the raw value 2 of `minFilter` and `magFilter`. Metal",
+        "makes a sampler state of it; an Apple M3 Max filters through it bicubically, and a Radeon",
+        "Pro 5300M and an Intel UHD Graphics 630 as nearest. Its device sampler and sampler word",
+        "here are the nearest filter's (`docs/API.md`, accepted differences).",
+    ],
     "MTLTriangleFillModePoints": [
         "Not declared by the SDK headers: the raw value 2, which Apple's GL renderer sends",
         "for `glPolygonMode(GL_POINT)`. Metal draws each triangle's vertices as points of one",

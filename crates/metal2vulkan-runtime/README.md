@@ -2750,10 +2750,11 @@ made, with no lock, and never rewritten for layouts.
 - A state's handle holds the device; what a command buffer keeps of it does not (Teardown).
   Once its last handle and the last command buffer that used it are gone, its elements read the
   defaults again and its index is free; a device sampler no other state holds goes to the reaper.
-- Anisotropy is the device's own filter (`samplerAnisotropy` is in the floor). A cubic filter is
-  `Gap::CubicSampler`: the runtime makes no cubic sampler, so no live sampler's resource ID carries
-  the sampler word's cubic bit (30), and a shader does not test an argument buffer's sampler for
-  it. A descriptor the translator makes no device sampler of is `Error::Translation`.
+- Anisotropy is the device's own filter (`samplerAnisotropy` is in the floor). A cubic filter
+  (`SamplerMinMagFilter::Cubic`, Metal's undeclared raw value 2) is made and filters as nearest, an
+  x86 Mac's answer, where an Apple-silicon Mac filters it over a wider footprint (`docs/API.md`,
+  accepted differences): its device samplers and its word are the nearest filter's. A descriptor
+  the translator makes no device sampler of is `Error::Translation`.
 - A state bound with LOD clamps (`set_sampler_state_with_lod_clamps`, and the render encoder's
   `set_vertex_sampler_state_with_lod_clamps` and `set_fragment_sampler_state_with_lod_clamps`:
   Metal's `lodMinClamp:lodMaxClamp:` forms, whose range forms are loops of them) samples as Metal

@@ -160,8 +160,7 @@ pub(crate) fn unnormalized_reads(desc: &SamplerDescriptor) -> bool {
         )
     };
     !desc.normalized_coordinates
-        && desc.min_filter == desc.mag_filter
-        && desc.min_filter != SamplerMinMagFilter::Cubic
+        && filter(desc.min_filter) == filter(desc.mag_filter)
         && desc.mip_filter == SamplerMipFilter::NotMipmapped
         && desc.max_anisotropy <= 1
         && clamps(desc.s_address_mode)
@@ -802,8 +801,9 @@ fn filter(f: SamplerMinMagFilter) -> vk::Filter {
     match f {
         SamplerMinMagFilter::Nearest => vk::Filter::NEAREST,
         SamplerMinMagFilter::Linear => vk::Filter::LINEAR,
-        // Vulkan's cubic filter is not Metal's bicubic one, so the sampler holds a nearest
-        // placeholder; a constexpr bicubic sampler's samples are fetches, which read no sampler.
+        // Metal's undeclared raw value 2 filters as nearest (`docs/API.md`, accepted
+        // differences). A constexpr bicubic sampler's state is nearest too: its samples are
+        // fetches, which read no sampler.
         SamplerMinMagFilter::Cubic => vk::Filter::NEAREST,
     }
 }
@@ -853,9 +853,9 @@ pub fn compare_op(f: CompareFunction) -> vk::CompareOp {
 /// | 21 | [`ANISOTROPIC`](Self::ANISOTROPIC): `maxAnisotropy` is above 1 |
 /// | 22-25 | [`LEVEL_MIN`](Self::LEVEL_MIN): the level a nearest mip filter reads at `lodMinClamp` |
 /// | 26-29 | [`LEVEL_MAX`](Self::LEVEL_MAX): 15 less the level a nearest mip filter reads at `lodMaxClamp` |
-/// | 30 | [`CUBIC`](Self::CUBIC): `minFilter` or `magFilter` is `Cubic` |
 ///
-/// An address mode is `MTLSamplerAddressMode`'s value. Every other bit is 0. The LOD clamps
+/// An address mode is `MTLSamplerAddressMode`'s value. A `Cubic` filter (Metal's undeclared raw
+/// value 2) sets no bit: it is the nearest filter's word. Every other bit is 0. The LOD clamps
 /// themselves, `lodAverage`, and the anisotropy's degree are not in the word: the Vulkan sampler
 /// applies them; the word holds the levels a nearest mip filter reads at the clamps, which a
 /// nearest sample's snap needs to know the level it reads.
@@ -907,13 +907,8 @@ impl SamplerWord {
     /// 15 less the level a nearest mip filter reads at `lodMaxClamp` (as at
     /// [`LEVEL_MIN`](Self::LEVEL_MIN)), so that the default clamp, which clamps nothing, is 0.
     pub const LEVEL_MAX: u32 = 0xf << Self::LEVEL_MAX_SHIFT;
-    /// The min or the mag filter is `Cubic` (`MTLSamplerMinMagFilterCubic`, raw value 2): a
-    /// function sampling through an argument buffer's sampler tests it where it reads the sampler's
-    /// table entry, and fails its command buffer where it reaches one. It is the word's highest
-    /// bit, so the test is `word >= CUBIC`.
-    pub const CUBIC: u32 = 1 << 30;
     /// Every bit a word may set.
-    pub const FIELDS: u32 = (1 << 31) - 1;
+    pub const FIELDS: u32 = (1 << 30) - 1;
     /// The bits of the filter Metal's linear rule answers: the word masked by them is
     /// [`LINEAR`](Self::LINEAR) exactly for a sampler whose minification and magnification filters
     /// are linear, without a mip filter, and isotropic. Its reduction does not decide it: a minimum
@@ -950,11 +945,6 @@ impl SamplerWord {
         }
         if desc.mag_filter == SamplerMinMagFilter::Linear {
             w |= Self::MAG_LINEAR;
-        }
-        if desc.min_filter == SamplerMinMagFilter::Cubic
-            || desc.mag_filter == SamplerMinMagFilter::Cubic
-        {
-            w |= Self::CUBIC;
         }
         w |= desc.mip_filter.as_raw() << Self::MIP_FILTER_SHIFT;
         let modes = [
@@ -2109,7 +2099,6 @@ mod tests {
             W::ANISOTROPIC,
             W::LEVEL_MIN,
             W::LEVEL_MAX,
-            W::CUBIC,
         ];
         let mut union = 0;
         for f in fields {
@@ -2183,7 +2172,7 @@ mod tests {
     /// holds for linear minification and magnification filters of one isotropic level, whatever
     /// the coordinates, addressing, border, comparison and reduction; the state an emulated
     /// sample reads (`SamplerWord::LINEAR_STATE`) is every field but the comparison, the
-    /// reduction, the level clamps and the cubic filter.
+    /// reduction and the level clamps.
     #[test]
     fn a_sampler_word_answers_the_linear_predicate() {
         use SamplerMinMagFilter as F;
@@ -2226,7 +2215,6 @@ mod tests {
                 & !SamplerWord::REDUCTION
                 & !SamplerWord::LEVEL_MIN
                 & !SamplerWord::LEVEL_MAX
-                & !SamplerWord::CUBIC
         );
     }
 
