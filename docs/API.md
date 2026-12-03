@@ -291,8 +291,9 @@ and so do the command line, the compile worker and every validation tool. It hol
   runs back into it, is a plain access of the argument buffer's memory there, reading or writing
   that word, as Metal's Tier 2 argument buffer is laid out as the equivalent C structure; under
   the resident-table domains it is `Unsupported{ArgumentBufferObjects}`. A
-  command's `set_vertex_buffer` and `set_fragment_buffer`, its `draw_indexed_primitives` of
-  triangles and its `reset` write them, each only where the command's index is below the
+  command's `set_vertex_buffer` and `set_fragment_buffer`, its `draw_primitives` and
+  `draw_indexed_primitives` of triangles (a plain draw's arguments where an indexed draw's go)
+  and its `reset` write them, each only where the command's index is below the
   buffer's capacity; any other indirect-command operation is
   `Unsupported{GpuEncodedIndirectCommands}`. A render pipeline state made with
   `support_indirect_command_buffers` compiles its vertex function under
