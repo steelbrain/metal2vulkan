@@ -999,7 +999,11 @@ pub enum PrecisionNote {
     /// Metal's integer store rounds such a channel to nearest even, the device's store as it rounds
     /// a `float` write (toward zero on every measured driver: within one unit in the last place of
     /// the channel's value, a finite value past 65504 stored as 65504 where Metal's `half` is the
-    /// infinity).
+    /// infinity). So does a fragment function's `float` texel written, in a pipeline of
+    /// `TextureWriteRoundingMode::NearestEven`, to a storage texture that may hold a half-float or
+    /// `RG11B10Float` format: Metal's mode 2 rounds such a channel to nearest even (an
+    /// `RG11B10Float` one's held at the largest finite value), the device's store as at the
+    /// default mode, with the same bound.
     ///
     /// Also: a blend into a packed 16-bit unorm attachment (`B5G6R5Unorm`, `A1BGR5Unorm`,
     /// `ABGR4Unorm`, `BGR5A1Unorm`) reads what the device's attachment holds, its channels' codes,

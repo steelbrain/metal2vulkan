@@ -2114,7 +2114,11 @@ category, and says what makes an operation carry the note and what may differ. E
   half-float format, or `ARGB8Unorm`; an integer texel written into a storage texture of
   the float class that may hold a half-float or small-float format, which Metal rounds to nearest
   even and the device's store as it rounds a `float` (toward zero on every measured driver, one
-  unit in the last place, a finite value past 65504 stored as 65504); and a fragment function's
+  unit in the last place, a finite value past 65504 stored as 65504); a fragment function's
+  `float` texel written, in a pipeline of `TextureWriteRoundingMode::NearestEven`, to a storage
+  texture that may hold a half-float or `RG11B10Float` format, which Metal's mode 2 rounds to
+  nearest even (`RG11B10Float` held at its largest finite value) and the device's store as at the
+  default mode, with the same bound; and a fragment function's
   blend into an `ARGB8Unorm` attachment over its input attachment where no Vulkan blend state on its rotated
   image gives Metal's (a destination alpha in a color factor, say), whose result the attachment's
   write converts; and a render pipeline's private logic operation that the fragment function

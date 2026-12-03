@@ -994,11 +994,12 @@ pub enum PrivateRenderField {
     /// (Metal's answer unmeasured).
     FragmentDepthCompareClamp,
     /// `textureWriteRoundingMode` 2 (`TextureWriteRoundingMode::NearestEven`) in a pipeline whose
-    /// fragment function writes a texel that Metal's mode 2 stores otherwise than its default (a
-    /// `float` texel into a half-float or packed small-float texture, `RG11B10Float` or
-    /// `RGB9E5Float`, or a `half` texel into a packed small-float one), whose mode-2 rounding the
-    /// translation has not built: refused at the pipeline's making where the write's slot
-    /// declares such a format, and at the draw where the bound texture decides and is one.
+    /// fragment function writes a texel whose rounding at Metal's mode 2 was not measured (a
+    /// `float` texel into an `RGB9E5Float` texture, or a `half` texel into a packed small-float
+    /// one, `RG11B10Float` or `RGB9E5Float`): refused at the pipeline's making where the write's
+    /// slot declares such a format, and at the draw where the bound texture decides and is one.
+    /// A `float` texel's write into a half-float or `RG11B10Float` texture is the device's
+    /// conversion (`PrecisionNote::DeviceColorConversion`).
     TextureWriteRounding,
 }
 

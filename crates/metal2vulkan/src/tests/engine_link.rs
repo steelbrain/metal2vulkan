@@ -806,11 +806,14 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
 /// otherwise (owned fixture `tob_renders`: `tob_write` into a 2D texture, `tob_write_buffer` into a
 /// texture buffer) records the mode it compiled under in `StageIo::texture_write_rounding` where
 /// its slot's storage choice declares no format (none at all, or `UNDEFINED`), a half-float format
-/// (by the profile's class, and rounding toward zero) or a packed small-float one, and nothing
-/// where it declares another (`R8G8B8A8_UNORM`). At the default mode such a stage links, valid.
-/// Under `NearestEven` one whose choice declares such a format is refused naming
+/// (by the profile's class, and rounding toward zero) or a packed small-float one (`RGB9E5Float`
+/// through its word alias too), and nothing where it declares another (`R8G8B8A8_UNORM`). At the
+/// default mode such a stage links, valid. Under `NearestEven` one whose choice declares a
+/// half-float or `RG11B10Float` format is the device's conversion: it records
+/// `PrecisionNote::DeviceColorConversion`, states no fact, and links, valid. One whose choice
+/// declares `RGB9E5Float`, whose mode-2 rounding was not measured, is refused naming
 /// `PrivateRenderField::TextureWriteRounding`, and one whose bound texture decides states
-/// `RuntimeFact::StorageTextureWriteRounding` (`halves`: a `float` write) and links, valid, for the
+/// `RuntimeFact::StorageTextureWriteRounding` (`float`: a `float` write) and links, valid, for the
 /// binder to refuse such a texture at the draw. A stage compiled under the other mode does not link
 /// (`NeedsInput(ColorWrites)`). A stage that records nothing, and a fragment function that writes
 /// no texture (`tob_solid`), compile and link alike at either mode.
@@ -818,6 +821,7 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
 fn mode_two_refuses_fragment_texture_writes_it_would_round() {
     use crate::error::PrivateRenderField;
     use crate::metal::TextureWriteRoundingMode as Mode;
+    use crate::pipeline::artifact::PrecisionNote;
     use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
     let Some(bc) = assemble("tob_renders.ll") else {
@@ -833,14 +837,15 @@ fn mode_two_refuses_fragment_texture_writes_it_would_round() {
             == Feature::PrivateRenderState(PrivateRenderField::TextureWriteRounding)
             && u.needs == Needs::NotImplemented)
     };
-    let stated = RuntimeFact::StorageTextureWriteRounding { slot, halves: true };
+    let stated = RuntimeFact::StorageTextureWriteRounding { slot, float: true };
     let choice = |f: vk::Format, c: StorageImageClass| Some(StorageImageChoice::new(f, c));
     let identity = StorageImageClass::Identity;
-    // Where the write goes: the bound texture decides, the choice declares such a format, or
-    // another.
+    // Where the write goes: the bound texture decides, the choice declares a format whose mode-2
+    // rounding is the device's conversion, one whose mode-2 rounding was not measured, or another.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Goes {
         Bound,
+        Device,
         Declared,
         Other,
     }
@@ -861,11 +866,16 @@ fn mode_two_refuses_fragment_texture_writes_it_would_round() {
             (
                 "tob_write",
                 choice(vk::Format::R16G16B16A16_SFLOAT, identity),
-                Goes::Declared,
+                Goes::Device,
             ),
             (
                 "tob_write",
                 choice(vk::Format::B10G11R11_UFLOAT_PACK32, identity),
+                Goes::Device,
+            ),
+            (
+                "tob_write",
+                choice(vk::Format::R32_UINT, StorageImageClass::SharedExponentBits),
                 Goes::Declared,
             ),
             (
@@ -906,17 +916,25 @@ fn mode_two_refuses_fragment_texture_writes_it_would_round() {
                 Ok(_) if goes == Goes::Other => {}
                 other => panic!("{what}: {other:?}"),
             }
-            // Mode 2: refused where declared, stated where the bound texture decides.
+            // Mode 2: refused where declared unmeasured, the device's conversion where declared
+            // measured, stated where the bound texture decides.
             match (compile_with(&bc, entry, &p, &inputs(&two)), goes) {
                 (Err(e), Goes::Declared) => assert!(refused(&e), "{what}: {e}"),
-                (Ok(f), Goes::Bound | Goes::Other) => {
+                (Ok(f), Goes::Bound | Goes::Device | Goes::Other) => {
                     let bound = goes == Goes::Bound;
                     assert_eq!(
                         f.interface.io.texture_write_rounding,
-                        bound.then_some(Mode::NearestEven),
+                        (goes != Goes::Other).then_some(Mode::NearestEven),
                         "{what}"
                     );
                     assert_eq!(f.facts.contains(&stated), bound, "{what}");
+                    if goes == Goes::Device {
+                        assert!(
+                            f.precision.contains(&PrecisionNote::DeviceColorConversion),
+                            "{what}: {:?}",
+                            f.precision
+                        );
+                    }
                     let l = link(&[&v, &f], &render(&two), &p)
                         .unwrap_or_else(|e| panic!("{what}: mode 2: {e}"));
                     validate_all(&l, &[&v, &f], &p);

@@ -675,8 +675,10 @@ pub struct LoweringInputs {
     /// The render pipeline's `textureWriteRoundingMode` (Apple SPI), for a fragment function's
     /// texture writes that Metal's mode 2 stores otherwise than its default (a `float` texel into a
     /// half-float, `RG11B10Float` or `RGB9E5Float` texture, a `half` texel into one of the latter
-    /// two). Under `NearestEven` such a write the translation has not built is refused where its
-    /// slot's storage choice declares such a format, and stated where the bound texture decides
+    /// two). Under `NearestEven` a `float` texel into a half-float or `RG11B10Float` texture is
+    /// the device's conversion (`PrecisionNote::DeviceColorConversion`); the rest, whose mode-2
+    /// rounding was not measured, is refused where its slot's storage choice declares such a
+    /// format, and stated where the bound texture decides
     /// (`RuntimeFact::StorageTextureWriteRounding`, `RuntimeFact::HeapWriteRounding`), which the
     /// binder refuses where one is bound. The function records the mode it compiled such writes
     /// under (`StageIo::texture_write_rounding`), and link refuses one compiled under the other

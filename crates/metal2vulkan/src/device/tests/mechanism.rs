@@ -149,10 +149,10 @@ fn every_fact() -> Vec<RuntimeFact> {
             sampler: Some(1),
         },
         RuntimeFact::CrossClassReads { slot },
-        RuntimeFact::StorageTextureWriteRounding { slot, halves: true },
+        RuntimeFact::StorageTextureWriteRounding { slot, float: true },
         RuntimeFact::HeapWriteRounding {
             stage: Stage::Fragment,
-            halves: false,
+            float: false,
         },
         RuntimeFact::HeapCrossClassNeutral {
             stage: Stage::Kernel,
