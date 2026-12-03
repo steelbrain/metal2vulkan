@@ -216,3 +216,169 @@ fn the_fence_word_lies_past_the_zero_range_s_reads() {
     );
     assert_eq!(command[at + 8..at + 12], [0; 4], "the index token's bytes");
 }
+
+const OP_ATOMIC_LOAD: u32 = 227;
+const OP_ATOMIC_STORE: u32 = 228;
+const OP_ATOMIC_EXCHANGE: u32 = 229;
+
+/// One memory operation or barrier of a module, in the order its words hold them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Event {
+    Load,
+    Store,
+    Exchange,
+    /// A barrier: its memory scope and semantics.
+    Barrier(u32, u32),
+    /// An add: its scope, semantics and value.
+    Add(u32, u32, u32),
+}
+
+/// The loads, stores, exchanges, adds and memory barriers of `words`, in order, their scopes,
+/// semantics and values resolved from the module's constants.
+fn events(words: &[u32]) -> Vec<Event> {
+    let mut constants = BTreeMap::new();
+    let mut raw = Vec::new();
+    let mut i = 5;
+    while let Some(&w) = words.get(i) {
+        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
+        let operand = |k: usize| words.get(i + k).copied().unwrap_or(u32::MAX);
+        match op {
+            OP_CONSTANT if len == 4 => {
+                constants.insert(operand(2), operand(3));
+            }
+            OP_ATOMIC_LOAD => raw.push((op, [0; 3])),
+            OP_ATOMIC_STORE => raw.push((op, [0; 3])),
+            OP_ATOMIC_EXCHANGE => raw.push((op, [0; 3])),
+            OP_MEMORY_BARRIER => raw.push((op, [operand(1), operand(2), 0])),
+            OP_ATOMIC_IADD => raw.push((op, [operand(4), operand(5), operand(6)])),
+            _ => {}
+        }
+        if len == 0 {
+            break;
+        }
+        i += len;
+    }
+    let c = |id: u32| *constants.get(&id).expect("a constant operand");
+    raw.into_iter()
+        .map(|(op, o)| match op {
+            OP_ATOMIC_LOAD => Event::Load,
+            OP_ATOMIC_STORE => Event::Store,
+            OP_ATOMIC_EXCHANGE => Event::Exchange,
+            OP_MEMORY_BARRIER => Event::Barrier(c(o[0]), c(o[1])),
+            _ => Event::Add(c(o[0]), c(o[1]), c(o[2])),
+        })
+        .collect()
+}
+
+/// The store-buffering litmus with no fence, its store an AIR 2.9 atomic store of order `store`
+/// (or, with `exchange`, an exchange of that order) and its load an AIR 2.9 atomic load of order
+/// `load`, each naming device memory.
+fn ordered_litmus(store: u32, load: u32, exchange: bool) -> String {
+    let mut text = store_buffering("");
+    let mut swap = |old: &str, new: &str| {
+        assert_eq!(text.matches(old).count(), 1, "the litmus's {old}");
+        text = text.replace(old, new);
+    };
+    let (op, ty) = match exchange {
+        false => ("store", "void"),
+        true => ("xchg", "i32"),
+    };
+    for me in ["x", "y"] {
+        let result = match exchange {
+            false => String::new(),
+            true => format!("%o{me} = "),
+        };
+        let store_at = format!("@air.atomic.global.store.i32(ptr addrspace(1) %p{me}, i32 1");
+        swap(
+            &format!("tail call void {store_at}, i32 0, i32 2, i1 true)"),
+            &format!(
+                "{result}tail call {ty} @air.atomic.global.{op}.i32(ptr addrspace(1) %p{me}, \
+                 i32 1, i32 {store}, i32 2, i32 1, i1 true)"
+            ),
+        );
+        let load_at = format!("@air.atomic.global.load.i32(ptr addrspace(1) %q{me}");
+        swap(
+            &format!("{load_at}, i32 0, i32 2, i1 true)"),
+            &format!("{load_at}, i32 {load}, i32 2, i32 1, i1 true)"),
+        );
+    }
+    swap(
+        "declare void @air.atomic.global.store.i32(ptr addrspace(1), i32, i32, i32, i1)",
+        &format!(
+            "declare {ty} @air.atomic.global.{op}.i32(ptr addrspace(1), i32, i32, i32, i32, i1)"
+        ),
+    );
+    swap(
+        "declare i32 @air.atomic.global.load.i32(ptr addrspace(1), i32, i32, i1)",
+        "declare i32 @air.atomic.global.load.i32(ptr addrspace(1), i32, i32, i32, i1)",
+    );
+    text
+}
+
+/// On every committed profile, a `seq_cst` atomic operation takes the sequentially consistent
+/// fence (its barrier, then its add on the device's fence word): a store and an exchange are
+/// followed by it, and a load is preceded by it, MSL's single total order of every thread's
+/// observations of the stores being one that two loads may not invert (independent reads of
+/// independent writes). The store-buffering litmus kernel with its store (or exchange) and its
+/// load of AIR 2.9's orders: each fence is a device-scope memory barrier of acquire-release
+/// semantics over the operation's memory and a `Device`-scope add of 1 with those semantics, the
+/// function reading `PushField::ZeroAddress`. A relaxed, acquire, release or acquire-release
+/// operation takes none. Every module passes the validator.
+#[test]
+fn a_seq_cst_atomic_operation_takes_the_fence() {
+    // (store or exchange order, load order, exchange)
+    let cases = [
+        (5, 5, false),
+        (5, 0, false),
+        (0, 5, false),
+        (5, 2, true),
+        (3, 2, false),
+        (0, 0, false),
+        (4, 2, true),
+    ];
+    let mut kernels = Vec::new();
+    for (store, load, exchange) in cases {
+        let Some(bc) = assemble(&ordered_litmus(store, load, exchange)) else {
+            return;
+        };
+        kernels.push((store, load, exchange, bc));
+    }
+    for (stem, p) in committed_profiles().expect("committed profiles") {
+        for (store, load, exchange, bc) in &kernels {
+            let what = format!("{stem}, store {store} load {load} exchange {exchange}");
+            let (a, plan, _) = compile_kept(bc, "sb", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let got = events(&a.module.words);
+            // The fence's barrier semantics, read from the first barrier, which each fence's add
+            // repeats; a device-scope barrier.
+            let sem = got.iter().find_map(|e| match e {
+                Event::Barrier(_, sem) => Some(*sem),
+                _ => None,
+            });
+            let fence = |sem: Option<u32>| {
+                let sem = sem.expect("a fence's barrier");
+                [Event::Barrier(DEVICE, sem), Event::Add(DEVICE, sem, 1)]
+            };
+            let mut side = Vec::new();
+            side.push(match exchange {
+                true => Event::Exchange,
+                false => Event::Store,
+            });
+            if *store == 5 {
+                side.extend(fence(sem));
+            }
+            if *load == 5 {
+                side.extend(fence(sem));
+            }
+            side.push(Event::Load);
+            // The litmus's two sides, each its own store (or exchange) then load.
+            assert_eq!(got, [side.clone(), side].concat(), "{what}");
+            let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
+            assert_eq!(
+                fields.contains(&PushField::ZeroAddress),
+                *store == 5 || *load == 5,
+                "{what}: {fields:?}"
+            );
+        }
+    }
+}
