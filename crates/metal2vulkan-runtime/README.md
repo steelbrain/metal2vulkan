@@ -2237,7 +2237,11 @@ made, with no lock, and never rewritten for layouts.
 - A texture buffer's format needs both the uniform and the storage texel buffer in its buffer
   features: its view is of a buffer of both usages, and without `VK_KHR_maintenance5`, which the
   floor does not require, the view takes its buffer's usage. A format that lacks one is
-  `Gap::TextureFormat` (`BGRA8Unorm` on KosmicKrisp, whose storage texel buffers lack it).
+  `Gap::TextureFormat` (`BGRA8Unorm` on KosmicKrisp, whose storage texel buffers lack it). The
+  texture-buffer answer, a heap's size and alignment of one included, follows the format's
+  texel-buffer features, so devices differ by that query, not by form: `BGRA4Unorm`
+  (`A4R4G4B4_UNORM_PACK16`) is one on the Iris Xe's ANV, whose buffer features hold both, and
+  `Gap::TextureFormat` on RADV, NVIDIA and lavapipe, whose hold no storage texel buffer of it.
 - Metal makes a texture buffer of formats the runtime refuses. Plain Metal on an Apple M3 Max under
   macOS 27.0.1 (jobs m3-max-79872 and m3-max-79879), asked for each of the 300 formats the runtime
   names, over a buffer and from the device, for reading, writing and both, made one of 99, ended the

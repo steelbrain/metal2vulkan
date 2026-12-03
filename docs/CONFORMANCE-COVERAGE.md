@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1347 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7909 |
+| ledger rows (a case whose gap is recorded) | 7914 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -9743,7 +9743,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `primitive-type-restart-indices` | An accepted difference (docs/API.md section 10, Draws: a line's tie-break is the device's own): the line of vertices 0 and 1 runs exactly through the boundary p… |
 | `primitive-type-restart-indices` | An accepted difference (docs/API.md section 10, Draws: a line's tie-break is the device's own): the line of vertices 0 and 1 runs exactly through the boundary p… |
 | `primitive-type-restart-indices` | An accepted difference (docs/API.md section 10, Draws: a line's tie-break is the device's own): the line of vertices 0 and 1 runs exactly through the boundary p… |
-| `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on any venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device … |
+| `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on this venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device… |
+| `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on this venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device… |
+| `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on this venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device… |
+| `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on this venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device… |
+| `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on this venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device… |
+| `format-footprints-plain-stragglers` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `fractional-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws): Metal states only that fragments outside the viewport are clipped (MTLRenderCommandEncoder.h, setViewpor… |
 | `fractional-viewport-coverage` | A driver bug and an accepted difference at one site, split by pixel: every differing pixel is a far column or far row Metal drew and the Iris left at the clear … |
 | `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |
