@@ -1820,6 +1820,54 @@ fn the_fault_report_is_enabled_where_listed_and_reported() {
     assert_eq!(answer(&device), (true, true), "listed and reported");
 }
 
+/// A device that lists `VK_EXT_extended_dynamic_state` is given it, and `extendedDynamicState`
+/// where it reports it, and the translator is told of each that is enabled; one that reports the
+/// feature without listing the extension is given neither. RADV of Mesa 26.3.1 makes the cache of
+/// the fragment epilogs that a depth or stencil output under a dynamic test enable draws through
+/// only on a device that enables this feature or one of a few others.
+#[test]
+fn the_extended_dynamic_state_is_enabled_where_listed_and_reported() {
+    use crate::floor::shader_enables;
+    use metal2vulkan::device::{VkExtension, VkFeature};
+    let name = ash::ext::extended_dynamic_state::NAME;
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let enables = shader_enables(&capabilities);
+        (
+            capabilities.extensions.contains(&name),
+            (capabilities.features.extended_dynamic_state).extended_dynamic_state == vk::TRUE,
+            enables
+                .extensions
+                .contains(&VkExtension::ExtExtendedDynamicState),
+            enables.features.contains(&VkFeature::ExtendedDynamicState),
+        )
+    };
+    let mut device = at_the_floor();
+    assert_eq!(
+        answer(&device),
+        (false, false, false, false),
+        "at the floor"
+    );
+    (device.features.extended_dynamic_state).extended_dynamic_state = vk::TRUE;
+    assert_eq!(
+        answer(&device),
+        (false, false, false, false),
+        "reported, not listed"
+    );
+    device.extensions.push(name.to_owned());
+    assert_eq!(
+        answer(&device),
+        (true, true, true, true),
+        "listed and reported"
+    );
+    (device.features.extended_dynamic_state).extended_dynamic_state = vk::FALSE;
+    assert_eq!(
+        answer(&device),
+        (true, false, true, false),
+        "listed, not reported"
+    );
+}
+
 /// A device that lists `VK_KHR_maintenance8` and reports `maintenance8` has both enabled, and the
 /// translator is told of both, so a sample at a texel offset the shader computes takes it as its
 /// own `Offset` operand; a device at the floor has neither, and the translator, told of neither,
@@ -2331,6 +2379,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut maintenance5,
             mut maintenance8,
             mut pipeline_robustness,
+            mut extended_dynamic_state,
         } = capabilities.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .features(core)
@@ -2385,6 +2434,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         }
         if enabled(ash::ext::pipeline_robustness::NAME) {
             features = features.push_next(&mut pipeline_robustness);
+        }
+        if enabled(ash::ext::extended_dynamic_state::NAME) {
+            features = features.push_next(&mut extended_dynamic_state);
         }
         let extensions: Vec<*const c_char> = capabilities
             .extensions

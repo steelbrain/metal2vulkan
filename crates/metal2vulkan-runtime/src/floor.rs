@@ -444,6 +444,9 @@ pub struct Features {
     /// `VkPhysicalDevicePipelineRobustnessFeaturesEXT`, of `VK_EXT_pipeline_robustness`: read and
     /// enabled only where the device lists it ([`OPTIONAL_EXTENSIONS`]).
     pub pipeline_robustness: vk::PhysicalDevicePipelineRobustnessFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceExtendedDynamicStateFeaturesEXT`, of `VK_EXT_extended_dynamic_state`: read
+    /// and enabled only where the device lists it ([`OPTIONAL_EXTENSIONS`]).
+    pub extended_dynamic_state: vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static>,
 }
 
 /// One feature: the Vulkan structure that reports it, its member as ash spells it, the member, and
@@ -518,6 +521,9 @@ macro_rules! feature {
     };
     (@structure pipeline_robustness) => {
         "VkPhysicalDevicePipelineRobustnessFeaturesEXT"
+    };
+    (@structure extended_dynamic_state) => {
+        "VkPhysicalDeviceExtendedDynamicStateFeaturesEXT"
     };
     (@translator) => {
         None
@@ -1278,6 +1284,7 @@ unsafe fn query(
         let maintenance5_listed = listed(ash::khr::maintenance5::NAME);
         let maintenance8_listed = listed(MAINTENANCE8);
         let pipeline_robustness_listed = listed(ash::ext::pipeline_robustness::NAME);
+        let extended_dynamic_state_listed = listed(ash::ext::extended_dynamic_state::NAME);
 
         let Features {
             core,
@@ -1301,6 +1308,7 @@ unsafe fn query(
             maintenance5,
             maintenance8,
             pipeline_robustness,
+            extended_dynamic_state,
         } = &mut queried.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .push_next(&mut *vulkan11)
@@ -1357,6 +1365,9 @@ unsafe fn query(
         if pipeline_robustness_listed {
             features = features.push_next(&mut *pipeline_robustness);
         }
+        if extended_dynamic_state_listed {
+            features = features.push_next(&mut *extended_dynamic_state);
+        }
         instance.get_physical_device_features2(physical, &mut features);
         *core = features.features;
         vulkan11.p_next = std::ptr::null_mut();
@@ -1379,6 +1390,7 @@ unsafe fn query(
         maintenance5.p_next = std::ptr::null_mut();
         maintenance8.p_next = std::ptr::null_mut();
         pipeline_robustness.p_next = std::ptr::null_mut();
+        extended_dynamic_state.p_next = std::ptr::null_mut();
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
