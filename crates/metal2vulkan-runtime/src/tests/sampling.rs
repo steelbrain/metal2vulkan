@@ -14,15 +14,20 @@
 //! them is still pending. A texture made for its views has no index of its own: `sample_down`
 //! samples and writes it through views at their own indices, twins and a view of a view among
 //! them, while a texture shaders reach made without an index is still refused. Textures placed in
-//! a heap of a Shared block are written, read back and sampled where the device's image takes the
-//! Shared memory type, and are `Gap::HeapTexture` where it does not.
+//! a heap of a Shared block are written, read back and sampled: on a device with unified memory
+//! in the heap's memory where the device's image takes the Shared memory type, and
+//! `Gap::HeapTexture` where it does not; on a device without it, and through the two-copy view,
+//! as images of their own, which the host's bytes over their range leave as they were.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, finished, shared_event, within, PATIENCE,
+    };
+    use crate::texture::TextureObject;
     use crate::{
         CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineDescriptor,
         ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
@@ -565,22 +570,32 @@ mod on_device {
         });
     }
 
-    /// Textures placed in a heap range of a Shared block, as in Metal's Shared heap. The size
-    /// query answers a Shared descriptor on every device. Where the device's image of it takes
-    /// the Shared memory type with no allocation of its own (the Vulkan query,
+    /// Textures placed in a heap range of a Shared block, as in Metal's Shared heap, on each
+    /// device in its own form and, on one with unified memory, once more through the two-copy
+    /// view, which answers none (`each_device_in_both_forms`). The size query answers a Shared
+    /// descriptor on every device, alike in both forms. With unified memory, where the device's image of it takes the
+    /// Shared memory type with no allocation of its own (the Vulkan query,
     /// `Device::heap_image_fits`), a source and a target placed first-fit by its answers allocate
-    /// nothing: the source, written by `replace_region`, reads back by `get_bytes`, and
-    /// `sample_down` samples it into the target, which holds the linear filter's mean. Where the
-    /// query excludes the type, the placement is `Gap::HeapTexture`.
+    /// nothing; where the query excludes the type, the placement is `Gap::HeapTexture`. Without
+    /// unified memory each is an image of its own whatever the query answers, in no heap's
+    /// memory and in the heap's use (`use_heap` covers it); a placement past the heap's end or
+    /// off the answer's alignment is `Refusal::HeapTexturePlace`, as in the heap's memory; and
+    /// the host's bytes written over the source's range, through a buffer placed there, leave
+    /// its texels. Either way the source, written by `replace_region`, reads back by `get_bytes`,
+    /// `sample_down` samples it into the target, which holds the linear filter's mean, and a
+    /// texture over a buffer placed in the heap past them reads the bytes the host wrote there.
     #[test]
     fn every_device_samples_textures_placed_in_a_shared_heap() {
         let Some(library) = library() else {
             return;
         };
-        each_device("sampling_shared_heap", |name, _, device| {
+        // Each device's size answers in its own form, by its name.
+        let mut answers = std::collections::HashMap::new();
+        each_device_in_both_forms("sampling_shared_heap", |name, _, device| {
             let core = device.core();
             let counters = device.counters();
-            let _grants = [(IndexClass::Texture, 1, 2), (IndexClass::Sampler, 1, 1)].map(
+            let unified = device.has_unified_memory();
+            let _grants = [(IndexClass::Texture, 1, 3), (IndexClass::Sampler, 1, 1)].map(
                 |(class, first, count)| {
                     (device.grant_indices(class, first, count))
                         .unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -619,8 +634,19 @@ mod on_device {
                 (device.heap_texture_size_and_align(&d))
                     .unwrap_or_else(|error| panic!("{name}: {d:?}: the size query: {error}"))
             });
+            // The size query, which the consumer's heap accounting reads, answers alike in both.
+            match name.strip_suffix(", two copies") {
+                Some(own) => assert_eq!(
+                    answers.get(own),
+                    Some(&[source_fit, target_fit]),
+                    "{name}: the size query in both forms"
+                ),
+                None => {
+                    answers.insert(name.to_owned(), [source_fit, target_fit]);
+                }
+            }
             let fits = descriptors.map(|d| device.heap_image_fits(&d, MemoryClass::Shared));
-            if fits != [true, true] {
+            if unified && fits != [true, true] {
                 for (d, fits) in descriptors.iter().zip(fits) {
                     if fits {
                         continue;
@@ -660,27 +686,104 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: the source: {error}"));
             let target = (device.new_heap_texture(&target_d, Some(2), heap, target_at))
                 .unwrap_or_else(|error| panic!("{name}: the target: {error}"));
-            assert_eq!(
-                allocated(),
-                before,
-                "{name}: heap textures allocate nothing"
-            );
+            let form = match unified {
+                true => {
+                    assert_eq!(
+                        allocated(),
+                        before,
+                        "{name}: heap textures allocate nothing"
+                    );
+                    "in the heap"
+                }
+                false => {
+                    for texture in [&source, &target] {
+                        let object = TextureObject::object(texture);
+                        assert!(
+                            object.placement().is_none() && object.heap_block() == Some(block.id),
+                            "{name}: an image of its own, in the heap's use"
+                        );
+                    }
+                    let refused = |offset: u64, what: &str| match device
+                        .new_heap_texture(&source_d, None, heap, offset)
+                    {
+                        Err(Error::Refused(Refusal::HeapTexturePlace {
+                            offset: at,
+                            size,
+                            align,
+                            heap_len,
+                        })) => assert_eq!(
+                            (at, size, align, heap_len),
+                            (offset, source_fit.size, source_fit.align, heap.len),
+                            "{name}: {what}"
+                        ),
+                        Err(error) => panic!("{name}: {what}: {error}"),
+                        Ok(_) => panic!("{name}: {what}: made"),
+                    };
+                    let past = (heap.len - source_fit.size + 1).next_multiple_of(source_fit.align);
+                    refused(past, "past the heap's end");
+                    if source_fit.align > 1 {
+                        refused(source_fit.align / 2, "off the alignment");
+                    }
+                    "images of their own"
+                }
+            };
             fill(name, &source);
             let written: Vec<f32> = (0..SIDE)
                 .flat_map(|y| (0..SIDE).flat_map(move |x| texel(x, y)))
                 .collect();
             assert_eq!(texels(&source, SIDE), written, "{name}: the source's bytes");
+            let host_write = |buffer: &crate::Buffer, bytes: &[u8]| {
+                let contents = buffer.contents().expect("a Shared buffer");
+                // SAFETY: the buffer is alive, Shared, and holds the bytes; no work in flight
+                // reaches it.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len())
+                };
+            };
+            if !unified {
+                let over = (device.new_heap_buffer(heap, 0, source_fit.size))
+                    .unwrap_or_else(|error| panic!("{name}: a buffer over the source: {error}"));
+                host_write(&over, &vec![0xff; source_fit.size as usize]);
+                assert_eq!(
+                    texels(&source, SIDE),
+                    written,
+                    "{name}: the source keeps its texels"
+                );
+            }
             let sampler = linear(name, &device, 1);
             let down = down_state(name, &device, &library);
             let queue = device.new_command_queue(4).expect("a queue");
             sample_down(name, &queue, (&down, &sampler), [&source, &target]);
             let (got, want) = (texels(&target, SIDE / 2), means());
             assert!(near(&got, &want), "{name}: sampled {got:?} {want:?}");
+
+            // A texture over a buffer placed in the heap past them reads the host's bytes there.
+            let pitch = (device.minimum_linear_texture_alignment(PixelFormat::RGBA16Float))
+                .map(|align| u64::from(SIDE * 8).next_multiple_of(align))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let over_at = (target_at + target_fit.size).next_multiple_of(1 << 16);
+            let held = (device.new_heap_buffer(heap, over_at, pitch * u64::from(SIDE)))
+                .unwrap_or_else(|error| panic!("{name}: the heap buffer: {error}"));
+            let mut rows = vec![0u8; (pitch * u64::from(SIDE)) as usize];
+            for (y, row) in rows.chunks_mut(pitch as usize).enumerate() {
+                for x in 0..SIDE {
+                    for (c, value) in texel(x, y as u32).into_iter().enumerate() {
+                        let at = (x as usize * 4 + c) * 2;
+                        row[at..at + 2].copy_from_slice(&half(value).to_le_bytes());
+                    }
+                }
+            }
+            host_write(&held, &rows);
+            let over = (held.new_texture(&source_d, Some(3), 0, pitch)).unwrap_or_else(|error| {
+                panic!("{name}: the texture over the heap buffer: {error}")
+            });
+            assert_eq!(texels(&over, SIDE), written, "{name}: over the heap buffer");
             println!(
-                "shared heap: {name}: a source of {source_fit:?} at 0 and a target of \
-                 {target_fit:?} at {target_at} in a Shared heap: written, read back and sampled"
+                "shared heap: {name}: {form}: a source of {source_fit:?} at 0 and a target of \
+                 {target_fit:?} at {target_at} in a Shared heap: written, read back and sampled; \
+                 a texture over a buffer at {over_at} reads its bytes"
             );
-            drop((queue, down, sampler, source, target));
+            drop((queue, down, sampler, source, target, over, held));
             device
                 .release_block(block)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

@@ -23,6 +23,7 @@
 //! - `R32Uint` texture buffers a Shared and a Private heap make at offsets 0, 16 and 4096
 //!   (`Device::new_heap_texture`), sized and aligned as Metal answers, read the bytes a buffer
 //!   placed there wrote and leave the sums `tb_atomic` adds in place, linear, in the heap's bytes,
+//!   on a device with unified memory and through the two-copy view, which answers none, alike,
 //!   and one off the alignment of 16 or past the heap's end is `Refusal::HeapTexturePlace`;
 //! - blit copies between two texture buffers and between a texture buffer and a 2D texture, both
 //!   ways, move the region's texels and no other byte;
@@ -37,7 +38,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, each_device_with, finished};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, each_device_with, finished,
+    };
     use crate::{
         Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
         DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass,
@@ -399,14 +402,16 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     /// sentinels past them; the texture buffer placed over those bytes reads them, as Metal's
     /// placement keeps a reused region's bytes, and `tb_atomic` adds 3 to each texel. The buffer
     /// then holds the sums at the texture buffer's offset and the sentinels past them: the
-    /// texture buffer lies in place, linear, in the heap's bytes.
+    /// texture buffer lies in place, linear, in the heap's bytes, on a device with unified memory
+    /// and without it alike: a device that has it runs once more through the two-copy view
+    /// (`each_device_in_both_forms`), where a Shared heap's image texture is one of its own.
     #[test]
     fn every_device_makes_texture_buffers_in_place_in_a_heap() {
         let name = "tb_atomic";
         let Some(library) = library(name, llvm_assemble_text(ATOMIC_KERNEL)) else {
             return;
         };
-        each_device("heap texture buffers", |name, _, device| {
+        each_device_in_both_forms("heap texture buffers", |name, _, device| {
             // One index for each placement, as a texture's index is free again only once it is gone.
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
