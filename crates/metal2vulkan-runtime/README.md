@@ -1562,7 +1562,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     one draw, 4810 against 5381 at four. A full 1080p read of the linear image costs about 360
     more than a read of the copy's optimal image, and the copy it replaces about 480 to 500 a
     frame, so in place costs more from about two full reads a frame.
-  - AMD Radeon 780M (Phoenix), integrated (RADV, Mesa 26.2.6, job m3-max-81673): 696 against 537
+  - AMD Radeon 780M (Phoenix), integrated (RADV, Mesa 26.2.6, job m3-max-81673): 696 against 536
     at one draw, 1025 against 793 at four (in place 0.770 and 0.774 of the copy).
   - AMD Radeon RX 7900 XTX, discrete on OCuLink (RADV, Mesa 26.2.6, job m3-max-81416): 1602
     against 1561 at one draw, 1743 against 1579 at four, within the runs' spread: its shaders read
