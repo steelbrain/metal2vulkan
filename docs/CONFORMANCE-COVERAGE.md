@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1339 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7854 |
+| ledger rows (a case whose gap is recorded) | 7906 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -8373,6 +8373,38 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
 | `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
 | `sampler-cubic-filter` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sampler descriptor with a cubic filter). rt r… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6)… |
+| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatR10Unorm_X6_… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
+| `shared-creator-padded-format-storage` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `shared-creator-padded-format-storage` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `shared-event-handle-round-trip` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no shared event handle). The rt side of the suit… |
 | `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
 | `shared-exponent-reads` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatRGB9E5Float, so rt binds no such texture to a read_write … |
@@ -8831,6 +8863,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-round-trip-579` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG10Unorm_X1… |
 | `texture-round-trip-586` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRGB10A2Unorm… |
 | `texture-round-trip-66` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatRG16Bfloat).… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
+| `texture-view-descriptors` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `tile-descriptor-defaults` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
 | `tile-descriptor-reset` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
 | `tile-descriptor-set` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no tile render pipeline). The rt side of the sui… |
