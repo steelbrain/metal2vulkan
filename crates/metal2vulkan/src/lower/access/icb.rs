@@ -1,5 +1,5 @@
-//! GPU-encoded indexed draws under the identity domains: a function's `render_command` buffer
-//! setters, indexed draw and reset write the records of an indirect command buffer
+//! GPU-encoded draws under the identity domains: a function's `render_command` buffer setters,
+//! plain and indexed draws and reset write the records of an indirect command buffer
 //! (`pipeline::IndirectDrawLayout`) through its `gpuResourceID`, the records' device address,
 //! which an argument buffer's `command_buffer` member holds (its handle load is `object`'s
 //! word, a `u64`).
@@ -17,10 +17,14 @@
 //!   indices' address, `count` indices' bytes and the index type of the overload) and
 //!   `VkDrawIndexedIndirectCommand` (`count`, the instances, first index 0, the base vertex and the
 //!   base instance). Another primitive type is refused: an execution draws one topology.
+//! - `draw_primitives` of the constant triangle type writes `VkDrawIndirectCommand` (the vertex
+//!   count, the instances, the vertex start and the base instance) at the place the indexed draw's
+//!   arguments take, and nothing else: a buffer of plain draws executes through a layout of its
+//!   own, which reads no index token. Another primitive type is refused, as for an indexed draw.
 //! - `reset` writes the index token at the header's reset index address with no bytes and a draw
-//!   of nothing; the command's slot words stay.
+//!   of nothing, which is a draw of nothing of either kind; the command's slot words stay.
 //!
-//! Every other indirect-command operation (compute commands, plain, patch and mesh draws,
+//! Every other indirect-command operation (compute commands, patch and mesh draws,
 //! pipeline and render state setters, barriers, copies) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
@@ -70,12 +74,19 @@ pub enum Write {
         slot: ValueId,
     },
     /// An indexed draw of triangles: `count` indices of 16 or 32 bits (`wide`) at `indices`.
-    Draw {
+    Indexed {
         count: ValueId,
         indices: Address,
         wide: bool,
         instances: ValueId,
         base_vertex: ValueId,
+        base_instance: ValueId,
+    },
+    /// A plain draw of triangles: `count` vertices from `start`.
+    Plain {
+        start: ValueId,
+        count: ValueId,
+        instances: ValueId,
         base_instance: ValueId,
     },
     /// A reset.
@@ -97,6 +108,10 @@ pub enum Address {
 /// SPIR-V words of an operation: the header's loads, the checks, its stores and the construct.
 const WORDS: u32 = 400;
 
+/// The offset of a draw's arguments past the index token's place, either kind's
+/// ([`Records::draw`] less [`Records::index`]).
+const DRAW_AT: u32 = 20;
+
 impl Command {
     /// The census name (`access.commands.<op>`).
     pub fn name(&self) -> Cow<'static, str> {
@@ -105,7 +120,8 @@ impl Command {
                 fragment: false, ..
             } => "access.commands.vertex_buffer".into(),
             Write::Buffer { fragment: true, .. } => "access.commands.fragment_buffer".into(),
-            Write::Draw { .. } => "access.commands.draw_indexed".into(),
+            Write::Indexed { .. } => "access.commands.draw_indexed".into(),
+            Write::Plain { .. } => "access.commands.draw".into(),
             Write::Reset => "access.commands.reset".into(),
         }
     }
@@ -213,6 +229,19 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
     }
     let unbuilt =
         || -> Error { Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands).into() };
+    // `MTLPrimitiveTypeTriangle` at operand `at`: an execution draws a triangle list.
+    let triangles = |cx: &SelectCx<'_>, at: usize| -> Result<(), Error> {
+        match constant_bits(cx, arg(at)?) {
+            Some(3) => Ok(()),
+            _ => Err(
+                Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
+                    .naming(DiagName::new(
+                        "a draw of another primitive type than triangles",
+                    ))
+                    .into(),
+            ),
+        }
+    };
     let write = match op {
         IndirectCommand::SetBuffer { stage, strided, .. }
             if matches!(stage, CommandStage::Vertex | CommandStage::Fragment) =>
@@ -229,24 +258,25 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
             }
         }
         IndirectCommand::DrawIndexedPrimitives { wide, .. } => {
-            // `MTLPrimitiveTypeTriangle`: an execution draws a triangle list.
-            if constant_bits(cx, arg(2)?) != Some(3) {
-                return Err(
-                    Unsupported::not_implemented(Feature::GpuEncodedIndirectCommands)
-                        .naming(DiagName::new(
-                            "a draw of another primitive type than triangles",
-                        ))
-                        .into(),
-                );
-            }
+            triangles(cx, 2)?;
             needs(cx)?;
-            Write::Draw {
+            Write::Indexed {
                 count: value(cx, arg(3)?)?,
                 indices: address(cx, arg(4)?, m)?,
                 wide,
                 instances: value(cx, arg(5)?)?,
                 base_vertex: value(cx, arg(6)?)?,
                 base_instance: value(cx, arg(7)?)?,
+            }
+        }
+        IndirectCommand::DrawPrimitives => {
+            triangles(cx, 2)?;
+            needs(cx)?;
+            Write::Plain {
+                start: value(cx, arg(3)?)?,
+                count: value(cx, arg(4)?)?,
+                instances: value(cx, arg(5)?)?,
+                base_instance: value(cx, arg(6)?)?,
             }
         }
         IndirectCommand::ResetRenderCommand => {
@@ -355,7 +385,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let word = fb.binary(BinOp::ISub, address, bias)?;
             stores.push((to, word, 8));
         }
-        Write::Draw {
+        Write::Indexed {
             count,
             indices,
             wide: wide_indices,
@@ -381,11 +411,25 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
                 cx.operand(fb, *base_vertex)?,
                 cx.operand(fb, *base_instance)?,
             ];
-            let words = [(8, bytes), (12, ty)]
-                .into_iter()
-                .chain((draw.into_iter().enumerate()).map(|(word, x)| (20 + 4 * word as u32, x)));
+            let words = [(8, bytes), (12, ty)].into_iter().chain(
+                (draw.into_iter().enumerate()).map(|(word, x)| (DRAW_AT + 4 * word as u32, x)),
+            );
             for (at, x) in words {
                 let at = k64(fb, u64::from(at))?;
+                let to = fb.binary(BinOp::IAdd, token, at)?;
+                stores.push((to, x, 4));
+            }
+        }
+        Write::Plain {
+            start,
+            count,
+            instances,
+            base_instance,
+        } => {
+            let draw = [*count, *instances, *start, *base_instance];
+            for (word, x) in draw.into_iter().enumerate() {
+                let x = cx.operand(fb, x)?;
+                let at = k64(fb, u64::from(DRAW_AT + 4 * word as u32))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;
                 stores.push((to, x, 4));
             }
@@ -410,7 +454,7 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let zero = k32(fb, 0)?;
             let words = [(8, zero), (12, ty)]
                 .into_iter()
-                .chain((0..5u32).map(|word| (20 + 4 * word, zero)));
+                .chain((0..5u32).map(|word| (DRAW_AT + 4 * word, zero)));
             for (at, x) in words {
                 let at = k64(fb, u64::from(at))?;
                 let to = fb.binary(BinOp::IAdd, token, at)?;

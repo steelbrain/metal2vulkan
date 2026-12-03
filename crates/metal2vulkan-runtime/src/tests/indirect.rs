@@ -5,7 +5,8 @@
 //! - An execution's tokens: one push constant token for each run of slot words a content pushes
 //!   at consecutive offsets for consecutive places of a command, none for a slot past the
 //!   command's count; a content that reads no execution range, a slot word outside its push bytes
-//!   or a fixed-function vertex binding is refused. Fourteen slots apart take 17 tokens.
+//!   or a fixed-function vertex binding is refused. Fourteen slots apart take 17 tokens; plain
+//!   draws take one fewer, no index buffer token.
 //! - Under a device cfg, on every device of the cfg's kind that enables
 //!   `VK_EXT_device_generated_commands`, with the owned fixtures `engine/icb_merged_indexed.ll`
 //!   and `engine/icb_indexed_extras.ll`; a device without the extension refuses a buffer
@@ -63,7 +64,7 @@
 //!
 //! `llvm-as` assembles the fixtures; without it a device test skips visibly.
 
-use crate::indirect::{tokens, UNCHECKED_BOUNDS};
+use crate::indirect::{tokens, CommandDraw, Tokens, UNCHECKED_BOUNDS};
 use crate::pipeline::FieldValue;
 use crate::render::{DrawPlace, Draws, FRAGMENT, VERTEX};
 use crate::IndirectCommandsKind;
@@ -135,9 +136,15 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         (DrawPlace::Push(40), FRAGMENT, slot(1)),
         (DrawPlace::Push(48), VERTEX, slot(3)),
     ]);
-    let found = tokens(&draws(fields), layout).expect("tokens");
+    let found = tokens(&draws(fields), layout, CommandDraw::Indexed).expect("tokens");
     assert_eq!(found.pushes, [(0, 0), (8, 8), (16, 16), (24, 24), (32, 40)]);
     assert_eq!((found.sequence, found.base, found.count()), (104, 108, 8));
+    // Plain draws take the same tokens less the index buffer's.
+    let plain = Tokens {
+        draw: CommandDraw::Plain,
+        ..found.clone()
+    };
+    assert_eq!(plain.count(), 7);
 
     // Fourteen slots, two apart in the command and consecutive in the push bytes: a token each.
     let wide = IndirectDrawLayout::new(27, 0).expect("a layout");
@@ -146,10 +153,18 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
             .map(|n| (DrawPlace::Push(8 * n), VERTEX, slot(2 * n)))
             .collect(),
     );
-    assert_eq!(tokens(&draws(fields), wide).expect("tokens").count(), 17);
+    assert_eq!(
+        tokens(&draws(fields), wide, CommandDraw::Indexed)
+            .expect("tokens")
+            .count(),
+        17
+    );
 
     let refused = |fields, why| {
-        assert_eq!(tokens(&draws(fields), layout).err(), Some(why));
+        assert_eq!(
+            tokens(&draws(fields), layout, CommandDraw::Indexed).err(),
+            Some(why)
+        );
     };
     // No execution range: a state made without `supportIndirectCommandBuffers`.
     refused(
@@ -164,7 +179,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
     let mut bound = draws(ranged(vec![(DrawPlace::Push(0), VERTEX, slot(0))]));
     bound.bindings.push((0, 0));
     assert_eq!(
-        tokens(&bound, layout).err(),
+        tokens(&bound, layout, CommandDraw::Indexed).err(),
         Some(IndirectCommandsKind::DrawInput),
         "a fixed-function vertex binding"
     );
@@ -172,7 +187,9 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::indirect::{Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES};
+    use crate::indirect::{
+        CommandDraw, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
+    };
     use crate::render::Raster;
     use crate::tests::command::on_device::{
         each_device, each_device_with, push_window_128, Options,
@@ -1659,13 +1676,18 @@ mod on_device {
                 indirect.shape(
                     core,
                     (compiled, Raster::default(), pipeline),
-                    layout(3, 1),
+                    (layout(3, 1), CommandDraw::Indexed),
                     1,
                 ),
             );
             ok(
                 name,
-                indirect.shape(core, (compiled, clamped, other), layout(3, 1), 1),
+                indirect.shape(
+                    core,
+                    (compiled, clamped, other),
+                    (layout(3, 1), CommandDraw::Indexed),
+                    1,
+                ),
             );
             assert_eq!(
                 indirect.held().1,
@@ -1681,7 +1703,7 @@ mod on_device {
                     indirect.shape(
                         core,
                         (compiled, Raster::default(), pipeline),
-                        layout(3, 1),
+                        (layout(3, 1), CommandDraw::Indexed),
                         capacity,
                     ),
                 );
@@ -1694,7 +1716,7 @@ mod on_device {
                     indirect.shape(
                         core,
                         (compiled, Raster::default(), pipeline),
-                        layout(vertex, fragment),
+                        (layout(vertex, fragment), CommandDraw::Indexed),
                         1,
                     ),
                 );
@@ -1738,6 +1760,7 @@ mod on_device {
                 .chain((0..31).map(|slot| layout.fragment_slot(slot)));
             let tokens = Tokens {
                 layout,
+                draw: CommandDraw::Indexed,
                 pushes: slots
                     .take(words as usize)
                     .zip((0..).map(|w| 8 * w))
@@ -1794,7 +1817,7 @@ mod on_device {
                         indirect.shape(
                             core,
                             (compiled, Raster::default(), pipeline),
-                            layout,
+                            (layout, CommandDraw::Indexed),
                             capacity,
                         ),
                     )

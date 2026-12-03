@@ -1717,8 +1717,13 @@ pub enum IndirectCommandsKind {
     /// `VK_KHR_maintenance5` with their features (`floor::INDIRECT_COMMANDS`): an Intel Iris Xe,
     /// the UHD 630 on Windows, and Mesa's Mac Vulkan driver among the venues.
     Extension,
-    /// Command types other than indexed draws alone (`MTLIndirectCommandTypeDrawIndexed`): plain,
-    /// patch or mesh draws, or dispatches, which take other command layouts.
+    /// Command types other than plain draws alone (`MTLIndirectCommandTypeDraw`) or indexed draws
+    /// alone (`MTLIndirectCommandTypeDrawIndexed`): patch or mesh draws, or dispatches, which take
+    /// other command layouts; or plain and indexed draws in one buffer, as a command layout takes
+    /// one draw token (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`) and no form
+    /// found draws both kinds in command order at a bounded cost: two executions over the same
+    /// records reorder the commands, an execution of each command costs two a command, and indices
+    /// counting up from 0 hold only as many vertices as a bound buffer of them.
     CommandTypes,
     /// Commands that set their own pipeline state (`inheritPipelineState` false), which Vulkan
     /// draws through an indirect execution set: a set of graphics pipelines is offered on none of

@@ -4419,8 +4419,8 @@ cache is answered compile-required on both.
   family would bind (the compute encoder has none of it), `DynamicStride`, at the state's
   creation; and one it reads through an indexed step at a step rate other than 1, whose Metal
   answer is not measured, `IndexedStepRate`, at the state's creation.
-  A kernel that encodes indexed triangle draws into an indirect command buffer is built (Indirect
-  command buffers, below); one that encodes anything else the translator refuses
+  A kernel that encodes plain or indexed triangle draws into an indirect command buffer is built
+  (Indirect command buffers, below); one that encodes anything else the translator refuses
   (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
 - A threadgroup that is not whole SIMD groups of a kernel whose SIMD groups run one per subgroup
   of 32 is refused (`Gap::PartialSimdgroups`) where the state has no emulated-SIMD-group module:
@@ -5675,23 +5675,26 @@ cache is answered compile-required on both.
 ## Indirect command buffers
 
 `Device::new_indirect_command_buffer` (`newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`)
-makes a buffer of indexed draw commands on a device that enables `VK_EXT_device_generated_commands`
-and `VK_KHR_maintenance5` (`floor::INDIRECT_COMMANDS`, in the Floor's extensions). The runtime builds
-the commands a kernel or a render pipeline state's function encodes: indexed triangle draws
-(`MTLIndirectCommandTypeDrawIndexed` alone) that inherit the executing encoder's pipeline state
-(`inheritPipelineState`) and bind their own vertex and fragment buffers (`inheritBuffers` false), at
-most 31 of each stage. What a draw writes into the commands, an execution in a later encoder of its
-command buffer reads: a render pass's end orders its writes before every later command.
+makes a buffer of draw commands on a device that enables `VK_EXT_device_generated_commands` and
+`VK_KHR_maintenance5` (`floor::INDIRECT_COMMANDS`, in the Floor's extensions). The runtime builds
+the commands a kernel or a render pipeline state's function encodes: plain triangle draws
+(`MTLIndirectCommandTypeDraw` alone) or indexed triangle draws (`MTLIndirectCommandTypeDrawIndexed`
+alone) that inherit the executing encoder's pipeline state (`inheritPipelineState`) and bind their
+own vertex and fragment buffers (`inheritBuffers` false), at most 31 of each stage. What a draw
+writes into the commands, an execution in a later encoder of its command buffer reads: a render
+pass's end orders its writes before every later command.
 
 - Its records are a Private block in the layout `metal2vulkan::pipeline::IndirectDrawLayout` names:
   a 24-byte header (the capacity, the vertex and fragment slots a command holds, the stride, and
   the index address a reset command binds), then one command a stride: an 8-byte word a slot, the
   index buffer token's 16 bytes, 4 bytes for the sequence index and the indexed draw's 20 bytes
-  (152 bytes for 7 vertex and 7 fragment slots, 536 at most). `gpu_resource_id` is the header's
+  (152 bytes for 7 vertex and 7 fragment slots, 536 at most). A buffer of plain draws takes the
+  same records, its draw's 16 bytes where the indexed draw's start and the index token's unread,
+  so an encoding writes one shape whatever buffer it reaches. `gpu_resource_id` is the header's
   device address, which the consumer writes into an argument buffer's `command_buffer` member; a
-  function's `set_vertex_buffer`, `set_fragment_buffer`, `draw_indexed_primitives` and `reset` of a
-  `render_command` write the command's fields through it, under the identity domains. `size` is
-  the `maxCommandCount`.
+  function's `set_vertex_buffer`, `set_fragment_buffer`, `draw_primitives`,
+  `draw_indexed_primitives` and `reset` of a `render_command` write the command's fields through
+  it, under the identity domains. `size` is the `maxCommandCount`.
 - A new buffer's commands are copies of the device's template of reset commands of its layout (up
   to 64 KiB of commands, each drawing nothing with every slot the nil buffer's; 16 layouts kept, the
   least recently used forgotten first), in the upload of the next commit.
@@ -5700,7 +5703,9 @@ command buffer reads: a render pass's end orders its writes before every later c
 - `RenderCommandEncoder::execute_commands_in_buffer` runs the range in parts, in order, the last
   part the rest: one `vkCmdExecuteGeneratedCommandsEXT` a part, a sequence a command, with the
   encoder's pipeline state and render state: a push constant token for each slot word the state's
-  functions read, the index buffer token, a sequence index token and the indexed draw token. A
+  functions read, then, for indexed draws, the index buffer token, then a sequence index token and
+  the draw token of the buffer's kind (a layout of plain draws holds no index buffer token,
+  `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`). A
   part is the most commands whose preprocess bytes, as
   `vkGetGeneratedCommandsMemoryRequirementsEXT` answers for them with the inherited pipeline, stay
   at or under 2 MiB, one rule on every device (known gaps, below): the device is asked from one
@@ -5708,8 +5713,8 @@ command buffer reads: a render pass's end orders its writes before every later c
   proportion to the last answer, until it is. Before each part the execution pushes the part's
   first command, which the vertex function adds to the sequence index. The device keeps 64 command
   layouts, one per shape of tokens, and 256 execution shapes, each with its part, one per state,
-  raster state (the depth clip and triangle fill modes, which choose the state's pipeline), layout
-  and capacity.
+  raster state (the depth clip and triangle fill modes, which choose the state's pipeline), layout,
+  kind of draw and capacity.
 - `execute_commands_in_buffer_with_range` reads the range (`MTLIndirectCommandBufferExecutionRange`)
   where a buffer holds it when the command runs, the one form for every range the GPU reads,
   location 0 included: the rendering ends, the device's count kernel (the translator's
@@ -5906,7 +5911,12 @@ command buffer reads: a render pass's end orders its writes before every later c
   `VK_KHR_maintenance5` but not `VK_EXT_device_generated_commands` (`vulkaninfo`, job
   m3-max-70426), an indirect command buffer is refused the same way.
 - Refused by `Gap::IndirectCommandBuffers`, naming its `IndirectCommandsKind`: command types other
-  than indexed draws alone (`CommandTypes`), commands that set their own pipeline state
+  than plain draws alone or indexed draws alone (`CommandTypes`), the two together included: a
+  command layout takes one draw token (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`),
+  and no form found draws both kinds in command order at a bounded cost (two executions over the
+  same records reorder the commands; an execution of each command costs two a command; indices
+  counting up from 0 hold only as many vertices as a bound buffer of them), commands that set their
+  own pipeline state
   (`CommandPipelines`, on every device), commands that inherit the encoder's buffers
   (`InheritedBuffers`), more than 31 buffers of a stage (`BindCount`), a count of 0 or one past
   `maxIndirectSequenceCount` (`Capacity`), a compute state for indirect command buffers
@@ -5920,7 +5930,7 @@ command buffer reads: a render pass's end orders its writes before every later c
 - Commands draw with the executing encoder's render states whatever the descriptor's other
   `inherit*` properties say. Not built: commands the CPU encodes (`indirectRenderCommandAtIndex:`),
   `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`, compute commands, and a
-  function's draws other than indexed triangles, which the translator refuses
+  function's draws other than plain or indexed triangles, which the translator refuses
   (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
 
 ## Presenting

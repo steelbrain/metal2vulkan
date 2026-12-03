@@ -2994,7 +2994,7 @@ impl RenderCommandEncoder {
                 let shape = (indirect).shape(
                     &self.core,
                     (compiled, self.raster, pipeline),
-                    buffer.layout(),
+                    (buffer.layout(), buffer.draw()),
                     buffer.size(),
                 )?;
                 let parts = sequences.div_ceil(shape.part);
@@ -3476,7 +3476,12 @@ impl RenderCommandEncoder {
         let (topology, _) = primitives(PrimitiveType::Triangle);
         let pipeline = compiled.pipeline(topology, self.raster)?;
         let made = (&**compiled, self.raster, pipeline);
-        let shape = indirect.shape(&self.core, made, buffer.layout(), buffer.size())?;
+        let shape = indirect.shape(
+            &self.core,
+            made,
+            (buffer.layout(), buffer.draw()),
+            buffer.size(),
+        )?;
         Ok(shape.part)
     }
 

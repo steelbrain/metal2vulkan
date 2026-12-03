@@ -22,6 +22,7 @@ pub(crate) const TOKEN_PUSH_CONSTANT: i32 = 1;
 pub(crate) const TOKEN_SEQUENCE_INDEX: i32 = 2;
 pub(crate) const TOKEN_INDEX_BUFFER: i32 = 3;
 pub(crate) const TOKEN_DRAW_INDEXED: i32 = 5;
+pub(crate) const TOKEN_DRAW: i32 = 6;
 /// `VK_INDIRECT_COMMANDS_INPUT_MODE_VULKAN_INDEX_BUFFER_EXT`.
 pub(crate) const INPUT_MODE_VULKAN: u32 = 1;
 /// The stages an execution's commands run: a render pipeline's vertex and fragment stages.

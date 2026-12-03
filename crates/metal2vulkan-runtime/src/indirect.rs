@@ -1,4 +1,4 @@
-//! Metal's indirect command buffers of indexed draws (`MTLIndirectCommandBuffer`), on
+//! Metal's indirect command buffers of plain or of indexed draws (`MTLIndirectCommandBuffer`), on
 //! `VK_EXT_device_generated_commands` ([`crate::dgc`]).
 //!
 //! A buffer is its records, in a Private block the runtime takes, laid out as `metal2vulkan`'s
@@ -6,7 +6,8 @@
 //! them through the buffer's `gpuResourceID`, the header's device address, which the consumer's
 //! argument encoder writes into the `command_buffer` member; an execution
 //! ([`RenderCommandEncoder::execute_commands_in_buffer`](crate::RenderCommandEncoder::execute_commands_in_buffer))
-//! reads them, one `VkIndirectCommandsLayoutEXT` sequence a command.
+//! reads them, one `VkIndirectCommandsLayoutEXT` sequence a command, through a layout of the
+//! buffer's kind of draw ([`CommandDraw`]). Both kinds take the same records.
 //!
 //! A new buffer's commands, and the commands a reset names
 //! ([`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer)),
@@ -84,9 +85,9 @@ pub(crate) const UNCHECKED_BOUNDS: [u8; 8] = {
 pub struct IndirectCommandType(u64);
 
 impl IndirectCommandType {
-    /// `MTLIndirectCommandTypeDraw`.
+    /// `MTLIndirectCommandTypeDraw`: built alone.
     pub const DRAW: IndirectCommandType = IndirectCommandType(1 << 0);
-    /// `MTLIndirectCommandTypeDrawIndexed`: the one kind the runtime builds.
+    /// `MTLIndirectCommandTypeDrawIndexed`: built alone.
     pub const DRAW_INDEXED: IndirectCommandType = IndirectCommandType(1 << 1);
     /// `MTLIndirectCommandTypeDrawPatches`.
     pub const DRAW_PATCHES: IndirectCommandType = IndirectCommandType(1 << 2);
@@ -121,11 +122,11 @@ impl std::ops::BitOr for IndirectCommandType {
 }
 
 /// `MTLIndirectCommandBufferDescriptor`, of the properties the runtime reads. Built: commands of
-/// [`IndirectCommandType::DRAW_INDEXED`] alone that inherit the executing encoder's pipeline
-/// state and bind their own buffers; every other answer is [`Gap::IndirectCommandBuffers`] at
-/// [`Device::new_indirect_command_buffer`]. The render states the commands draw with are the
-/// executing encoder's, whatever Metal's `inherit*` properties say, as an M4's commands draw
-/// with them.
+/// [`IndirectCommandType::DRAW`] alone or of [`IndirectCommandType::DRAW_INDEXED`] alone that
+/// inherit the executing encoder's pipeline state and bind their own buffers; every other answer
+/// is [`Gap::IndirectCommandBuffers`] at [`Device::new_indirect_command_buffer`], the two draw
+/// kinds together included. The render states the commands draw with are the executing encoder's,
+/// whatever Metal's `inherit*` properties say, as an M4's commands draw with them.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndirectCommandBufferDescriptor {
@@ -153,9 +154,9 @@ impl IndirectCommandBufferDescriptor {
     }
 }
 
-/// `MTLIndirectCommandBuffer`: a buffer of indexed draw commands, the handle of its records.
-/// Clones are the same buffer. Its records live while a handle, or a command buffer that uses it,
-/// holds them.
+/// `MTLIndirectCommandBuffer`: a buffer of plain or of indexed draw commands, the handle of its
+/// records. Clones are the same buffer. Its records live while a handle, or a command buffer that
+/// uses it, holds them.
 #[derive(Clone)]
 pub struct IndirectCommandBuffer {
     inner: Arc<IcbInner>,
@@ -165,7 +166,18 @@ struct IcbInner {
     core: Arc<Core>,
     records: Arc<Block>,
     layout: IndirectDrawLayout,
+    draw: CommandDraw,
     capacity: u32,
+}
+
+/// The kind of draw a buffer's commands make, which picks its command layout's draw token.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum CommandDraw {
+    /// `MTLIndirectCommandTypeDraw`: `VkDrawIndirectCommand`, with no index buffer token.
+    Plain,
+    /// `MTLIndirectCommandTypeDrawIndexed`: the index buffer token, then
+    /// `VkDrawIndexedIndirectCommand`.
+    Indexed,
 }
 
 impl Drop for IcbInner {
@@ -201,6 +213,11 @@ impl IndirectCommandBuffer {
     pub(crate) fn layout(&self) -> IndirectDrawLayout {
         self.inner.layout
     }
+
+    /// The kind of draw its commands make.
+    pub(crate) fn draw(&self) -> CommandDraw {
+        self.inner.draw
+    }
 }
 
 /// The device's state for indirect command buffers, where it enabled
@@ -210,7 +227,7 @@ pub(crate) struct Indirect {
     pub(crate) limits: IndirectCommandLimits,
     templates: Mutex<Lru<IndirectDrawLayout, Arc<Template>>>,
     layouts: Mutex<Lru<Tokens, Arc<CommandsLayout>>>,
-    shapes: Mutex<Lru<(u64, Raster, IndirectDrawLayout, u32), Shape>>,
+    shapes: Mutex<Lru<(u64, Raster, IndirectDrawLayout, CommandDraw, u32), Shape>>,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
     /// When the last region freed past [`IDLE_BYTES`] went, in nanoseconds of
@@ -218,11 +235,11 @@ pub(crate) struct Indirect {
     evicted_at: AtomicU64,
 }
 
-/// The tokens of an execution of a content's commands of one record layout: each slot word the
-/// content pushes, a token of its own (its offset in a command and its push offset), then the
-/// index buffer, the sequence index at its push offset, and the indexed draw at the layout's
-/// offsets; and the push offset of the part's first command, which an execution pushes before
-/// each part.
+/// The tokens of an execution of a content's commands of one record layout and kind of draw: each
+/// slot word the content pushes, a token of its own (its offset in a command and its push
+/// offset), then, for indexed draws, the index buffer, then the sequence index at its push offset,
+/// and the draw at the layout's offsets; and the push offset of the part's first command, which an
+/// execution pushes before each part.
 ///
 /// A token of one 8-byte word each, never one token for a run of words: on NVIDIA's driver
 /// (620.70.06, an RTX 2080) a 24-byte push constant token of an execution of more than 64
@@ -231,6 +248,7 @@ pub(crate) struct Indirect {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Tokens {
     pub(crate) layout: IndirectDrawLayout,
+    pub(crate) draw: CommandDraw,
     pub(crate) pushes: Vec<(u32, u32)>,
     pub(crate) sequence: u32,
     pub(crate) base: u32,
@@ -239,7 +257,11 @@ pub(crate) struct Tokens {
 impl Tokens {
     /// The tokens a command takes.
     pub(crate) fn count(&self) -> u32 {
-        self.pushes.len() as u32 + 3
+        let index = match self.draw {
+            CommandDraw::Plain => 0,
+            CommandDraw::Indexed => 1,
+        };
+        self.pushes.len() as u32 + index + 2
     }
 }
 
@@ -373,11 +395,11 @@ impl Indirect {
         }
     }
 
-    /// The shape of an execution of at most `capacity` commands of `layout` with `compiled`'s
-    /// `pipeline`, made under `raster`: the device's, or one made now, its layout the device's for
-    /// its tokens ([`tokens`]) or one made now, and its part and a part's preprocess requirements
-    /// queried with the pipeline ([`part`](Self::part)), which an execution with another of the
-    /// content's pipelines does not reuse.
+    /// The shape of an execution of at most `capacity` commands of `layout` drawing `draw` with
+    /// `compiled`'s `pipeline`, made under `raster`: the device's, or one made now, its layout the
+    /// device's for its tokens ([`tokens`]) or one made now, and its part and a part's preprocess
+    /// requirements queried with the pipeline ([`part`](Self::part)), which an execution with
+    /// another of the content's pipelines does not reuse.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] where [`tokens`] answers a kind, and of
     /// [`IndirectCommandsKind::Tokens`] for more tokens than the device takes; [`Error::Vulkan`]
@@ -386,15 +408,15 @@ impl Indirect {
         &self,
         core: &Core,
         (compiled, raster, pipeline): (&RenderCompiled, Raster, vk::Pipeline),
-        layout: IndirectDrawLayout,
+        (layout, draw): (IndirectDrawLayout, CommandDraw),
         capacity: u32,
     ) -> Result<Shape, Error> {
-        let key = (compiled.id, raster, layout, capacity);
+        let key = (compiled.id, raster, layout, draw, capacity);
         if let Some(shape) = lock(&self.shapes).get(&key) {
             return Ok(shape);
         }
         let refuse = |kind| Error::Unsupported(Gap::IndirectCommandBuffers { kind });
-        let tokens = tokens(&compiled.draws, layout).map_err(refuse)?;
+        let tokens = tokens(&compiled.draws, layout, draw).map_err(refuse)?;
         if tokens.count() > self.limits.tokens {
             return Err(refuse(IndirectCommandsKind::Tokens));
         }
@@ -500,18 +522,26 @@ impl Indirect {
                 )
             })
             .collect();
-        list.push(dgc::LayoutToken::new(
-            dgc::TOKEN_INDEX_BUFFER,
-            std::ptr::from_ref(&index).cast(),
-            records.index(),
-        ));
+        // A layout whose draw is not indexed holds no index buffer token
+        // (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`).
+        let draw = match tokens.draw {
+            CommandDraw::Plain => dgc::TOKEN_DRAW,
+            CommandDraw::Indexed => {
+                list.push(dgc::LayoutToken::new(
+                    dgc::TOKEN_INDEX_BUFFER,
+                    std::ptr::from_ref(&index).cast(),
+                    records.index(),
+                ));
+                dgc::TOKEN_DRAW_INDEXED
+            }
+        };
         list.push(dgc::LayoutToken::new(
             dgc::TOKEN_SEQUENCE_INDEX,
             std::ptr::from_ref(&sequence).cast(),
             records.sequence(),
         ));
         list.push(dgc::LayoutToken::new(
-            dgc::TOKEN_DRAW_INDEXED,
+            draw,
             std::ptr::null(),
             records.draw(),
         ));
@@ -714,10 +744,11 @@ impl Indirect {
     }
 }
 
-/// The tokens of an execution of `draws`' content's commands of `layout` ([`Tokens`]): a push
-/// constant token for each slot word the content pushes of a slot the command holds, then the
-/// index buffer, the sequence index at the content's `IndirectSequence` field and the indexed
-/// draw; the part's first command goes at its `IndirectBase` field.
+/// The tokens of an execution of `draws`' content's commands of `layout` drawing `draw`
+/// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
+/// command holds, then, for indexed draws, the index buffer, then the sequence index at the
+/// content's `IndirectSequence` field and the draw; the part's first command goes at its
+/// `IndirectBase` field.
 ///
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
 /// execution range; [`IndirectCommandsKind::DrawInput`] for one that reads a slot the command
@@ -726,6 +757,7 @@ impl Indirect {
 pub(crate) fn tokens(
     draws: &Draws,
     layout: IndirectDrawLayout,
+    draw: CommandDraw,
 ) -> Result<Tokens, IndirectCommandsKind> {
     let mut words = Vec::new();
     let (mut sequence, mut base, mut range) = (None, None, false);
@@ -765,6 +797,7 @@ pub(crate) fn tokens(
     words.sort_unstable();
     Ok(Tokens {
         layout,
+        draw,
         pushes: words,
         sequence,
         base,
@@ -880,15 +913,17 @@ unsafe fn make_region(core: &Core, size: u64, bits: u32) -> Result<Region, Error
 
 impl Device {
     /// `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:`: a buffer of
-    /// `max_command_count` indexed draw commands, its records in a Private block the runtime
-    /// takes (the options' storage mode is not read: the CPU encodes no command). Its commands are
+    /// `max_command_count` plain or indexed draw commands, as the descriptor's one type says, its
+    /// records in a Private block the runtime takes (the options' storage mode is not read: the
+    /// CPU encodes no command). Its commands are
     /// reset, each drawing nothing, by copies from the device's template of its layout in the
     /// upload of the next commit, ahead of every command buffer committed after the call; its
     /// header is written there too.
     ///
     /// Err: [`Gap::IndirectCommandBuffers`] of [`IndirectCommandsKind::Extension`] on a device
-    /// without the extension, [`IndirectCommandsKind::CommandTypes`] for types other than indexed
-    /// draws alone, [`IndirectCommandsKind::CommandPipelines`] for commands that set their own
+    /// without the extension, [`IndirectCommandsKind::CommandTypes`] for types other than plain
+    /// draws alone or indexed draws alone, [`IndirectCommandsKind::CommandPipelines`] for commands
+    /// that set their own
     /// pipeline state, [`IndirectCommandsKind::InheritedBuffers`] for commands that draw with the
     /// encoder's buffers, [`IndirectCommandsKind::BindCount`] for more than 31 vertex or fragment
     /// buffers, [`IndirectCommandsKind::Capacity`] for a count of 0 or past the device's
@@ -909,9 +944,11 @@ impl Device {
         let Some(indirect) = &core.indirect else {
             return refuse(IndirectCommandsKind::Extension);
         };
-        if descriptor.command_types != IndirectCommandType::DRAW_INDEXED {
-            return refuse(IndirectCommandsKind::CommandTypes);
-        }
+        let draw = match descriptor.command_types {
+            IndirectCommandType::DRAW => CommandDraw::Plain,
+            IndirectCommandType::DRAW_INDEXED => CommandDraw::Indexed,
+            _ => return refuse(IndirectCommandsKind::CommandTypes),
+        };
         if !descriptor.inherit_pipeline_state {
             return refuse(IndirectCommandsKind::CommandPipelines);
         }
@@ -959,6 +996,7 @@ impl Device {
                 core: Arc::clone(core),
                 records,
                 layout,
+                draw,
                 capacity: max_command_count,
             }),
         })
