@@ -341,7 +341,10 @@ fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32
         lanes: r.lanes,
     };
     let any = [Value::Inst(InstId::new(0)); 3];
-    s.emit(r, &any[..r.kind.arity()], m)?;
+    let args = any
+        .get(..r.kind.arity())
+        .ok_or_else(|| invariant("a routine of more operands than three"))?;
+    s.emit(r, args, m)?;
     let len = scratch.insts.len();
     scratch.release(m);
     u32::try_from(len).map_err(|_| invariant("routine length"))
