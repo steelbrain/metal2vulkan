@@ -406,7 +406,13 @@ impl Sparse {
     /// Waits on the host until the bind that signals `value` completed: before its buffer is
     /// destroyed (`VUID-vkDestroyBuffer-buffer-00922`). At once where a submission waited for it
     /// and retired, as each that used the buffer did; a lost device ends the wait.
-    pub(crate) fn wait(&self, device: &ash::Device, value: u64) {
+    ///
+    /// `vkWaitSemaphores` fails with `VK_ERROR_DEVICE_LOST`, after which nothing is pending, or for
+    /// want of memory or with `VK_ERROR_UNKNOWN`, which say nothing of the bind: the wait is then
+    /// made again (`complete::wait_through`) until it succeeds or the device is lost. A lasting
+    /// out-of-memory result on a live device so waits, and no buffer whose bind may still be
+    /// pending is destroyed.
+    pub(crate) fn wait(&self, core: &Core, value: u64) {
         let Some(&timeline) = self.timeline.get() else {
             return;
         };
@@ -415,9 +421,10 @@ impl Sparse {
         let info = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
             .values(&values);
-        // SAFETY: the timeline is live, and the bind that signals `value` was submitted. A lost
-        // device fails the wait, and then nothing is pending.
-        let _ = unsafe { device.wait_semaphores(&info, u64::MAX) };
+        // SAFETY: the timeline is live, and the bind that signals `value` was submitted.
+        crate::complete::wait_through(core, || unsafe {
+            core.device.wait_semaphores(&info, u64::MAX)
+        });
     }
 }
 

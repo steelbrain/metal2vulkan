@@ -1847,24 +1847,21 @@ impl Core {
     }
 
     /// Waits for the device to go idle. A lost device does so at once.
+    ///
+    /// `vkDeviceWaitIdle` fails with `VK_ERROR_DEVICE_LOST`, after which nothing is pending, or for
+    /// want of memory or with `VK_ERROR_UNKNOWN`, which say nothing of what is pending: the wait is
+    /// then made again ([`complete::wait_through`]) until it succeeds or the device is lost. A
+    /// lasting out-of-memory result on a live device so waits, and nothing the device may still
+    /// use is destroyed after it.
     pub(crate) fn wait_idle(&self) {
-        // `vkDeviceWaitIdle` needs every queue of the device externally synchronized.
-        let _runtime = lock(&self.queues.runtime);
-        let _present = (!Arc::ptr_eq(&self.queues.runtime, &self.queues.present))
-            .then(|| lock(&self.queues.present));
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let failed = (self.fail_waits)
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok();
-        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
-        let failed = false;
-        if failed {
-            return;
-        }
-        // SAFETY: every queue is held. A lost device fails the wait, and then nothing is pending.
-        let _ = unsafe { self.device.device_wait_idle() };
+        complete::wait_through(self, || {
+            // `vkDeviceWaitIdle` needs every queue of the device externally synchronized.
+            let _runtime = lock(&self.queues.runtime);
+            let _present = (!Arc::ptr_eq(&self.queues.runtime, &self.queues.present))
+                .then(|| lock(&self.queues.present));
+            // SAFETY: every queue is held.
+            unsafe { self.device.device_wait_idle() }
+        });
     }
 }
 

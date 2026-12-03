@@ -2854,7 +2854,7 @@ fn free_own(core: &Core, memory: &Memory, release: Option<Release>) {
         Some(Own::Sparse { bind, space }) => {
             let sparse = core.imports.sparse.as_ref();
             if let Some(sparse) = sparse {
-                sparse.wait(&core.device, bind);
+                sparse.wait(core, bind);
             }
             // SAFETY: as below, and the bind completed.
             unsafe { core.device.destroy_buffer(memory.buffer, None) };

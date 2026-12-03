@@ -40,8 +40,36 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss.
+/// How long [`Done::wait`] waits on the GPU at a time before it checks for a loss, and how long
+/// [`wait_through`] pauses after a failed call before it calls again.
 const LOSS_POLL: Duration = Duration::from_millis(100);
+
+/// Calls `wait`, a host wait on what the GPU has pending, again until it succeeds or the device
+/// is lost: a loss it reports, or one the runtime has seen, leaves nothing pending (Lost Device:
+/// "a return value of VK_ERROR_DEVICE_LOST is equivalent to VK_SUCCESS"), while a failure for want
+/// of memory, or `VK_ERROR_UNKNOWN`, says nothing of what is pending, so the next call comes
+/// [`LOSS_POLL`] later. A failure that lasts on a live device waits as long as it lasts.
+pub(crate) fn wait_through(core: &Core, mut wait: impl FnMut() -> Result<(), vk::Result>) {
+    loop {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let failed = (core.fail_waits)
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .is_ok();
+        #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+        let failed = false;
+        let result = match failed {
+            true => Err(vk::Result::ERROR_OUT_OF_HOST_MEMORY),
+            false => wait(),
+        };
+        match result {
+            Ok(()) | Err(vk::Result::ERROR_DEVICE_LOST) => return,
+            Err(_) if core.work.lock().lost() => return,
+            Err(_) => std::thread::sleep(LOSS_POLL),
+        }
+    }
+}
 
 /// The completion side: what the completion thread has to do, and its two timeline semaphores.
 pub(crate) struct Done {
@@ -73,6 +101,9 @@ struct DoneState {
     waiting: Waiting,
     /// The wake semaphore's last value.
     woken: u64,
+    /// A wake whose signal failed, which the next wake delivers ([`Done::wake`]); cleared as the
+    /// thread next reads the state.
+    owed: bool,
     stop: bool,
     lost: bool,
     /// For the device tests: the values the completion thread's last GPU wait waits for, in its
@@ -191,6 +222,7 @@ impl Done {
                 fire: Vec::new(),
                 waiting: Waiting::Not,
                 woken: 0,
+                owed: false,
                 stop: false,
                 lost: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -330,16 +362,28 @@ impl Done {
     }
 
     /// Wakes the completion thread where it waits. With `flight_only` (the change is only more
-    /// work in flight), a thread that already waits for the progress semaphore is left to wait.
+    /// work in flight), a thread that already waits for the progress semaphore is left to wait,
+    /// unless a wake is owed.
+    ///
+    /// `vkSignalSemaphore` fails only for want of memory or with `VK_ERROR_UNKNOWN`, never with a
+    /// loss. A wake whose signal fails leaves the thread in its wait and is owed: the thread stays
+    /// marked waiting on the GPU, so the next wake from any thread, flight-only ones included,
+    /// signals again at a higher value, which the thread's wait also meets. The limit: a failed
+    /// wake that no later wake follows waits for the wait's other semaphores. Where nothing is in
+    /// flight, those are signals of batches that completed; where something is, a listener or an
+    /// end waits for the front batch, a deadlock only where that batch waits on a host signal the
+    /// listener or the end's handlers would give.
     fn wake(&self, state: &mut DoneState, core: &Core, flight_only: bool) {
         match state.waiting {
             Waiting::Not => return,
-            Waiting::Gpu { progress: true } if flight_only => return,
+            Waiting::Gpu { progress: true } if flight_only && !state.owed => return,
             Waiting::Host => self.changed.notify_one(),
             Waiting::Gpu { .. } => {
                 state.woken += 1;
-                // A failure is a loss, which the thread's wait then reports.
-                let _ = self.signal_wake(core, state.woken);
+                state.owed = self.signal_wake(core, state.woken).is_err();
+                if state.owed {
+                    return;
+                }
             }
         }
         state.waiting = Waiting::Not;
@@ -947,6 +991,8 @@ pub(crate) fn run(core: Arc<Core>) {
         core.counters.event_read(crate::counters::event_step::WAKE);
         state = done.lock();
         state.waiting = Waiting::Not;
+        // The round reads every change, an owed wake's among them.
+        state.owed = false;
         match result {
             Err(vk::Result::TIMEOUT) | Ok(()) => {}
             Err(result) => {
