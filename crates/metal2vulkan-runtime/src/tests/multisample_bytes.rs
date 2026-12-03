@@ -198,7 +198,9 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
         (device.new_texture(&d, Some(index))).unwrap_or_else(|error| panic!("{what}: {error}"));
     let input = row.input();
     let samples = (side * side * row.samples) as usize;
-    let mut buffers = Buffers::new(device);
+    // The input, the copy back and the reads, each 256-aligned, in one block.
+    let bytes = (2 * input.len() + 4 * samples + 768).next_multiple_of(65536);
+    let mut buffers = Buffers::sized(device, bytes as u64);
     let source = buffers.of(device, &input);
     let back = buffers.of(device, &vec![UNWRITTEN; input.len()]);
     let words = buffers.of(device, &vec![0xab; 4 * samples]);
