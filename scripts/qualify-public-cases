@@ -62,6 +62,10 @@ cases=(
     440c5d434c2c77b1147d0ccf9cd482c4f48424f80f1e72042c0e025e3dcd030c
     5cc3b69ff9552e7dc62f5b2f3e89d0c09666f48f9886406506a55842aaf0ead7
     861ff4ddf6f7458effd523d90fdb1d816e4d5d1ba39759ef8755bff0b2243817
+    # mul24 and mad24, unsigned and signed, as a scalar and at 2, 3 and 4 lanes
+    # (engine/int24_products), with operands in their 24-bit range and outside it.
+    5f654fa8f41f1ea09229fc65c9a66261ad4a4ff3fc89c4b3c66851e7daf39194
+    36ffb2b4990596138bbf7e50788d8878d0d32ddc4ac7717558ec3ec668768832
 )
 
 for case_id in "${cases[@]}"; do
