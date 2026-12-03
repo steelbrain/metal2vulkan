@@ -174,6 +174,13 @@ pub const BORDER_SWIZZLE_EXTENSIONS: &[&CStr] = &[
 /// otherwise, so [`Device::extensions`](crate::Device::extensions) names it only with its feature.
 pub const BARYCENTRIC_EXTENSIONS: &[&CStr] = &[ash::khr::fragment_shader_barycentric::NAME];
 
+/// The device extension of Metal's object and mesh functions (`VK_EXT_mesh_shader`): device
+/// creation enables it, with the four features of [`MESH_STAGES`], where the device lists it and
+/// reports all four, and none of them otherwise, so [`Device::extensions`](crate::Device::extensions)
+/// names it only with its stages. A device without them refuses every mesh render pipeline state
+/// (the translator's `Unsupported{MeshShading}`, naming what the device lacks).
+pub const MESH_EXTENSIONS: &[&CStr] = &[ash::ext::mesh_shader::NAME];
+
 /// The device extensions of Metal's indirect command buffers of draws
 /// (`VK_EXT_device_generated_commands`) and of the one structure its preprocess memory takes
 /// beside it (`VkBufferUsageFlags2CreateInfoKHR`, for `VK_BUFFER_USAGE_2_PREPROCESS_BUFFER_BIT_EXT`),
@@ -251,6 +258,8 @@ pub(crate) fn shader_extension(name: &CStr) -> Option<VkExtension> {
         Some(VkExtension::ExtExtendedDynamicState)
     } else if name == ash::ext::sample_locations::NAME {
         Some(VkExtension::ExtSampleLocations)
+    } else if name == ash::ext::mesh_shader::NAME {
+        Some(VkExtension::ExtMeshShader)
     } else {
         None
     }
@@ -460,6 +469,10 @@ pub struct Features {
     /// `VkPhysicalDeviceExtendedDynamicStateFeaturesEXT`, of `VK_EXT_extended_dynamic_state`: read
     /// and enabled only where the device lists it ([`OPTIONAL_EXTENSIONS`]).
     pub extended_dynamic_state: vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceMeshShaderFeaturesEXT`, of `VK_EXT_mesh_shader`: read where the device
+    /// lists it, and `taskShader` and `meshShader` enabled with [`MESH_STAGES`]' two others
+    /// ([`MESH_EXTENSIONS`]); none of its other features.
+    pub mesh: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
 }
 
 /// One feature: the Vulkan structure that reports it, its member as ash spells it, the member, and
@@ -537,6 +550,9 @@ macro_rules! feature {
     };
     (@structure extended_dynamic_state) => {
         "VkPhysicalDeviceExtendedDynamicStateFeaturesEXT"
+    };
+    (@structure mesh) => {
+        "VkPhysicalDeviceMeshShaderFeaturesEXT"
     };
     (@translator) => {
         None
@@ -878,6 +894,18 @@ pub(crate) const PIPELINE_ROBUSTNESS: &[Feature] =
 /// epilog lookup calls through a null pointer.
 pub(crate) const EXTENDED_DYNAMIC_STATE: &[Feature] =
     &[feature!(extended_dynamic_state.extended_dynamic_state => ExtendedDynamicState)];
+/// The features of Metal's object and mesh functions ([`MESH_EXTENSIONS`]): enabled together where
+/// the device lists `VK_EXT_mesh_shader` and reports all four, and none otherwise. An object
+/// function is a task shader and a mesh function a mesh shader, and a mesh draw runs its grid as
+/// pieces through `multiDrawIndirect` and, for an indirect draw, `drawIndirectCount`, so a device
+/// that lacks any one of them takes no mesh render pipeline state. No answer chooses a second
+/// form.
+pub(crate) const MESH_STAGES: &[Feature] = &[
+    feature!(mesh.task_shader => TaskShader),
+    feature!(mesh.mesh_shader => MeshShader),
+    feature!(core.multi_draw_indirect => MultiDrawIndirect),
+    feature!(vulkan12.draw_indirect_count => DrawIndirectCount),
+];
 
 /// The features of [`INDIRECT_COMMANDS`]: enabled together where the device offers indirect
 /// command buffers ([`IndirectCommandLimits`]), and neither otherwise. The translator is told of
@@ -912,6 +940,7 @@ pub(crate) const ENABLED: &[&[Feature]] = &[
     PIPELINE_ROBUSTNESS,
     EXTENDED_DYNAMIC_STATE,
     INDIRECT_COMMAND_FEATURES,
+    MESH_STAGES,
 ];
 
 /// Each feature of a table device creation enables ([`ENABLED`]) that the translator names, with
@@ -929,6 +958,7 @@ pub(crate) fn creation_extensions() -> impl Iterator<Item = &'static CStr> {
         .chain(BORDER_SWIZZLE_EXTENSIONS)
         .chain(BARYCENTRIC_EXTENSIONS)
         .chain(INDIRECT_COMMANDS)
+        .chain(MESH_EXTENSIONS)
         .copied()
 }
 
@@ -1154,7 +1184,8 @@ pub struct Capabilities {
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
     /// and fault-report ones the device reports, the attachment-read ones where
     /// [`feedback_loop`](Self::feedback_loop) holds, the border-swizzle ones where the device reports
-    /// both, and the barycentric one where the device lists its extension and reports it.
+    /// both, the barycentric one where the device lists its extension and reports it, and the
+    /// mesh stages' four where the device lists `VK_EXT_mesh_shader` and reports all four.
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -1162,7 +1193,8 @@ pub struct Capabilities {
     /// device lists them and reports both the border swizzle's features, then
     /// [`BARYCENTRIC_EXTENSIONS`] where the device lists it and reports its feature, then
     /// [`INDIRECT_COMMANDS`] where the device lists both and reports their features
-    /// ([`indirect_commands`](Self::indirect_commands)).
+    /// ([`indirect_commands`](Self::indirect_commands)), then [`MESH_EXTENSIONS`] where the device
+    /// lists it and reports every feature of [`MESH_STAGES`].
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,
@@ -1312,6 +1344,7 @@ unsafe fn query(
         let maintenance8_listed = listed(MAINTENANCE8);
         let pipeline_robustness_listed = listed(ash::ext::pipeline_robustness::NAME);
         let extended_dynamic_state_listed = listed(ash::ext::extended_dynamic_state::NAME);
+        let mesh_listed = listed(ash::ext::mesh_shader::NAME);
 
         let Features {
             core,
@@ -1336,6 +1369,7 @@ unsafe fn query(
             maintenance8,
             pipeline_robustness,
             extended_dynamic_state,
+            mesh,
         } = &mut queried.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .push_next(&mut *vulkan11)
@@ -1395,6 +1429,9 @@ unsafe fn query(
         if extended_dynamic_state_listed {
             features = features.push_next(&mut *extended_dynamic_state);
         }
+        if mesh_listed {
+            features = features.push_next(&mut *mesh);
+        }
         instance.get_physical_device_features2(physical, &mut features);
         *core = features.features;
         vulkan11.p_next = std::ptr::null_mut();
@@ -1418,6 +1455,7 @@ unsafe fn query(
         maintenance8.p_next = std::ptr::null_mut();
         pipeline_robustness.p_next = std::ptr::null_mut();
         extended_dynamic_state.p_next = std::ptr::null_mut();
+        mesh.p_next = std::ptr::null_mut();
 
         queried.families = instance.get_physical_device_queue_family_properties(physical);
         queried.memory = instance.get_physical_device_memory_properties(physical);
@@ -1560,6 +1598,13 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         }
     }
     let indirect_commands = indirect_commands(device, &mut features);
+    let mesh = MESH_EXTENSIONS.iter().all(|&name| listed(name))
+        && (MESH_STAGES.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
+    if mesh {
+        for feature in MESH_STAGES {
+            *(feature.field)(&mut features) = vk::TRUE;
+        }
+    }
     Ok(Capabilities {
         float16: features.vulkan12.shader_float16 == vk::TRUE,
         storage_read_without_format: features.core.shader_storage_image_read_without_format
@@ -1592,6 +1637,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
                     .iter()
                     .filter(|_| indirect_commands.is_some()),
             )
+            .chain(MESH_EXTENSIONS.iter().filter(|_| mesh))
             .copied()
             .collect(),
         queue_family,

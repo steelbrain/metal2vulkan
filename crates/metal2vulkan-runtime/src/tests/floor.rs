@@ -1707,6 +1707,71 @@ fn barycentrics_are_enabled_where_listed_and_reported() {
     assert_eq!(answer(&device), (false, false), "reported, not listed");
 }
 
+/// A device that lists `VK_EXT_mesh_shader` and reports `taskShader`, `meshShader`,
+/// `multiDrawIndirect` and `drawIndirectCount` is given the extension and all four, and the
+/// translator sees them; one that lacks any one of the four, or reports them without listing the
+/// extension, is given none of them, so the extension is named among those enabled only with its
+/// stages.
+#[test]
+fn mesh_stages_are_enabled_where_listed_with_all_four_features() {
+    use crate::floor::{shader_enables, MESH_EXTENSIONS, MESH_STAGES};
+    use metal2vulkan::device::{VkExtension, VkFeature};
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let enables = shader_enables(&capabilities);
+        let enabled = (MESH_EXTENSIONS.iter())
+            .filter(|name| capabilities.extensions.contains(name))
+            .count();
+        let features = (MESH_STAGES.iter())
+            .filter(|feature| holds(&capabilities.features, feature))
+            .count();
+        let stated = [
+            VkFeature::TaskShader,
+            VkFeature::MeshShader,
+            VkFeature::MultiDrawIndirect,
+            VkFeature::DrawIndirectCount,
+        ]
+        .iter()
+        .filter(|feature| enables.features.contains(feature))
+        .count();
+        assert_eq!(stated, features, "features stated");
+        assert_eq!(
+            usize::from(enables.extensions.contains(&VkExtension::ExtMeshShader)),
+            enabled,
+            "extension stated"
+        );
+        (enabled, features)
+    };
+    let reported = |device: &mut Queried| {
+        device.features.mesh.task_shader = vk::TRUE;
+        device.features.mesh.mesh_shader = vk::TRUE;
+        device.features.core.multi_draw_indirect = vk::TRUE;
+        device.features.vulkan12.draw_indirect_count = vk::TRUE;
+    };
+    let mut device = at_the_floor();
+    assert_eq!(answer(&device), (0, 0), "at the floor");
+    reported(&mut device);
+    assert_eq!(answer(&device), (0, 0), "reported, not listed");
+    device
+        .extensions
+        .push(ash::ext::mesh_shader::NAME.to_owned());
+    assert_eq!(answer(&device), (1, 4), "listed and reported");
+    for lacking in 0..MESH_STAGES.len() {
+        let mut device = at_the_floor();
+        device
+            .extensions
+            .push(ash::ext::mesh_shader::NAME.to_owned());
+        reported(&mut device);
+        *(MESH_STAGES[lacking].field)(&mut device.features) = vk::FALSE;
+        assert_eq!(
+            answer(&device),
+            (0, 0),
+            "without {}",
+            MESH_STAGES[lacking].member
+        );
+    }
+}
+
 /// A device that lists `VK_EXT_border_color_swizzle` and reports `borderColorSwizzleFromImage` is
 /// given the extension, `VK_EXT_custom_border_color` (which it requires: Vulkan's
 /// `VUID-vkCreateDevice-ppEnabledExtensionNames-01387`), and both its features; one that lists it
@@ -2118,6 +2183,11 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, with indirect command buffers")),
         )
+        .chain(
+            crate::floor::MESH_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, with the mesh stages")),
+        )
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
     assert_eq!(stated, code, "the README's extensions");
@@ -2175,6 +2245,10 @@ fn the_readme_states_the_floor() {
         (
             ["Extended-dynamic-state feature", "Structure", "Used for"],
             EXTENDED_DYNAMIC_STATE,
+        ),
+        (
+            ["Mesh-stage feature", "Structure", "Used for"],
+            crate::floor::MESH_STAGES,
         ),
     ] {
         let stated: BTreeSet<(String, String)> = table(&section, &header)
@@ -2362,6 +2436,7 @@ fn every_device_the_loader_lists_is_above_the_floor() {
             mut maintenance8,
             mut pipeline_robustness,
             mut extended_dynamic_state,
+            mut mesh,
         } = capabilities.features;
         let mut features = vk::PhysicalDeviceFeatures2::default()
             .features(core)
@@ -2419,6 +2494,9 @@ fn every_device_the_loader_lists_is_above_the_floor() {
         }
         if enabled(ash::ext::extended_dynamic_state::NAME) {
             features = features.push_next(&mut extended_dynamic_state);
+        }
+        if enabled(ash::ext::mesh_shader::NAME) {
+            features = features.push_next(&mut mesh);
         }
         let extensions: Vec<*const c_char> = capabilities
             .extensions

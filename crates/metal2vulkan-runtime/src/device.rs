@@ -644,6 +644,7 @@ impl Device {
             mut maintenance8,
             mut pipeline_robustness,
             mut extended_dynamic_state,
+            mut mesh,
         } = enabled_features;
         // `sparseBinding` for imports over several dma-bufs (`Device::import_dma_bufs`), only where
         // the device's queries offer that import: it changes no other path, as only that import
@@ -718,6 +719,9 @@ impl Device {
         }
         if enabled(ash::ext::extended_dynamic_state::NAME) {
             features = features.push_next(&mut extended_dynamic_state);
+        }
+        if enabled(ash::ext::mesh_shader::NAME) {
+            features = features.push_next(&mut mesh);
         }
         // SAFETY: as for the floor check.
         let listed = unsafe { vk_instance.enumerate_device_extension_properties(raw) }
