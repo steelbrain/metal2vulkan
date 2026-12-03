@@ -35,12 +35,13 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
         t.value_ty(r)
     };
     let v = match &node.inst {
-        // Loading an image variable yields the image (`super::image`).
+        // Loading an image variable yields the image (`super::image`), and loading a sampler the
+        // stateless sampler.
         Inst::Load { ptr, .. }
             if matches!(
                 get(l, *ptr)?,
                 Val::P(Ptr {
-                    root: Root::Image(_),
+                    root: Root::Image(_) | Root::Sampler,
                     ..
                 })
             ) =>
@@ -198,6 +199,18 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
             Val::from_comps(out)
         }
         Inst::Undef => t.zero(res_ty()?)?,
+        // An element of an array of samplers (`sched`): a sampler, stateless in the model.
+        Inst::AccessChain { base, .. }
+            if matches!(
+                get(l, *base)?,
+                Val::P(Ptr {
+                    root: Root::Sampler,
+                    ..
+                })
+            ) =>
+        {
+            get(l, *base)?
+        }
         // An element of a descriptor array of images (`sched`): the image bound to it.
         Inst::AccessChain { base, indices, .. }
             if matches!(
@@ -412,7 +425,9 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
                 "a collective instruction reached lane evaluation",
             ))
         }
-        Inst::SampledImage { .. } => return unmodelled(crate::spv::Op::SampledImage),
+        // The image model reads no sampler state: a sampled image is its image, which `OpImage`
+        // of it yields.
+        Inst::SampledImage { image, .. } => get(l, *image)?,
         // The image half of a loaded combined image sampler is its bound image (`sched`).
         Inst::Image(x) => match get(l, *x)? {
             v @ Val::P(Ptr {

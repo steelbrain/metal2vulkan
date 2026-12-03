@@ -180,6 +180,7 @@ impl Mem<'_> {
             Root::Buffer(i) => Ok((self.sh.bufs.get_mut(i as usize).ok_or_else(missing)?, off)),
             Root::Push => Ok((&mut self.sh.push, off)),
             Root::Image(_) => Err(super::malformed("a byte access to an image")),
+            Root::Sampler => Err(super::malformed("a byte access to a sampler")),
             Root::Texel(_) => Err(super::malformed("a byte region of a texel")),
             Root::BufferArray(_) => Err(super::malformed("a byte access to a descriptor array")),
             Root::Physical => {

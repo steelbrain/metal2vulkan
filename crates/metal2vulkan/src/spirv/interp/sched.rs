@@ -50,6 +50,8 @@ enum GRoot {
     BufArray(u32),
     /// Bound image `n`.
     Image(u32),
+    /// A sampler or an array of them, stateless in the model.
+    Sampler,
     Push,
     /// Not reachable in the model; using it is this error.
     Missing(InterpError),
@@ -250,6 +252,15 @@ impl<'m> Prog<'m> {
                             ))),
                         }
                     }
+                    // A sampler, or an array of them (the identity domains' sampler arrays): the
+                    // image model has no sampler state, so a sampler is a value `OpSampledImage`
+                    // takes and drops.
+                    (GlobalKind::Resource(_), crate::spirv::ir::Type::Sampler) => GRoot::Sampler,
+                    (
+                        GlobalKind::Resource(_),
+                        crate::spirv::ir::Type::Array { elem, .. }
+                        | crate::spirv::ir::Type::RuntimeArray { elem, .. },
+                    ) if matches!(t.get(*elem)?, crate::spirv::ir::Type::Sampler) => GRoot::Sampler,
                     _ => GRoot::Missing(Unmodelled::StorageClass(g.class).err()),
                 },
                 other => GRoot::Missing(Unmodelled::StorageClass(other).err()),
@@ -575,6 +586,7 @@ impl Lane {
             Some(GRoot::Buf(i)) => Root::Buffer(*i),
             Some(GRoot::BufArray(i)) => Root::BufferArray(*i),
             Some(GRoot::Image(i)) => Root::Image(*i),
+            Some(GRoot::Sampler) => Root::Sampler,
             Some(GRoot::Push) => Root::Push,
             Some(GRoot::Missing(e)) => return Err(e.clone()),
             None => return Err(malformed(format!("global {g:?}"))),

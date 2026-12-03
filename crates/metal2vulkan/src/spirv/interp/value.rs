@@ -83,6 +83,9 @@ pub(super) enum Root {
     Physical,
     /// Bound image `n` (`UniformConstant`): loading the variable yields the image itself.
     Image(u32),
+    /// A sampler, or an element of an array of them (`UniformConstant`): the image model reads no
+    /// sampler state, so loading one yields this pointer, which `OpSampledImage` drops.
+    Sampler,
     /// A texel of bound image `n` (`OpImageTexelPointer`, an atomic's operand): the offset is the
     /// texel's index in its texels, and the pointer reaches the texel's first component, a 32-bit
     /// integer.

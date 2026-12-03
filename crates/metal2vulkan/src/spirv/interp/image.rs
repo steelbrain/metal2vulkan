@@ -1,7 +1,8 @@
 //! Images: bound images, texel addressing, and the image instructions the new core emits for
 //! textures (`OpImageFetch`, `OpImageRead`, `OpImageWrite`, `OpImageQuery*`). A combined image
-//! sampler binds its image, and `OpImage` of it is that image (a pixel sampler's exact fetch);
-//! there is no sampler state, so sampling itself is not modelled. `OpImageTexelPointer` points to
+//! sampler binds its image, and `OpImage` of it is that image (a pixel sampler's exact fetch); an
+//! `OpSampledImage` of an image and a sampler (one of the identity domains' sampler arrays) is the
+//! image too. There is no sampler state, so sampling itself is not modelled. `OpImageTexelPointer` points to
 //! a texel inside the image (`Root::Texel`): an atomic through it reads and writes the texel's
 //! first component, as an atomic of an `R32ui` / `R32i` image does.
 //!
