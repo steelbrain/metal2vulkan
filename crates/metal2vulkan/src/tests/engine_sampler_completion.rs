@@ -12,7 +12,8 @@
 //!   dynamic offset; a switch whose arms all fetch hoists nothing.
 //! - Outside a fragment function a bias and a minimum-LOD clamp select an explicit level; an LOD
 //!   query there answers Metal's measured level: the clamped one is the runtime sampler's
-//!   `SamplerMinLevel` specialization bounded by the texture's last level.
+//!   `SamplerMinLevel` specialization bounded by the texture's last level, and under the identity
+//!   domains the minimum level its pushed resource ID's word states.
 //! - A dynamic offset on a sample through any other sampler is the `Offset` operand, the value
 //!   Metal applies, where the profile has `maintenance8` and `shaderImageGatherExtended`, and a
 //!   typed refusal naming the missing ones elsewhere (replacing the refusal).
@@ -22,7 +23,7 @@
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
 
-use crate::device::profile::DeviceProfile;
+use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
 use crate::device::requirements::VkFeature;
 use crate::device::DevicePolicy;
 use crate::library::FunctionArtifact;
@@ -204,6 +205,37 @@ fn a_kernels_clamped_lod_query_reads_the_samplers_minimum_level() {
             .any(|k| matches!(k, SpecKey::SamplerState { .. })),
         "{keys:?}"
     );
+}
+
+/// Under the identity domains the kernel's clamped LOD query compiles and passes L3 on every
+/// identity profile: it reads its sampler slot's pushed resource ID, no specialization, against
+/// the texture's last level, and makes no `OpImageQueryLod`.
+#[test]
+fn under_the_identity_domains_a_kernels_clamped_lod_query_reads_the_samplers_word() {
+    let Some(bc) = fixture() else {
+        return;
+    };
+    let policy = DevicePolicy {
+        pointer_domain: PointerDomain::Identity,
+        handle_domain: HandleDomain::Identity,
+        ..DevicePolicy::RESIDENT_TABLES
+    };
+    for stem in ["lavapipe", "moltenvk-m3"] {
+        let p = profile(stem, policy).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let a = ok(&bc, "lod_query_kernel", &p);
+        assert_eq!(uses(&a, "sampler.query_level"), 1, "{stem}");
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 0, "{stem}");
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 1, "{stem}");
+        assert_eq!(glsl(&a, GLSL_FMIN), 1, "{stem}");
+        let keys = a.interface.read_keys();
+        assert!(
+            !keys.iter().any(|k| matches!(
+                k,
+                SpecKey::SamplerMinLevel(_) | SpecKey::SamplerState { .. }
+            )),
+            "{stem}: {keys:?}"
+        );
+    }
 }
 
 /// A sampler selected between a runtime and a constexpr sampler is a switch at the use, one arm and

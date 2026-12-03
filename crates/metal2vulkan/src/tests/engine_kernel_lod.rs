@@ -6,17 +6,22 @@
 //! sixty-fourths of its `half` clamp. No query asks the device (`OpImageQueryLod`). A depth
 //! texture's query was not measured and is refused.
 //!
+//! Under the identity domains a runtime sampler's minimum is read from the word of the resource ID
+//! its slot pushes (`PushField::SlotGuestBase`): 0 where the word states no mip filter, else the
+//! level a nearest mip filter reads at `lodMinClamp` (`SamplerWord::LEVEL_MIN`), with no
+//! specialization.
+//!
 //! The values are checked by the fixture's authored cases on Metal; here the structure. `llvm-as`
 //! assembles the fixture; without it the tests skip visibly.
 
-use crate::device::profile::DeviceProfile;
+use crate::device::profile::{DeviceProfile, HandleDomain, PointerDomain};
 use crate::device::requirements::VkFeature;
 use crate::device::DevicePolicy;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
-use crate::pipeline::sym::{SlotClass, SlotRef, SpecKey, Stage};
+use crate::pipeline::sym::{PushField, SlotClass, SlotRef, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError,
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError,
 };
 use crate::spirv::testing::committed_profiles;
 
@@ -49,6 +54,27 @@ fn fixture() -> Option<Vec<u8>> {
 fn m3() -> DeviceProfile {
     profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile")
 }
+
+/// The runtime's policy: the identity domains.
+fn identity() -> DevicePolicy {
+    DevicePolicy {
+        pointer_domain: PointerDomain::Identity,
+        handle_domain: HandleDomain::Identity,
+        ..DevicePolicy::RESIDENT_TABLES
+    }
+}
+
+/// Profiles with `bufferDeviceAddress` and `shaderInt64`, which the identity domains need.
+const IDENTITY_PROFILES: [&str; 2] = ["lavapipe", "moltenvk-m3"];
+
+/// The entries that query through runtime sampler slot 0, and their stages.
+const RUNTIME_SAMPLER_ENTRIES: [(&str, Stage); 5] = [
+    ("lod_2d", Stage::Kernel),
+    ("lod_2d_array", Stage::Kernel),
+    ("lod_3d", Stage::Kernel),
+    ("lod_cube", Stage::Kernel),
+    ("lod_vertex", Stage::Vertex),
+];
 
 /// The instructions of a SPIR-V module: opcode and word offset.
 fn insts(words: &[u32]) -> Vec<(u16, usize)> {
@@ -204,6 +230,47 @@ fn a_constexpr_samplers_query_is_its_minimum_level() {
                 assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 1, "{entry}");
             }
             None => assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 0, "{entry}"),
+        }
+    }
+}
+
+/// Under the identity domains a runtime sampler's clamped query compiles and passes L3 on every
+/// identity profile, in kernels over every measured texture type and in a vertex function: it
+/// reads the word of the resource ID its sampler slot pushes, with no `SamplerMinLevel` or
+/// `SamplerState` specialization, against the texture's level count, and asks the device for no
+/// level of detail.
+#[test]
+fn under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word() {
+    let Some(bc) = fixture() else {
+        return;
+    };
+    for stem in IDENTITY_PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        for (entry, stage) in RUNTIME_SAMPLER_ENTRIES {
+            let what = format!("{entry} on {stem}");
+            let (a, plan, _) =
+                compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let slot = SlotRef {
+                stage,
+                class: SlotClass::Sampler,
+                index: 0,
+            };
+            let keys = spec_keys(&a);
+            assert!(
+                !keys.iter().any(|k| matches!(
+                    k,
+                    SpecKey::SamplerMinLevel(_) | SpecKey::SamplerState { .. }
+                )),
+                "{what}: {keys:?}"
+            );
+            assert!(
+                (plan.push.fields.iter()).any(|f| f.field == PushField::SlotGuestBase(slot)),
+                "{what}: the sampler's resource ID is not pushed"
+            );
+            assert_eq!(uses(&a, "sampler.query_level"), 2, "{what}");
+            assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 1, "{what}");
+            assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 0, "{what}");
         }
     }
 }
