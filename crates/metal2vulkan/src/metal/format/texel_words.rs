@@ -208,10 +208,11 @@ const NATIVE_USES: [FormatUsage; 1] = [FormatUsage::StorageTexelBufferWriteWitho
 /// How a texture buffer of `pf` holds its texels on a device of `profile`, the one place that
 /// decides it (the module docs). Its own view ([`TexelBufferForm::View`]) where the device holds
 /// the format directly (with no component mapping or conversion), of one colour texel an element,
-/// for each of [`VIEW_USES`] and [`NATIVE_USES`]; else words ([`TexelBufferForm::Words`]) where the
-/// format has a word layout ([`texel_buffer_words`]); else its own view where the device holds it
-/// so for [`VIEW_USES`] alone (a format Vulkan requires, on a device that writes none without a
-/// format, whose write the runtime then refuses). `None` for any other format, whose texture
+/// as a uniform texel buffer, a storage texel buffer and a storage texel buffer written without a
+/// format; else words ([`TexelBufferForm::Words`]) where the format has a word layout
+/// ([`texel_buffer_words`]); else its own view where the device holds it so as the two texel
+/// buffers alone (a format Vulkan requires, on a device that writes none without a format, whose
+/// write the runtime then refuses). `None` for any other format, whose texture
 /// buffer is refused.
 pub fn texel_buffer_form(pf: PixelFormat, profile: &DeviceProfile) -> Option<TexelBufferForm> {
     let uses: BTreeSet<FormatUsage> = VIEW_USES.into_iter().collect();
