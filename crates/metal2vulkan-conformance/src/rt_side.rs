@@ -359,7 +359,7 @@ pub struct RtSide<'a> {
     textures: Vec<rt::Texture>,
     /// The textures of [`textures`](Self::textures) that are shareable: each the shared creator
     /// made ([`Side::shared_texture`]), and each a handle opened ([`Side::shared_texture_handle`]).
-    shareable: BTreeSet<u64>,
+    shareable: BTreeSet<u32>,
     command_buffers: Vec<rt::CommandBuffer>,
     samplers: Vec<rt::SamplerState>,
     render_pipelines: Vec<rt::RenderPipelineState>,
