@@ -720,6 +720,181 @@ mod on_device {
         });
     }
 
+    /// The bytes of a texel of `format` whose channels (red, green, blue, alpha) are each 0 or
+    /// 1, for the formats [`a_read_through_a_sampler_refuses_a_texture_buffer_held_as_words`]
+    /// reads; the alpha of `B5G6R5Unorm`, which has none, reads 1.
+    fn ones_texel(format: PixelFormat, c: [bool; 4]) -> Vec<u8> {
+        let [r, g, b, a] = c;
+        let n = |on: bool, max: u32| if on { max } else { 0 };
+        match format {
+            PixelFormat::RGBA32Float => (c.iter())
+                .flat_map(|&on| (if on { 1.0f32 } else { 0.0 }).to_le_bytes())
+                .collect(),
+            PixelFormat::RGBA16Float => (c.iter())
+                .flat_map(|&on| n(on, 0x3c00).to_le_bytes()[..2].to_vec())
+                .collect(),
+            PixelFormat::RGBA16Unorm => (c.iter())
+                .flat_map(|&on| n(on, 0xffff).to_le_bytes()[..2].to_vec())
+                .collect(),
+            PixelFormat::RGBA8Unorm => c.iter().map(|&on| n(on, 255) as u8).collect(),
+            PixelFormat::BGRA8Unorm => [b, g, r, a].iter().map(|&on| n(on, 255) as u8).collect(),
+            PixelFormat::B5G6R5Unorm => {
+                let t = n(r, 31) << 11 | n(g, 63) << 5 | n(b, 31);
+                t.to_le_bytes()[..2].to_vec()
+            }
+            other => panic!("no texel of {other:?}"),
+        }
+    }
+
+    /// `kernel_read_through`'s `rt_buffer_ow` reads a texture buffer slot through a sampler
+    /// (`clamp_to_border`, opaque white), which the words do not build: it compiles on every
+    /// device as where no format is held as words, and records `RuntimeFact::TexelBufferOwnView`
+    /// of its slot where some is. Over each of six formats of four channels or none missing but
+    /// alpha, by the form the device holds it in:
+    ///
+    /// - held directly, a dispatch reads each texel in bounds and Metal's border texel, white,
+    ///   past the width: of formats without a word layout (`RGBA32Float`, `RGBA16Float`,
+    ///   `RGBA8Unorm`), whose word holds their border texels, and of formats with one
+    ///   (`BGRA8Unorm`, `RGBA16Unorm`, `B5G6R5Unorm`), whose word holds the layout's fields in
+    ///   their place and whose border texels the function takes from the format's code;
+    /// - held as words, the dispatch that binds it is `Gap::TexelBufferOwnView` of slot 0 and the
+    ///   format, and the same state's next dispatch, of a format held directly, runs as above.
+    ///
+    /// Each line names the form; a device that holds none of the six as words prints that the
+    /// refusal was not reached.
+    #[test]
+    fn a_read_through_a_sampler_refuses_a_texture_buffer_held_as_words() {
+        let name = "kernel_read_through.ll";
+        let library = match llvm_assemble(&engine_dir().join(name)) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("{name}: {error:?}"),
+        };
+        const FORMATS: [PixelFormat; 6] = [
+            PixelFormat::RGBA32Float,
+            PixelFormat::RGBA16Float,
+            PixelFormat::RGBA8Unorm,
+            PixelFormat::BGRA8Unorm,
+            PixelFormat::RGBA16Unorm,
+            PixelFormat::B5G6R5Unorm,
+        ];
+        // Thread `t` reads index `AT[t]` of a texture buffer of 4 texels: texel `t` is channel
+        // `c` 1 where bit `c` of `t + 1` is set, never all four; past the width, the border.
+        const AT: [i32; THREADS] = [0, 1, 2, 3, 4, -1, 7, 1000];
+        let texel_of = |t: usize| -> [bool; 4] { std::array::from_fn(|c| (t + 1) >> c & 1 == 1) };
+        each_device(
+            "texture buffer read through a sampler",
+            |name, _, device| {
+                let _grant = (device.grant_indices(IndexClass::Texture, 1, FORMATS.len() as u32))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let function = library.function("rt_buffer_ow").expect("the kernel");
+                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                    FunctionDescriptor::new(function),
+                ));
+                let state = (device
+                    .new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()])))
+                .unwrap_or_else(|error| panic!("{name}: no state: {error}"));
+                let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
+                let place =
+                    |(at, len)| (device.new_buffer(block.id, at, len, Some(0))).expect("a buffer");
+                let data = place((0, 4096));
+                let at = place((4096, 256));
+                let out = place((8192, 256));
+                let ats: Vec<u8> = (AT.iter())
+                    .flat_map(|&x| [x, 0, 0, 0].map(i32::to_le_bytes).concat())
+                    .collect();
+                set_bytes(&at, 0, &ats);
+                let profile = device.translator().profile();
+                let mut failed = Vec::new();
+                let mut refused = 0;
+                for (k, format) in FORMATS.into_iter().enumerate() {
+                    let words = matches!(
+                        formats::texel_buffer_form(format, profile),
+                        Some(formats::TexelBufferForm::Words(_))
+                    );
+                    let form = if words { "words" } else { "own view" };
+                    let texels: Vec<u8> = (0..4)
+                        .flat_map(|t| ones_texel(format, texel_of(t)))
+                        .collect();
+                    let offset = 512 * k;
+                    set_bytes(&data, offset, &texels);
+                    set_bytes(&out, 0, &[0; 256]);
+                    let mut d = TextureDescriptor::new(TextureType::TextureBuffer, format, 4, 1);
+                    d.usage = TextureUsage::SHADER_READ;
+                    let index = 1 + u32::try_from(k).expect("an index");
+                    let texture = (data.new_texture(&d, Some(index), offset as u64, 256))
+                        .unwrap_or_else(|error| {
+                            panic!("{name}: {format:?} ({form}) not made: {error}")
+                        });
+                    let dispatched = dispatch(&device, &state, &[&texture], &[&at, &out]);
+                    match (words, dispatched) {
+                        (
+                            true,
+                            Err(crate::Error::Unsupported(crate::Gap::TexelBufferOwnView {
+                                slot: Some(0),
+                                pixel_format: Some(f),
+                            })),
+                        ) if f == format => {
+                            refused += 1;
+                            println!(
+                                "{name}: {format:?} ({form}): refused, Gap::TexelBufferOwnView"
+                            );
+                            continue;
+                        }
+                        (_, Err(error)) => {
+                            println!("{name}: {format:?} ({form}): {error}");
+                            failed.push(format);
+                            continue;
+                        }
+                        (true, Ok(())) => {
+                            println!("{name}: {format:?} ({form}): dispatched, not refused");
+                            failed.push(format);
+                            continue;
+                        }
+                        (false, Ok(())) => {}
+                    }
+                    let got = floats(&out);
+                    let mut wrong = Vec::new();
+                    for (t, &x) in AT.iter().enumerate() {
+                        let want: [bool; 4] = match usize::try_from(x) {
+                            Ok(i) if i < 4 => {
+                                let mut c = texel_of(i);
+                                c[3] |= format == PixelFormat::B5G6R5Unorm;
+                                c
+                            }
+                            _ => [true; 4],
+                        };
+                        let want = want.map(|on| if on { 1.0f32 } else { 0.0 });
+                        if got[4 * t..4 * t + 4] != want {
+                            wrong.push(format!(
+                                "index {x}: {:?}, Metal {want:?}",
+                                &got[4 * t..4 * t + 4]
+                            ));
+                        }
+                    }
+                    match wrong.is_empty() {
+                        true => {
+                            println!("{name}: {format:?} ({form}): every texel and border Metal's")
+                        }
+                        false => {
+                            println!("{name}: {format:?} ({form}): {wrong:?}");
+                            failed.push(format);
+                        }
+                    }
+                }
+                if refused == 0 {
+                    println!(
+                        "{name}: none of the formats is held as words: the refusal is not reached"
+                    );
+                }
+                assert!(failed.is_empty(), "{name}: formats that differ: {failed:?}");
+            },
+        );
+    }
+
     /// The colour a fragment reads of `texel`, of `R8Unorm` or of `B5G6R5Unorm` (red in bits 11
     /// to 15, green in 5 to 10, blue in 0 to 4).
     fn draw_colour(format: PixelFormat, texel: &[u8]) -> [f64; 4] {

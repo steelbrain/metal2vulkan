@@ -2285,6 +2285,14 @@ made, with no lock, and never rewritten for layouts.
   (llvmpipe, job m3-max-80997) a kernel state of the fixture `tb_word_formats` spent 16.9 to
   23.5 ms making its twin (specialization and driver create) against at least 2.9 to 5.3 ms
   creating its plain pipeline, about 4 to 7 times as long, over five formats.
+- A texture buffer held as words is read, written and asked its width through the words alone: a
+  function that reaches one by any other access, a read through a sampler (MSL 4.1's
+  `read(sampler, coord)`) among them, reads the texture's own view, which such a texture buffer
+  lacks. Such an access compiles as on a device that holds every format directly
+  (`RuntimeFact::TexelBufferOwnView`), and a draw or dispatch that binds a texture buffer held as
+  words where it reaches one is refused (`Gap::TexelBufferOwnView`); through an argument
+  buffer's texture, any such draw or dispatch while a texture buffer held as words is live on the
+  device. A texture buffer of a format the device holds directly runs as Metal's.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one

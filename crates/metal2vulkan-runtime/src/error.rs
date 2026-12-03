@@ -1601,6 +1601,29 @@ pub enum Gap {
         /// The kernel's texture slot.
         slot: u32,
     },
+    /// A draw or dispatch whose function reaches a texture buffer held as words by an access the
+    /// words do not build, which takes the texture's own view alone. A texture buffer is held as
+    /// words where the device holds no texel-buffer view of its format
+    /// (`metal2vulkan::metal::format::texel_buffer_form`), and the function converts its texels
+    /// from its bytes; the accesses that take the own view alone
+    /// (`RuntimeFact::TexelBufferOwnView`) are a read through a sampler (MSL 4.1's
+    /// `read(sampler, coord)`), a read that observes residency, a read or write in another numeric
+    /// class than the texture's, and a write of fewer than four lanes.
+    /// With `slot`: a texture buffer held as words bound at that texture slot of a function that
+    /// reaches it so. Without: a function that reaches a texture buffer so through a handle (an
+    /// argument buffer's texture), while a texture buffer held as words is live on the device. A
+    /// program that binds no texture buffer held as words where such an access reaches it runs as
+    /// on a device that holds every format's texture buffers directly. Metal reads and writes such
+    /// a texture buffer.
+    ///
+    /// Basis: ours (the words build a texel's read, its write and the width; a read through a
+    /// sampler's address mode is the next).
+    TexelBufferOwnView {
+        /// The function's texture slot, or `None` for one it reaches through a handle.
+        slot: Option<u32>,
+        /// The pixel format of the texture buffer at `slot`.
+        pixel_format: Option<PixelFormat>,
+    },
     /// A draw or dispatch whose function writes a texture slot, or reads one through its storage
     /// image (`access::read_write`), bound to a texture made for shader writes with no storage
     /// element, or, at a slot declared without a format (`TextureSlot::declared_format`; a texture
@@ -3319,6 +3342,20 @@ impl fmt::Display for Gap {
                 f,
                 "an OpenCL-mode kernel's texture slot {slot} bound to a 1D texture, which Apple's \
                  OpenCL never binds, is not built"
+            ),
+            Gap::TexelBufferOwnView {
+                slot: Some(slot),
+                pixel_format: Some(pixel_format),
+            } => write!(
+                f,
+                "texture slot {slot}, which a function reads through a sampler or otherwise reaches \
+                 by its own view, bound to a texture buffer of {pixel_format:?} held as words is \
+                 not built"
+            ),
+            Gap::TexelBufferOwnView { .. } => f.write_str(
+                "a texture buffer a function reads through a sampler or otherwise reaches by its \
+                 own view through a handle, while a texture buffer held as words is live, is not \
+                 built",
             ),
             Gap::StorageElement {
                 slot: Some(slot),

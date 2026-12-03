@@ -2996,6 +2996,11 @@ impl RenderCommandEncoder {
         // Points Metal does not rasterize: the vertex function runs, behind an empty scissor.
         let hidden = topology == vk::PrimitiveTopology::POINT_LIST && !compiled.rasterizes_points();
         let tables = &self.tables;
+        compiled.own_view_gap(|table, slot| {
+            (tables[table].texture(slot))
+                .filter(|t| t.held_as_words())
+                .map(|t| t.descriptor().pixel_format)
+        })?;
         let words = compiled.binds_words(|table, slot| {
             tables[table]
                 .texture(slot)
@@ -3510,6 +3515,11 @@ impl RenderCommandEncoder {
         };
         let (topology, _) = executed_topology(buffer);
         let tables = &self.tables;
+        compiled.own_view_gap(|table, slot| {
+            (tables[table].texture(slot))
+                .filter(|t| t.held_as_words())
+                .map(|t| t.descriptor().pixel_format)
+        })?;
         let words = compiled.binds_words(|table, slot| {
             tables[table]
                 .texture(slot)

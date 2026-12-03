@@ -1018,7 +1018,8 @@ impl ComputeCommandEncoder {
     /// bound at a multiple of 4 runs on its kernel's variant that holds it to 4);
     /// [`Gap::SwizzledReadWrite`]; [`Gap::OpenClLineTexture`]; [`Refusal::TextureUsageAtSlot`]
     /// for a texture the kernel's slot reaches whose usage lacks what the kernel's access there
-    /// asks; [`Gap::BicubicTexels`];
+    /// asks; [`Gap::BicubicTexels`]; [`Gap::TexelBufferOwnView`] for a texture buffer held as words
+    /// where the kernel reaches a texture buffer's own view alone;
     /// [`Limit::LevelElements`] where no run of level elements holds a texture of several levels
     /// the kernel writes or reads at a level other than the constant 0;
     /// [`Limit::ThreadgroupMemory`], the imageblock's cells at the size
@@ -1312,9 +1313,14 @@ impl ComputeCommandEncoder {
         if direct.is_some_and(|(_, groups, _)| groups.contains(&0)) {
             return Ok(());
         }
-        // The module's words twin where a texture buffer held as words is bound where it reaches
+        // No texture buffer held as words where the kernel reaches a texture buffer's own view
+        // alone, which it lacks; then the module's words twin where one is bound where it reaches
         // one.
         let textures = &self.textures;
+        kernel.own_view_gap(core, |slot| match textures.get(slot as usize) {
+            Some(Some(t)) if t.held_as_words() => Some(t.descriptor().pixel_format),
+            _ => None,
+        })?;
         let words = kernel.binds_words(
             core,
             |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),

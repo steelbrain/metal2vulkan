@@ -78,7 +78,7 @@ use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::{VkLimit, KERNEL_BUFFER_BINDINGS};
 use metal2vulkan::error::{Capability, Error as TranslationError, Feature, Needs, Unsupported};
 use metal2vulkan::library::{CompiledFunction, FunctionCompileKey};
-use metal2vulkan::metal::{BindingAccess, BindingType, TextureType, TextureUsage};
+use metal2vulkan::metal::{BindingAccess, BindingType, PixelFormat, TextureType, TextureUsage};
 use metal2vulkan::pipeline::{
     arena_bytes, threadgroup_constants, AccessSet, BindingSource, BufferKind, CombinedSampler,
     ComputePipeline, ComputePipelineDescriptor, DescriptorSetLayout, FunctionDescriptor,
@@ -856,6 +856,10 @@ pub(crate) struct Interface {
     /// Where the kernel declares `SpecKey::TexelBufferWords`, what a dispatch reads to pick its
     /// words twin ([`Kernel::binds_words`]).
     pub(crate) words: Option<WordReach>,
+    /// Where the kernel reaches a texture buffer's own view alone (`RuntimeFact::TexelBufferOwnView`),
+    /// which a texture buffer held as words lacks: a dispatch that binds one there is refused
+    /// ([`Kernel::own_view_gap`]).
+    pub(crate) own_views: OwnViews,
     /// The index of each threadgroup memory argument the kernel takes, in the order of
     /// [`Variant::lengths`]' words.
     pub(crate) threadgroups: Vec<u32>,
@@ -927,6 +931,16 @@ pub(crate) struct WordReach {
     pub(crate) slots: Vec<u32>,
     /// It reaches a texture buffer through a handle (an argument buffer's texture), which no slot
     /// names.
+    pub(crate) handles: bool,
+}
+
+/// Where a function reaches a texture buffer by an access that takes its own view alone
+/// (`RuntimeFact::TexelBufferOwnView`), which a texture buffer held as words lacks.
+#[derive(Default)]
+pub(crate) struct OwnViews {
+    /// Its texture slots.
+    pub(crate) slots: Vec<u32>,
+    /// It reaches one through a handle (an argument buffer's texture).
     pub(crate) handles: bool,
 }
 
@@ -1835,6 +1849,7 @@ pub(crate) fn interface(
     let mut imageblock = None;
     let mut own = OwnMemory::Static(pipeline.metal_info.static_threadgroup_memory_length);
     let mut open_cl_mode = false;
+    let mut own_views = OwnViews::default();
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::LocalSizeConstraint { multiple } => multiples.push(multiple),
@@ -1884,6 +1899,15 @@ pub(crate) fn interface(
             // the device reads; OpenCL mode decides which textures a dispatch takes.
             RuntimeFact::CallStackDepth { .. } => {}
             RuntimeFact::OpenClMode => open_cl_mode = true,
+            // A texture buffer's own view, which a dispatch that binds one held as words there
+            // lacks (`Kernel::own_view_gap`).
+            RuntimeFact::TexelBufferOwnView {
+                stage: Stage::Kernel,
+                texture,
+            } => match texture {
+                Some(slot) => own_views.slots.push(slot),
+                None => own_views.handles = true,
+            },
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one the encoder
             // does not supply, and the refusal names it.
             fact => {
@@ -2165,6 +2189,7 @@ pub(crate) fn interface(
         fields,
         constants,
         words,
+        own_views,
         threadgroups,
         max_total_threads,
         metal_max_total_threads,
@@ -3054,6 +3079,33 @@ impl Kernel {
         };
         reach.slots.iter().any(|&slot| held(slot))
             || reach.handles && core.counters.live(Gauge::WordTextureBuffers) > 0
+    }
+
+    /// Err: [`Gap::TexelBufferOwnView`] where the kernel reaches a texture buffer's own view alone
+    /// ([`Interface::own_views`]) and a dispatch holds a texture buffer held as words there: at a
+    /// slot, for which `held` answers its texture's pixel format where it is one, or through a
+    /// handle, while one is live on the device
+    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
+    pub(crate) fn own_view_gap(
+        &self,
+        core: &Core,
+        held: impl Fn(u32) -> Option<PixelFormat>,
+    ) -> Result<(), Error> {
+        let views = &self.interface.own_views;
+        let bound = (views.slots.iter()).find_map(|&slot| held(slot).map(|pf| (slot, pf)));
+        if let Some((slot, pixel_format)) = bound {
+            return Err(Error::Unsupported(Gap::TexelBufferOwnView {
+                slot: Some(slot),
+                pixel_format: Some(pixel_format),
+            }));
+        }
+        if views.handles && core.counters.live(Gauge::WordTextureBuffers) > 0 {
+            return Err(Error::Unsupported(Gap::TexelBufferOwnView {
+                slot: None,
+                pixel_format: None,
+            }));
+        }
+        Ok(())
     }
 
     /// The ids of the kernel's specialization constants and their values for `variant`, 4 bytes

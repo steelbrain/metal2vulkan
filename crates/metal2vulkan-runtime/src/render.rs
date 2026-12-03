@@ -96,7 +96,8 @@ use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
 use metal2vulkan::metal::{
-    BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
+    BindingAccess, PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType,
+    TextureUsage,
 };
 use metal2vulkan::pipeline::{
     specialize, BufferKind, CombinedSampler, NumberedSampler, PrecisionNote, PushField, PushLoc,
@@ -270,6 +271,11 @@ pub(crate) struct Draws {
     /// words is bound at one, a draw of a content with a words twin runs it
     /// ([`RenderCompiled::binds_words`]).
     pub(crate) texel_buffers: Vec<(usize, u32)>,
+    /// Where a function reaches a texture buffer by an access that takes its own view alone
+    /// (`RuntimeFact::TexelBufferOwnView`), which a texture buffer held as words lacks: each such
+    /// texture slot with its function, and whether one does so through a handle
+    /// ([`RenderCompiled::own_view_gap`]).
+    pub(crate) own_views: (Vec<(usize, u32)>, bool),
     /// Each texture slot a function uses, with its function and the usage Metal asks of the
     /// texture bound there (`crate::pipeline::slot_usage`).
     pub(crate) usages: Vec<(usize, u32, TextureUsage)>,
@@ -910,6 +916,7 @@ fn draws(
     };
     // The slot's address, rounded down to a multiple of its argument's alignment.
     let mut aligned = Vec::new();
+    let mut own_views = (Vec::new(), false);
     for dependency in &pipeline.dependencies {
         match dependency.fact {
             RuntimeFact::AddressAlignment {
@@ -963,6 +970,12 @@ fn draws(
             // A fragment function's stencil output on a device without stencil export, which each
             // draw takes by bits through its push field (`Draws::stencil_bit`).
             RuntimeFact::StencilBitDraws => {}
+            // A texture buffer's own view, which a draw that binds one held as words there lacks
+            // (`RenderCompiled::own_view_gap`).
+            RuntimeFact::TexelBufferOwnView { stage, texture } => match texture {
+                Some(slot) => own_views.0.push((table(stage)?, slot)),
+                None => own_views.1 = true,
+            },
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one a draw does
             // not supply, and the refusal names it.
             fact => {
@@ -1209,6 +1222,7 @@ fn draws(
         buffers,
         textures,
         texel_buffers,
+        own_views,
         usages,
         storage_reads,
         formatless,
@@ -1704,6 +1718,33 @@ impl RenderCompiled {
         };
         (self.draws.texel_buffers.iter()).any(|&(table, slot)| held(table, slot))
             || twin.handles && self.core.counters.live(Gauge::WordTextureBuffers) > 0
+    }
+
+    /// Err: [`Gap::TexelBufferOwnView`] where a function reaches a texture buffer's own view alone
+    /// ([`Draws::own_views`]) and a draw holds a texture buffer held as words there: at a slot, for
+    /// which `held` answers its function's texture's pixel format where it is one, or through a
+    /// handle, while one is live on the device
+    /// ([`Gauges::word_texture_buffers`](crate::Gauges::word_texture_buffers)).
+    pub(crate) fn own_view_gap(
+        &self,
+        held: impl Fn(usize, u32) -> Option<PixelFormat>,
+    ) -> Result<(), Error> {
+        let (slots, handles) = &self.draws.own_views;
+        let bound =
+            (slots.iter()).find_map(|&(table, slot)| held(table, slot).map(|pf| (slot, pf)));
+        if let Some((slot, pixel_format)) = bound {
+            return Err(Error::Unsupported(Gap::TexelBufferOwnView {
+                slot: Some(slot),
+                pixel_format: Some(pixel_format),
+            }));
+        }
+        if *handles && self.core.counters.live(Gauge::WordTextureBuffers) > 0 {
+            return Err(Error::Unsupported(Gap::TexelBufferOwnView {
+                slot: None,
+                pixel_format: None,
+            }));
+        }
+        Ok(())
     }
 
     /// The `VkPipeline` of `cells` for `class` under `raster`, made by `make` where it is not:

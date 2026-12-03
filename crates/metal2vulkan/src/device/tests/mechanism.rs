@@ -200,6 +200,14 @@ fn every_fact() -> Vec<RuntimeFact> {
         RuntimeFact::PrivateArena { slot_bytes: 28_704 },
         RuntimeFact::StencilBitDraws,
         RuntimeFact::RobustStorageBuffers,
+        RuntimeFact::TexelBufferOwnView {
+            stage: Stage::Kernel,
+            texture: Some(0),
+        },
+        RuntimeFact::TexelBufferOwnView {
+            stage: Stage::Fragment,
+            texture: None,
+        },
     ]
 }
 
@@ -294,6 +302,7 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::PrivateArena { .. } => 68,
         RuntimeFact::StencilBitDraws => 85,
         RuntimeFact::RobustStorageBuffers => 86,
+        RuntimeFact::TexelBufferOwnView { .. } => 87,
     }
 }
 
@@ -301,7 +310,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..87).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..88).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -352,7 +361,8 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::HeapStorageReads { .. }
                 | RuntimeFact::ObjectThreadgroupArena { .. }
                 | RuntimeFact::AddressAlignment { .. }
-                | RuntimeFact::RowLockstep => Mechanism::PlanTimeCheck,
+                | RuntimeFact::RowLockstep
+                | RuntimeFact::TexelBufferOwnView { .. } => Mechanism::PlanTimeCheck,
                 RuntimeFact::DispatchGrid
                 | RuntimeFact::TileThreadgroup { .. }
                 | RuntimeFact::PartialObjectThreadgroups

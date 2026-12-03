@@ -571,6 +571,40 @@ fn a_texture_buffer_is_the_texel_buffer_element_its_resource_id_names() {
     }
 }
 
+/// A read through a sampler of a texture buffer slot (`kernel_read_through`'s `rt_buffer`,
+/// `rt_buffer_ow` and `rt_arg_buffer`), which the words of a texture buffer held as words do not
+/// build, compiles under the identity domains on each profile and passes L3: it reads the slot's
+/// own view, and where the profile holds some format's texture buffers as words it records
+/// `RuntimeFact::TexelBufferOwnView` of the slot, where the runtime refuses one held as words; on a
+/// profile that holds none so it records nothing of it. One of the profiles holds some so.
+#[test]
+fn a_read_through_a_sampler_of_a_texture_buffer_takes_its_own_view() {
+    let Some(bc) = assemble("kernel_read_through") else {
+        return;
+    };
+    let mut holding = 0;
+    for stem in PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        let held = crate::metal::format::texel_buffer_word_codes(&p) != 0;
+        holding += usize::from(held);
+        for entry in ["rt_buffer", "rt_buffer_ow", "rt_arg_buffer"] {
+            let (a, plan, _) =
+                compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
+            let own: Vec<RuntimeFact> = (plan.facts.iter().copied())
+                .filter(|f| matches!(f, RuntimeFact::TexelBufferOwnView { .. }))
+                .collect();
+            let want = RuntimeFact::TexelBufferOwnView {
+                stage: Stage::Kernel,
+                texture: Some(0),
+            };
+            let want: Vec<RuntimeFact> = held.then_some(want).into_iter().collect();
+            assert_eq!(own, want, "{stem} {entry}");
+        }
+    }
+    assert!(holding > 0, "no profile holds a format as words");
+}
+
 /// The words of `sample_up`'s constexpr sampler (`fixtures/public/harness/workloads.ll`).
 const SAMPLE_UP_WORDS: [u64; 2] = [34_901_797_601_020_489, 0];
 

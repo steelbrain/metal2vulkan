@@ -20,8 +20,14 @@
 //! 1 for a format without alpha, bit 12 of the word), a write outside it is dropped, as Metal
 //! drops it, the padding of the last word included.
 //!
-//! A texture buffer of a word layout carries its fields in its word's border texels; a slot's
-//! read through a sampler of one takes its format's from its code ([`border_texels`]).
+//! A read through a sampler, a read that observes its residency, a read or write in another
+//! numeric class than the bound texture's, a read of an sRGB texture's codes and a write of fewer
+//! than four lanes are not built for the words: such an access takes the texture's own view alone,
+//! as on a profile that holds no format as words, and the stage records
+//! `RuntimeFact::TexelBufferOwnView` for its slot or its handles, where the runtime refuses a
+//! texture buffer held as words. A texture buffer of a word layout carries its fields in its word's
+//! border texels; a slot's read through a sampler of one takes its format's from its code
+//! ([`border_texels`]).
 //!
 //! A read converts each channel as Metal reads it: a normalized code `c` of `n` bits to
 //! `c / (2^n - 1)` correctly rounded ([`unorm_values`]: the code's repeating binary expansion,
@@ -63,6 +69,7 @@ use crate::metal::format::{
 };
 use crate::metal::resource_word::TextureWord;
 use crate::pipeline::artifact::PrecisionNote;
+use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::{ChannelWrite, StorageImageClass};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
@@ -193,7 +200,8 @@ impl Words {
 /// has a texel: under the identity domains, a texture buffer's read, write and width query, of a
 /// slot or an argument buffer's texture, become [`Words`], with the routine and arrays they reach
 /// planned, the device-scope atomics a write may take, and the precision notes of the conversions
-/// a `float` access may take. Any other strategy is `s`.
+/// a `float` access may take; but a read or write the routines do not build stays `s`, its own
+/// view's alone ([`own_view`]). Any other strategy is `s`.
 pub(super) fn wrap(
     cx: &mut SelectCx<'_>,
     (image, dim): (ImageRef, ImageDim),
@@ -213,7 +221,7 @@ pub(super) fn wrap(
     let routine = match (&s, class) {
         (TextureStrategy::Read(r), Some(class)) => {
             if r.declared.is_some() || r.residency || r.through.is_some() || r.raw {
-                return Err(super::refuse());
+                return Ok(own_view(cx, image, s));
             }
             Some(Routine::Read {
                 class,
@@ -223,7 +231,7 @@ pub(super) fn wrap(
         }
         (TextureStrategy::Write(w), Some(class)) => {
             if w.cross.is_some() || w.texel.lanes != 4 {
-                return Err(super::refuse());
+                return Ok(own_view(cx, image, s));
             }
             Some(Routine::Write { class, nonuniform })
         }
@@ -281,6 +289,21 @@ pub(super) fn wrap(
         routine,
         native: s,
     })))
+}
+
+/// `s`, an access of texture buffer `image` the words do not build ([`wrap`]), which takes the
+/// texture's own view alone: recorded as `RuntimeFact::TexelBufferOwnView` of the slot, or of the
+/// stage's handles, where the binder refuses a texture buffer held as words.
+fn own_view(cx: &mut SelectCx<'_>, image: ImageRef, s: TextureStrategy) -> TextureStrategy {
+    let texture = match image {
+        ImageRef::Slot(n) => Some(n),
+        ImageRef::Heap { .. } => None,
+    };
+    cx.facts.insert(RuntimeFact::TexelBufferOwnView {
+        stage: cx.stage,
+        texture,
+    });
+    s
 }
 
 /// The declaration of a texel-buffer array of unsigned integer elements: the uniform one, or the
