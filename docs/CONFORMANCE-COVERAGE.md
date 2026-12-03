@@ -522,7 +522,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
 | modules forbidding a re-record | 8 |
-| `Side` methods (the suite's whole device vocabulary) | 134 |
+| `Side` methods (the suite's whole device vocabulary) | 135 |
 | `Side` methods the Metal leg reaches an SDK item through | 128 |
 | SDK items a case's Metal leg reaches, median | 52 |
 | the same, least and most | 0 and 214 |

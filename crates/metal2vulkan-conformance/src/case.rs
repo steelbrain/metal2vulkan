@@ -788,6 +788,16 @@ pub trait Side {
     /// Where the side runs.
     fn venue(&self) -> Venue;
 
+    /// The macOS release and build the side runs on, as `sw_vers -productVersion` and
+    /// `-buildVersion` answer them on this host (empty where it does not answer): what record mode
+    /// holds against the oracle the suite names before it takes an answer
+    /// ([`crate::record::record`]). Every side runs on its host's; a test's stub states the one it
+    /// stands for.
+    #[cfg(target_os = "macos")]
+    fn macos_release(&self) -> (String, String) {
+        crate::record::sw_vers()
+    }
+
     /// A library of the shader's AIR, from whichever of its forms the side reads
     /// ([`ShaderSource`]).
     fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle>;

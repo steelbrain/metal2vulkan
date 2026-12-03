@@ -111,6 +111,11 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.venue()
     }
 
+    #[cfg(target_os = "macos")]
+    fn macos_release(&self) -> (String, String) {
+        self.inner.macos_release()
+    }
+
     fn library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle> {
         let _span = self.watch("library");
         self.inner.library(source)

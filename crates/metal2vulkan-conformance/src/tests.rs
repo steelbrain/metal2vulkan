@@ -41,6 +41,10 @@ struct StubSide {
     /// The device name the side's venue answers, so a test can hold a venue-scoped ledger row
     /// against one venue and not another.
     device: &'static str,
+    /// The macOS release and build the side stands for (`Side::macos_release`): the oracle's,
+    /// so record mode's logic runs on any Mac, where a test does not move it (`on_release`).
+    #[cfg(target_os = "macos")]
+    release: (&'static str, &'static str),
     made: u32,
 }
 
@@ -52,8 +56,20 @@ impl StubSide {
             notices: Vec::new(),
             refuse: Vec::new(),
             device: "stub",
+            #[cfg(target_os = "macos")]
+            release: (
+                crate::recording::ORACLE_OS_VERSION,
+                crate::recording::ORACLE_OS_BUILD,
+            ),
             made: 0,
         }
+    }
+
+    /// The same side on another macOS release and build.
+    #[cfg(target_os = "macos")]
+    fn on_release(mut self, version: &'static str, build: &'static str) -> Self {
+        self.release = (version, build);
+        self
     }
 
     /// The same side on a venue of another name.
@@ -89,6 +105,11 @@ impl StubSide {
 impl Side for StubSide {
     fn venue(&self) -> Venue {
         venue_named(self.device)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn macos_release(&self) -> (String, String) {
+        (self.release.0.to_owned(), self.release.1.to_owned())
     }
 
     fn library(&mut self, _source: &ShaderSource<'_>) -> Answer<Handle> {
@@ -2365,6 +2386,36 @@ fn record_mode_counts_the_outcomes_it_saw_with_their_runs() {
         assert_eq!(answer.outcomes[0].runs, 3);
         assert_eq!(answer.provenance, Provenance::MetalRun);
     }
+}
+
+/// Record mode refuses to take an answer on a Mac that is not the oracle the suite names, naming
+/// both, and the host it holds is the side's (`Side::macos_release`): Metal's side reads this
+/// host's, and the stub states the oracle's but here, so the record-mode tests above check record
+/// mode's logic on any Mac, the CI runner's macOS among them.
+#[cfg(target_os = "macos")]
+#[test]
+fn record_mode_refuses_a_host_that_is_not_the_oracle() {
+    use crate::recording::{ORACLE_CHIP, ORACLE_OS_BUILD, ORACLE_OS_VERSION};
+    let case = WordsCase::new("words", 2);
+    let mut moved = StubSide::new(words(&[1, 2])).on_release("26.7.2", "25G332");
+    let error = record(&case, &mut moved, 1, Validated::Ran).unwrap_err();
+    assert_eq!(
+        error,
+        RecordError::HostMoved {
+            found: "macOS 26.7.2 (25G332)".to_owned(),
+            named: format!("{ORACLE_CHIP} on macOS {ORACLE_OS_VERSION} ({ORACLE_OS_BUILD})"),
+        }
+    );
+    assert!(
+        format!("{error}").contains("re-record every case"),
+        "{error}"
+    );
+    // The oracle's release on another build is moved too: a recording is keyed by both.
+    let mut rebuilt = StubSide::new(words(&[1, 2])).on_release(ORACLE_OS_VERSION, "26A999");
+    assert!(matches!(
+        record(&case, &mut rebuilt, 1, Validated::Ran),
+        Err(RecordError::HostMoved { .. })
+    ));
 }
 
 #[test]
