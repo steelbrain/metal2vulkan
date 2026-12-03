@@ -7,11 +7,11 @@
 //!   translator's sampler word. A nearest state clamped to the edge takes one device sampler for
 //!   its plain and integer-texture uses, and an equal state, or one differing only in a border
 //!   colour no address mode reads, shares it; a linear state with a compare function takes three;
-//!   an anisotropic state is made. A cubic filter is `Gap::CubicSampler`. A state made at an index
-//!   another holds takes it, and the earlier state's going leaves it; the descriptor-slot gauge
-//!   counts the index until its owner is gone. The device's samplers come back to zero with the
-//!   device. A state's constexpr samplers numbered up to one the translator refuses give back
-//!   what the earlier ones took.
+//!   an anisotropic state is made. A cubic filter is made as nearest: its word and its device
+//!   samplers are the nearest state's. A state made at an index another holds takes it, and the
+//!   earlier state's going leaves it; the descriptor-slot gauge counts the index until its owner
+//!   is gone. The device's samplers come back to zero with the device. A state's constexpr
+//!   samplers numbered up to one the translator refuses give back what the earlier ones took.
 //! - Under a device cfg, a state bound with LOD clamps, on every device of the cfg's kind: clamps
 //!   that read as its own bind the state, others its variant of them on the compute encoder and
 //!   the render encoder's vertex and fragment functions, and a compute kernel samples with them as
@@ -110,15 +110,20 @@ mod on_device {
             anisotropic.compare_function = CompareFunction::Never;
             anisotropic.max_anisotropy = 8;
             let e = state(&anisotropic, 5);
+            // A cubic filter, Metal's undeclared raw value 2, is made and filters as nearest: its
+            // word is the nearest state's, and it shares the nearest state's device samplers.
             let mut cubic = nearest;
             cubic.min_filter = SamplerMinMagFilter::Cubic;
-            assert!(
-                matches!(
-                    device.new_sampler_state(&cubic, 6),
-                    Err(Error::Unsupported(Gap::CubicSampler))
-                ),
+            cubic.mag_filter = SamplerMinMagFilter::Cubic;
+            let held = counters.gauges().device_samplers;
+            let f = state(&cubic, 6);
+            assert_eq!(
+                f.gpu_resource_id().word,
+                SamplerWord::of(&nearest).0,
                 "{name}"
             );
+            assert_eq!(counters.gauges().device_samplers, held, "{name}");
+            drop(f);
             // A state at the index `a` holds takes it; `a`'s going leaves it.
             let later = state(&nearest, 1);
             assert_eq!(counters.gauges().samplers, 6, "{name}");

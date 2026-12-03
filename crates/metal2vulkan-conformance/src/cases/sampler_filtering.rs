@@ -111,13 +111,23 @@
 //! format cannot part them. Three distinct answers of the three colours under **both** modes, and
 //! `ClampToZero` reads exactly what `ClampToBorderColor` reads for every one of the three.
 //!
-//! **`cubic`** — one row, a `Cubic` min and mag filter, which is the third value of
-//! `MTLSamplerMinMagFilter` and no device's own. The coordinates are a quarter of a texel past
-//! each texel's lower corner, where a sixteen-texel kernel's weights all differ rather than
-//! collapsing onto the texel a symmetric kernel would read at a centre. Every one of the sixteen
-//! samples compares with Metal bit for bit; the case's verdict is `announced` and not `exact`
-//! because the runtime emulates the footprint and says its arithmetic is its own, which the case
-//! declares and which loosens nothing.
+//! **`cubic`** — one row, a `Cubic` min and mag filter: `MTLSamplerMinMagFilter`'s raw value 2,
+//! which the SDK headers do not declare. The coordinates are a quarter of a texel past each
+//! texel's lower corner, where a nearest filter reads the lane's own texel and a filter of a wider
+//! footprint blends in its neighbours. Metal makes the state on every Mac measured, and what a
+//! sample through it reads is the Mac's. The case's own inputs on three Macs (jobs m3-max-85003
+//! and m3-max-85004), the runtime sampler's red channel at the sixteen lanes:
+//!
+//! | Mac | macOS | Red, lanes 0 to 15 |
+//! |---|---|---|
+//! | Apple M3 Max | 27.0.1 | 1, 1.75, 2.75, 3.75, 4, 4.75, 5.75, 6.75, 8, ..., 14.75: a filter of a wider footprint, the linear filter's values at these coordinates |
+//! | Radeon Pro 5300M | 26.7.1 | 1 to 16, each lane's own texel: nearest |
+//! | Intel UHD Graphics 630 | 26.7.1 | 1 to 16: nearest |
+//!
+//! The recording is the M3 Max's. The runtime filters such a state as nearest on every device,
+//! the x86 Macs' answer (`docs/API.md`'s accepted difference `CUBIC_AS_NEAREST`), so each lane's
+//! runtime red may also hold its own texel, the 5300M's and the 630's value. Lane 0's footprint
+//! reads texel (0, 0) alone at the clamped edge on all three Macs, so it compares exactly.
 //!
 //! # What is not here, and why
 //!
@@ -146,7 +156,7 @@
 //! and `cubic` families sample at is inside its texture; the `r-address` and `border` families'
 //! coordinates reach outside on purpose, which is what an address mode and a border are for.
 
-use crate::allowance::Allowance;
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
     TextureRole, TextureSpec,
@@ -156,7 +166,9 @@ use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{
+    ByteLayout, Digest, Element, FloatWidth, Gaps, Node, Observed, Region, Sites, Value,
+};
 use metal2vulkan::metal::{
     CompareFunction, PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
     SamplerMipFilter, SamplerReductionMode, TextureType, TextureUsage,
@@ -289,6 +301,20 @@ fn centres() -> Vec<[f32; 2]> {
                 (y as f32 + 0.5) / SIDE as f32,
             ]
         })
+        .collect()
+}
+
+/// The accepted difference the `cubic` family's allowances name, by its slug.
+const CUBIC_AS_NEAREST: &str = "a-sampler-of-minfilter-or-magfilter-2-filters-as-nearest";
+
+/// The lanes of the `cubic` family whose nearest texel is not the M3 Max's answer, each with that
+/// texel's value: every lane but lane 0, whose footprint is texel (0, 0) alone (module docs).
+fn cubic_as_nearest() -> Vec<(usize, f32)> {
+    (0..SIDE)
+        .flat_map(|y| (0..SIDE).map(move |x| (x, y)))
+        .enumerate()
+        .filter(|&(_, (x, y))| (x, y) != (0, 0))
+        .map(|(lane, (x, y))| (lane, level_texel(0, x, y)))
         .collect()
 }
 
@@ -565,7 +591,7 @@ enum Family {
     /// Six rows: each `MTLSamplerBorderColor` on each of the two address modes that read a
     /// border.
     Border,
-    /// One row: a `Cubic` min and mag filter, the third value of `MTLSamplerMinMagFilter`.
+    /// One row: a `Cubic` min and mag filter, `MTLSamplerMinMagFilter`'s undeclared raw value 2.
     Cubic,
 }
 
@@ -853,17 +879,11 @@ impl Case for SamplerFiltering {
     }
 
     fn allowances(&self) -> Vec<Allowance> {
-        // Metal announces nothing, so a notice of ours is a difference at the notices site. One
-        // family here provokes one: a `Cubic` min and mag filter, which no device's own sampler
-        // has, so the runtime emulates Metal's bicubic footprint and announces that its arithmetic
-        // is its own (`bicubic-filter-arithmetic`).
+        // Metal announces nothing, so a notice of ours is a difference at the notices site. No
+        // family here declares one of its own but the border and compare rows' below, so a notice
+        // any other starts announcing reads as divergent at once.
         //
-        // It is a **declaration and loosens nothing**: measured on the M3 Max, every one of the
-        // sixteen samples of `sampler-cubic-filter` compares with Metal bit for bit, and the
-        // notices site is the whole of the difference. The other families provoke no notice and
-        // declare none, so a notice any of them starts announcing reads as divergent at once.
-        //
-        // And every family samples through the runtime sampler at `[[sampler(0)]]`, which the
+        // Every family samples through the runtime sampler at `[[sampler(0)]]`, which the
         // runtime's pipelines note as scaled (`crate::replay::pixel_sampler_scaling_notice` holds
         // why). Measured through the rt side on lavapipe, the Radeon 780M and the RX 550: it fired
         // for every row the side does not refuse (the mip, third-address-mode, reduction and
@@ -874,10 +894,19 @@ impl Case for SamplerFiltering {
         if matches!(self.family, Family::Border) {
             named.push(crate::replay::swizzled_border_notice());
         }
+        // A `Cubic` filter reads as nearest (module docs): each lane's runtime red may hold the
+        // lane's own texel, the x86 Macs' answer, where it differs from the M3 Max's.
         if matches!(self.family, Family::Cubic) {
-            named.push(notice_allowance(
-                Degradation::BicubicFilterArithmetic.code(),
-            ));
+            for (lane, value) in cubic_as_nearest() {
+                named.push(Allowance::new(
+                    format!("case/cubic/sampled/{}", lane * SLOT_LANE as usize + 16),
+                    Loosening::AnyOf(vec![Value::Float {
+                        bits: u64::from(value.to_bits()),
+                        width: FloatWidth::Single,
+                    }]),
+                    Justification::accepted(CUBIC_AS_NEAREST),
+                ));
+            }
         }
         // A `compare` row's comparing stage records that its texels hold no value outside
         // [0, 1] (`restricted-depth-range`). Every texel of the family lies in [0, 1], so it moves
@@ -1239,6 +1268,26 @@ mod tests {
     /// of each other by Metal's own behaviour, and this asserts it rather than leaving a reader to
     /// read three rows as three compared answers. An implementation that applied a minimum here
     /// would diverge from the recording, which is what the rows are for.
+    /// The M3 Max's recording of a `Cubic` filter reads the linear control's red at every lane,
+    /// and its own texel, the x86 Macs' nearest answer, exactly at the lanes the allowances leave
+    /// out: the allowances admit the nearest answer wherever the recording differs from it.
+    #[test]
+    fn the_cubic_allowances_are_the_lanes_nearest_moves() {
+        let Some(outcomes) = recorded("sampler-cubic-filter", "cubic") else {
+            return;
+        };
+        let allowed: Vec<usize> = cubic_as_nearest().iter().map(|&(lane, _)| lane).collect();
+        for bytes in outcomes {
+            for lane in 0..(SIDE * SIDE) as usize {
+                let (x, y) = (lane as u32 % SIDE, lane as u32 / SIDE);
+                let red = runtime_sample(&bytes, lane)[0];
+                assert_eq!(red, control_sample(&bytes, lane)[0], "lane {lane}");
+                let nearest = level_texel(0, x, y);
+                assert_eq!(red != nearest, allowed.contains(&lane), "lane {lane}");
+            }
+        }
+    }
+
     #[test]
     fn the_three_reductions_are_one_answer() {
         let case = all()

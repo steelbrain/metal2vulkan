@@ -2044,6 +2044,44 @@ mod tests {
         assert!(!is_identity(splat) && device_opaque_black(splat) == [true; 4]);
     }
 
+    /// A cubic filter, Metal's undeclared raw value 2, is the nearest filter's wherever a
+    /// sampler state is read: its word, its device sampler of each use, and whether the device's
+    /// unnormalized sampler reads it, at normalized and at pixel coordinates, as the minification
+    /// filter, the magnification filter or both.
+    #[test]
+    fn a_cubic_filter_is_the_nearest_filters() {
+        use SamplerMinMagFilter::{Cubic, Nearest};
+        let dev = device(&[], &[]);
+        let uses = [
+            SamplerUse::default(),
+            SamplerUse::new(true, false),
+            SamplerUse::new(false, true),
+        ];
+        for pixel in [false, true] {
+            let mut nearest = metal_default();
+            nearest.normalized_coordinates = !pixel;
+            for (min, mag) in [(Cubic, Nearest), (Nearest, Cubic), (Cubic, Cubic)] {
+                let mut cubic = nearest;
+                (cubic.min_filter, cubic.mag_filter) = (min, mag);
+                let at = format!("pixel {pixel}, min {min:?}, mag {mag:?}");
+                assert_eq!(SamplerWord::of(&cubic), SamplerWord::of(&nearest), "{at}");
+                assert_eq!(
+                    unnormalized_reads(&cubic),
+                    unnormalized_reads(&nearest),
+                    "{at}"
+                );
+                let unnormalized = SamplerUse::default().with_unnormalized(pixel);
+                for use_ in uses.into_iter().chain([unnormalized]) {
+                    assert_eq!(
+                        vk_sampler(&cubic, use_, dev.profile()).ok(),
+                        vk_sampler(&nearest, use_, dev.profile()).ok(),
+                        "{at}, {use_:?}"
+                    );
+                }
+            }
+        }
+    }
+
     /// A sampler's word holds each descriptor field's raw Metal value at its own bits, so
     /// `MTLSamplerDescriptor`'s defaults are 0; the fields are disjoint and make up
     /// [`SamplerWord::FIELDS`]; the LOD clamps change it by the levels a nearest mip filter reads
@@ -2079,10 +2117,9 @@ mod tests {
             union |= f;
         }
         assert_eq!(union, W::FIELDS);
-        // `CUBIC` is the word's highest bit, which a function tests as `word >= CUBIC`.
-        assert_eq!(W::FIELDS >> 30, 1);
-        assert_eq!(of(&|d| d.min_filter = SamplerMinMagFilter::Cubic), W::CUBIC);
-        assert_eq!(of(&|d| d.mag_filter = SamplerMinMagFilter::Cubic), W::CUBIC);
+        // A cubic filter, Metal's undeclared raw value 2, is the nearest filter's word.
+        assert_eq!(of(&|d| d.min_filter = SamplerMinMagFilter::Cubic), 0);
+        assert_eq!(of(&|d| d.mag_filter = SamplerMinMagFilter::Cubic), 0);
         assert_eq!(
             of(&|d| d.normalized_coordinates = false),
             W::PIXEL_COORDINATES

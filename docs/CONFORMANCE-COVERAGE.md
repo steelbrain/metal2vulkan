@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1353 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8282 |
+| ledger rows (a case whose gap is recorded) | 8281 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -516,8 +516,8 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `metal_run` | 1261 |
 | cases whose Metal answer is `carried` | 88 |
 | cases whose Metal answer is `never_returned` | 4 |
-| modules that loosen a measured value | 19 |
-| tolerances in all | 23 |
+| modules that loosen a measured value | 20 |
+| tolerances in all | 24 |
 | modules declaring a notice (loosening no value) | 48 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
@@ -676,7 +676,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `sample_positions` | 22 | 16 | every field | 119 |
 | `sampler_bind_clamps` | 2 | 2 | every field | 153 |
 | `sampler_crossings` | 8 | 8 | every field | 57 |
-| `sampler_filtering` | 15 | 15 | every field | 57 |
+| `sampler_filtering` | 15 | 15 | 1 tolerance(s): `AcceptedDifference` | 57 |
 | `scheduled_handlers` | 1 | 1 | every field | 16 |
 | `shader_stencil` | 2 | 2 | every field | 135 |
 | `shared_creator_formats` | 2 | 2 | every field | 23 |
@@ -8646,7 +8646,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-positions-default-2x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
 | `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
 | `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
-| `sampler-cubic-filter` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sampler descriptor with a cubic filter). rt r… |
 | `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-extended-range-samples` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |

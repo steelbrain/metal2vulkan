@@ -1964,8 +1964,8 @@ category, and says what makes an operation carry the note and what may differ. E
   (`4.73e-4` on lavapipe in the authored bicubic edge cases, at values in `[1, 2)` where a `half`
   step is `9.77e-4`, at normalized and at pixel coordinates alike), `RGBA16Unorm` `2.16e-4` on lavapipe, KosmicKrisp and the 3090 and `7.8e-6` elsewhere (lavapipe's
   `half` results keep their `f32` values). Through a runtime sampler slot it holds only where the
-  bound sampler filters (a linear minification or magnification filter, anisotropy, a cubic filter
-  or a linear mip filter): a nearest sampler's sample is the decoded texel at Metal's position.
+  bound sampler filters (a linear minification or magnification filter, anisotropy or a linear
+  mip filter): a nearest sampler's sample is the decoded texel at Metal's position.
   Through an argument buffer it holds only where the command can name a texture held by its raw
   texels in a form the function filters (`BGR10_XR`, `BGRA10_XR`, the padded forms; not a bfloat
   one).
@@ -2828,6 +2828,20 @@ named states the rule in full.
   where a loop's trip count is computed from it, the kernel stores nothing at all (the probe
   `static_init_division.m`). A vector division with a zero lane is still
   `Unsupported{StaticInitializer}`.
+
+**Samplers**
+
+- **A sampler of `minFilter` or `magFilter` 2 filters as nearest.** 2 is
+  `MTLSamplerMinMagFilterCubic`, which the SDK headers, Apple's `MTLSamplerMinMagFilter` page and
+  the Metal Shading Language specification do not declare, and no family, feature set or property
+  tells a program about it. Metal makes a sampler state of it on every Mac measured, and what a
+  sample through it reads is the Mac's: an Apple M3 Max (macOS 27.0.1) filters it over a footprint
+  wider than one texel, and a Radeon Pro 5300M and an Intel UHD Graphics 630 (macOS 26.7.1) read
+  the nearest texel (the conformance case `sampler-cubic-filter`). The runtime makes the state and
+  filters it as nearest on every device, the x86 Macs' answer: its device sampler and its sampler
+  word are the nearest filter's (`SamplerMinMagFilter::Cubic`). A guest's raw 2 reaches the
+  runtime as that variant. A constexpr sampler of `filter::bicubic` is another path, sampled
+  through Metal's bicubic filter (section 1, `PushField::BicubicTexels`).
 
 **Linked functions**
 
