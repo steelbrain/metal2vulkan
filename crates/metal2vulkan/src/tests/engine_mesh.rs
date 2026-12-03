@@ -3,7 +3,8 @@
 //! The owned fixtures `engine/mesh_order` and `engine/mesh_outputs` hold the object, mesh
 //! and fragment functions the Metal probes ran; `engine/mesh_gated` and
 //! `engine/mesh_amplified` what Apple's VFX particle meshes declare (members and an
-//! amplification id under function constants, a primitive's render target slice and viewport).
+//! amplification id under function constants, a primitive's render target slice and viewport);
+//! `engine/mesh_simd` object and mesh functions of SIMD-group and quad-group operations.
 //! Each mesh function that lowers compiles, on every committed profile whose device lists
 //! `VK_EXT_mesh_shader` (which enables it with `taskShader` and `meshShader`, beside
 //! `multiDrawIndirect` and `drawIndirectCount`), to a `MeshEXT`
@@ -312,4 +313,99 @@ fn a_mesh_pipeline_compiles_under_the_identity_domains() {
             }
         }
     }
+}
+
+/// The opcodes of module `words`, after its header.
+fn opcodes(words: &[u32]) -> Vec<u32> {
+    let mut ops = Vec::new();
+    let mut at = 5;
+    while let Some(&first) = words.get(at) {
+        ops.push(first & 0xffff);
+        at += ((first >> 16) as usize).max(1);
+    }
+    ops
+}
+
+/// An object or mesh function's simdgroups run on its stage's own subgroups (`engine/mesh_simd`),
+/// as a kernel's do on the compute stage's: on every committed profile whose device lists the mesh
+/// extension, an object or mesh function of SIMD-group operations compiles to a module that
+/// passes L3 and states full subgroups and a local size multiple of at least 32
+/// (`RuntimeFact::LocalSizeConstraint`), and a quad-only object function the same at the size its
+/// stage gives, except where its stage pins no size and runs subgroups below 32, which refuses the
+/// SIMD-group functions as `Unsupported{SimdWidth}` naming the stage's size control and size
+/// (lavapipe; an object or mesh function has no emulated tier). No object or mesh module holds a
+/// quad instruction, which Vulkan gives those stages only with
+/// `subgroupQuadOperationsInAllStages`: their quads are shuffles.
+#[test]
+fn object_and_mesh_simdgroups_run_on_their_stages_subgroups() {
+    use crate::device::requirements::{VkLimit, VkProperty};
+    use crate::pipeline::sym::Stage;
+    use crate::pipeline::testing::link_and_validate;
+    use crate::pipeline::RuntimeFact;
+    let Some(bc) = fixture("mesh_simd") else {
+        return;
+    };
+    let quads = [
+        crate::spv::Op::GroupNonUniformQuadBroadcast as u32,
+        crate::spv::Op::GroupNonUniformQuadSwap as u32,
+    ];
+    let mut refused = Vec::new();
+    let mut compiled = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        for (entry, stage, simd) in [
+            ("mesh_simd_object", Stage::Object, true),
+            ("mesh_simd_mesh", Stage::Mesh, true),
+            ("mesh_simd_quads_object", Stage::Object, false),
+        ] {
+            let what = format!("{stem} {entry}");
+            let st = *p.fields().subgroup.stage(stage);
+            if simd && !st.pinnable && st.api_size < 32 {
+                let u = match compile(&bc, entry, &p) {
+                    Err(Error::Unsupported(u)) => u,
+                    other => panic!("{what}: {:?}", other.map(|_| ())),
+                };
+                assert_eq!(u.feature, Feature::SimdWidth, "{what}");
+                assert_eq!(
+                    u.needs,
+                    Needs::AnyOf(vec![vec![
+                        Capability::Feature(VkFeature::SubgroupSizeControl),
+                        Capability::Property(VkProperty::RequiredSubgroupSizeStage(stage)),
+                        Capability::Limit {
+                            limit: VkLimit::MaxSubgroupSize,
+                            required: 32,
+                            available: u64::from(st.api_size),
+                        },
+                    ]]),
+                    "{what}"
+                );
+                refused.push(what);
+                continue;
+            }
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            let multiple = a.subgroup.local_size_multiple;
+            assert!(a.subgroup.full_subgroups, "{what}");
+            assert!(
+                a.facts
+                    .contains(&RuntimeFact::LocalSizeConstraint { multiple }),
+                "{what}: {:?}",
+                a.facts
+            );
+            if simd {
+                assert!(multiple >= 32, "{what}: {multiple}");
+            }
+            let (_, words) =
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            assert!(
+                !opcodes(&words).iter().any(|op| quads.contains(op)),
+                "{what}: a quad instruction"
+            );
+            compiled += 1;
+        }
+    }
+    assert!(compiled > 0, "no committed profile compiled them");
+    let lavapipe = |s: &String| s.contains("lavapipe");
+    assert!(refused.iter().all(lavapipe), "{refused:?}");
 }
