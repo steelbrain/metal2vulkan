@@ -15,7 +15,9 @@
 //!     each, and a mirrored one and one with depths past `[0, 1]`, all over no pixel of the
 //!     target, draw nothing, set alone or among several, and a draw after them through a
 //!     viewport that fits lands where Metal puts it; a viewport wider than the device's largest,
-//!     over the target, is refused.
+//!     over the target, is refused; and a viewport depth range past `[0, 1]` is taken where nothing
+//!     reads the depth, refused at a draw into a depth attachment or one whose fragment function
+//!     reads `[[position]]`'s z or w, and taken back where the range is in `[0, 1]` again.
 //!   - 2,000 draws in one encoder move none of the device's counters while it is open; its end
 //!     adds the pass, the push and the 1,999 pushes held.
 //!   - on a GPU, the lock budget (`crate::tests::locks`): 2,000 draws more in a recording, and
@@ -4413,6 +4415,140 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             }
             drop(samples);
             println!("{name}: each mask kept its own samples");
+        });
+    }
+
+    /// A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`, which NanoTimeKit's Metal watch
+    /// faces set) is set on every device, and a draw through it whose pass has no depth attachment
+    /// and whose fragment function reads no `[[position]]` z or w draws as Metal draws it: the depth
+    /// shows nowhere, clipping being in clip space. A draw whose fragment function reads
+    /// `[[position]].z`, which Metal answers with `znear + z * (zfar - znear)` unclamped (an Apple
+    /// M1), is refused, so is a draw into a depth attachment, and a draw whose range is back in
+    /// `[0, 1]` draws again.
+    #[test]
+    fn every_device_draws_through_a_depth_range_past_zero_to_one_where_nothing_reads_the_depth() {
+        let (Some(library), Some(linked)) = (
+            examples(),
+            library(&fixtures_dir().join("examples/icb_linked_arguments.ll")),
+        ) else {
+            return;
+        };
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                linked.function(name).expect("the function"),
+            ))
+        };
+        let mut position = RenderPipelineDescriptor::new(function("plain_vertex"));
+        position.fragment = Some(function("depth_fragment"));
+        position.color_attachments[0] =
+            Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        each_device("draw_depth_range", |name, _, device| {
+            device
+                .grant_indices(IndexClass::Texture, 4096, 4)
+                .expect("a grant");
+            let plain = state(name, &device, &plain);
+            let position = state(name, &device, &position);
+            let mut with_depth = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+            with_depth.depth_format = Some(PixelFormat::Depth32Float);
+            let with_depth = state(name, &device, &with_depth);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let mut zd =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::Depth32Float, SIDE, SIDE);
+            zd.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            zd.storage_mode = StorageMode::Shared;
+            let depth = (device.new_texture(&zd, Some(4096)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let side = f64::from(SIDE);
+            // OpenGL's `[-1, 1]`, whose depths Vulkan takes in no viewport, and the same rectangle
+            // with a range in `[0, 1]`.
+            let past = Viewport {
+                origin_x: 0.0,
+                origin_y: 0.0,
+                width: side,
+                height: side,
+                znear: -1.0,
+                zfar: 1.0,
+            };
+            let inside = Viewport { znear: 0.0, ..past };
+            let refused = |result: Result<(), Error>, case: &str| {
+                assert_eq!(
+                    format!("{result:?}"),
+                    format!(
+                        "{:?}",
+                        Err::<(), _>(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::Viewport
+                        }))
+                    ),
+                    "{name}: {case}"
+                );
+            };
+            // Nothing reads the depth: the range shows nowhere, and the whole of clip space draws
+            // in blue as Metal draws it.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&plain));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            encoder.set_cull_mode(CullMode::None);
+            draw(encoder.set_viewport(past));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                read(&color, 4),
+                texels(|_, _| BLUE),
+                "{name}: a draw through a depth range past [0, 1] nothing reads"
+            );
+            // A fragment function that reads `[[position]].z` sees the range, so its draw is
+            // refused while the range is set and draws once the range is in `[0, 1]`.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&position));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            encoder.set_cull_mode(CullMode::None);
+            draw(encoder.set_viewport(past));
+            refused(
+                encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
+                "a draw whose fragment function reads [[position]].z, through a range past [0, 1]",
+            );
+            draw(encoder.set_viewport(inside));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            // A pass with a depth attachment stores the range clamped to `[0, 1]`, which Metal
+            // stores: such a draw is refused while the range is past it.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut d = pass(&color, None);
+            d.depth_attachment.texture = Some(depth.clone());
+            d.depth_attachment.load_action = crate::LoadAction::Clear;
+            d.depth_attachment.store_action = crate::StoreAction::Store;
+            d.depth_attachment.clear_depth = 0.5;
+            let mut encoder = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_render_pipeline_state(&with_depth));
+            draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            encoder.set_cull_mode(CullMode::None);
+            draw(encoder.set_viewport(past));
+            refused(
+                encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
+                "a draw into a depth attachment, through a range past [0, 1]",
+            );
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            drop(depth);
+            println!("{name}: a depth range past [0, 1] drew where nothing read the depth");
         });
     }
 }

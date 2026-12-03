@@ -236,6 +236,15 @@ impl CompiledFunction {
         self.0.interface.writes_point_size()
     }
 
+    /// Whether the function is a fragment function that may read `[[position]]`'s z or w
+    /// (`StageIo::position_depth`): the only place a fragment function observes the viewport's
+    /// depth range, which a pass without a depth attachment otherwise keeps nowhere.
+    pub fn reads_position_depth(&self) -> bool {
+        let io = &self.0.interface.io;
+        io.position_depth
+            && io.builtins.contains(&crate::pipeline::stage_io::StageBuiltin::FragCoord)
+    }
+
     /// The samplers a pipeline state of the function numbers for it, in Metal's order
     /// ([`NumberedSampler`](crate::pipeline::NumberedSampler)): Metal's pipeline creation gives
     /// each a plain sampler resource ID unless an equal one of the device holds one.

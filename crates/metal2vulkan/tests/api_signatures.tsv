@@ -6467,6 +6467,7 @@ method	metal2vulkan::library::CompiledFunction::module_stats	pub fn module_stats
 method	metal2vulkan::library::CompiledFunction::numbered_samplers	pub fn numbered_samplers(&self) -> &[crate::pipeline::NumberedSampler]
 method	metal2vulkan::library::CompiledFunction::observes_threadgroup_partition	pub fn observes_threadgroup_partition(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::precision_notes	pub fn precision_notes(&self) -> &[PrecisionNote]
+method	metal2vulkan::library::CompiledFunction::reads_position_depth	pub fn reads_position_depth(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::reads_resident_roots	pub fn reads_resident_roots(&self) -> bool
 method	metal2vulkan::library::CompiledFunction::reconvergence	pub fn reconvergence(&self) -> Reconvergence
 method	metal2vulkan::library::CompiledFunction::required_subgroup_size	pub fn required_subgroup_size(&self) -> Option<u32>

@@ -1583,9 +1583,19 @@ impl RenderCommandEncoder {
     /// `setViewport:`. Metal's default covers Metal's render area with the depth range `[0, 1]`. A
     /// viewport of no width or height draws nothing, as Metal's; so does one whose origin's x is
     /// NaN, as plain Metal draws nothing through it. A negative height flips the draw, as Metal's.
-    /// A viewport Vulkan takes no form of (a negative width, a depth range past `[0, 1]`, or
-    /// bounds past the device's `maxViewportDimensions` and `viewportBoundsRange`) that covers no
-    /// pixel of Metal's render area draws nothing, as Metal draws nothing through it.
+    /// A viewport Vulkan takes no form of (a negative width, or bounds past the device's
+    /// `maxViewportDimensions` and `viewportBoundsRange`) that covers no pixel of Metal's render
+    /// area draws nothing, as Metal draws nothing through it.
+    ///
+    /// A depth range past `[0, 1]` (OpenGL's `[-1, 1]`, which NanoTimeKit's Metal watch faces set)
+    /// is set: Metal draws through it, its API validation taking it, and stores
+    /// `znear + z * (zfar - znear)` clamped to `[0, 1]` in a depth attachment, where a fragment
+    /// function reads it unclamped in `[[position]].z` (an Apple M1 under macOS 27). Vulkan takes
+    /// no such range without `VK_EXT_depth_range_unrestricted`, which no runtime enables. Where
+    /// nothing reads the depth, a draw whose pass has no depth attachment and whose fragment
+    /// function reads no `[[position]]` z or w, the range shows nowhere, clipping being in clip
+    /// space: such a draw takes the range clamped to `[0, 1]`. Any other draw while such a range
+    /// is set is refused ([`Gap::Draw`] of [`DrawKind::Viewport`]).
     ///
     /// Err: [`Refusal::ViewportNotFinite`] for any other field NaN or infinite; [`Gap::Draw`] of
     /// [`DrawKind::Viewport`] for a viewport Vulkan takes no form of that covers a pixel of the
@@ -1621,14 +1631,12 @@ impl RenderCommandEncoder {
         let [low, high] = limits.viewport_bounds.map(f64::from);
         let vk = vk_viewport(&v);
         let [x, y, width, height] = [vk.x, vk.y, vk.width, vk.height].map(f64::from);
-        let unit = 0.0..=1.0;
-        // `VkViewport`'s valid usage: a positive width, depths within `[0, 1]` (the runtime
-        // enables no `VK_EXT_depth_range_unrestricted`), and the extent and corners within
+        // `VkViewport`'s valid usage: a positive width, the extent and corners within
         // `maxViewportDimensions` and `viewportBoundsRange` (VUID-VkViewport-width-01771,
-        // -height-01773, -x-01774, -x-01232, -y-01775, -y-01776, -y-01777 and -y-01233).
+        // -height-01773, -x-01774, -x-01232, -y-01775, -y-01776, -y-01777 and -y-01233), and
+        // depths within `[0, 1]`, which `vk_viewport` clamps to: a range past it is refused at a
+        // draw that would read it (`set_viewport`), never recorded as it is.
         let fits = v.width >= 0.0
-            && unit.contains(&v.znear)
-            && unit.contains(&v.zfar)
             && width <= f64::from(limits.max_viewport[0])
             && height.abs() <= f64::from(limits.max_viewport[1])
             && x >= low
@@ -2839,6 +2847,14 @@ impl RenderCommandEncoder {
         let patch_buffers = patch_reads.map(|read| read.map(|(buffer, _)| buffer));
         if !self.renders_into {
             return gap(DrawKind::AttachmentFormats);
+        }
+        // A depth range past `[0, 1]` draws only where nothing reads the depth (`set_viewport`).
+        let unit = 0.0..=1.0;
+        let depth_past = (self.viewports[..self.viewport_count])
+            .iter()
+            .any(|v| !unit.contains(&v.znear) || !unit.contains(&v.zfar));
+        if depth_past && (self.pass.depth.is_some() || compiled.reads_position_depth()) {
+            return gap(DrawKind::Viewport);
         }
         if self.tests.stencil && self.pass.stencil.is_none() {
             return Err(Error::Refused(Refusal::StencilAttachment));
@@ -4699,8 +4715,9 @@ pub(crate) fn vk_viewport(v: &Viewport) -> vk::Viewport {
         y: (v.origin_y + height) as f32,
         width: width as f32,
         height: (-height) as f32,
-        min_depth: v.znear as f32,
-        max_depth: v.zfar as f32,
+        // Past `[0, 1]` only where no draw reads it (`RenderCommandEncoder::set_viewport`).
+        min_depth: v.znear.clamp(0.0, 1.0) as f32,
+        max_depth: v.zfar.clamp(0.0, 1.0) as f32,
     }
 }
 

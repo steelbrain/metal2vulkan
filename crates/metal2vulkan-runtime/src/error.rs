@@ -2044,9 +2044,10 @@ pub enum DrawKind {
     /// `setScissorRects:count:`), which Metal's validation stops.
     Viewports,
     /// A viewport Vulkan's is not that covers a pixel of the render area: a negative width (Metal
-    /// mirrors the draw), a depth range past `[0, 1]`, or bounds past the device's viewport
-    /// limits (`maxViewportDimensions`, `viewportBoundsRange`); no Vulkan viewport maps clip space
-    /// as it does. One that covers no pixel draws nothing, as Metal's.
+    /// mirrors the draw), bounds past the device's viewport limits (`maxViewportDimensions`,
+    /// `viewportBoundsRange`), or, at a draw, a depth range past `[0, 1]` where the draw's pass has
+    /// a depth attachment or its fragment function reads `[[position]]`'s z or w; no Vulkan
+    /// viewport maps clip space as it does. One that covers no pixel draws nothing, as Metal's.
     Viewport,
     /// A pipeline state whose colour, depth or stencil formats are not its pass's attachments',
     /// or whose `rasterSampleCount` is not their sample count: Metal's validation stops such
