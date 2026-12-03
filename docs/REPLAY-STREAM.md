@@ -1332,7 +1332,9 @@ the matrix's own record, so the matrix's rule (`scripts/matrix/results.py`) fail
 gauge is not 0 at device drop. Such a gauge, or a device that did not quiesce within 30 seconds,
 also writes `error teardown: WHAT`. The exit status is 0 for `ok`, 1 for a run that stopped or an `ok` followed
 by `error teardown`, 2 for a harness failure (a bad command line or an unreadable stream) and 3
-for `ids`, a run that played to the end.
+for `ids`, a run that played to the end. Each of `command-replay`'s subcommands takes the options
+its usage names and no other: an option it does not take is a bad command line, `--NAME is not an
+option of SUBCOMMAND`, and nothing runs.
 
 With `--dump-command-buffers LIST --dump-dir DIR`, the player also writes, once each command
 buffer whose stream id `LIST` holds completed (a split command buffer's parts by their own ids),
