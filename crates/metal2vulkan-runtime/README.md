@@ -2280,7 +2280,11 @@ made, with no lock, and never rewritten for layouts.
   `metal::format::texel_buffer_form` says which formats a device's profile holds so. On such a
   device each pipeline of a function that reaches a texture buffer is made twice, its words twin
   beside it, in the same make: a second driver compile and a second `VkPipeline` held while the
-  first is.
+  first is. The twin compiles longer than the plain pipeline, whose word arms the driver folds
+  away: a program that binds a texture buffer pays it at each such state's make. On lavapipe
+  (llvmpipe, job m3-max-80997) a kernel state of the fixture `tb_word_formats` spent 16.9 to
+  23.5 ms making its twin (specialization and driver create) against at least 2.9 to 5.3 ms
+  creating its plain pipeline, about 4 to 7 times as long, over five formats.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
