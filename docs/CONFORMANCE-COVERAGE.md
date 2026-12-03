@@ -3946,10 +3946,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the texture slot's runtime pixel sampler (`slot`) reads the texture's level-0 element through its state's… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the texture slot's runtime pixel sampler (`slot`) reads the texture's level-0 element through its state's… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the texture slot's runtime pixel sampler (`slot`) reads the texture's level-0 element through its state's… |
-| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
+| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
+| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
+| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
+| `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
 | `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
 | `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
 | `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
@@ -3970,10 +3970,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
 | `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
 | `pixel-samplers-rgba16f-linear-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
-| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
+| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
+| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
+| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
+| `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg`, `norm` and `const`, as Metal's is one. The te… |
 | `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
 | `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
 | `pixel-samplers-rgba16f-linear-edge` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const`, `norm` and … |
@@ -4014,10 +4014,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
-| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
-| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
+| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg` and `norm`, as Metal's is one. The texture slo… |
+| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg` and `norm`, as Metal's is one. The texture slo… |
+| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg` and `norm`, as Metal's is one. The texture slo… |
+| `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): lavapipe's linear filter at the case's sub-texel steps, one digest across `arg` and `norm`, as Metal's is one. The texture slo… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`; `… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`; `… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`; `… |
