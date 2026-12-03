@@ -226,6 +226,8 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
         z.store_action = StoreAction::Store;
         z.clear_depth = CLEAR_DEPTH;
     }
+    // The counts move as the copies record: read before the command buffer.
+    let before = device.counters().metrics();
     let queue = device.new_command_queue(4).expect("a queue");
     let command_buffer = queue.command_buffer().expect("a command buffer");
     (command_buffer.render_command_encoder(&pass))
@@ -272,7 +274,6 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
     ))
     .unwrap_or_else(|error| panic!("{what}: the copy out: {error}"));
     blit.end_encoding();
-    let before = device.counters().metrics();
     run(&what, &command_buffer);
     let after = device.counters().metrics();
 
