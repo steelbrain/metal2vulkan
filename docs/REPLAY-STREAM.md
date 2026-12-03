@@ -976,15 +976,15 @@ contract (below) where the surface is made, and each check matches where the sta
   or `opaque-win32`, an NT handle, the opaque handle of a Windows host, at the opaque fd's layout:
   the runtime lays both opaque handles alike, at the driver's own pitch for each plane's `LINEAR`
   image.
-  The planes ask shader read and write; where the device's image in place lacks storage
-  (`Gap::SurfaceUsage`) they take shader read alone, counted. The formats played so are the
-  two-plane 4:2:0 ones, 8-bit (`420v`, `420f`: R8 and RG8 planes) and 10-bit in 16 (`x420`,
-  `xf20`: R16 and RG16); a buffer whose first texture reads no facts or another format plays as
-  any surface's pages do (above), counted. The report's `video surfaces through the surface call
+  The planes ask shader read and write; where the device's image in place lacks storage the
+  surface takes the copy form (`SurfaceCopy::Usage`). The formats played so are the two-plane
+  4:2:0 ones, 8-bit (`420v`, `420f`: R8 and RG8 planes) and 10-bit in 16 (`x420`, `xf20`: R16
+  and RG16); a buffer whose first texture reads no facts or another format plays as any
+  surface's pages do (above), counted. The report's `video surfaces through the surface call
   (HANDLE): ...` line counts the surfaces made in place and in the copy form (with the runtime's
-  reasons), those whose planes take shader read alone, the textures over their planes, the
-  writes marked done, the pictures landed in a buffer before its first texture (no surface to
-  mark) and the buffers played as any surface's pages; the executed counters
+  reasons), the textures over their planes, the writes marked done, the pictures landed in a
+  buffer before its first texture (no surface to mark) and the buffers played as any surface's
+  pages; the executed counters
   `video_surfaces_in_place`, `video_surfaces_copied`, `video_surface_textures`,
   `video_surface_writes_done`, `video_pictures_before_surface` and `video_buffers_otherwise` give
   them by frame, beside the runtime's own `surfaces_in_place`, `surfaces_copied` and

@@ -507,27 +507,20 @@ impl Route {
 /// A video surface's plane formats.
 const VIDEO_FORMATS: [rt::PixelFormat; 2] = [rt::PixelFormat::R8Unorm, rt::PixelFormat::RG8Unorm];
 
-/// A route the device exports, with what its surfaces take: the usage of its planes (shader
-/// read and write, or read alone where the image in place lacks storage, as the player falls
-/// back) and whether its buffer in place is made.
+/// A video surface's plane usage: shader read and write, in place or in the copy form.
+const VIDEO_USAGE: rt::TextureUsage =
+    rt::TextureUsage::SHADER_READ.union(rt::TextureUsage::SHADER_WRITE);
+
+/// A route the device exports, with whether its buffer in place is made.
 struct Video {
     route: Route,
-    usage: rt::TextureUsage,
     buffer: bool,
 }
 
 impl Video {
     /// The route's surface made once, or `None` with the reason in `out`.
     fn probe(device: &rt::Device, route: Route, out: &mut Vec<String>) -> Result<Option<Video>> {
-        let read = rt::TextureUsage::SHADER_READ;
-        let mut usage = read | rt::TextureUsage::SHADER_WRITE;
-        let made = match route.surface(device, usage) {
-            Err(rt::Error::Unsupported(rt::Gap::SurfaceUsage { .. })) => {
-                usage = read;
-                route.surface(device, read)
-            }
-            made => made,
-        };
+        let made = route.surface(device, VIDEO_USAGE);
         let what = format!("{}'s video surfaces", route.name);
         let Some((surface, _export)) = or_out(made, not_exported, out, &what)? else {
             return Ok(None);
@@ -540,11 +533,7 @@ impl Video {
             )
         };
         let buffer = or_out(surface.buffer(), not_taken, out, &what)?.is_some();
-        Ok(Some(Video {
-            route,
-            usage,
-            buffer,
-        }))
+        Ok(Some(Video { route, buffer }))
     }
 }
 
@@ -660,7 +649,7 @@ impl<'a> AllDay<'a> {
         // The videos: each surface ready, a picture landed, a view of each plane at an index.
         let mut videos = Vec::new();
         for video in &self.videos {
-            let (surface, export) = (video.route.surface(device, video.usage)).map_err(error)?;
+            let (surface, export) = (video.route.surface(device, VIDEO_USAGE)).map_err(error)?;
             surface.wait_until_ready().map_err(error)?;
             surface.external_writes_done().map_err(error)?;
             let buffer = match video.buffer {

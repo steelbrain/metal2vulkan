@@ -22,8 +22,8 @@
 //! the driver's own pitch (the runtime's guide, the surfaces' handles), and its tests make the
 //! Windows surface at those multiples.
 //! The planes ask shader read and write, the usage the stream's textures over them ask; a device
-//! whose image in place lacks storage (`rt::Gap::SurfaceUsage`) gets planes of shader read alone,
-//! counted.
+//! whose image in place lacks storage makes the surface in the copy form
+//! (`rt::SurfaceCopy::Usage`).
 //!
 //! The pixel formats played so are the two-plane 4:2:0 ones, 8-bit (`420v`, `420f`: R8 and RG8
 //! planes) and 10-bit in 16 (`x420`, `xf20`: R16 and RG16), the chroma plane half the luma's
@@ -140,8 +140,6 @@ struct Counts {
     /// Surfaces made in place, and in the copy form by its reason.
     in_place: u64,
     copied: HashMap<String, u64>,
-    /// Surfaces whose planes lost shader write (`rt::Gap::SurfaceUsage`).
-    read_only: u64,
     /// Textures made as views of a plane.
     textures: u64,
     /// Pictures landed in a surface, each marked by `rt::Surface::external_writes_done`, and
@@ -217,9 +215,8 @@ impl Videos {
         copied.sort();
         format!(
             "video surfaces through the surface call ({}): {} in place, {} in the copy form ({}), \
-             {} with planes of shader read alone; {} textures over their planes, {} writes marked \
-             done, {} pictures landed before a buffer's first texture; {} buffers played as any \
-             surface's pages",
+             {} textures over their planes, {} writes marked done, {} pictures landed before a \
+             buffer's first texture; {} buffers played as any surface's pages",
             self.handle.name(),
             c.in_place,
             c.copied.values().sum::<u64>(),
@@ -228,7 +225,6 @@ impl Videos {
             } else {
                 copied.join(", ")
             },
-            c.read_only,
             c.textures,
             c.writes_done,
             c.before_surface,
@@ -313,15 +309,8 @@ impl NewRuntime {
             };
             self.device.new_exported_surface(&spec)
         };
-        let read = rt::TextureUsage::SHADER_READ;
-        let made = match make(read | rt::TextureUsage::SHADER_WRITE) {
-            Err(rt::Error::Unsupported(rt::Gap::SurfaceUsage { .. })) => {
-                self.videos.counts.read_only += 1;
-                make(read)
-            }
-            made => made,
-        };
-        let (surface, export) = made.map_err(failed(call))?;
+        let usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;
+        let (surface, export) = make(usage).map_err(failed(call))?;
         // The consumer's ready point: the other API writes the surface only once its planes'
         // images moved out of the undefined layout, a move that may discard the memory's bytes.
         surface.wait_until_ready().map_err(failed(call))?;
