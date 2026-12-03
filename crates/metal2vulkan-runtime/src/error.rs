@@ -460,12 +460,11 @@ pub enum Refusal {
     /// whose width or height is not a power of two, 0 included, or whose cells are more than 1024,
     /// whatever the state's `maxTotalThreadsPerThreadgroup`.
     ///
-    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `imageblock_size_rules.m` in
-    /// the conformance crate, job m3-max-70002: Metal's validation layer stops each at the call,
-    /// `width(24) must be a power of 2.`, `height(12) must be a power of 2.`,
-    /// `width(0) must be a power of 2.` and
-    /// `width(64)*height(32) must be less than or equal to 1024`; it takes 16 by 16, 1024 by 1,
-    /// 1 by 1024, 16 by 16 for a state of 64 threads, and a size set before the pipeline state).
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `imageblock_size_rules.m` in the
+    /// conformance crate: Metal's validation layer stops each at the call, `width(24) must be a
+    /// power of 2.`, `height(12) must be a power of 2.`, `width(0) must be a power of 2.` and
+    /// `width(64)*height(32) must be less than or equal to 1024`; it takes 16 by 16, 1024 by 1, 1
+    /// by 1024, 16 by 16 for a state of 64 threads, and a size set before the pipeline state).
     ImageblockSize {
         /// The width asked for.
         width: u32,
@@ -593,22 +592,21 @@ pub enum Refusal {
     /// `read_write` slot, and both for a `read_write` slot it reads. The usage is the texture's:
     /// Metal's unknown usage takes every use, the private bit `BlockWritesOnly` (`0x10000`) takes
     /// a write as `ShaderWrite` does (Metal's validation passes the write, an Apple M3 Max, macOS
-    /// 27.0.1, job m3-max-83917), and a view's is its texture's, a view made with a
-    /// swizzle included (the runtime's known gap: its write runs, where Metal's validation stops
-    /// it). The bind takes the texture, as Metal's does; the command binds and records nothing.
-    /// Without the usage a slot reaches no element of the texture's (a texture no shader reaches
-    /// has no index, a colour render target made for neither shader reads nor writes has null
-    /// elements, a texture not made for shader writes has no storage element), so its reads would
-    /// answer zeros and its writes would be dropped.
+    /// 27.0.1), and a view's is its texture's, a view made with a swizzle included (the runtime's
+    /// known gap: its write runs, where Metal's validation stops it). The bind takes the texture,
+    /// as Metal's does; the command binds and records nothing. Without the usage a slot reaches no
+    /// element of the texture's (a texture no shader reaches has no index, a colour render target
+    /// made for neither shader reads nor writes has null elements, a texture not made for shader
+    /// writes has no storage element), so its reads would answer zeros and its writes would be
+    /// dropped.
     ///
-    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422:
-    /// `setTexture:atIndex:` binds the texture and plain Metal reads and writes its texels; Metal's
-    /// validation asserts at the dispatch "Compute Function(k_read): reads texture (`t[0]`) whose
-    /// usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)", "writes texture (`t[0]`)
-    /// whose usage (0x01) doesn't specify MTLTextureUsageShaderWrite (0x02)" for an
-    /// `access::write` argument the function only asks the width of, and at the draw "Fragment
-    /// Function(f_first): Shader reads texture (`t[0]`) whose usage (0x04) doesn't specify
-    /// MTLTextureUsageShaderRead (0x01)").
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: `setTexture:atIndex:` binds the
+    /// texture and plain Metal reads and writes its texels; Metal's validation asserts at the
+    /// dispatch "Compute Function(k_read): reads texture (`t[0]`) whose usage (0x04) doesn't
+    /// specify MTLTextureUsageShaderRead (0x01)", "writes texture (`t[0]`) whose usage (0x01)
+    /// doesn't specify MTLTextureUsageShaderWrite (0x02)" for an `access::write` argument the
+    /// function only asks the width of, and at the draw "Fragment Function(f_first): Shader reads
+    /// texture (`t[0]`) whose usage (0x04) doesn't specify MTLTextureUsageShaderRead (0x01)").
     TextureUsageAtSlot {
         /// The function's stage: [`Stage::Kernel`],
         /// [`Stage::Vertex`] or [`Stage::Fragment`].
@@ -712,14 +710,13 @@ pub enum Refusal {
     /// deep are not read.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `blit_buffer_copy_rules.m` in
-    /// the conformance crate, jobs m3-max-43541 and m3-max-43545: Metal's validation layer stops an
-    /// RGBA8Unorm offset of 2, `sourceOffset (2) must be a multiple of 4 bytes`, a row stride of
-    /// 18, `sourceBytesPerRow (18) must be a multiple of 4 bytes`, and the same of a copy into a
-    /// buffer, a row stride of 12 for rows of 16 bytes, an image stride of 12 for images of 16,
-    /// and a region 16 bytes past the buffer's end, `totalBytesUsed(4112) must be <= [sourceBuffer
-    /// length](4096)`; it takes an R8Unorm offset of 2, a row stride of 0 for one row, image
-    /// strides of no whole number of rows, and an image stride on a 2D texture and on a slice of a
-    /// 1D array).
+    /// the conformance crate: Metal's validation layer stops an RGBA8Unorm offset of 2,
+    /// `sourceOffset (2) must be a multiple of 4 bytes`, a row stride of 18, `sourceBytesPerRow
+    /// (18) must be a multiple of 4 bytes`, and the same of a copy into a buffer, a row stride of
+    /// 12 for rows of 16 bytes, an image stride of 12 for images of 16, and a region 16 bytes past
+    /// the buffer's end, `totalBytesUsed(4112) must be <= [sourceBuffer length](4096)`; it takes an
+    /// R8Unorm offset of 2, a row stride of 0 for one row, image strides of no whole number of
+    /// rows, and an image stride on a 2D texture and on a slice of a 1D array).
     BufferCopyLayout {
         /// The region's first byte in the buffer.
         offset: u64,
@@ -734,8 +731,7 @@ pub enum Refusal {
     /// range, or of one past the buffer's end.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `blit_fill_rules.m` in the
-    /// conformance crate, job m3-max-43573: Metal's validation layer stops both,
-    /// `range.length(0) must not be 0` and
+    /// conformance crate: Metal's validation layer stops both, `range.length(0) must not be 0` and
     /// `(range.location + range.length)(68) must be <= [buffer length](64)`).
     FillRange {
         /// The range's first byte.
@@ -749,10 +745,9 @@ pub enum Refusal {
     /// or slices, or of one past the texture's.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `texture_view_rules.m` in the
-    /// conformance crate, job m3-max-43677: Metal's validation layer stops each,
-    /// `(newLevelRange.location + newLevelRange.length)(4) must be <= [texture mipmapLevelCount](3)`,
-    /// `newLevelRange.length must not be 0` and
-    /// `(newSliceRange.location + newSliceRange.length)(4) must be <= (3)`).
+    /// conformance crate: Metal's validation layer stops each, `(newLevelRange.location +
+    /// newLevelRange.length)(4) must be <= [texture mipmapLevelCount](3)`, `newLevelRange.length
+    /// must not be 0` and `(newSliceRange.location + newSliceRange.length)(4) must be <= (3)`).
     TextureViewRange {
         /// The view's first level in the texture.
         level: u32,
@@ -786,13 +781,13 @@ pub enum Refusal {
     /// another, which Metal's validation stops and the runtime makes, as plain Metal makes it.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `texture_view_rules.m` in the
-    /// conformance crate, jobs m3-max-43677 and m3-max-59523: Metal's validation layer stops a
-    /// view of another format of a texture of `ShaderRead` usage, `R32Uint`, `RGBA8Uint`,
-    /// `BGRA8Unorm` and `BGRA8Unorm_sRGB` of `RGBA8Unorm`, `A8Unorm`, `R8Snorm` and `R8Uint` of
-    /// `R8Unorm`, `R16Unorm` of `RG8Unorm`, "texture usage (0x01) doesn't specify
-    /// MTLTextureUsagePixelFormatView (0x10)", and makes it where the usage adds
-    /// `PixelFormatView`; plain Metal makes each, a blit out of it reading the texture's bytes;
-    /// Apple's `makeTextureView` and `MTLTextureUsage.pixelFormatView` pages state the rest).
+    /// conformance crate: Metal's validation layer stops a view of another format of a texture of
+    /// `ShaderRead` usage, `R32Uint`, `RGBA8Uint`, `BGRA8Unorm` and `BGRA8Unorm_sRGB` of
+    /// `RGBA8Unorm`, `A8Unorm`, `R8Snorm` and `R8Uint` of `R8Unorm`, `R16Unorm` of `RG8Unorm`,
+    /// "texture usage (0x01) doesn't specify MTLTextureUsagePixelFormatView (0x10)", and makes it
+    /// where the usage adds `PixelFormatView`; plain Metal makes each, a blit out of it reading the
+    /// texture's bytes; Apple's `makeTextureView` and `MTLTextureUsage.pixelFormatView` pages state
+    /// the rest).
     TextureViewFormat {
         /// The texture's pixel format.
         texture: PixelFormat,
@@ -838,15 +833,15 @@ pub enum Refusal {
     /// The whole-level copy is [`Gap::OverlappingCopy`].
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `overlapping_alias_copies.m`
-    /// in the conformance crate, jobs m3-max-81486 and m3-max-81493: Metal's validation layer
-    /// stops a copy between a buffer and a texture over its bytes in a placement heap, either way,
-    /// and the region method between two textures over each other's bytes, over part of a level
-    /// or all of it, with "blitting between aliasing resources is defined on a placement heap
-    /// only when using a blit method copying entire texture surfaces, or when copying between
-    /// buffers", and `copyFromTexture:toTexture:` between a heap texture and a linear texture
-    /// over a heap buffer at its bytes with "blitting between aliasing resources is defined on a
-    /// placement heap only when both textures are linear and have the same bufferBytesPerRow
-    /// value"; with the layer off, each gives the source's bytes from before the copy).
+    /// in the conformance crate: Metal's validation layer stops a copy between a buffer and a
+    /// texture over its bytes in a placement heap, either way, and the region method between two
+    /// textures over each other's bytes, over part of a level or all of it, with "blitting between
+    /// aliasing resources is defined on a placement heap only when using a blit method copying
+    /// entire texture surfaces, or when copying between buffers", and `copyFromTexture:toTexture:`
+    /// between a heap texture and a linear texture over a heap buffer at its bytes with "blitting
+    /// between aliasing resources is defined on a placement heap only when both textures are linear
+    /// and have the same bufferBytesPerRow value"; with the layer off, each gives the source's
+    /// bytes from before the copy).
     AliasingCopy {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
@@ -1048,12 +1043,11 @@ pub enum Refusal {
     /// "You can pass the same buffer to the sourceBuffer and destinationBuffer parameters if size
     /// is less than the distance between sourceOffset and destinationOffset". The bytes plain
     /// Metal leaves differ by device: it runs the copy, its API validation on, and on an Apple M3
-    /// Max, macOS 27.0.1, arm64 and x86_64 under Rosetta (job m3-max-80419), and on a Radeon Pro
-    /// 5300M, macOS 26.7.1 (job m3-max-80501), every overlap equals memmove's, forward and
-    /// backward, Shared and Private, 64 bytes to 16 MiB in five runs each; on that Mac's UHD
-    /// Graphics 630 a forward overlap, destination above source, of 64 KiB and up differs from
-    /// memmove's in each of five runs, at the same first byte and in the same count of bytes,
-    /// while the smaller and the backward ones equal it).
+    /// Max, macOS 27.0.1, arm64 and x86_64 under Rosetta, and on a Radeon Pro 5300M, macOS 26.7.1,
+    /// every overlap equals memmove's, forward and backward, Shared and Private, 64 bytes to 16 MiB
+    /// in five runs each; on that Mac's UHD Graphics 630 a forward overlap, destination above
+    /// source, of 64 KiB and up differs from memmove's in each of five runs, at the same first byte
+    /// and in the same count of bytes, while the smaller and the backward ones equal it).
     BufferCopyOverlap {
         /// The offset in the source.
         source_offset: u64,
@@ -1091,12 +1085,12 @@ pub enum Refusal {
     /// (`renderTargetArrayLength`); or a 3D texture's depth plane past its level's depth.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `resolve_depth_planes.m` in the
-    /// conformance crate, job m3-max-73495: Metal's validation layer ends the process at the
-    /// encoder for a resolve into slice 3 of a 2D texture, `Slice is 3, but the texture has only 1
-    /// slices`, and for a resolve at depth plane 3 of one, `depth plane is 3, but the texture has
-    /// a depth of 1 at mip level 0`; with the layer off, plain Metal writes slice and plane 0
-    /// instead. A level past the texture's was not run: that part is ours, as no texel of the
-    /// texture is there to render into).
+    /// conformance crate: Metal's validation layer ends the process at the encoder for a resolve
+    /// into slice 3 of a 2D texture, `Slice is 3, but the texture has only 1 slices`, and for a
+    /// resolve at depth plane 3 of one, `depth plane is 3, but the texture has a depth of 1 at mip
+    /// level 0`; with the layer off, plain Metal writes slice and plane 0 instead. A level past the
+    /// texture's was not run: that part is ours, as no texel of the texture is there to render
+    /// into).
     AttachmentPlace {
         /// The level asked for.
         level: u32,
@@ -1118,9 +1112,8 @@ pub enum Refusal {
     /// or whose `defaultRasterSampleCount` is 0, Metal's default.
     ///
     /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, the API validation layer off,
-    /// m3-max-62174, `probes/no_attachment_passes.m`: a side of 0 makes no encoder, nil, and a
-    /// count of 0 ends the process at the encoder, SIGABRT, where 64 by 64 pixels at 1 sample
-    /// makes one).
+    /// `probes/no_attachment_passes.m`: a side of 0 makes no encoder, nil, and a count of 0 ends
+    /// the process at the encoder, SIGABRT, where 64 by 64 pixels at 1 sample makes one).
     NoAttachmentPass {
         /// `renderTargetWidth`.
         width: u32,
@@ -1486,9 +1479,9 @@ pub enum Gap {
     /// lays out as it chooses, whose memory meets. Metal's validation takes that copy as one of
     /// entire texture surfaces (`copyFromTexture:toTexture:`, which the consumer copies as whole
     /// levels), and an Apple M3 Max gives the source's bytes from before the copy with the two
-    /// 0, 128 and 8320 bytes apart (probe `overlapping_alias_copies.m` in the conformance crate,
-    /// jobs m3-max-81486 and m3-max-81493); any other copy between a heap texture and memory it
-    /// aliases is [`Refusal::AliasingCopy`]. Counted in
+    /// 0, 128 and 8320 bytes apart (probe `overlapping_alias_copies.m` in the conformance crate);
+    /// any other copy between a heap texture and memory it aliases is [`Refusal::AliasingCopy`].
+    /// Counted in
     /// [`Metrics::overlapping_copies_refused`](crate::Metrics::overlapping_copies_refused).
     ///
     /// Basis: ours (no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124`
@@ -1575,7 +1568,7 @@ pub enum Gap {
     /// [`BlitCommandEncoder::fill_buffer`](crate::BlitCommandEncoder::fill_buffer) of a range
     /// that does not start and end on whole 4-byte words of the bytes shaders reach, which Metal
     /// fills byte by byte (probe `blit_fill_rules.m` in the conformance crate, an Apple M3 Max,
-    /// macOS 27.0.1, job m3-max-43571).
+    /// macOS 27.0.1).
     ///
     /// Basis: ours (`vkCmdFillBuffer` writes whole words; a byte fill is built when a replay
     /// stream makes one).
@@ -1734,9 +1727,9 @@ pub enum Gap {
     /// Metal's counterpart is the pipeline state's make, which Metal's compiler service compiles.
     ///
     /// Basis: device (on the Iris Xe of RPL-P, ANV, Mesa 26.2.6, the consumer's helper compiles of
-    /// entry weights 186,065 to 424,132 passed its 3 GiB cap, job m3-max-65807; a driver whose
-    /// helper's compile met its cap or time, or that keeps no pipeline cache data, gives no data to
-    /// make the pipeline from).
+    /// entry weights 186,065 to 424,132 passed its 3 GiB cap; a driver whose helper's compile met
+    /// its cap or time, or that keeps no pipeline cache data, gives no data to make the pipeline
+    /// from).
     StageSize {
         /// The heaviest stage's entry weight (`ModuleStats::entry_weight`).
         weight: u64,
@@ -2061,10 +2054,10 @@ pub enum DrawKind {
     /// or whose `rasterSampleCount` is not their sample count: Metal's validation stops such
     /// draws. A colour the state names between two its pass attaches, the pass leaving it unset,
     /// is among them: plain Metal writes the next colour's value into the attachment after it
-    /// (`pass-pipeline-color-unattached-between`, an Apple M3 Max under macOS 27.0.1, job
-    /// m3-max-75934). Vulkan draws no other sample count
-    /// (VUID-vkCmdDraw-multisampledRenderToSingleSampled-07285). A state whose colours past the
-    /// pass's last colour attachment are the only difference is drawn, as plain Metal draws it
+    /// (`pass-pipeline-color-unattached-between`, an Apple M3 Max under macOS 27.0.1). Vulkan draws
+    /// no other sample count (VUID-vkCmdDraw-multisampledRenderToSingleSampled-07285). A state
+    /// whose colours past the pass's last colour attachment are the only difference is drawn, as
+    /// plain Metal draws it
     /// ([`RenderCommandEncoder::set_render_pipeline_state`](crate::RenderCommandEncoder::set_render_pipeline_state)).
     AttachmentFormats,
     /// A draw that binds a texture whose image the pass renders, where neither the attachment
@@ -2173,33 +2166,31 @@ pub enum RenderPassKind {
     /// pitch, the bytes past each row's texels untouched (`Metrics::resolve_copies`, a copy Metal
     /// does not make).
     /// Metal resolves into a texture of any usage: probe `resolve_texture_usage.m` in the
-    /// conformance crate (an Apple M3 Max, macOS 27.0.1, job m3-max-59768) resolved a 4-sample
-    /// `BGRA8Unorm_sRGB` attachment into a texture of `ShaderRead` usage and of `ShaderRead |
-    /// ShaderWrite` usage, plain and under Metal's validation layer, each reading the texels of a
-    /// `RenderTarget` one; and (job m3-max-66994) a 600 x 600 pass that loads its colour, depth
-    /// and stencil into a `ShaderRead` texture over a Shared buffer, its rows 2,400 and 2,560
-    /// bytes apart, whose buffer then read the resolved texels and kept every byte past them.
-    /// Vulkan resolves only into a view with the attachment usage
-    /// (VUID-VkRenderingInfo-colorAttachmentCount-09476), so every one-sample colour texture of an
-    /// optimal image, 2D, a 2D array, a cube or a cube array, takes that usage on every device
-    /// where its format renders, whatever Metal's usage. It grows memory on RADV: of optimal
-    /// `RGBA8Unorm`, `BGRA8Unorm_sRGB`, `RGBA16Float`, `R32Float` and `RG11B10Float` images of 256
-    /// x 256 and 1920 x 1080, one level and a full chain, with `ShaderRead` and `ShaderRead |
-    /// ShaderWrite` usage, adding the attachment usage grows the size of 18 of 36 on the Radeon
-    /// 780M (every 1920 x 1080 one; `RGBA8Unorm` of one level from 8,847,360 to 8,896,512 bytes,
-    /// 1.0056 times) and 14 of 36 on the RX 550 (8,847,360 to 8,882,200), alignments equal, and
-    /// none on the Iris Xe, the RTX 3090, llvmpipe or KosmicKrisp (jobs m3-max-59774, m3-max-59775
-    /// and m3-max-59776). A texture's linear image in place over a buffer of the runtime's own
-    /// memory takes it too, where the device's linear tiling renders its format and its query
-    /// makes the image with it: of each colour format a texture over a buffer is made of, at 600 x
-    /// 600 and 1920 x 1080, of `ShaderRead` and `ShaderRead | ShaderWrite` usage, adding the
-    /// attachment usage changed no linear image's row pitch, offset, size, alignment or memory
-    /// types on the Radeon 780M, the RX 550, the RX 7900 XTX, the Iris Xe, the RTX 3090 (where
-    /// its query makes the image) and llvmpipe, so no texture leaves its place for it; the linear
-    /// tiling features of the RTX 3090 and of KosmicKrisp hold the attachment for none of them, so
-    /// there no such texture takes it (jobs m3-max-67028, m3-max-67035, m3-max-67029,
-    /// m3-max-67030, m3-max-67031, m3-max-67021 and m3-max-67032). No depth format was measured,
-    /// so a depth or stencil texture takes no attachment usage for a resolve alone.
+    /// conformance crate (an Apple M3 Max, macOS 27.0.1) resolved a 4-sample `BGRA8Unorm_sRGB`
+    /// attachment into a texture of `ShaderRead` usage and of `ShaderRead | ShaderWrite` usage,
+    /// plain and under Metal's validation layer, each reading the texels of a `RenderTarget` one;
+    /// and a 600 x 600 pass that loads its colour, depth and stencil into a `ShaderRead` texture
+    /// over a Shared buffer, its rows 2,400 and 2,560 bytes apart, whose buffer then read the
+    /// resolved texels and kept every byte past them. Vulkan resolves only into a view with the
+    /// attachment usage (VUID-VkRenderingInfo-colorAttachmentCount-09476), so every one-sample
+    /// colour texture of an optimal image, 2D, a 2D array, a cube or a cube array, takes that usage
+    /// on every device where its format renders, whatever Metal's usage. It grows memory on RADV:
+    /// of optimal `RGBA8Unorm`, `BGRA8Unorm_sRGB`, `RGBA16Float`, `R32Float` and `RG11B10Float`
+    /// images of 256 x 256 and 1920 x 1080, one level and a full chain, with `ShaderRead` and
+    /// `ShaderRead | ShaderWrite` usage, adding the attachment usage grows the size of 18 of 36 on
+    /// the Radeon 780M (every 1920 x 1080 one; `RGBA8Unorm` of one level from 8,847,360 to
+    /// 8,896,512 bytes, 1.0056 times) and 14 of 36 on the RX 550 (8,847,360 to 8,882,200),
+    /// alignments equal, and none on the Iris Xe, the RTX 3090, llvmpipe or KosmicKrisp. A
+    /// texture's linear image in place over a buffer of the runtime's own memory takes it too,
+    /// where the device's linear tiling renders its format and its query makes the image with it:
+    /// of each colour format a texture over a buffer is made of, at 600 x 600 and 1920 x 1080, of
+    /// `ShaderRead` and `ShaderRead | ShaderWrite` usage, adding the attachment usage changed no
+    /// linear image's row pitch, offset, size, alignment or memory types on the Radeon 780M, the RX
+    /// 550, the RX 7900 XTX, the Iris Xe, the RTX 3090 (where its query makes the image) and
+    /// llvmpipe, so no texture leaves its place for it; the linear tiling features of the RTX 3090
+    /// and of KosmicKrisp hold the attachment for none of them, so there no such texture takes it.
+    /// No depth format was measured, so a depth or stencil texture takes no attachment usage for a
+    /// resolve alone.
     ResolveUsage,
     /// A depth or stencil resolve the device's resolve modes do not offer
     /// (`VkPhysicalDeviceDepthStencilResolveProperties`): a depth attachment's `Min` or `Max`
@@ -2241,7 +2232,7 @@ pub enum RenderPassKind {
     /// A pass with no attachment wider or taller than the device's `maxFramebufferWidth` or
     /// `maxFramebufferHeight`: Vulkan's rendering covers at most that
     /// (VUID-VkRenderingInfo-pNext-07815 and -07816). Every venue dumped reports 16384 or more,
-    /// Metal's largest side (jobs m3-max-48727 to 48731, 48736, 48737 and 61508).
+    /// Metal's largest side.
     NoAttachment,
     /// A `renderTargetArrayLength` past the device's `maxFramebufferLayers`: Vulkan's rendering
     /// renders at most that many layers (VUID-VkRenderingInfo-layerCount-07817), and requires 256

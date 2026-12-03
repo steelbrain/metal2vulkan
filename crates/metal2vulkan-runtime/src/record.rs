@@ -15,9 +15,8 @@ pub(crate) const IDLE_MAX: usize = 64;
 
 /// The most idle pools that keep their memory through the reset that idles them; past them, the
 /// reset releases it. The most recorders idle at once in steady play of three recorded streams
-/// were 36 (every one the play on an RTX 5080 made, idle at each frame's end, job m3-max-79136),
-/// 31 (RX 7900 XTX, m3-max-79135) and 28 (Iris Xe, m3-max-79134), outside the moments a play's
-/// work drained; 48 is the most and a third.
+/// were 36 (every one the play on an RTX 5080 made, idle at each frame's end), 31 (RX 7900 XTX) and
+/// 28 (Iris Xe), outside the moments a play's work drained; 48 is the most and a third.
 pub(crate) const WARM: usize = 48;
 
 /// A command pool and the command buffers allocated from it so far, the first `used` of them
@@ -224,13 +223,12 @@ impl Recorders {
     /// While fewer than [`WARM`] idle recorders kept their memory, the reset keeps the pool's
     /// memory for its next command buffer, and the recorder its hazard table: releasing the
     /// memory at every reset made the UHD Graphics 630's Windows driver take about 170 us more per
-    /// command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms, job
-    /// m3-max-46545). Past them, which only a burst reaches, the reset releases the pool's memory
-    /// to the driver (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`) and the recorder drops its
-    /// hazard table, so the burst's recorders hold neither while idle. The reset runs outside the
-    /// lock, after a read of the count that another thread's give-back can pass meanwhile: a
-    /// recorder whose reset kept its memory then goes among the released ones, and holds it until
-    /// its next use.
+    /// command buffer (a burst of 2,000 command buffers 19.6 ms against 360 ms). Past them, which
+    /// only a burst reaches, the reset releases the pool's memory to the driver
+    /// (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`) and the recorder drops its hazard table, so
+    /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a read
+    /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
+    /// its memory then goes among the released ones, and holds it until its next use.
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
         let warm = lock(&self.idle).warm.len() < WARM;
         let flags = match warm {

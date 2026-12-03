@@ -1260,9 +1260,9 @@ impl BlitCommandEncoder {
     /// buffer, whose records the host never reads.
     ///
     /// Metal's validation stops the call on a resource that is not Managed (probe
-    /// `blit_synchronize_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1, job
-    /// m3-max-43632); the runtime keeps no storage mode for a buffer without a device copy or for a
-    /// texture without named bytes, and records nothing there.
+    /// `blit_synchronize_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1); the
+    /// runtime keeps no storage mode for a buffer without a device copy or for a texture without
+    /// named bytes, and records nothing there.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's resource; [`Error::Vulkan`] where the
     /// command buffer cannot record.

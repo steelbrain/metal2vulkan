@@ -25,20 +25,18 @@
 //! compile in the process that creates its pipeline within 512 MiB of that process's resident
 //! growth on every driver measured. Made cold (no pipeline cache, the driver's shader cache off)
 //! and alone in a process of its own, a real program's kernel of that weight grew the process by
-//! 350 MiB in 6.8 s on ANV (Mesa 26.2.6, the Iris Xe of RPL-P; job m3-max-66048), 148 MiB in
-//! 1.8 s on NVIDIA's driver (620.70.06, an RTX 3090; job m3-max-66050) and 80 MiB in 0.55 s on
-//! RADV (Mesa 26.2.6, a Radeon 780M; job m3-max-66049). Above it, on the same Iris Xe, an older
-//! build's compute modules of entry weights 73,814, 75,886 and 99,109, created cold through
-//! `vkCreateComputePipelines`, took 45 s, 47 s and 132 s and peak resident sets of 1.76, 2.24 and
-//! 3.65 GiB (job m3-max-26147), and the consumer's helper compiled kernels of entry weights
+//! 350 MiB in 6.8 s on ANV (Mesa 26.2.6, the Iris Xe of RPL-P), 148 MiB in 1.8 s on NVIDIA's driver
+//! (620.70.06, an RTX 3090) and 80 MiB in 0.55 s on RADV (Mesa 26.2.6, a Radeon 780M). Above it, on
+//! the same Iris Xe, an older build's compute modules of entry weights 73,814, 75,886 and 99,109,
+//! created cold through `vkCreateComputePipelines`, took 45 s, 47 s and 132 s and peak resident
+//! sets of 1.76, 2.24 and 3.65 GiB, and the consumer's helper compiled kernels of entry weights
 //! 121,523 and 128,372 within peak resident sets of 2,620 and 2,763 MiB and those of 186,065 to
-//! 424,132 passed its 3 GiB cap (job m3-max-65807). No margin is taken below it: it rises when a
-//! heavier kernel is measured to compile within 512 MiB. It is the kernels' bound:
-//! `metal2vulkan-runtime` refuses a render stage only past a bound of its own, as no helper
-//! compiles a render stage (its README, "Kernels past the stage bound"). The helper's kernels of
-//! 121,523 to 424,132 hold no subgroup instruction as the RTX 3090's and the Iris Xe's profiles
-//! lower them, so each weighs the same with or without `spirv::roll::SUBGROUP_WEIGHT` (jobs
-//! m3-max-68033 and m3-max-68034).
+//! 424,132 passed its 3 GiB cap. No margin is taken below it: it rises when a heavier kernel is
+//! measured to compile within 512 MiB. It is the kernels' bound: `metal2vulkan-runtime` refuses a
+//! render stage only past a bound of its own, as no helper compiles a render stage (its README,
+//! "Kernels past the stage bound"). The helper's kernels of 121,523 to 424,132 hold no subgroup
+//! instruction as the RTX 3090's and the Iris Xe's profiles lower them, so each weighs the same
+//! with or without `spirv::roll::SUBGROUP_WEIGHT`.
 //!
 //! [`ModuleStats::entry_weight`]: crate::pipeline::ModuleStats::entry_weight
 

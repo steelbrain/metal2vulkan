@@ -251,7 +251,7 @@ pub(crate) fn bound() -> u64 {
 /// compiles render stages. Measured cold and alone in a process of its own, the heaviest render
 /// stage of a real program, of entry weight 35,063 beside a vertex stage of 431 (39,424 as
 /// lavapipe's profile weighs it), grew the process by 316 MiB in 3.8 s on ANV (Mesa 26.2.6, the
-/// Iris Xe of RPL-P; job m3-max-66048); no render stage between 39,424 and this weight is measured.
+/// Iris Xe of RPL-P); no render stage between 39,424 and this weight is measured.
 pub(crate) const RENDER_STAGE_WEIGHT: u64 = 99_109;
 
 /// The stage bound a device test sets; none where zero ([`bound`]).

@@ -1829,7 +1829,7 @@ impl RenderCompiled {
     /// them. `None` otherwise, a colour it names before the pass's last colour attachment that the
     /// pass leaves unset among them: there plain Metal writes the next colour's value into the
     /// attachment after the unset one (`pass-pipeline-color-unattached-between`, an Apple M3 Max
-    /// under macOS 27.0.1, job m3-max-75934), a draw [`DrawKind::AttachmentFormats`] refuses.
+    /// under macOS 27.0.1), a draw [`DrawKind::AttachmentFormats`] refuses.
     ///
     /// [`DrawKind::AttachmentFormats`]: crate::DrawKind::AttachmentFormats
     pub(crate) fn lacked_past(&self, pass: &Pass) -> Option<u8> {

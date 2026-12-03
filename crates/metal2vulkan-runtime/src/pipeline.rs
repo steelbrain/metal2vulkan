@@ -2242,12 +2242,11 @@ pub(crate) fn texture_access(used: TextureAccess) -> Access {
 /// `sample` or `read` slot, whatever the function does there (a size query alone included),
 /// `ShaderWrite` for a `write` or `read_write` slot (`TextureSlot::storage`), and both for one it
 /// reads, a texture atomic included. Metal's validation stops a dispatch or a draw whose texture
-/// lacks it (measured on an Apple M3 Max, macOS 27.0.1, jobs m3-max-78392 and m3-max-78422), as
-/// [`Refusal::TextureUsageAtSlot`] does. Metal's validation asks both at every `read_write` slot,
-/// by the declared access, one the function only writes or only asks the size of included (job
-/// m3-max-80068); here such a slot asks `ShaderWrite` alone, as its write reaches the texture
-/// through its storage element alone, so a texture of `ShaderWrite` alone runs there, as plain
-/// Metal runs it.
+/// lacks it (measured on an Apple M3 Max, macOS 27.0.1), as [`Refusal::TextureUsageAtSlot`] does.
+/// Metal's validation asks both at every `read_write` slot, by the declared access, one the
+/// function only writes or only asks the size of included; here such a slot asks `ShaderWrite`
+/// alone, as its write reaches the texture through its storage element alone, so a texture of
+/// `ShaderWrite` alone runs there, as plain Metal runs it.
 pub(crate) fn slot_usage(slot: &TextureSlot) -> TextureUsage {
     match (slot.storage, slot.access.read) {
         (false, _) => TextureUsage::SHADER_READ,

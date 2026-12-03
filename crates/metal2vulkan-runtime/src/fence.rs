@@ -21,12 +21,11 @@ use std::sync::{Arc, Weak};
 /// behind one held so or enqueued and not committed, is not waited for: Metal evaluates a wait at
 /// its kernel submission against the updates already submitted, and a waiter on another queue runs
 /// at once, without the held update's writes (probe `cross_queue_fence_held_update.m` in the
-/// conformance crate, an Apple M3 Max, macOS 27.0.1, jobs m3-max-52186, m3-max-52188 and
-/// m3-max-52194). What differs: the waiter with nothing for the GPU reports one GPU time, where
-/// Metal reports a span over the update's run; and work with no fence between it is ordered too,
-/// where Metal may run it at once (an empty dispatch committed after a busy one runs beside it on
-/// an M3 Max, probe `empty_command_buffer_times.m`; a dispatch on another queue does too, job
-/// m3-max-52188). A cheap handle: clones share one fence. It does not hold the device.
+/// conformance crate, an Apple M3 Max, macOS 27.0.1). What differs: the waiter with nothing for the
+/// GPU reports one GPU time, where Metal reports a span over the update's run; and work with no
+/// fence between it is ordered too, where Metal may run it at once (an empty dispatch committed
+/// after a busy one runs beside it on an M3 Max, probe `empty_command_buffer_times.m`; a dispatch
+/// on another queue does too). A cheap handle: clones share one fence. It does not hold the device.
 #[derive(Clone)]
 pub struct Fence {
     inner: Arc<FenceInner>,

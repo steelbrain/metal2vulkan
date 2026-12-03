@@ -5,13 +5,13 @@
 //! constant-space global, externally initialized and `undef`, makes each read of it (`&p`
 //! included) a load of the pointer it holds, and lists it in `!air.global_bindings`
 //! ([`GlobalBinding`]). Metal fills it from the executing stage's own argument table: measured on
-//! an Apple M3 Max under macOS 27.0.1 (m3-max-70268), a kernel's global reads and writes the buffer
-//! bound at its index, a vertex and a fragment function that read one global each read their own
-//! stage's buffer there, and two globals of one type at one index, or a global and a parameter of
-//! one type, read the one buffer bound there. So `expand` makes each load of a bound buffer's
-//! pointer a read of a parameter of the entry: its own parameter of the binding's role and type
-//! where it takes one, else one `expand` adds, shared by the bindings of one role and type.
-//! Lowering then binds an added parameter where a `[[buffer(n)]]` parameter binds.
+//! an Apple M3 Max under macOS 27.0.1, a kernel's global reads and writes the buffer bound at its
+//! index, a vertex and a fragment function that read one global each read their own stage's buffer
+//! there, and two globals of one type at one index, or a global and a parameter of one type, read
+//! the one buffer bound there. So `expand` makes each load of a bound buffer's pointer a read of a
+//! parameter of the entry: its own parameter of the binding's role and type where it takes one,
+//! else one `expand` adds, shared by the bindings of one role and type. Lowering then binds an
+//! added parameter where a `[[buffer(n)]]` parameter binds.
 //!
 //! Three shapes stay refused, each where it is found: an added parameter whose slot another
 //! parameter of the entry binds ([`shared_slot`]), and, through what pruning keeps, any read of a

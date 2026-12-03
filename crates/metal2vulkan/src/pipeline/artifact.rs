@@ -1840,9 +1840,9 @@ pub enum PrecisionNote {
     /// (96 of 10,224). NVIDIA's 615.71.09 on the RTX 5080 Laptop GPU stores the fragment at one
     /// sample at an alpha of 1/2, where Metal drops it (the conformance case `a2c-on-1-alpha-50`);
     /// beyond that row, and on every other device, the count is unmeasured, and Vulkan bounds it
-    /// by nothing but its intent above. At eight samples the 5300M is measured (above, job
-    /// m3-max-82239); the M3 Max renders no eight samples, so it has no answer there; no device
-    /// the runtime runs on is measured.
+    /// by nothing but its intent above. At eight samples the 5300M is measured (above); the M3 Max
+    /// renders no eight samples, so it has no answer there; no device the runtime runs on is
+    /// measured.
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review.
@@ -2035,14 +2035,13 @@ pub enum PrecisionNote {
     /// device may round a tie down and Vulkan only recommends the linear average for an sRGB
     /// format. Metal's tie is the GPU's own: an Apple M3 Max (macOS 27.0.1) rounds a tie up (the
     /// conformance recordings `sample-positions-default-2x` and `-4x`), an AMD Radeon Pro 5300M
-    /// (macOS 26.7.1) to the even code (job m3-max-82284), so no rounding of a tie is Metal's for
-    /// every guest, and the device's own stands; a float channel's average may differ in its last bits, and a NaN or
+    /// (macOS 26.7.1) to the even code, so no rounding of a tie is Metal's for every guest, and the
+    /// device's own stands; a float channel's average may differ in its last bits, and a NaN or
     /// infinite sample's average is the device's. Measured against Metal's rules at 2 and 4
-    /// samples:
-    /// on RADV, ANV, NVIDIA and lavapipe every unorm, snorm and packed 16-bit unorm channel within
-    /// one code of Metal's, an sRGB channel within two. Static per operation: no pipeline stage
-    /// records it; `metal2vulkan-runtime`'s render pass carries it for every color attachment it
-    /// resolves (`RenderPassDescriptor::precision_note`), on every device.
+    /// samples: on RADV, ANV, NVIDIA and lavapipe every unorm, snorm and packed 16-bit unorm
+    /// channel within one code of Metal's, an sRGB channel within two. Static per operation: no
+    /// pipeline stage records it; `metal2vulkan-runtime`'s render pass carries it for every color
+    /// attachment it resolves (`RenderPassDescriptor::precision_note`), on every device.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.

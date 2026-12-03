@@ -92,7 +92,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
 /// The command buffers one submission ends at most. A larger group is fewer submissions, until
 /// the group grows past what a completion can release: on the UHD 630, sixteen ran a burst of 160
-/// command buffers in half the time no bound did (probe 06860a3848, job m3-max-44105).
+/// command buffers in half the time no bound did (probe 06860a3848).
 pub(crate) const GROUP: usize = 16;
 
 /// The most expected GPU run, in nanoseconds, of the command buffers one group holds, summed, and
@@ -108,16 +108,14 @@ pub(crate) const GROUP_RUN: u64 = 16_000_000;
 /// buffers turn long all at once puts at most this many of them in one job before the estimate
 /// rises. Four: the most GPU time summed over consecutive
 /// command buffers of one queue in a replay stream on an RTX 3090 was 385.1 ms over four, within
-/// a quarter of amdgpu's default job timeout of 2,000 ms, and 1,536.6 ms over sixteen, past it
-/// (job m3-max-49358).
+/// a quarter of amdgpu's default job timeout of 2,000 ms, and 1,536.6 ms over sixteen, past it.
 ///
 /// Its measured price, against sixteen, is paid where command buffers come faster than they
 /// complete. On the UHD 630, a burst of 2,000 command buffers of one dispatch each made 344
 /// submissions a run against 127 and took 40.2 ms against 19.8. A burst of 160 command buffers of
-/// two dispatches made 27 against 10 and took 3.28 ms against 1.85 (job m3-max-49576). On an RTX
-/// 3090, sixteen ran such bursts 5.1-6.5% faster (job m3-max-49575). No replay stream pays it:
-/// glbench, gb and windrag on a 780M made the same submissions in every frame under both, as none
-/// of their groups passed four (jobs m3-max-49698 and m3-max-49721).
+/// two dispatches made 27 against 10 and took 3.28 ms against 1.85. On an RTX 3090, sixteen ran
+/// such bursts 5.1-6.5% faster. No replay stream pays it: glbench, gb and windrag on a 780M made
+/// the same submissions in every frame under both, as none of their groups passed four.
 pub(crate) const UNSEEN_JOINS: usize = 4;
 
 /// Whether a command buffer whose queue's expected run is `run` (none before one of its command
@@ -142,12 +140,11 @@ pub(crate) fn apart(members: u64, run: Option<u64>) -> bool {
 /// the frame of five command buffers on the UHD 630 completed in 420-429 us against 895-1137 us,
 /// and the second of four long command buffers was seen complete 74.7 ms after its commit against
 /// 99.2 ms (76.5 against 96.8 on an RTX 2080, 46.8 against 57.7 on an RX 550), while a burst of
-/// 160 kept its time within 0.5% on all three (probe b15b306d2f, jobs m3-max-44423, m3-max-44424
-/// and m3-max-44437). On an RTX 3090 the frame's mean commit-to-complete came to 152-165 us
-/// against 183-188 us, and the four long command buffers' to 32.6-32.9 ms against 44.3-67.2 ms,
-/// the burst within 0.1% (jobs m3-max-44525 and m3-max-44546). Not four: behind four the UHD 630 ran that burst in 2768-2839 us against
-/// 1850-1860 us, more of its command buffers going alone, and the RTX 2080's long rows came to
-/// 78.1-78.2 ms against 42.8-43.2 ms (jobs m3-max-44442 and m3-max-44443).
+/// 160 kept its time within 0.5% on all three (probe b15b306d2f). On an RTX 3090 the frame's mean
+/// commit-to-complete came to 152-165 us against 183-188 us, and the four long command buffers' to
+/// 32.6-32.9 ms against 44.3-67.2 ms, the burst within 0.1%. Not four: behind four the UHD 630 ran
+/// that burst in 2768-2839 us against 1850-1860 us, more of its command buffers going alone, and
+/// the RTX 2080's long rows came to 78.1-78.2 ms against 42.8-43.2 ms.
 pub(crate) const IN_FLIGHT: usize = 3;
 
 /// Whether a queue whose submissions not seen complete have the expected runs `in_flight`, oldest
@@ -766,7 +763,7 @@ pub(crate) struct Info<'a> {
 /// the info before it where that one signals nothing, so only a signal, or the wait for a sparse
 /// bind, starts a new one. The GPU runs the command buffers of one info in order, as it runs those of consecutive
 /// infos, and a driver may pay for each info: the UHD 630's paid about 160 us apiece (probe
-/// 06860a3848, job m3-max-43935).
+/// 06860a3848).
 pub(crate) fn infos(segments: &[Staged]) -> Vec<Info<'_>> {
     let mut infos: Vec<Info<'_>> = Vec::with_capacity(1);
     for staged in segments {

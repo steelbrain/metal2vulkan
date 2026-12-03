@@ -17,7 +17,7 @@
 //!   divided by `n` and clamped the same way, of the descriptor's `indexType` at its
 //!   `indexBufferIndex`, plus the region's origin (the origin is added after the lookup, as
 //!   MoltenVK's tessellation relies on, and not to the position looked up). An M3 Max read the
-//!   index at `min(x / n, size - 1)` at rates 2 and 3 (job m3-max-68668).
+//!   index at `min(x / n, size - 1)` at rates 2 and 3.
 //! - A step rate of 0 on a thread-position step is an invalid descriptor (no element is every
 //!   0th thread), and so is a vertex or tessellation step in a compute layout
 //!   (`StageInFetch::of`): Metal's compute pipeline creation stops at an assertion for one.

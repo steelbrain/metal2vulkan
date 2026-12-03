@@ -113,12 +113,11 @@ pub struct TextureDescriptor {
     /// `usage`. `Unknown` (no bits) is taken as Metal takes it: shader read, shader write,
     /// render target and pixel-format view. The private bit `BlockWritesOnly` (`0x10000`), which
     /// the public header does not define, is taken as also `ShaderWrite`: a kernel's write to such
-    /// a texture lands and Metal's validation passes it (an Apple M3 Max, macOS 27.0.1, job
-    /// m3-max-83917). The runtime keeps the field as given and answers no
-    /// `usage` getter; Metal's texture reports its usage by three rules (measured on an Apple M3
-    /// Max under macOS 27.0.1): no bits report those four usages (`0x17`), bits that name no
-    /// usage are dropped (`0x8` reports `0`), and `ShaderAtomic` is dropped (an `R32Uint`
-    /// texture of `0x21` reports `0x1`).
+    /// a texture lands and Metal's validation passes it (an Apple M3 Max, macOS 27.0.1). The
+    /// runtime keeps the field as given and answers no `usage` getter; Metal's texture reports its
+    /// usage by three rules (measured on an Apple M3 Max under macOS 27.0.1): no bits report those
+    /// four usages (`0x17`), bits that name no usage are dropped (`0x8` reports `0`), and
+    /// `ShaderAtomic` is dropped (an `R32Uint` texture of `0x21` reports `0x1`).
     pub usage: TextureUsage,
     /// `storageMode`.
     pub storage_mode: StorageMode,
@@ -3133,10 +3132,10 @@ fn checked(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
 /// The usage a descriptor takes: its own, every usage for Metal's unknown usage, and
 /// `ShaderWrite` beside the private bit `BlockWritesOnly` (`0x10000`), as Metal takes them. The
 /// public `MTLTexture.h` of macOS 27.0.1 does not define that bit. On an Apple M3 Max under macOS
-/// 27.0.1 (job m3-max-83917), a kernel's write through an `access::write` slot to an `RGBA8Unorm`
-/// texture of `ShaderRead | RenderTarget | BlockWritesOnly` (`0x10005`) lands, Shared and Private,
-/// and Metal's validation passes it, where it stops the same write to a texture of `0x5`. So the
-/// texture takes the storage element and the writes of a `ShaderWrite` one.
+/// 27.0.1, a kernel's write through an `access::write` slot to an `RGBA8Unorm` texture of
+/// `ShaderRead | RenderTarget | BlockWritesOnly` (`0x10005`) lands, Shared and Private, and Metal's
+/// validation passes it, where it stops the same write to a texture of `0x5`. So the texture takes
+/// the storage element and the writes of a `ShaderWrite` one.
 fn usage_taken(d: &TextureDescriptor) -> TextureUsage {
     match d.usage.is_empty() {
         true => {
@@ -4444,17 +4443,16 @@ impl Placed {
 /// 4 x 4 block of a level of 4 x 2 texels): plain Metal copies that block whole, by every copy
 /// that places a region, where Apple's page for the copy asks for the size clamped to the edge
 /// (probe `compressed_copies_of_small_levels.m` in the conformance crate, an Apple M3 Max,
-/// macOS 27.0.1, job m3-max-73696; Metal's validation layer bounds the region by the level
-/// rounded up to the block too, "(origin.x + adjustedSize.width)(8) must be <= paddedWidth(4)",
-/// but for a copy from a buffer, which it stops, and a guest's Metal runs without the layer).
-/// The place stops at the edge, as a copy command's extent must
-/// (`VUID-vkCmdCopyImage-srcOffset-00144`, `VUID-vkCmdCopyImage-dstOffset-00150`,
-/// `VUID-vkCmdCopyBufferToImage-imageSubresource-07971`,
-/// `VUID-vkCmdCopyImageToBuffer-imageSubresource-07971` and their other axes) and may where it
-/// is no whole blocks (`VUID-vkCmdCopyImage-srcImage-01728`,
-/// `VUID-vkCmdCopyBufferToImage-dstImage-00207`, `VUID-vkCmdCopyImageToBuffer-srcImage-00207`),
-/// so it copies the same blocks. `None` for an empty region. The place is in the image, which
-/// the texture starts at `base` of: a view's first level and array layer.
+/// macOS 27.0.1; Metal's validation layer bounds the region by the level rounded up to the block
+/// too, "(origin.x + adjustedSize.width)(8) must be <= paddedWidth(4)", but for a copy from a
+/// buffer, which it stops, and a guest's Metal runs without the layer). The place stops at the
+/// edge, as a copy command's extent must (`VUID-vkCmdCopyImage-srcOffset-00144`,
+/// `VUID-vkCmdCopyImage-dstOffset-00150`, `VUID-vkCmdCopyBufferToImage-imageSubresource-07971`,
+/// `VUID-vkCmdCopyImageToBuffer-imageSubresource-07971` and their other axes) and may where it is
+/// no whole blocks (`VUID-vkCmdCopyImage-srcImage-01728`,
+/// `VUID-vkCmdCopyBufferToImage-dstImage-00207`, `VUID-vkCmdCopyImageToBuffer-srcImage-00207`), so
+/// it copies the same blocks. `None` for an empty region. The place is in the image, which the
+/// texture starts at `base` of: a view's first level and array layer.
 ///
 /// A size of no whole blocks that stops inside the level is off the grid, though the other side
 /// of a copy between textures stops at its own level's edge, as 4 x 2 texels of a compressed
@@ -4464,8 +4462,7 @@ impl Placed {
 ///   MTLPixelFormatBC1_RGBA blockHeight(4)", taking a size of no whole blocks only where both
 ///   places reach their levels' edges, though Apple's page asks for the clamped size;
 /// - plain Metal lands the source's block by no one rule: from a level of 4 x 2 at the block the
-///   copy names, from a level of 2 x 1 at the level's first block (the same probe, BC1 and BC3,
-///   job m3-max-73696);
+///   copy names, from a level of 2 x 1 at the level's first block (the same probe, BC1 and BC3);
 /// - Vulkan's prose asks a region of no whole blocks to match each image's edge ("Copy regions
 ///   for each image must be aligned to a multiple of the texel block extent in each dimension,
 ///   except at the edges of the image, where region extents must match the edge of the image"),
