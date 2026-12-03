@@ -145,11 +145,11 @@ impl RenderPipelineState {
             }
         }
         match &self.inner.descriptor {
-            Made::Vertex(descriptor) => [
+            Some(descriptor) => [
                 function(Some(&descriptor.vertex)),
                 function(descriptor.fragment.as_ref()),
             ],
-            Made::Mesh => [None, None],
+            None => [None, None],
         }
     }
 
@@ -170,22 +170,16 @@ pub(crate) struct RenderInner {
     pub(crate) compiled: Arc<RenderCompiled>,
     /// The samplers the state numbers and the indices the consumer gave them.
     pub(crate) numbered: Numbered,
-    /// The descriptor the state was made of, whose functions keep their library: the content of
-    /// a pass that lacks colours past its last colour attachment, or that fetches a 2D array
-    /// attachment, is made of a render pipeline descriptor ([`RenderPipelineState::for_pass`]).
-    descriptor: Made,
+    /// The descriptor the state was made of (`newRenderPipelineStateWithDescriptor:error:`'s),
+    /// whose functions keep their library: the content of a pass that lacks colours past its last
+    /// colour attachment, or that fetches a 2D array attachment, is made of a render pipeline
+    /// descriptor ([`RenderPipelineState::for_pass`]). `None` for a mesh state
+    /// (`newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s), of which the
+    /// state keeps nothing: no pass makes its content again.
+    descriptor: Option<RenderPipelineDescriptor>,
     /// The state of the content's depth range twin ([`RenderPipelineState::folded`]), made at the
     /// state's first draw that needs it.
     folded: OnceLock<RenderPipelineState>,
-}
-
-/// The descriptor a render pipeline state was made of.
-enum Made {
-    /// `newRenderPipelineStateWithDescriptor:error:`'s.
-    Vertex(RenderPipelineDescriptor),
-    /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s, of which the state
-    /// keeps nothing: no pass makes its content again.
-    Mesh,
 }
 
 /// The vertex function's index in a draw's tables, and the fragment function's.
@@ -1021,7 +1015,7 @@ impl crate::Device {
             inner: Arc::new(RenderInner {
                 compiled,
                 numbered,
-                descriptor: Made::Mesh,
+                descriptor: None,
                 folded: OnceLock::new(),
             }),
         })
@@ -1101,7 +1095,7 @@ impl crate::Device {
             inner: Arc::new(RenderInner {
                 compiled,
                 numbered,
-                descriptor: Made::Vertex(descriptor.clone()),
+                descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
             }),
         })
@@ -2627,7 +2621,7 @@ impl RenderPipelineState {
             })
         };
         // A mesh state's content draws only the pass its attachments are.
-        let Made::Vertex(descriptor) = &self.inner.descriptor else {
+        let Some(descriptor) = &self.inner.descriptor else {
             return Err(refused());
         };
         let mut descriptor = descriptor.clone();
@@ -2673,7 +2667,7 @@ impl RenderPipelineState {
                 kind: crate::DrawKind::Viewport,
             })
         };
-        let Made::Vertex(descriptor) = &self.inner.descriptor else {
+        let Some(descriptor) = &self.inner.descriptor else {
             return Err(viewport());
         };
         if !self.lowered_stages()[VERTEX] {
@@ -2700,7 +2694,7 @@ impl RenderPipelineState {
             inner: Arc::new(RenderInner {
                 compiled: twin,
                 numbered,
-                descriptor: Made::Vertex(descriptor.clone()),
+                descriptor: Some(descriptor.clone()),
                 folded: OnceLock::new(),
             }),
         };
@@ -2715,13 +2709,13 @@ impl RenderPipelineState {
     /// through such a content is the draw's checks' to refuse.
     pub(crate) fn lowered_stages(&self) -> [bool; TABLES] {
         match &self.inner.descriptor {
-            Made::Vertex(d) => [
+            Some(d) => [
                 matches!(d.vertex, StageSource::Function(_)),
                 matches!(d.fragment, Some(StageSource::Function(_))),
                 false,
                 false,
             ],
-            Made::Mesh => [false; TABLES],
+            None => [false; TABLES],
         }
     }
 
@@ -2762,7 +2756,7 @@ impl RenderPipelineState {
         let arrays = self.inner.compiled.draws.arrays;
         // A mesh state lowers no function again (`lowered_stages`), so its draws hold no slot
         // for such a content.
-        let Made::Vertex(descriptor) = &self.inner.descriptor else {
+        let Some(descriptor) = &self.inner.descriptor else {
             return Ok(self.clone());
         };
         device.render_pipeline_state(descriptor, (arrays, words, srgb, true), |samplers| {
