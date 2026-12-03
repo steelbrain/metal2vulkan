@@ -50,7 +50,7 @@
 //!   a device without robust image access.
 //! - A kernel's `sparse_sample`, `sparse_gather` and `sparse_read` of texture slots
 //!   (`engine/a2_sparse_status`) observe each one's residency as the constant resident word, with
-//!   no `SparseTexture` fact and no sparse instruction. It passes L3.
+//!   no specialization constant and no sparse instruction. It passes L3.
 //! - A kernel's plain `ulong` texture slots (`engine/unk_ulong_rw`'s `unk_ulong_access`: two
 //!   reads and a write) are `RG32` unsigned images, the sampled array's unsigned class and the
 //!   storage array's declared `Rg32ui`. It passes L3 and, on the CPU interpreter, joins each
@@ -2289,9 +2289,9 @@ fn ulong_texel(e: u32, n: u32) -> ([u32; 4], u64) {
 
 /// A kernel's `sparse_sample`, `sparse_gather` and `sparse_read` of texture slots, each storing its
 /// colour and its `resident()` (`engine/a2_sparse_status`), compiles under the identity domains:
-/// every observed residency is the constant 0 word, resident (`lower::texture::residency`), so
-/// the plan states no `SparseTexture` fact, the interface no specialization constant but the
-/// dispatch's, and the module holds no `OpImageSparse*` instruction. It passes L3 on each profile.
+/// every observed residency is the constant 0 word, resident (`lower::texture`'s status words), so
+/// the interface states no specialization constant but the dispatch's, and the module holds no
+/// `OpImageSparse*` instruction. It passes L3 on each profile.
 #[test]
 fn a_sparse_access_of_a_texture_slot_is_resident() {
     use crate::spv::Op;
@@ -2318,18 +2318,13 @@ fn a_sparse_access_of_a_texture_slot_is_resident() {
         Op::ImageSparseRead,
     ];
     for (stem, p) in &profiles {
-        let (a, plan, _) =
+        let (a, _, _) =
             compile_kept(&bc, "a2_sparse_status", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         assert!(
             (a.interface.spec.iter()).all(|c| dispatch_key(c.key)),
             "{stem}: {:?}",
             a.interface.spec
-        );
-        assert!(
-            !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::SparseTexture { .. })),
-            "{stem}: {:?}",
-            plan.facts
         );
         for op in sparse {
             let n = super::engine_handles::count(&a, op as u16);

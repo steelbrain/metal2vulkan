@@ -856,13 +856,12 @@ pub(super) fn sampled_value(
         return live_or_zero(fb, live, x);
     }
     if let SampleOp::PixelFetch { offset } = &s.op {
-        let (x, word) = pixel_fetch(cx, fb, s, si, image, offset.as_ref())?;
+        let x = pixel_fetch(cx, fb, s, si, image, offset.as_ref())?;
         let x = live_or_zero(fb, live, x)?;
-        return texel_value(cx, fb, s, image, x, word);
+        return texel_value(cx, fb, s, image, x);
     }
     if let SampleOp::Bicubic(b) = &s.op {
-        // No sparse form: the slot takes no sparse arm, and the word is 0. The routines return the
-        // held texel, a `half` result already rounded.
+        // The routines return the held texel, a `half` result already rounded; the word is 0.
         let x = super::bicubic::emit(cx, fb, s, si, image, b)?;
         let x = live_or_zero(fb, live, x)?;
         return with_word(cx, fb, &s.result, x, None);
@@ -893,17 +892,10 @@ pub(super) fn sampled_value(
         )?;
     }
     // The plane coordinate as the sample reads it (pixel coordinates scaled), whose derivatives a
-    // bias past the device's limit scales, and from which Metal's footprint of an observed access
-    // follows.
+    // bias past the device's limit scales.
     let plane = coord;
     let (coord, _) = layered(cx, fb, s, coord)?;
-    // The access, from the sampled image `si` (loaded in the open block).
-    let observe = |_: &mut EmitCx<'_>,
-                   fb: &mut FunctionBuilder<'_>,
-                   si: SValue,
-                   access: &dyn Fn(&mut FunctionBuilder<'_>, SValue, bool) -> BResult<SValue>|
-     -> BResult<(SValue, Option<SValue>)> { Ok((access(fb, si, false)?, None)) };
-    let (texel, word) = match &s.op {
+    let texel = match &s.op {
         SampleOp::Sample {
             lod,
             dref,
@@ -922,42 +914,36 @@ pub(super) fn sampled_value(
                 (plane, grad, true),
                 (lod, *min_lod, offset, *dref),
             )?;
-            let (x, word) = observe(cx, fb, si, &sample_access(coord, dref, ops))?;
+            let x = fb.sample(si, coord, dref, false, &ops)?;
             // Past the device's limit the sample with the scaled derivatives replaces the
             // implicit one; the implicit sample stays where it was, unconditional.
-            let (x, word) = match beyond {
-                None => (x, word),
+            let x = match beyond {
+                None => x,
                 Some((test, grads)) => {
                     let mut grad_ops = ops;
                     grad_ops.bias = None;
                     grad_ops.grad = Some(grads);
-                    let kept: Vec<SValue> = std::iter::once(x).chain(word).collect();
                     let past: ArmFn<'_, EmitCx<'_>> = Box::new(|fb, cx| {
                         // A sampled image is consumed in the block that makes it.
                         let (si, _, _) = sampled_image(cx, fb, s.source)?;
-                        let access = sample_access(coord, dref, grad_ops);
-                        let (x, word) = observe(cx, fb, si, &access)?;
-                        Ok(ArmEnd::FallThrough(
-                            std::iter::once(x).chain(word).collect(),
-                        ))
+                        let x = fb.sample(si, coord, dref, false, &grad_ops)?;
+                        Ok(ArmEnd::FallThrough(vec![x]))
                     });
                     let within: ArmFn<'_, EmitCx<'_>> =
-                        Box::new(move |_, _| Ok(ArmEnd::FallThrough(kept)));
+                        Box::new(move |_, _| Ok(ArmEnd::FallThrough(vec![x])));
                     let Merged(merged) = fb.if_(cx, test, past, Some(within))?;
                     match merged[..] {
-                        [x] => (x, None),
-                        [x, w] => (x, Some(w)),
+                        [x] => x,
                         _ => return Err(cx.fail("a biased sample without its merged texel")),
                     }
                 }
             };
             // A depth sample without comparison reads the first component.
-            let x = if s.depth && dref.is_none() {
+            if s.depth && dref.is_none() {
                 fb.composite_extract(x, &[0])?
             } else {
                 x
-            };
-            (x, word)
+            }
         }
         SampleOp::Gather {
             component,
@@ -976,12 +962,10 @@ pub(super) fn sampled_value(
                 Some(r) => Some(reference(cx, fb, s, *r)?),
                 None => None,
             };
-            observe(cx, fb, si, &|fb, si, sparse| match (dref, sparse) {
-                (Some(r), true) => fb.sparse_dref_gather(si, coord, r, &ops),
-                (Some(r), false) => fb.dref_gather(si, coord, r, &ops),
-                (None, true) => fb.sparse_gather(si, coord, component, &ops),
-                (None, false) => fb.gather(si, coord, component, &ops),
-            })?
+            match dref {
+                Some(r) => fb.dref_gather(si, coord, r, &ops)?,
+                None => fb.gather(si, coord, component, &ops)?,
+            }
         }
         SampleOp::Lod { clamped } => {
             // `x` is the level the sampler would access (clamped), `y` the level relative to the
@@ -995,7 +979,7 @@ pub(super) fn sampled_value(
         }
     };
     let texel = live_or_zero(fb, live, texel)?;
-    texel_value(cx, fb, s, image, texel, word)
+    texel_value(cx, fb, s, image, texel)
 }
 
 /// The plane coordinate of `s`, read from the AIR operand as given: the device's sampler, and an
@@ -1603,22 +1587,6 @@ pub(super) fn reference(
     fb.glsl(GlslOp::NClamp, &[r, zero, one])
 }
 
-/// The access of a sample at `coord` with comparison `dref` and operands `ops`, from the sampled
-/// image it is handed, in its sparse form where asked.
-pub(super) fn sample_access(
-    coord: SValue,
-    dref: Option<SValue>,
-    ops: ImageOperands,
-) -> impl Fn(&mut FunctionBuilder<'_>, SValue, bool) -> BResult<SValue> {
-    move |fb, si, sparse| {
-        if sparse {
-            fb.sparse_sample(si, coord, dref, &ops)
-        } else {
-            fb.sample(si, coord, dref, false, &ops)
-        }
-    }
-}
-
 /// The derivatives of 2D plane coordinate `plane` in the open block as the axis gradients of
 /// Metal's bias `bias` on a texture of level-0 size `size` ([`axis_gradients`]).
 pub(super) fn plane_axis_gradients(
@@ -1835,7 +1803,7 @@ fn pixel_fetch(
     si: SValue,
     image: super::CombinedImage,
     offset: Option<&Offset>,
-) -> BResult<(SValue, Option<SValue>)> {
+) -> BResult<SValue> {
     let img = fb.image(si)?;
     let zero = fb.u32_const(0)?;
     let zero = fb.module().const_value(zero)?;
@@ -1921,28 +1889,25 @@ fn pixel_fetch(
         lod: Some(zero),
         ..ImageOperands::default()
     };
-    let (x, word) = (fb.fetch(img, at, &ops)?, None);
-    let x = if s.depth {
-        fb.composite_extract(x, &[0])?
+    let x = fb.fetch(img, at, &ops)?;
+    if s.depth {
+        fb.composite_extract(x, &[0])
     } else {
-        x
-    };
-    Ok((x, word))
+        Ok(x)
+    }
 }
 
 /// The sampling result of image texel `texel`: the held texel ([`held_value`]), as `{T, i8}`
-/// where the result is one, with
-/// status word `word` (the sparse arm's; 0 where none is given, Metal's for a resident access).
+/// where the result is one, with status word 0, Metal's for a resident access.
 pub(super) fn texel_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     s: &Sampling,
     image: super::CombinedImage,
     texel: SValue,
-    word: Option<SValue>,
 ) -> BResult<SValue> {
     let held = held_value(cx, fb, s, image, texel)?;
-    with_word(cx, fb, &s.result, held, word)
+    with_word(cx, fb, &s.result, held, None)
 }
 
 /// The held texel of sampling `s`'s image texel `texel`: an 8-bit sRGB texel's raw code decoded

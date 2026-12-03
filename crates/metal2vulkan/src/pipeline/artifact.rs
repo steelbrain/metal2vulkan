@@ -598,29 +598,6 @@ pub enum PrecisionNote {
     /// The note's class is unbounded: a lane that differs for any of these reasons is reported
     /// as explained, never accepted as a match.
     BicubicFilterArithmetic,
-    /// A stage samples or gathers a texture whose residency it observes
-    /// (`sparse_color::resident()`) through the slot's sparse form, which the module has where the
-    /// profile enables `shaderResourceResidency`. Metal's status word is measured: every access of
-    /// a texture that is not sparse is resident, inside it or outside; a read outside any texture
-    /// is resident; and an access of a sparse texture is not resident where a texel it counts is
-    /// unmapped, which reads zero memory (the out-of-bounds texel: zero, alpha 1 where the format
-    /// has none). The module answers all of that exactly for reads, on every device. A pixel
-    /// fetch reads Metal's value too: where the bound texture is a sparse image, a texel the word
-    /// says is unmapped reads zero; none of them is noted. A sample's or gather's residency is the device's, noted: the word is
-    /// the device's `OpImageSparse*` residency, whose footprint may count a texel of zero weight
-    /// Metal does not (Vulkan's linear 2x2 footprint does, measured on lavapipe), and may call a
-    /// footprint of the border alone (a `clamp_to_border` access wholly outside the texture)
-    /// not resident where Metal answers resident (lavapipe does, by nearest, linear and gather
-    /// sampling, beside a mapped edge too; Vulkan states only whether a texel accessed is a sparse
-    /// unbound texel), and its lanes
-    /// that are no constants over a texel in a block of a sparse image that holds no mapped tile
-    /// are the device's non-resident value (zero on a device with `residencyNonResidentStrict`;
-    /// any value elsewhere). Where the
-    /// profile does not enable `shaderResourceResidency` the device has no residency of its own and
-    /// nothing is noted: the bound image holds Metal's unmapped value, and the slot's tile map
-    /// answers the word, by Metal's measured footprint rule for a sample or gather through a
-    /// constexpr sampler (`lower::sampler::footprint`), exactly.
-    SparseResidency,
     /// A `float` NaN result's bit pattern follows the device: Metal answers the canonical
     /// `0x7fc00000` for the NaN results of its float arithmetic and functions, and Vulkan states no
     /// encoding, so a device may answer another sign or payload (llvmpipe: `0xffc00000`). Recorded
@@ -2057,7 +2034,6 @@ impl PrecisionNote {
             PrecisionNote::BicubicFilterArithmetic => {
                 "metal2vulkan-degrade-bicubic-filter-arithmetic"
             }
-            PrecisionNote::SparseResidency => "metal2vulkan-degrade-sparse-residency",
             PrecisionNote::DeviceNanEncoding => "metal2vulkan-degrade-device-nan-encoding",
             PrecisionNote::RestrictedDepthRange => "metal2vulkan-degrade-restricted-depth-range",
             PrecisionNote::CubeGradientFootprint => "metal2vulkan-degrade-cube-gradient-footprint",

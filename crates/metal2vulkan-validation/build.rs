@@ -117,8 +117,8 @@ fn main() {
     // the device a run opens and what it enables (`src/device`,
     // `src/ash_interop`), the Vulkan and Metal vocabularies the runtime maps (`src/vk`,
     // `src/metal`, and the AIR front end's `metal2vulkan-air/src/metal`, whose `MTLDataType`
-    // `metal` re-exports), the record and table formats it writes (indirect commands, the rate and
-    // tile maps, function tables; the rate map's and function table's words are the AIR front end's
+    // `metal` re-exports), the record and table formats it writes (indirect commands, the rate
+    // map, function tables; the rate map's and function table's words are the AIR front end's
     // `metal2vulkan-air/src/canon` formats), root tables, handles and the threadgroup regions'
     // alignment (`src/memory`), the dispatch-region encoding (`src/lower/dispatch.rs`, and the
     // used-parameter walk it reads, `src/lower/users.rs`), a patch's factor bytes
@@ -181,7 +181,6 @@ fn main() {
         "metal2vulkan/src/metal/texel_format.rs",
         "metal2vulkan/src/metal/vertex.rs",
         "metal2vulkan/src/pipeline/table.rs",
-        "metal2vulkan/src/pipeline/tile_map.rs",
         "metal2vulkan/src/vk/generated.rs",
         "metal2vulkan/src/vk/mod.rs",
         "metal2vulkan/src/vk/structs.rs",

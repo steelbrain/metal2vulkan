@@ -200,11 +200,6 @@ pub enum ResourceKind {
     /// A tile function's color attachment of this color index, as a storage image the
     /// function's tile staging loads and stores.
     TileAttachment(u32),
-    /// The tile map of the sparse texture bound at the stage's texture slot
-    /// `ResourceSlot::index` (`pipeline::tile_map`): a read-only storage buffer of words from
-    /// which a function answers the texture's residency where the device has no shader
-    /// residency (`RuntimeFact::SparseTexture { tile_map: true, .. }`).
-    TileMap,
 }
 
 /// What a bound acceleration structure holds: the binder binds a top-level structure, so a
@@ -389,9 +384,6 @@ pub enum SpecKey {
     /// texel out of bounds, with the format's missing components at their defaults
     /// (`RuntimeFact::OutOfBoundsAlpha`).
     OutOfBoundsAlpha(SlotRef),
-    /// Boolean: the texture bound to the slot is sparse (`MTLTexture.isSparse`, default false),
-    /// so its accesses that observe residency take the sparse form (`RuntimeFact::SparseTexture`).
-    SparseTexture(SlotRef),
     /// The byte offset of a tile or fragment function's threadgroup argument `i` in its tile's
     /// threadgroup memory (`setThreadgroupMemoryLength:offset:atIndex:`, default 0).
     TgOffset(u32),

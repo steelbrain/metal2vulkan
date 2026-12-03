@@ -103,16 +103,16 @@ fn a_rate_mapped_pass_records_its_regions() {
         screen_size: [37, 23],
         compiled_physical_size: [36, 23],
         regions: 2,
-        precision: [PrecisionNote::SparseResidency].into(),
+        precision: [PrecisionNote::CubeGradientFootprint].into(),
     });
     assert_eq!(
         census.comparison_class(),
-        ComparisonClass::derive([PrecisionNote::SparseResidency], ["arith.float"])
+        ComparisonClass::derive([PrecisionNote::CubeGradientFootprint], ["arith.float"])
     );
     let json = serde_json::to_value(&census).unwrap();
     assert_eq!(
         json["rate_map_pass"]["precision"],
-        serde_json::json!(["SparseResidency"])
+        serde_json::json!(["CubeGradientFootprint"])
     );
     assert_eq!(
         serde_json::from_value::<ExecutedCensus>(json).unwrap(),

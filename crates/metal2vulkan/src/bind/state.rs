@@ -27,7 +27,7 @@ impl StageInRegion {
 impl TextureFacts {
     /// The facts of an image texture that can change the variant, specialization or views a slot
     /// binds it through (its view facts): the type, the pixel format, the sample count, the
-    /// usage, whether it is sparse, its level count, which decides a storage slot's level views
+    /// usage, its level count, which decides a storage slot's level views
     /// and pushed level count, its swizzle and its [`offset_base_axes`](Self::offset_base_axes).
     /// Its array length only changes the view's subresource range, which is every layer.
     ///
@@ -40,7 +40,6 @@ impl TextureFacts {
             sample_count: self.sample_count,
             usage: self.usage,
             mipmap_level_count: self.mipmap_level_count,
-            sparse: self.sparse,
             swizzle: self.swizzle,
             offset_base_axes: self.offset_base_axes(),
         }
@@ -89,13 +88,6 @@ pub struct TextureFacts {
     pub usage: metal::TextureUsage,
     pub array_length: u32,
     pub mipmap_level_count: u32,
-    /// `MTLTexture.isSparse`: the texture was made from a sparse heap, so regions of it may be
-    /// unmapped. A function that observes the residency of its accesses of the texture
-    /// (`sparse_color::resident()`, `RuntimeFact::SparseTexture`) answers a texture that is not
-    /// sparse on every device, and a sparse one only where the module has its sparse form
-    /// (`shaderResourceResidency`); the binder refuses it elsewhere (`Feature::SparseTexture`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub sparse: bool,
     /// `MTLTexture.swizzle`: the source of each channel the texture's reads and samples return,
     /// border texels included. A sample emulated by fetches reads its border taps through it, and
     /// an opaque-black border the device replaces is checked against it.
@@ -126,7 +118,6 @@ impl TextureFacts {
             usage: metal::TextureUsage::SHADER_READ,
             array_length: 1,
             mipmap_level_count: 1,
-            sparse: false,
             swizzle: metal::TextureSwizzleChannels::DEFAULT,
             parent_relative_level: 0,
             parent_base_size: [0; 3],
@@ -260,11 +251,6 @@ pub enum TextureShape {
         /// views view each level, and a neutral past the last.
         #[cfg_attr(feature = "serde", serde(default = "one_level"))]
         mipmap_level_count: u32,
-        /// The texture is sparse (`MTLTexture.isSparse`, [`TextureFacts::sparse`]): it selects
-        /// the sparse form of a slot whose residency the function observes, or the binder's refusal
-        /// where the module has none.
-        #[cfg_attr(feature = "serde", serde(default))]
-        sparse: bool,
         /// The texture's swizzle ([`TextureFacts::swizzle`]): the border taps of a sample emulated
         /// by fetches read through it, and an opaque-black border the device replaces is checked
         /// against it.

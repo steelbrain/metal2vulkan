@@ -136,10 +136,13 @@
 //! set when the access touched a texel that is not resident, the only bit MSL reads
 //! (`sparse_color::resident()`). A word nothing observes is built as 0; its texel may be taken
 //! through `phi`, `select`, and `freeze` copies of the whole result. A word whose effects depend on
-//! bit 0 alone (`status::observed`'s demanded bits) is 0, resident, of a slot and a heap element
-//! alike ([`residency`]): a texture that is not sparse is resident throughout, and the consumer
-//! refuses every sparse texture. A word with another bit observed, or a whole `{T, i8}` value
-//! exposed, is refused.
+//! bit 0 alone (`status::observed`'s demanded bits) is 0 too, resident, of a slot and a heap
+//! element alike: a texture that is not sparse is resident throughout, and the runtime makes no
+//! sparse texture. Over a texture that is not sparse, Metal's `sparse_sample`, `sparse_gather` and
+//! `sparse_read` answer resident on the M3 Max (macOS 27.0.1) and the Radeon Pro 5300M (macOS
+//! 26.7.1), and not resident on the UHD Graphics 630 (macOS 26.7.1), each with the texel's colour:
+//! both answers are Metal's, and the word is the first. A word with another bit observed, or a
+//! whole `{T, i8}` value exposed, is refused.
 //!
 //! **Atomics** (`atomic`). `atomic_fetch_max` is `OpAtomic{U,S}Max` on the texel pointer of an
 //! `R32ui` / `R32i` storage image; only lane 0 of its result may be read.
@@ -305,10 +308,6 @@ pub struct Read {
     pub texel: TexelForm,
     /// The result is `{T, i8}`, with this lowered type.
     pub result: DemoteTy,
-    /// The function observes bit 0 of the result's status word: on a slot with a sparse arm the
-    /// word is the sparse read's under the slot's `SparseTexture` specialization; otherwise it is
-    /// 0, a texture that is not sparse being resident everywhere.
-    pub residency: bool,
     /// How an out-of-bounds read returns Metal's texel.
     pub check: ReadCheck,
     /// Where the shader selects the out-of-bounds texel (under [`ReadCheck::Shader`], or past a
@@ -341,18 +340,12 @@ pub struct Read {
 /// The estimated words of read `r`: coordinate assembly, the access, the texel conversion, and the
 /// status composite; the clamps, the in-bounds test, and the out-of-bounds select (with its
 /// alpha); the level views' count, index clamp, level test, and select; a heap element's access
-/// chain, load, and null select or guard; the sparse arm ([`RESIDENCY_WORDS`]) and the word's
-/// select outside the image, with its own in-bounds test where the shader has none; a read
-/// through a sampler's addressing ([`Through::words`]), and a heap element's border texels from
-/// the word its handle carries (a shift and two masks, with their constants); and a `half`
-/// texel's exact rounding, or an sRGB texel's raw decode.
+/// chain, load, and null select or guard; a read through a sampler's addressing
+/// ([`Through::words`]), and a heap element's border texels from the word its handle carries (a
+/// shift and two masks, with their constants); and a `half` texel's exact rounding, or an sRGB
+/// texel's raw decode.
 fn read_words(r: &Read) -> u32 {
     64 + if r.checked() { 80 } else { 0 }
-        + if r.residency {
-            RESIDENCY_WORDS + if r.checked() { 8 } else { 48 }
-        } else {
-            0
-        }
         + if r.alpha { 12 } else { 0 }
         + if r.level_views { 48 } else { 0 }
         + if r.image.heap() { 32 } else { 0 }
@@ -729,15 +722,9 @@ impl Switch {
 
 impl FamilyStrategy for TextureStrategy {
     /// A read, write, atomic, or query names the in-shader check it takes (`_clamped`,
-    /// `_guarded`) on a slot, a heap element (`.heap`), or a switch's arms (`.switch`); a read or
-    /// sampling operation whose status word the function observes adds `.resident`.
+    /// `_guarded`) on a slot, a heap element (`.heap`), or a switch's arms (`.switch`).
     fn name(&self, _: &FamilyPlans) -> Cow<'static, str> {
-        let name = self.base_name();
-        if self.residency() {
-            Cow::Owned(format!("{name}.resident"))
-        } else {
-            name
-        }
+        self.base_name()
     }
 
     fn words(&self) -> u32 {
@@ -746,18 +733,7 @@ impl FamilyStrategy for TextureStrategy {
 }
 
 impl TextureStrategy {
-    /// Whether the function observes the status word of this operation (or of a switch's arm):
-    /// its residency.
-    fn residency(&self) -> bool {
-        match self {
-            TextureStrategy::Read(r) => r.residency,
-            TextureStrategy::Sampling(s) => s.residency,
-            TextureStrategy::Switch(s) => s.arms.iter().any(|(_, a)| a.residency()),
-            _ => false,
-        }
-    }
-
-    /// The census name without the residency suffix.
+    /// The census name ([`FamilyStrategy::name`]).
     fn base_name(&self) -> Cow<'static, str> {
         Cow::Borrowed(match self {
             TextureStrategy::Read(r) if r.image.heap() && r.checked() => {
@@ -839,10 +815,6 @@ impl TextureStrategy {
     }
 }
 
-/// The words of an access's sparse arm: the specialized branch, the sparse access, its two
-/// extractions, `OpImageSparseTexelsResident`, the word's select, and the merge's two phis.
-pub(crate) const RESIDENCY_WORDS: u32 = 48;
-
 /// The texture family's part of the per-function plan (`select::FamilyPlans`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TexturePlan {
@@ -905,12 +877,6 @@ pub struct Declared {
     pub images: BTreeMap<u32, (GlobalId, TypeId)>,
     /// The set-1 heap array of each declared heap class.
     pub heap: BTreeMap<ImageHandleClass, GlobalId>,
-    /// The `SparseTexture` specialization constant of each slot with a sparse arm or a tile-map
-    /// arm.
-    pub sparse: BTreeMap<u32, SValue>,
-    /// The tile map of each slot with a tile-map arm: a word view of its `ResourceKind::TileMap`
-    /// binding.
-    pub tile_maps: BTreeMap<u32, crate::memory::views::View>,
     /// The `TextureSwizzle` specialization constant of each texture buffer slot whose reads
     /// apply the bound texture buffer's swizzle, and of each storage slot of
     /// `LoweringInputs::swizzled_storage` whose reads and writes apply the bound texture's, or
@@ -1107,21 +1073,6 @@ fn status_use(cx: &mut SelectCx<'_>, at: InstId) -> Option<StatusUse> {
         .and_then(|s| s.get(&at).copied())
 }
 
-/// Whether texture call `at` takes a residency form, which none does: where the function observes
-/// bit 0 of its status word alone, the word is 0 (`sparse_color::resident()` true), of a slot and
-/// a heap element alike. A texture that is not sparse is resident throughout, and the consumer
-/// refuses every sparse texture. Over a texture that is not sparse, Metal's `sparse_sample`,
-/// `sparse_gather` and `sparse_read` answer resident on the M3 Max (macOS 27.0.1) and the Radeon
-/// Pro 5300M (macOS 26.7.1), and not resident on the UHD Graphics 630 (macOS 26.7.1), each with the
-/// texel's colour: both answers are Metal's, and the word is the first. A word with another bit
-/// observed is refused.
-pub(crate) fn residency(cx: &mut SelectCx<'_>, at: InstId, _: ImageRef) -> Result<bool, Error> {
-    match status_use(cx, at) {
-        None | Some(StatusUse::Residency) => Ok(false),
-        Some(StatusUse::Other) => Err(refuse()),
-    }
-}
-
 /// Record what a read, gather, or sample of `image`, of shape `shape`, with a `float` result that
 /// may read one texel (`one`) answers: the device's conversion of the texel's codes,
 /// `PrecisionNote::DeviceTexelConversion`; of a heap's texture buffer, which no class reaches, a
@@ -1294,8 +1245,9 @@ pub fn select(
         .get(TexRole::Texture)
         .ok_or_else(|| cx.invariant("a texture operation without a texture"))?;
     // A status word with a bit other than residency observed, or a whole `{T, i8}` value
-    // exposed, is not established, whatever the texture. The null texture's word is 0, as its texel
-    // is (the null arm, Q7).
+    // exposed, is not established, whatever the texture. One observed for its residency alone is
+    // 0, resident (the module docs). The null texture's word is 0, as its texel is (the null arm,
+    // Q7).
     if status_use(cx, at) == Some(StatusUse::Other) {
         return Err(refuse());
     }
@@ -1307,11 +1259,7 @@ pub fn select(
             return slice::select(cx, (at, t), &ops, ImageRef::Heap { group, handle }, m);
         }
         if sampling {
-            // The heap element through a separate heap sampler; its residency is the stage's
-            // `HeapResidency` (an LOD query returns a plain float).
-            if !matches!(t.op, TexOp::CalculateLod { .. }) {
-                residency(cx, at, ImageRef::Heap { group, handle })?;
-            }
+            // The heap element through a separate heap sampler.
             return crate::lower::sampler::select_heap_sampling(
                 cx, at, inst, t, &call.args, group, handle, m,
             );
@@ -2040,7 +1988,6 @@ fn select_read(
     if let Some(t) = through {
         select_through(cx, image, texel, t)?;
     }
-    let residency = residency(cx, at, image)?;
     let (storage, write_only) = image_access(cx, image)?;
     if write_only {
         return Err(refuse());
@@ -2065,9 +2012,6 @@ fn select_read(
     // An extended-range texel is decoded from its raw code, so the device's out-of-bounds texel
     // (raw zero) is not Metal's (zero, measured): the shader selects it.
     let extended = extended_range(cx, image)?;
-    if extended.is_some() && residency {
-        return Err(Unsupported::not_implemented(Feature::Format).into());
-    }
     // A slot's read that samples its cube element is clamped by the sample, never left to the
     // device's robustness.
     let cube_element =
@@ -2086,10 +2030,7 @@ fn select_read(
     }
     // Metal's out-of-bounds alpha is the bound format's (1 where it has none): a read the shader
     // checks, or tests against its level views, whose alpha the function observes takes it from the
-    // slot's resource ID's word, or from a heap element's handle. So does one whose
-    // residency it observes, under either of its slot's arms: a texel that is not resident reads
-    // Metal's unmapped value, zero memory as the bound format reads it, which is the out-of-bounds
-    // texel, where a device's block that holds no mapped tile reads the device's value. A texture
+    // slot's resource ID's word, or from a heap element's handle. A texture
     // buffer's swizzle applies to its reads: Metal returns each channel from the source the bound
     // A storage slot bound to a swizzled texture applies the swizzle under its variant, to the
     // converted texel, out of bounds too, as plain Metal reads it. A `ulong` texel's swizzle, and a
@@ -2103,7 +2044,7 @@ fn select_read(
     // A `ulong` read's lanes past the first are Metal's constants `(0, 0, 1)` in and out of
     // bounds, never the image's. A swizzled read may return the alpha in any lane, so it observes
     // the alpha wherever the function reads a lane.
-    let observed = (check == ReadCheck::Shader || level_views || residency)
+    let observed = (check == ReadCheck::Shader || level_views)
         && texel.lanes == 4
         && !matches!(texel.conv, TexelConv::U64Words)
         && (storage_swizzle || alpha_read(cx, at));
@@ -2168,7 +2109,6 @@ fn select_read(
         sample,
         texel,
         result,
-        residency,
         check,
         alpha,
         through,

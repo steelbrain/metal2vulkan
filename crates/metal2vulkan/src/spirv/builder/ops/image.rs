@@ -431,41 +431,15 @@ impl FunctionBuilder<'_> {
         proj: bool,
         ops: &ImageOperands,
     ) -> BResult<Value> {
-        self.sample_form(sampled_image, coord, dref, proj, ops, false)
-    }
-
-    /// One of the four `OpImageSparseSample*` opcodes: [`FunctionBuilder::sample`] without
-    /// projection, whose result is the struct of the residency code (`u32`) and the texel
-    /// ([`FunctionBuilder::texels_resident`] reads the code).
-    pub fn sparse_sample(
-        &mut self,
-        sampled_image: Value,
-        coord: Value,
-        dref: Option<Value>,
-        ops: &ImageOperands,
-    ) -> BResult<Value> {
-        self.sample_form(sampled_image, coord, dref, false, ops, true)
-    }
-
-    fn sample_form(
-        &mut self,
-        sampled_image: Value,
-        coord: Value,
-        dref: Option<Value>,
-        proj: bool,
-        ops: &ImageOperands,
-        sparse: bool,
-    ) -> BResult<Value> {
         let form = SampleForm {
             implicit: ops.lod.is_none() && ops.grad.is_none(),
             proj,
             dref: dref.is_some(),
-            sparse,
         };
         let op = form.to_spirv();
         if let Some(arms) = self.armed(ops) {
             return self.armed_access(op, (sampled_image, ops, &arms), &|fb, si, o| {
-                fb.sample_form(si, coord, dref, proj, o, sparse)
+                fb.sample(si, coord, dref, proj, o)
             });
         }
         let img = self.sampled_image_value(op, sampled_image)?;
@@ -513,7 +487,6 @@ impl FunctionBuilder<'_> {
         } else {
             self.texel_ty(&img)?
         };
-        let ty = self.sparse_result(ty, sparse)?;
         self.emit(
             Inst::ImageSample {
                 form,
@@ -530,38 +503,9 @@ impl FunctionBuilder<'_> {
     /// integer (plane + layer); operands `Lod` (integer; not buffer or multisampled),
     /// `ConstOffset`, and `Sample` (multisampled images, required). Result: `vec4`.
     pub fn fetch(&mut self, image: Value, coord: Value, ops: &ImageOperands) -> BResult<Value> {
-        self.fetch_form(image, coord, ops, false)
-    }
-
-    /// `OpImageSparseFetch`: [`FunctionBuilder::fetch`] whose result is the struct of the residency
-    /// code (`u32`) and the texel.
-    pub fn sparse_fetch(
-        &mut self,
-        image: Value,
-        coord: Value,
-        ops: &ImageOperands,
-    ) -> BResult<Value> {
-        self.fetch_form(image, coord, ops, true)
-    }
-
-    fn fetch_form(
-        &mut self,
-        image: Value,
-        coord: Value,
-        ops: &ImageOperands,
-        sparse: bool,
-    ) -> BResult<Value> {
-        let op = if sparse {
-            crate::spv::Op::ImageSparseFetch
-        } else {
-            crate::spv::Op::ImageFetch
-        };
+        let op = crate::spv::Op::ImageFetch;
         let img = self.image_value(op, 0, image)?;
-        // A sparse fetch reads no texel buffer (SPIR-V: `Dim` must not be `Buffer`).
-        if img.usage != ImageUsage::Sampled
-            || matches!(img.dim, Dim::Cube | Dim::SubpassData)
-            || (sparse && img.dim == Dim::Buffer)
-        {
+        if img.usage != ImageUsage::Sampled || matches!(img.dim, Dim::Cube | Dim::SubpassData) {
             return Err(rule(op, ImageRule::ImageType));
         }
         self.check_coord(op, coord, false, plane(img.dim) + u8::from(img.arrayed))?;
@@ -577,13 +521,11 @@ impl FunctionBuilder<'_> {
             },
         )?;
         let ty = self.texel_ty(&img)?;
-        let ty = self.sparse_result(ty, sparse)?;
         self.emit(
             Inst::ImageFetch {
                 image,
                 coord,
                 ops: *ops,
-                sparse,
             },
             ty,
         )
@@ -624,37 +566,10 @@ impl FunctionBuilder<'_> {
         component: u32,
         ops: &ImageOperands,
     ) -> BResult<Value> {
-        self.gather_form(sampled_image, coord, component, ops, false)
-    }
-
-    /// `OpImageSparseGather`: [`FunctionBuilder::gather`] whose result is the struct of the
-    /// residency code (`u32`) and the texel.
-    pub fn sparse_gather(
-        &mut self,
-        sampled_image: Value,
-        coord: Value,
-        component: u32,
-        ops: &ImageOperands,
-    ) -> BResult<Value> {
-        self.gather_form(sampled_image, coord, component, ops, true)
-    }
-
-    fn gather_form(
-        &mut self,
-        sampled_image: Value,
-        coord: Value,
-        component: u32,
-        ops: &ImageOperands,
-        sparse: bool,
-    ) -> BResult<Value> {
-        let op = if sparse {
-            crate::spv::Op::ImageSparseGather
-        } else {
-            crate::spv::Op::ImageGather
-        };
+        let op = crate::spv::Op::ImageGather;
         if let Some(arms) = self.armed(ops) {
             return self.armed_access(op, (sampled_image, ops, &arms), &|fb, si, o| {
-                fb.gather_form(si, coord, component, o, sparse)
+                fb.gather(si, coord, component, o)
             });
         }
         let img = self.check_gather(op, sampled_image, coord, false, ops)?;
@@ -663,7 +578,6 @@ impl FunctionBuilder<'_> {
         }
         let component_id = self.u32_const(component)?;
         let ty = self.texel_ty(&img)?;
-        let ty = self.sparse_result(ty, sparse)?;
         self.emit(
             Inst::ImageGather {
                 sampled_image,
@@ -671,7 +585,6 @@ impl FunctionBuilder<'_> {
                 component,
                 component_id,
                 ops: *ops,
-                sparse,
             },
             ty,
         )
@@ -686,37 +599,10 @@ impl FunctionBuilder<'_> {
         dref: Value,
         ops: &ImageOperands,
     ) -> BResult<Value> {
-        self.dref_gather_form(sampled_image, coord, dref, ops, false)
-    }
-
-    /// `OpImageSparseDrefGather`: [`FunctionBuilder::dref_gather`] whose result is the struct of
-    /// the residency code (`u32`) and the texel.
-    pub fn sparse_dref_gather(
-        &mut self,
-        sampled_image: Value,
-        coord: Value,
-        dref: Value,
-        ops: &ImageOperands,
-    ) -> BResult<Value> {
-        self.dref_gather_form(sampled_image, coord, dref, ops, true)
-    }
-
-    fn dref_gather_form(
-        &mut self,
-        sampled_image: Value,
-        coord: Value,
-        dref: Value,
-        ops: &ImageOperands,
-        sparse: bool,
-    ) -> BResult<Value> {
-        let op = if sparse {
-            crate::spv::Op::ImageSparseDrefGather
-        } else {
-            crate::spv::Op::ImageDrefGather
-        };
+        let op = crate::spv::Op::ImageDrefGather;
         if let Some(arms) = self.armed(ops) {
             return self.armed_access(op, (sampled_image, ops, &arms), &|fb, si, o| {
-                fb.dref_gather_form(si, coord, dref, o, sparse)
+                fb.dref_gather(si, coord, dref, o)
             });
         }
         let img = self.check_gather(op, sampled_image, coord, true, ops)?;
@@ -724,14 +610,12 @@ impl FunctionBuilder<'_> {
             return Err(rule(op, ImageRule::Value));
         }
         let ty = self.texel_ty(&img)?;
-        let ty = self.sparse_result(ty, sparse)?;
         self.emit(
             Inst::ImageDrefGather {
                 sampled_image,
                 coord,
                 dref,
                 ops: *ops,
-                sparse,
             },
             ty,
         )
@@ -802,67 +686,10 @@ impl FunctionBuilder<'_> {
                 image,
                 coord,
                 ops: *ops,
-                sparse: false,
                 mem,
             },
             ty,
         )
-    }
-
-    /// `OpImageSparseRead` from a storage image that is no subpass input or texel buffer:
-    /// [`FunctionBuilder::read`] whose result is the struct of the residency code (`u32`) and the
-    /// texel.
-    pub fn sparse_read(
-        &mut self,
-        image: Value,
-        coord: Value,
-        ops: &ImageOperands,
-        mem: TexelMemory,
-    ) -> BResult<Value> {
-        const OP: crate::spv::Op = crate::spv::Op::ImageSparseRead;
-        let img = self.check_storage_access(OP, image, coord, ops, mem, false)?;
-        if matches!(img.dim, Dim::SubpassData | Dim::Buffer) {
-            return Err(rule(OP, ImageRule::ImageType));
-        }
-        let ty = self.texel_ty(&img)?;
-        let ty = self.sparse_result(ty, true)?;
-        self.emit(
-            Inst::ImageRead {
-                image,
-                coord,
-                ops: *ops,
-                sparse: true,
-                mem,
-            },
-            ty,
-        )
-    }
-
-    /// `OpImageSparseTexelsResident` of residency code `code`, a `u32` taken from a sparse
-    /// access's result. Result: `bool`, true when every texel the access read was resident.
-    pub fn texels_resident(&mut self, code: Value) -> BResult<Value> {
-        const OP: crate::spv::Op = crate::spv::Op::ImageSparseTexelsResident;
-        if !self
-            .num(code)?
-            .is_some_and(|n| n.is_int() && n.width == 32 && n.n == 1)
-        {
-            return Err(err(OP, OperandRule::Category(0)));
-        }
-        let b = self.module().ty(Type::Bool)?;
-        self.emit(Inst::ImageSparseTexelsResident(code), b)
-    }
-
-    /// The result type of an access whose plain result is `texel`: `texel` itself, or for a
-    /// sparse access the struct of the `u32` residency code and `texel`.
-    fn sparse_result(&mut self, texel: TypeId, sparse: bool) -> BResult<TypeId> {
-        if !sparse {
-            return Ok(texel);
-        }
-        let code = self.uint_ty(32)?;
-        self.module().ty(Type::Struct {
-            members: Box::new([code, texel]),
-            layout: None,
-        })
     }
 
     /// `OpImageWrite` of a `vec4` of the sampled type to a storage image, with the texel

@@ -471,7 +471,7 @@ pub struct CoherentAccesses {
     pub buffer: usize,
     /// Loads and stores of an application word through a `PhysicalStorageBuffer` pointer.
     pub device_address: usize,
-    /// `OpImageRead`, `OpImageSparseRead`, and `OpImageWrite` of a storage image.
+    /// `OpImageRead` and `OpImageWrite` of a storage image.
     pub storage_image: usize,
     /// Those of them that carry `VolatileTexel` (a volatile image under the Vulkan model).
     pub volatile_texel: usize,
@@ -555,7 +555,7 @@ pub fn interlocked_coherence(words: &[u32]) -> Result<CoherentAccesses, String> 
         let (ptr, mask_at, load) = match op {
             Op::Load => (at(inst, 3)?, 4, true),
             Op::Store => (at(inst, 1)?, 3, false),
-            Op::ImageRead | Op::ImageSparseRead | Op::ImageWrite => {
+            Op::ImageRead | Op::ImageWrite => {
                 let write = *op == Op::ImageWrite;
                 let image = at(inst, if write { 1 } else { 3 })?;
                 let ty = types.get(&image).copied().unwrap_or_default();

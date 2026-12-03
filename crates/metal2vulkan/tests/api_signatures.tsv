@@ -8658,7 +8658,6 @@ variant	metal2vulkan-runtime::PrecisionNote::RoundedSampleDepthCopy	RoundedSampl
 variant	metal2vulkan-runtime::PrecisionNote::SharedExponentKept	SharedExponentKept
 variant	metal2vulkan-runtime::PrecisionNote::SimdgroupAccessOrder	SimdgroupAccessOrder
 variant	metal2vulkan-runtime::PrecisionNote::SnormMinimumKept	SnormMinimumKept
-variant	metal2vulkan-runtime::PrecisionNote::SparseResidency	SparseResidency
 variant	metal2vulkan-runtime::PrecisionNote::SrgbTexelDecode	SrgbTexelDecode
 variant	metal2vulkan-runtime::PrecisionNote::StencilOutputOverlap	StencilOutputOverlap
 variant	metal2vulkan-runtime::PrecisionNote::SwizzledOpaqueBlackBorder	SwizzledOpaqueBlackBorder
@@ -9662,7 +9661,6 @@ variant	metal2vulkan::error::Feature::SamplerLodBias	SamplerLodBias
 variant	metal2vulkan::error::Feature::SimdWidth	SimdWidth
 variant	metal2vulkan::error::Feature::SimdgroupMatrix	SimdgroupMatrix
 variant	metal2vulkan::error::Feature::SimdgroupMatrix16x16x16	SimdgroupMatrix16x16x16
-variant	metal2vulkan::error::Feature::SparseTexture	SparseTexture { slot: SlotRef }
 variant	metal2vulkan::error::Feature::Stage	Stage(u8)
 variant	metal2vulkan::error::Feature::StageStoresAndAtomics	StageStoresAndAtomics
 variant	metal2vulkan::error::Feature::StaticInitializer	StaticInitializer
@@ -9929,7 +9927,6 @@ variant	metal2vulkan::pipeline::BindingSource::Buffer	Buffer(SlotRef)
 variant	metal2vulkan::pipeline::BindingSource::IdentityArray	IdentityArray
 variant	metal2vulkan::pipeline::BindingSource::Synthetic	Synthetic { stage: Stage, binding: SyntheticBinding }
 variant	metal2vulkan::pipeline::BindingSource::TileAttachment	TileAttachment(u32)
-variant	metal2vulkan::pipeline::BindingSource::TileMap	TileMap(SlotRef)
 variant	metal2vulkan::pipeline::BufferForm::Descriptor	Descriptor
 variant	metal2vulkan::pipeline::BufferForm::Psb	Psb
 variant	metal2vulkan::pipeline::BufferKind::Buffer	Buffer
@@ -10055,7 +10052,6 @@ variant	metal2vulkan::pipeline::PrecisionNote::RoundedSampleDepthCopy	RoundedSam
 variant	metal2vulkan::pipeline::PrecisionNote::SharedExponentKept	SharedExponentKept
 variant	metal2vulkan::pipeline::PrecisionNote::SimdgroupAccessOrder	SimdgroupAccessOrder
 variant	metal2vulkan::pipeline::PrecisionNote::SnormMinimumKept	SnormMinimumKept
-variant	metal2vulkan::pipeline::PrecisionNote::SparseResidency	SparseResidency
 variant	metal2vulkan::pipeline::PrecisionNote::SrgbTexelDecode	SrgbTexelDecode
 variant	metal2vulkan::pipeline::PrecisionNote::StencilOutputOverlap	StencilOutputOverlap
 variant	metal2vulkan::pipeline::PrecisionNote::SwizzledOpaqueBlackBorder	SwizzledOpaqueBlackBorder
@@ -10124,7 +10120,6 @@ variant	metal2vulkan::pipeline::ResourceKind::Buffer	Buffer
 variant	metal2vulkan::pipeline::ResourceKind::Heap	Heap(HandleClass)
 variant	metal2vulkan::pipeline::ResourceKind::Synthetic	Synthetic(SyntheticBinding)
 variant	metal2vulkan::pipeline::ResourceKind::TileAttachment	TileAttachment(u32)
-variant	metal2vulkan::pipeline::ResourceKind::TileMap	TileMap
 variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	AccelerationStructureInstanceCount { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment { slot: SlotRef, align: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::AliasedImageblock	AliasedImageblock { data_size: u32 }
@@ -10168,7 +10163,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageB
 variant	metal2vulkan::pipeline::RuntimeFact::RotatedWeights	RotatedWeights
 variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulation { bytes_per_simdgroup: u32, arena: Option<u32> }
-variant	metal2vulkan::pipeline::RuntimeFact::SparseTexture	SparseTexture { slot: SlotRef, sparse_arm: bool, tile_map: bool }
 variant	metal2vulkan::pipeline::RuntimeFact::StageInRegion	StageInRegion
 variant	metal2vulkan::pipeline::RuntimeFact::StageInStride	StageInStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
@@ -10223,7 +10217,6 @@ variant	metal2vulkan::pipeline::SpecKey::RenderAreaHeight	RenderAreaHeight
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::SparseTexture	SparseTexture(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureSwizzle	TextureSwizzle(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)

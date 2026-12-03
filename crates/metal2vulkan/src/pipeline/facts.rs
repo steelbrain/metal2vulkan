@@ -122,36 +122,6 @@ pub enum RuntimeFact {
     /// holds as many elements as a texture of the slot's type can have levels on the device; the
     /// binder refuses a texture with more.
     StorageTextureLevelViews { slot: SlotRef },
-    /// The function observes the residency of its reads, samples, or gathers of the texture
-    /// bound to the slot: bit 0 of their `{T, i8}` status word, MSL's
-    /// `sparse_color::resident()`. Whether that texture is sparse is a fact of the bound texture
-    /// (`MTLTexture.isSparse`, `bind::TextureFacts::sparse`). A texture that is not sparse is
-    /// resident everywhere, and the status word Metal returns for it is compiled in, exact on
-    /// every device. `sparse_arm`: the module also answers a sparse texture, with the device's
-    /// sparse residency (`OpImageSparse*` and `OpImageSparseTexelsResident` under
-    /// `shaderResourceResidency`), selected by `SpecKey::SparseTexture`. Without it a sparse
-    /// texture at the slot is refused (`Unsupported`): naming
-    /// `shaderResourceResidency` where the device lacks it, `NotImplemented` where one of the
-    /// slot's accesses has no sparse form (a bicubic sample), and `NotRepresentable` where the
-    /// function updates the slot atomically (`SparseTextureWrites`). A slot the function writes
-    /// takes either arm, its writes dropped.
-    ///
-    /// `tile_map` (on every device): where the slot's type has a tile map (a single-sample 2D, 2D
-    /// array or 3D color texture) and each observed access names its texels, the module answers a
-    /// sparse texture from the slot's tile map instead (`ResourceKind::TileMap`,
-    /// `pipeline::tile_map`), selected by the same `SpecKey::SparseTexture`: each access is the
-    /// plain one, its residency the bits of the tiles it reads (for a sample or gather, the texels
-    /// Metal's footprint rule counts), and a read of a texel that is not resident Metal's unmapped
-    /// value, the out-of-bounds texel. At most one of `sparse_arm` and `tile_map` holds:
-    /// `sparse_arm` only where the slot has no tile map. With neither, the binder refuses a sparse
-    /// texture at the slot as above (an access the tile map does not answer on a device without
-    /// `shaderResourceResidency`: a filtered sample or a gather outside Metal's measured rule, or a
-    /// slot updated atomically).
-    SparseTexture {
-        slot: SlotRef,
-        sparse_arm: bool,
-        tile_map: bool,
-    },
     /// The function reads the instance count of the instance acceleration structure bound at the
     /// buffer slot (`get_instance_count()`, `PushField::InstanceCount`): no Vulkan instruction
     /// reads a structure's instance count, and the consumer that built the Metal structure knows
@@ -447,7 +417,6 @@ impl RuntimeFact {
             RuntimeFact::OutOfBoundsAlpha { .. } => "OutOfBoundsAlpha",
             RuntimeFact::StorageTextureLevels { .. } => "StorageTextureLevels",
             RuntimeFact::StorageTextureLevelViews { .. } => "StorageTextureLevelViews",
-            RuntimeFact::SparseTexture { .. } => "SparseTexture",
             RuntimeFact::AccelerationStructureInstanceCount { .. } => {
                 "AccelerationStructureInstanceCount"
             }

@@ -6,7 +6,7 @@ use crate::lower::arith::narrow;
 use crate::lower::emit::EmitCx;
 use crate::lower::sync::barrier::{memory_model, BarrierModel};
 use crate::pipeline::lower_inputs::StorageImageClass;
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec, Merged};
+use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{ConstId, TypeId, Value as SValue};
@@ -1574,52 +1574,6 @@ pub(super) fn out_of_bounds_texel(
     fb.composite_construct(ty, &[zero, zero, zero, alpha])
 }
 
-/// The `SparseTexture` specialization of texture slot `index`, where `residency` says the access's
-/// status word is observed and the slot has a sparse arm or a tile-map arm; `None` otherwise (the
-/// word is 0). A written slot without either arm declares the specialization only to drop its
-/// writes ([`sparse_writes_kept`]).
-pub(crate) fn sparse_spec(cx: &EmitCx<'_>, index: u32, residency: bool) -> Option<SValue> {
-    let armed = cx
-        .plan
-        .families
-        .texture
-        .slots
-        .get(&index)
-        .is_some_and(|s| s.sparse_arm || s.tile_map);
-    if !residency || !armed {
-        return None;
-    }
-    cx.decl.families.texture.sparse.get(&index).copied()
-}
-
-/// Whether a write to `image` lands: the negation of its slot's `SparseTexture` specialization,
-/// since Metal drops every write a function makes to a sparse texture; `None` where every write
-/// lands (a heap element, or a slot whose writes are not dropped).
-fn sparse_writes_kept(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    image: &ImageRef,
-) -> BResult<Option<SValue>> {
-    let ImageRef::Slot(index) = *image else {
-        return Ok(None);
-    };
-    let drops = cx
-        .plan
-        .families
-        .texture
-        .slots
-        .get(&index)
-        .is_some_and(|s| s.sparse_writes);
-    let spec = cx.decl.families.texture.sparse.get(&index).copied();
-    match (drops, spec) {
-        (true, Some(spec)) => Ok(Some(fb.unary(UnOp::LogicalNot, spec)?)),
-        (true, None) => Err(cx.fail(format!(
-            "texture slot {index} drops sparse writes without its specialization"
-        ))),
-        (false, _) => Ok(None),
-    }
-}
-
 /// `a && b` of two optional conditions (`None`: true).
 fn and_kept(
     fb: &mut FunctionBuilder<'_>,
@@ -1630,224 +1584,6 @@ fn and_kept(
         (None, c) | (c, None) => c,
         (Some(a), Some(b)) => Some(fb.binary(BinOp::LogicalAnd, a, b)?),
     })
-}
-
-/// The result and status word of an access whose residency the function observes, under slot
-/// specialization `spec` (true: the bound texture is sparse). There `access(fb, true)`, the
-/// access's sparse form, returns the struct of the residency code and the result, and the word is
-/// 1 where `OpImageSparseTexelsResident` says a texel it read is not resident (bit 0 of Metal's
-/// word, `!sparse_color::resident()`), else 0; otherwise `access(fb, false)`, the plain access,
-/// and 0, Metal's word for a texture that is not sparse, which is resident everywhere. A
-/// specialization constant is uniform, so an implicit-LOD sample in either arm keeps its
-/// derivatives. `access` builds everything it reads that must share its block (a sampled image).
-pub(crate) fn resident_access<'a, F>(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    spec: SValue,
-    access: F,
-) -> BResult<(SValue, SValue)>
-where
-    F: Fn(&mut FunctionBuilder<'_>, bool) -> BResult<SValue> + Copy + 'a,
-{
-    let sparse: ArmFn<'a, ()> = Box::new(move |fb, _| {
-        let r = access(fb, true)?;
-        let code = fb.composite_extract(r, &[0])?;
-        let value = fb.composite_extract(r, &[1])?;
-        let resident = fb.texels_resident(code)?;
-        let zero = u32s(fb, 1, 0)?;
-        let one = u32s(fb, 1, 1)?;
-        let word = fb.select(resident, zero, one)?;
-        Ok(ArmEnd::FallThrough(vec![value, word]))
-    });
-    let plain: ArmFn<'a, ()> = Box::new(move |fb, _| {
-        let value = access(fb, false)?;
-        let word = u32s(fb, 1, 0)?;
-        Ok(ArmEnd::FallThrough(vec![value, word]))
-    });
-    let Merged(merged) = fb.if_(&mut (), spec, sparse, Some(plain))?;
-    match merged[..] {
-        [value, word] => Ok((value, word)),
-        _ => Err(cx.fail("a sparse arm without its result and word")),
-    }
-}
-
-/// The tile map of texture slot `index`, where the slot has a tile-map arm.
-pub(crate) fn tile_map(cx: &EmitCx<'_>, index: u32) -> Option<crate::memory::views::View> {
-    cx.decl.families.texture.tile_maps.get(&index).copied()
-}
-
-/// The texel `(x, y, z)` and slice of image coordinate `coord` of an image declared `decl`, for a
-/// tile map: a 2D coordinate's `z` is 0, a 2D array's last component is the slice.
-pub(crate) fn tile_parts(
-    fb: &mut FunctionBuilder<'_>,
-    decl: &ImageDecl,
-    coord: SValue,
-) -> BResult<([SValue; 3], SValue)> {
-    let zero = u32s(fb, 1, 0)?;
-    let x = fb.composite_extract(coord, &[0])?;
-    let y = fb.composite_extract(coord, &[1])?;
-    Ok(match (decl.dim, decl.arrayed) {
-        (Dim::D3, _) => ([x, y, fb.composite_extract(coord, &[2])?], zero),
-        (_, true) => ([x, y, zero], fb.composite_extract(coord, &[2])?),
-        _ => ([x, y, zero], zero),
-    })
-}
-
-/// The words of a tile map that every texel of one level and slice shares, read once: the level's
-/// entry (clamped below 16), each axis's tile extent and tile count, and the first bit of the slice
-/// (clamped below the map's count).
-#[derive(Clone, Copy)]
-pub(crate) struct TileLevel {
-    map: crate::memory::views::View,
-    extents: [SValue; 3],
-    counts: [SValue; 3],
-    /// The slice's first bit: `slice · B + base`.
-    first: SValue,
-}
-
-impl TileLevel {
-    /// Level `level` and slice `slice` of `map`, as `pipeline::tile_map` lays it out.
-    pub(crate) fn new(
-        fb: &mut FunctionBuilder<'_>,
-        map: crate::memory::views::View,
-        level: SValue,
-        slice: SValue,
-    ) -> BResult<TileLevel> {
-        use crate::memory::views::read_word;
-        use crate::pipeline::tile_map::{
-            LEVELS_WORD, LEVEL_WORDS, MAX_LEVELS, SLICES_WORD, SLICE_BITS_WORD, TILE_WORD,
-        };
-        let one = u32s(fb, 1, 1)?;
-        let word = |fb: &mut FunctionBuilder<'_>, w: u32| -> BResult<SValue> {
-            let at = u32s(fb, 1, w)?;
-            read_word(fb, map, at)
-        };
-        let top = u32s(fb, 1, MAX_LEVELS - 1)?;
-        let level = fb.glsl(GlslOp::UMin, &[level, top])?;
-        let stride = u32s(fb, 1, LEVEL_WORDS)?;
-        let first = u32s(fb, 1, LEVELS_WORD)?;
-        let entry = fb.binary(BinOp::IMul, level, stride)?;
-        let entry = fb.binary(BinOp::IAdd, entry, first)?;
-        let base = read_word(fb, map, entry)?;
-        let mut extents = [one; 3];
-        let mut counts = [one; 3];
-        for (axis, (extent, count)) in (0u32..).zip(extents.iter_mut().zip(counts.iter_mut())) {
-            let e = word(fb, TILE_WORD + axis)?;
-            *extent = fb.glsl(GlslOp::UMax, &[e, one])?;
-            let k = u32s(fb, 1, 1 + axis)?;
-            let at = fb.binary(BinOp::IAdd, entry, k)?;
-            *count = read_word(fb, map, at)?;
-        }
-        let slices = word(fb, SLICES_WORD)?;
-        let last = fb.binary(BinOp::ISub, slices, one)?;
-        let slice = fb.glsl(GlslOp::UMin, &[slice, last])?;
-        let slice_bits = word(fb, SLICE_BITS_WORD)?;
-        let first = fb.binary(BinOp::IMul, slice, slice_bits)?;
-        let first = fb.binary(BinOp::IAdd, first, base)?;
-        Ok(TileLevel {
-            map,
-            extents,
-            counts,
-            first,
-        })
-    }
-
-    /// The tile along `axis` (x, y, or z, from 0) of texel coordinate `c`, clamped below the
-    /// level's tiles, so the lookup stays in the map for any access.
-    pub(crate) fn tile(
-        &self,
-        fb: &mut FunctionBuilder<'_>,
-        axis: usize,
-        c: SValue,
-    ) -> BResult<SValue> {
-        let ([ex, ey, ez], [nx, ny, nz]) = (self.extents, self.counts);
-        let (extent, count) = match axis {
-            0 => (ex, nx),
-            1 => (ey, ny),
-            _ => (ez, nz),
-        };
-        let one = u32s(fb, 1, 1)?;
-        let last = fb.binary(BinOp::ISub, count, one)?;
-        let t = fb.binary(BinOp::UDiv, c, extent)?;
-        fb.glsl(GlslOp::UMin, &[t, last])
-    }
-
-    /// Whether the tile at `tiles` (each from [`TileLevel::tile`]) is mapped: its bit,
-    /// `(tz · ny + ty) · nx + tx` past the slice's first.
-    pub(crate) fn mapped(
-        &self,
-        fb: &mut FunctionBuilder<'_>,
-        tiles: [SValue; 3],
-    ) -> BResult<SValue> {
-        use crate::memory::views::read_word;
-        use crate::pipeline::tile_map::BITS_WORD;
-        let [tx, ty, tz] = tiles;
-        let [nx, ny, _] = self.counts;
-        let row = fb.binary(BinOp::IMul, tz, ny)?;
-        let row = fb.binary(BinOp::IAdd, row, ty)?;
-        let within = fb.binary(BinOp::IMul, row, nx)?;
-        let within = fb.binary(BinOp::IAdd, within, tx)?;
-        let bit = fb.binary(BinOp::IAdd, self.first, within)?;
-        let five = u32s(fb, 1, 5)?;
-        let index = fb.binary(BinOp::ShiftRightLogical, bit, five)?;
-        let bits = u32s(fb, 1, BITS_WORD)?;
-        let index = fb.binary(BinOp::IAdd, index, bits)?;
-        let w = read_word(fb, self.map, index)?;
-        let mask = u32s(fb, 1, 31)?;
-        let shift = fb.binary(BinOp::BitwiseAnd, bit, mask)?;
-        let w = fb.binary(BinOp::ShiftRightLogical, w, shift)?;
-        let one = u32s(fb, 1, 1)?;
-        let w = fb.binary(BinOp::BitwiseAnd, w, one)?;
-        let zero = u32s(fb, 1, 0)?;
-        fb.binary(BinOp::INotEqual, w, zero)
-    }
-}
-
-/// Whether texel `texel` of level `level` and slice `slice` is in a mapped tile of `map`, as
-/// `pipeline::tile_map` decodes it, through [`TileLevel`].
-pub(crate) fn tile_mapped(
-    fb: &mut FunctionBuilder<'_>,
-    map: crate::memory::views::View,
-    texel: [SValue; 3],
-    level: SValue,
-    slice: SValue,
-) -> BResult<SValue> {
-    let l = TileLevel::new(fb, map, level, slice)?;
-    let [x, y, z] = texel;
-    let tiles = [l.tile(fb, 0, x)?, l.tile(fb, 1, y)?, l.tile(fb, 2, z)?];
-    l.mapped(fb, tiles)
-}
-
-/// The status word of an access of texel `texel` of level `level` and slice `slice` on a slot
-/// with a tile-map arm, under slot specialization `spec` (true: the bound texture is sparse): 1
-/// where the texel's tile is unmapped (bit 0 of Metal's word, `!sparse_color::resident()`), else 0;
-/// and 0 where the texture is not sparse, which reads no word of the map (a neutral buffer stands
-/// in for it).
-pub(crate) fn tiled_word(
-    cx: &mut EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    spec: SValue,
-    map: crate::memory::views::View,
-    texel: [SValue; 3],
-    level: SValue,
-    slice: SValue,
-) -> BResult<SValue> {
-    let sparse: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let mapped = tile_mapped(fb, map, texel, level, slice)?;
-        let zero = u32s(fb, 1, 0)?;
-        let one = u32s(fb, 1, 1)?;
-        let word = fb.select(mapped, zero, one)?;
-        Ok(ArmEnd::FallThrough(vec![word]))
-    });
-    let plain: ArmFn<'_, ()> = Box::new(move |fb, _| {
-        let word = u32s(fb, 1, 0)?;
-        Ok(ArmEnd::FallThrough(vec![word]))
-    });
-    let Merged(merged) = fb.if_(&mut (), spec, sparse, Some(plain))?;
-    match merged[..] {
-        [word] => Ok(word),
-        _ => Err(cx.fail("a tile-map arm without its word")),
-    }
 }
 
 /// The `{T, i8}` value of `texel` with status word `word` (0 where none is given), or the texel
@@ -1875,20 +1611,17 @@ pub(crate) fn with_word(
 }
 
 /// The texel a read hands the function, before a heap element's null handle zeroes it: the held
-/// texel, the heap element's liveness where the image is one, and the sparse arm's status word
-/// where the function observes it.
+/// texel, and the heap element's liveness where the image is one.
 struct ReadTexel {
     texel: SValue,
     live: Option<SValue>,
-    word: Option<SValue>,
 }
 
 fn read(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<SValue> {
-    let ReadTexel { texel, live, word } = read_texel(cx, fb, r)?;
+    let ReadTexel { texel, live } = read_texel(cx, fb, r)?;
     let texel = live_or_zero(fb, live, texel)?;
-    // `{T, i8}`: the status word is the sparse arm's where the function observes it, else 0,
-    // Metal's for a resident access.
-    with_word(cx, fb, &r.result, texel, word)
+    // `{T, i8}`: the status word is 0, Metal's for a resident access.
+    with_word(cx, fb, &r.result, texel, None)
 }
 
 /// [`read`]'s texel ([`ReadTexel`]).
@@ -2039,11 +1772,7 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         let oob = out_of_bounds_texel(cx, fb, &decl, &r.image, r.alpha, flagged)?;
         let texel = fb.select(inb, texel, oob)?;
         let texel = from_image(fb, &decl, r.texel, texel)?;
-        return Ok(ReadTexel {
-            texel,
-            live,
-            word: None,
-        });
+        return Ok(ReadTexel { texel, live });
     }
     let plain = match (volume, r.through) {
         (true, _) => Some(u32s(fb, coord_len(&decl), 0)?),
@@ -2060,10 +1789,6 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         None => None,
     };
     let sampled = decl.usage == ImageUsage::Sampled;
-    let spec = match r.image {
-        ImageRef::Slot(index) => sparse_spec(cx, index, r.residency),
-        ImageRef::Heap { .. } => None,
-    };
     // A read through a sampler is addressed by the sampler's state (`through::address`): its level
     // and plane coordinate are the image's, so only its layer or sample index can be out of
     // bounds as a plain read's; past its level or layer it hands back zero, and outside on a
@@ -2079,12 +1804,11 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         (None, None) => return Err(cx.fail("a read without its coordinate")),
     };
     // Whether every operand of the access is in range: under the shader's check, each operand is
-    // then clamped into the image so the access stays inside it; under a sparse arm, the test
-    // decides the status word alone, the access left to the device's robustness otherwise. A
-    // read through a sampler is tested as it accesses, with its addressed coordinate against the
-    // size at its level, so only its layer or sample index can fail.
+    // then clamped into the image so the access stays inside it. A read through a sampler is
+    // tested as it accesses, with its addressed coordinate against the size at its level, so only
+    // its layer or sample index can fail.
     let mut in_range = None;
-    if (r.checked() || spec.is_some()) && !volume {
+    if r.checked() && !volume {
         let size = match (&through, level) {
             // The size at the level the read through a sampler accesses, which is the image's.
             (Some((_, a)), _) => a.size,
@@ -2094,9 +1818,7 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
                 in_range = Some(and(fb, in_range, ok)?);
                 // A size query's level must be the image's, so it reads the clamped one.
                 let clamped = clamp_below(fb, l, levels, 1)?;
-                if r.checked() {
-                    level = Some(clamped);
-                }
+                level = Some(clamped);
                 fb.query(ImageQuery::SizeLod(clamped), img)?
             }
             (None, _) => fb.query(ImageQuery::Size, img)?,
@@ -2105,16 +1827,12 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         let lt = fb.binary(BinOp::ULessThan, coord, size)?;
         let ok = if n == 1 { lt } else { fb.unary(UnOp::All, lt)? };
         in_range = Some(and(fb, in_range, ok)?);
-        if r.checked() {
-            coord = clamp_below(fb, coord, size, n)?;
-        }
+        coord = clamp_below(fb, coord, size, n)?;
         if let Some(s) = sample {
             let samples = fb.query(ImageQuery::Samples, img)?;
             let ok = fb.binary(BinOp::ULessThan, s, samples)?;
             in_range = Some(and(fb, in_range, ok)?);
-            if r.checked() {
-                sample = Some(clamp_below(fb, s, samples, 1)?);
-            }
+            sample = Some(clamp_below(fb, s, samples, 1)?);
         }
     }
     // A level the bound texture lacks is out of bounds whatever the device's robustness: the
@@ -2146,64 +1864,9 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
     } else {
         texel_memory(cx, fb, &r.image, r.coherent)?
     };
-    let access = move |fb: &mut FunctionBuilder<'_>, sparse: bool| -> BResult<SValue> {
-        match (sampled, sparse) {
-            (true, false) => fb.fetch(img, coord, &ops),
-            (true, true) => fb.sparse_fetch(img, coord, &ops),
-            (false, false) => fb.read(img, coord, &ops, mem),
-            (false, true) => fb.sparse_read(img, coord, &ops, mem),
-        }
-    };
-    let tiled = match r.image {
-        ImageRef::Slot(index) if spec.is_some() => tile_map(cx, index),
-        _ => None,
-    };
-    let mut inb = inb;
-    let (texel, word) = match spec {
-        Some(spec) => {
-            let (texel, word) = match tiled {
-                // A tile map: the plain access of the ordinary image, whose unmapped texels the
-                // consumer keeps at zero, and the residency of the texel's tile.
-                Some(map) => {
-                    let texel = access(fb, false)?;
-                    let at = match (level, view) {
-                        (Some(l), _) => l,
-                        (None, Some(v)) => cx.operand(fb, v)?,
-                        (None, None) => u32s(fb, 1, 0)?,
-                    };
-                    let (xyz, slice) = tile_parts(fb, &decl, coord)?;
-                    (texel, tiled_word(cx, fb, spec, map, xyz, at, slice)?)
-                }
-                None => resident_access(cx, fb, spec, access)?,
-            };
-            // A read outside the image is resident, as Metal answers for every texture, sparse or
-            // not, mapped or not: a device's code for it is not Vulkan's to state (lavapipe reports
-            // it not resident), and the shader's clamp would read another texel's.
-            let resident = match (r.checked(), in_range, within) {
-                // The shader's own test.
-                (true, ..) => inb,
-                (false, Some(ok), Some(w)) => Some(fb.binary(BinOp::LogicalAnd, ok, w)?),
-                (false, Some(ok), None) => Some(ok),
-                (false, None, w) => w,
-            };
-            let word = match resident {
-                Some(ok) => {
-                    let zero = u32s(fb, 1, 0)?;
-                    fb.select(ok, word, zero)?
-                }
-                None => word,
-            };
-            // A texel that is not resident reads Metal's unmapped value: zero memory as the
-            // bound format reads it, the out-of-bounds texel. Under the sparse arm a device reads
-            // that only under `residencyNonResidentStrict`; under a tile map the image holds it,
-            // but where the texture is a sparse image, a block of it that holds no mapped tile
-            // reads the device's value.
-            let zero = u32s(fb, 1, 0)?;
-            let kept = fb.binary(BinOp::IEqual, word, zero)?;
-            inb = Some(and(fb, inb, kept)?);
-            (texel, Some(word))
-        }
-        None => (access(fb, false)?, None),
+    let texel = match sampled {
+        true => fb.fetch(img, coord, &ops)?,
+        false => fb.read(img, coord, &ops, mem)?,
     };
     // An extended-range texel's value, decoded from its raw code before Metal's out-of-bounds
     // texel is selected.
@@ -2237,7 +1900,7 @@ fn read_texel(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BR
         Some((state, a)) => through::finish(cx, fb, r, (state, a), texel, None)?,
         None => texel,
     };
-    Ok(ReadTexel { texel, live, word })
+    Ok(ReadTexel { texel, live })
 }
 
 fn write(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResult<()> {
@@ -2275,9 +1938,6 @@ fn write(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResul
     // An integer texel's lanes, saturated to the format's channels as Metal stores them.
     let texel = saturated(cx, fb, &decl, (w.saturate, w.texel), texel)?;
     let mem = texel_memory(cx, fb, &w.image, w.coherent)?;
-    // A write to a sparse texture is dropped.
-    let kept = sparse_writes_kept(cx, fb, &w.image)?;
-    let within = and_kept(fb, within, kept)?;
     if let Some((_, stored)) = volume {
         let mut cond = stored;
         for c in [live, within].into_iter().flatten() {
@@ -2447,11 +2107,8 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
         within,
         ..
     } = image(cx, fb, &s.image, s.level)?;
-    // A write through the null heap element, at a level the texture lacks, or to a sparse texture
-    // is dropped.
+    // A write through the null heap element, or at a level the texture lacks, is dropped.
     let within = and_kept(fb, live, within)?;
-    let kept = sparse_writes_kept(cx, fb, &s.image)?;
-    let within = and_kept(fb, within, kept)?;
     let origin = coordinate(cx, fb, &decl, &s.at)?;
     let (w, h) = imageblock::extent(fb)?;
     let (bw, bh) = match s.size {

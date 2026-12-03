@@ -68,17 +68,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::StorageTextureLevels { .. } => Mechanism::PushConstant,
         // The binder views each level of the bound texture at its element.
         RuntimeFact::StorageTextureLevelViews { .. } => Mechanism::BinderView,
-        // The bound texture's sparseness selects the sparse form or the tile map where the module
-        // has one; without either the planner refuses a sparse texture.
-        RuntimeFact::SparseTexture {
-            sparse_arm: true, ..
-        }
-        | RuntimeFact::SparseTexture { tile_map: true, .. } => Mechanism::Specialization,
-        RuntimeFact::SparseTexture {
-            sparse_arm: false,
-            tile_map: false,
-            ..
-        } => Mechanism::PlanTimeCheck,
         // The binder writes the bound structure's instance count per dispatch or draw.
         RuntimeFact::AccelerationStructureInstanceCount { .. } => Mechanism::PushConstant,
         // The vote word is fixed in the module; the planner counts it against the limit.

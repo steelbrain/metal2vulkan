@@ -479,12 +479,9 @@ fn use_of(n: &InstNode, v: Value) -> Use<'_> {
         inst if carried_on(inst) == Some(v) && n.result.is_some() => Use::NoTexel,
         // A query of its size, levels or samples reads no texel.
         Inst::ImageQuery { image, .. } if *image == v => Use::NoTexel,
-        Inst::ImageFetch {
-            image,
-            coord,
-            ops,
-            sparse: false,
-        } if *image == v && *coord != v => Use::Fetch { coord: *coord, ops },
+        Inst::ImageFetch { image, coord, ops } if *image == v && *coord != v => {
+            Use::Fetch { coord: *coord, ops }
+        }
         _ => Use::Elsewhere,
     }
 }

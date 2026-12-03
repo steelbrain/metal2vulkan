@@ -69,16 +69,6 @@ pub struct Uses {
     pub top_level: u64,
     /// Its level count is queried (`get_num_mip_levels` of a storage texture).
     pub levels: bool,
-    /// An access's residency is observed (bit 0 of its status word).
-    pub residency: bool,
-    /// One of those accesses has no sparse form (a bicubic sample's fetches): the slot takes no
-    /// sparse arm, and the binder refuses a sparse texture at it.
-    pub plain_residency: bool,
-    /// One of those accesses has no answer from a tile map: a sample or gather whose footprint the
-    /// device's filter decides (Metal's rule does not), or a bicubic sample. The slot takes no
-    /// tile-map arm: the sparse arm where the device enables `shaderResourceResidency`, and
-    /// elsewhere the binder refuses a sparse texture at it.
-    pub untiled_residency: bool,
     /// A cube's texels are fetched by face (an emulated linear cube sample): the slot is declared
     /// as the binder's 2D-array view of its faces.
     pub faces: bool,
@@ -174,16 +164,6 @@ pub struct SlotPlan {
     /// The device is left both an out-of-bounds store and an out-of-bounds load of the slot, so
     /// its variable is decorated `Volatile`; set by [`finish`].
     pub volatile: bool,
-    /// The slot's accesses whose residency is observed take their sparse forms under its
-    /// `SparseTexture` specialization, set by [`finish`].
-    pub sparse_arm: bool,
-    /// The slot's accesses whose residency is observed answer it from the slot's tile map under
-    /// its `SparseTexture` specialization, set by [`finish`]: on every profile, where the slot's
-    /// type has a tile map and each observed access names its texels.
-    pub tile_map: bool,
-    /// The slot's writes are dropped under its `SparseTexture` specialization, as Metal drops a
-    /// function's writes to a sparse texture, set by [`finish`].
-    pub sparse_writes: bool,
     /// A read of the slot, a texture buffer, applies the bound texture buffer's swizzle, which
     /// the slot's `TextureSwizzle` specialization gives (`RuntimeFact::TextureSwizzle`); or the
     /// slot, a storage slot of `LoweringInputs::swizzled_storage`, applies the bound texture's to
@@ -213,9 +193,6 @@ impl SlotPlan {
             oob_alpha: false,
             border_texels: false,
             volatile: false,
-            sparse_arm: false,
-            tile_map: false,
-            sparse_writes: false,
             swizzle: false,
             offset_base: false,
             decl: None,
@@ -1132,18 +1109,6 @@ fn declare_slot(
     })
 }
 
-/// Whether a slot of `shape` can have a tile map: a single-sample 2D, 2D array, or 3D color texture
-/// (`pipeline::tile_map`), the sparse types the case model measures.
-fn tiled_shape(shape: ImageShape) -> bool {
-    !shape.ms
-        && !shape.depth
-        && match shape.dim {
-            ImageDim::D2 => true,
-            ImageDim::D3 => !shape.array,
-            _ => false,
-        }
-}
-
 /// The device compares a depth texture's texels (a sample or gather with comparison). Metal's
 /// `Depth32Float` texels hold any `float`, which a depth image keeps outside `[0, 1]` only under
 /// `VK_EXT_depth_range_unrestricted`, which no runtime enables: without it Vulkan takes no such
@@ -1239,44 +1204,6 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             h.volatile = volatile_classes.contains(&class);
         }
     }
-    // The slots whose accesses observe residency, and the binder states whether its bound texture
-    // is sparse. On every device, a slot of a type with a tile map whose observed accesses each
-    // name their texels (reads, fetches, a pixel sampler's fetch, a sample or gather with Metal's
-    // footprint) has a tile-map arm: the residency of those texels' tiles, Metal's whatever the
-    // device's sparse blocks. Any other slot has a sparse arm where the profile enables
-    // `shaderResourceResidency` and every such access has a sparse form (a texel buffer is never
-    // sparse): the residency of the device's blocks. A slot the function updates atomically has
-    // neither, and the binder refuses a sparse texture there: Metal's answer to a texture atomic on
-    // one is not deterministic.
-    let residency = cx
-        .profile
-        .fields()
-        .enabled
-        .features
-        .contains(&VkFeature::ShaderResourceResidency);
-    let mut sparse = Vec::new();
-    for (index, s) in &cx.families.texture.slots {
-        if !s.uses.residency {
-            continue;
-        }
-        let buffer = s.shape.is_some_and(|x| x.dim == ImageDim::Buffer);
-        let atomic = s.uses.atomic;
-        let tile_map = !s.uses.untiled_residency && !atomic && s.shape.is_some_and(tiled_shape);
-        let sparse_arm = residency && !tile_map && !s.uses.plain_residency && !buffer && !atomic;
-        facts.push(RuntimeFact::SparseTexture {
-            slot: s.slot,
-            sparse_arm,
-            tile_map,
-        });
-        sparse.push((*index, sparse_arm, tile_map));
-    }
-    for (index, sparse_arm, tile_map) in sparse {
-        if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-            s.sparse_arm = sparse_arm;
-            s.tile_map = tile_map;
-        }
-    }
-    // No texture is sparse (the consumer refuses one), so no write is dropped.
     for (index, d) in decls {
         // A write of an 8-bit sRGB format's codes encodes by the device's conversion
         // (`emit::srgb_codes`, `pack::pack`'s `unorm4x8_srgb`), where Metal encodes through its
@@ -1315,15 +1242,10 @@ impl SlotPlan {
     /// Whether the identity domains lower the slot: its declaration has an identity array class
     /// ([`identity_class`]), or it has none (a slot that is only tested for presence), and it reads
     /// no state of the bound texture but its resource ID's (its presence, its format's missing
-    /// alpha and its border texels). A conversion by the bound format, a swizzle, sparse
-    /// residency and offset bases each read a constant or a binding the slot does
-    /// not have there yet.
+    /// alpha and its border texels). A conversion by the bound format, a swizzle and offset
+    /// bases each read a constant or a binding the slot does not have there yet.
     pub(crate) fn identity_lowered(&self) -> bool {
-        let state = self.sparse_arm
-            || self.tile_map
-            || self.sparse_writes
-            || self.swizzle
-            || self.offset_base;
+        let state = self.swizzle || self.offset_base;
         !state
             && self
                 .decl

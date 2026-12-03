@@ -886,5 +886,3 @@ fn size_queries_answer_metal_s_extent_at_every_level() {
     }
     assert!(ran > 0);
 }
-
-// ---- A function's writes to a sparse texture ----

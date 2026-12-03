@@ -197,7 +197,6 @@ fn memory_write(inst: &Inst) -> Option<Write> {
         | Inst::ImageGather { .. }
         | Inst::ImageDrefGather { .. }
         | Inst::ImageRead { .. }
-        | Inst::ImageSparseTexelsResident(_)
         | Inst::ImageQuery { .. }
         | Inst::ImageQueryLod { .. }
         | Inst::Derivative { .. }

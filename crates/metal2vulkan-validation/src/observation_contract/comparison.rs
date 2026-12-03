@@ -202,9 +202,6 @@ impl UlpTable {
 ///   and by the weights' distance times the taps, which cancellation makes any multiple of the
 ///   result's ulp. The comparator cannot see a lane's footprint, so it cannot check the
 ///   near-tie conditions; it hands back the narrowest bound it can check.
-/// - `SparseResidency`: unbounded: the sparse form's residency and unmapped texels are the
-///   device's, which no Metal reading has compared; another residency answer flips a whole status
-///   word, and an unmapped texel can read anything where the device is not strict.
 /// - `RestrictedDepthRange`: unbounded: without `VK_EXT_depth_range_unrestricted` a depth image
 ///   takes no texel outside `[0, 1]`, so a comparison of one Metal holds there can answer
 ///   otherwise.
@@ -363,7 +360,6 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::Fp8Value
         | N::MultisamplePosition
         | N::BicubicFilterArithmetic
-        | N::SparseResidency
         | N::RestrictedDepthRange
         | N::CubeGradientFootprint
         | N::SrgbTexelDecode

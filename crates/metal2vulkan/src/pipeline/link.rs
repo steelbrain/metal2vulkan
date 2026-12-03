@@ -635,7 +635,6 @@ fn binding_source(slot: ResourceSlot) -> BindingSource {
             level,
         },
         ResourceKind::TileAttachment(color) => BindingSource::TileAttachment(color),
-        ResourceKind::TileMap => BindingSource::TileMap(metal(SlotClass::Texture)),
     }
 }
 

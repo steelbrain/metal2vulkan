@@ -128,7 +128,6 @@ mod constexpr;
 mod emit;
 pub mod extended;
 pub mod face;
-pub mod footprint;
 pub mod level;
 pub mod linear;
 pub mod position;
@@ -588,8 +587,8 @@ pub enum PixelPosition {
     /// unnormalizedCoordinates`) at level 0 of a view of the texture's first level: the device's
     /// own sampler reads its texel, footprint and weights from `x`. A sample or gather without
     /// comparison through a constexpr pixel sampler that sampler reads as it is
-    /// (`metal::sampler::unnormalized_reads`), of a 1D or 2D texture that is no array, whose
-    /// residency the function does not observe ([`BindingKey::unnormalized`]), but a nearest
+    /// (`metal::sampler::unnormalized_reads`), of a 1D or 2D texture that is no array
+    /// ([`BindingKey::unnormalized`]), but a nearest
     /// sample with an offset ([`UnnormalizedTexel`](Self::UnnormalizedTexel)).
     Unnormalized,
     /// `floor(x) + 0.5 + k`, the centre of the texel Metal's nearest filter reads at `x` moved by
@@ -626,13 +625,6 @@ pub struct Sampling {
     pub pixel: Pixel,
     /// What the device is handed of the coordinate where it is in pixels.
     pub position: PixelPosition,
-    /// The function observes bit 0 of the result's status word: on a slot with a sparse arm a
-    /// sample, gather, or fetch takes its sparse form under the slot's `SparseTexture`
-    /// specialization; otherwise (and for a bicubic sample, which has none) the word is 0.
-    pub residency: bool,
-    /// Metal's footprint of an observed sample or gather where the rule decides it: its word is the
-    /// residency of exactly those texels, through the slot's sparse arm or tile map.
-    pub footprint: Option<footprint::Footprint>,
     /// It reads a cube by a direction, whose ties between major axes the device is handed broken
     /// as Metal breaks them ([`face`]).
     pub cube: bool,
@@ -657,16 +649,15 @@ pub struct Sampling {
 impl Sampling {
     /// The shape the arms of a switch-at-use share where it emulates once (SEMANTICS 1012,
     /// `sampler::shared_value`): this sampling with its texture slot and sampler taken out, where
-    /// it is an emulation on a combined binding whose residency the function does not observe: a
-    /// bicubic sample. Arms of one shape differ only in the binding they read: each emulation
-    /// states its sampler's addressing in its own fields.
+    /// it is an emulation on a combined binding: a bicubic sample. Arms of one shape differ only in
+    /// the binding they read: each emulation states its sampler's addressing in its own fields.
     pub(crate) fn shared_shape(&self) -> Option<Sampling> {
         let Source::Combined(key) = self.source else {
             return None;
         };
         // A swizzled slot's sampling swizzles under its own slot's swizzle; an offset placed by a
         // slot's `OffsetBaseAxes` is placed by its own slot's.
-        if self.residency || self.footprint.is_some() || self.swizzle || self.offset_base {
+        if self.swizzle || self.offset_base {
             return None;
         }
         let mut k = self.clone();
@@ -805,11 +796,11 @@ impl Sampling {
 
     /// The estimated words: the load, the coordinate, the operation, and the texel conversion, plus
     /// the pixel scaling, the reading of a dynamic `Offset` operand, a heap element's access chain,
-    /// sampled image, and null select, the sparse arm, a bias past the limit's derivatives,
+    /// sampled image, and null select, a bias past the limit's derivatives,
     /// `bias_gradients`, and (for a dynamic bias) the test, the selection, and the second sample, a
     /// `half` texel's exact rounding outside the bicubic filter, an sRGB texel's raw decode, a cube
-    /// gradient's footprint, a pixel coordinate's texel or block centre, the positions of an
-    /// observed footprint, the lanes Metal reads as constants, a cube direction's broken ties, and
+    /// gradient's footprint, a pixel coordinate's texel or block centre, the lanes Metal reads as
+    /// constants, a cube direction's broken ties, and
     /// a raw heap sample's decode.
     pub fn words(&self) -> u32 {
         // A swizzled slot's sampling: its swizzle, and a gather's of each component.
@@ -876,11 +867,6 @@ impl Sampling {
             }
             Source::HeapSampler { .. } => 56 + 2 * ENTRY_FIELD_WORDS,
         };
-        let residency = if self.residency {
-            crate::lower::texture::RESIDENCY_WORDS
-        } else {
-            0
-        };
         // A `half` texel's exact rounding; the bicubic routines round their `half` result
         // themselves.
         let half = match (&self.op, self.texel) {
@@ -908,10 +894,6 @@ impl Sampling {
             }
             _ => 0,
         };
-        // The position of each axis of Metal's footprint of an observed sample or gather.
-        let footprint = self
-            .footprint
-            .map_or(0, |fp| u32::from(fp.axes) * position::POSITION_WORDS);
         // The slot's parent tests in Metal's offset rule, on each plane axis of the bicubic
         // footprint that places the offset.
         let parent = match self.offset_base {
@@ -920,11 +902,9 @@ impl Sampling {
         };
         base + wrap
             + heap
-            + residency
             + half
             + centre
             + word
-            + footprint
             + parent
             + if self.cube { face::TIE_WORDS } else { 0 }
             + match (self.pixel, self.position) {

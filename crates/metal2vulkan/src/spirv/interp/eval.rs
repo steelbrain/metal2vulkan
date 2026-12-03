@@ -437,19 +437,10 @@ pub(super) fn exec(p: &Prog<'_>, l: &mut Lane, sh: &mut Shared, node: &InstNode)
             _ => return unmodelled(crate::spv::Op::Image),
         },
         Inst::ImageSample { form, .. } => return unmodelled(form.to_spirv()),
-        Inst::ImageGather { sparse: false, .. } => return unmodelled(crate::spv::Op::ImageGather),
-        Inst::ImageGather { sparse: true, .. } => {
-            return unmodelled(crate::spv::Op::ImageSparseGather)
-        }
-        Inst::ImageDrefGather { sparse: false, .. } => {
-            return unmodelled(crate::spv::Op::ImageDrefGather)
-        }
-        Inst::ImageDrefGather { sparse: true, .. } => {
-            return unmodelled(crate::spv::Op::ImageSparseDrefGather)
-        }
+        Inst::ImageGather { .. } => return unmodelled(crate::spv::Op::ImageGather),
+        Inst::ImageDrefGather { .. } => return unmodelled(crate::spv::Op::ImageDrefGather),
         Inst::ImageFetch { .. }
         | Inst::ImageRead { .. }
-        | Inst::ImageSparseTexelsResident(_)
         | Inst::ImageWrite { .. }
         | Inst::ImageTexelPointer { .. }
         | Inst::ImageQuery { .. } => match super::image::exec(p, l, sh, &node.inst)? {

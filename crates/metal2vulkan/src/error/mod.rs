@@ -899,14 +899,6 @@ pub enum Feature {
     /// `CONSTANT_ALPHA` or `ONE_MINUS_CONSTANT_ALPHA` (Metal's `BlendAlpha` factors) as a color
     /// blend factor on a portability-subset device without `constantAlphaColorBlendFactors`.
     ConstantAlphaBlendFactor,
-    /// A sparse texture (`MTLTexture.isSparse`) bound at `slot`, where a function observes the
-    /// residency of its accesses (`sparse_color::resident()`) and the module has no sparse form
-    /// for them (`RuntimeFact::SparseTexture`): it needs `shaderResourceResidency`, or, where the
-    /// device has it, an access has none (a bicubic sample, not implemented). A texture that is
-    /// not sparse is answered on every device.
-    SparseTexture {
-        slot: SlotRef,
-    },
     // The runtime's refusals of texture objects and texture commands. Each depends on the Vulkan
     // device or on a Metal measurement, so another device or a later measurement can lift it;
     // what no Vulkan device can ever have is the runtime's Apple-only class instead.
@@ -1105,8 +1097,8 @@ pub enum IdentityCause {
     /// no input names under the identity domains.
     StorageTextureFormat,
     /// A texture argument of a type the identity arrays hold no element of, or state of a bound
-    /// texture or sampler beyond its resource ID that the function reads (a swizzle, a sparse
-    /// texture's residency, an extended-range or sRGB-twin form, a bound format's class).
+    /// texture or sampler beyond its resource ID that the function reads (a swizzle, an
+    /// extended-range or sRGB-twin form, a bound format's class).
     TextureState,
 }
 

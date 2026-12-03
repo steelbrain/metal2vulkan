@@ -1023,37 +1023,17 @@ impl Deriver<'_> {
                 self.scope(*mem);
                 self.semantics(*sem);
             }
-            Inst::ImageSample { ops, form, .. } => {
+            Inst::ImageSample { ops, .. } | Inst::ImageFetch { ops, .. } => {
                 self.image_operands(ops, false);
-                if form.sparse {
-                    self.sparse_residency();
-                }
             }
-            Inst::ImageFetch { ops, sparse, .. } => {
-                self.image_operands(ops, false);
-                if *sparse {
-                    self.sparse_residency();
-                }
-            }
-            Inst::ImageDrefGather { ops, sparse, .. } | Inst::ImageGather { ops, sparse, .. } => {
+            Inst::ImageDrefGather { ops, .. } | Inst::ImageGather { ops, .. } => {
                 self.image_operands(ops, true);
-                if *sparse {
-                    self.sparse_residency();
-                }
             }
-            Inst::ImageSparseTexelsResident(_) => self.sparse_residency(),
             Inst::ImageRead {
-                image,
-                ops,
-                sparse,
-                mem,
-                ..
+                image, ops, mem, ..
             } => {
                 self.image_operands(ops, false);
                 self.texel_memory(*mem);
-                if *sparse {
-                    self.sparse_residency();
-                }
                 let img = self.image_of(*image)?;
                 // Enabled on the device (`DeviceProfile::check`), not by a feature listed here.
                 if img.format == crate::spv::ImageFormat::Unknown && img.dim != Dim::SubpassData {
@@ -1231,13 +1211,6 @@ impl Deriver<'_> {
             Type::Image(img) => Ok(*img),
             _ => Err(BuildError::Dangling(Dangling::Value(v))),
         }
-    }
-
-    /// An `OpImageSparse*` instruction: the `SparseResidency` capability, which Vulkan gates on
-    /// `shaderResourceResidency`.
-    fn sparse_residency(&mut self) {
-        self.cap(Cap::SparseResidency);
-        self.feat(VkFeature::ShaderResourceResidency);
     }
 
     /// A storage access's texel operands (`NonPrivateTexel`, `VolatileTexel`, `MakeTexel*`):

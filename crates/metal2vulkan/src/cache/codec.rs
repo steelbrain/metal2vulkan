@@ -841,14 +841,14 @@ codec_enum! {
         Imageblock, FunctionTableDirectory, TileMemory, FunctionTableSnapshot,
     }
     ResourceKind {
-        Buffer, Heap(f0), Synthetic(f0), AccelerationStructure(f0), TileAttachment(f0), TileMap,
+        Buffer, Heap(f0), Synthetic(f0), AccelerationStructure(f0), TileAttachment(f0),
     }
     AccelerationStructureLevel { Primitive, Instance }
     SamplerRef { Slot(f0), Constexpr(f0) }
     SpecKey {
         LocalSize(f0), FlatLocalSize, MultiRegion, TgLength(f0), Presence(f0), SampleCount,
         AmplificationCount, ImageblockWidth, ImageblockHeight,
-        RenderAreaWidth, RenderAreaHeight, OutOfBoundsAlpha(f0), SparseTexture(f0), TgOffset(f0),
+        RenderAreaWidth, RenderAreaHeight, OutOfBoundsAlpha(f0), TgOffset(f0),
         TileThreadgroupLength, TileGridWidth, TextureSwizzle(f0),
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
         OffsetBaseAxes(f0),
@@ -1198,7 +1198,6 @@ codec_enum! {
         OutOfBoundsAlpha { slot },
         StorageTextureLevels { slot },
         StorageTextureLevelViews { slot },
-        SparseTexture { slot, sparse_arm, tile_map },
         AccelerationStructureInstanceCount { slot },
         PredicationVote, ViewportCount,
         AliasedImageblock { data_size },
@@ -1345,7 +1344,6 @@ codec_enum! {
         Fp8Value,
         MultisamplePosition,
         BicubicFilterArithmetic,
-        SparseResidency,
         DeviceNanEncoding,
         RestrictedDepthRange,
         CubeGradientFootprint,
@@ -1412,7 +1410,7 @@ codec_enum! {
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,
-        AccelerationStructure { slot, level }, TileAttachment(f0), TileMap(f0),
+        AccelerationStructure { slot, level }, TileAttachment(f0),
     }
     VertexStride { Static(f0), PerBind }
 }

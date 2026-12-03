@@ -33,7 +33,6 @@ fn shape(ty: TextureType, pf: PixelFormat, samples: u32, usage: TextureUsage) ->
         sample_count: samples,
         usage,
         mipmap_level_count: 1,
-        sparse: false,
         swizzle: crate::metal::TextureSwizzleChannels::DEFAULT,
     }
 }

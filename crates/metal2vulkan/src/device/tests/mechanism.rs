@@ -52,21 +52,6 @@ fn every_fact() -> Vec<RuntimeFact> {
         RuntimeFact::BorderTexels { slot },
         RuntimeFact::StorageTextureLevels { slot },
         RuntimeFact::StorageTextureLevelViews { slot },
-        RuntimeFact::SparseTexture {
-            slot,
-            sparse_arm: true,
-            tile_map: false,
-        },
-        RuntimeFact::SparseTexture {
-            slot,
-            sparse_arm: false,
-            tile_map: true,
-        },
-        RuntimeFact::SparseTexture {
-            slot,
-            sparse_arm: false,
-            tile_map: false,
-        },
         RuntimeFact::AccelerationStructureInstanceCount { slot },
         RuntimeFact::PredicationVote,
         RuntimeFact::ViewportCount,
@@ -151,40 +136,39 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::OutOfBoundsAlpha { .. } => 25,
         RuntimeFact::StorageTextureLevels { .. } => 26,
         RuntimeFact::StorageTextureLevelViews { .. } => 27,
-        RuntimeFact::SparseTexture { .. } => 28,
-        RuntimeFact::AccelerationStructureInstanceCount { .. } => 29,
-        RuntimeFact::PredicationVote => 30,
-        RuntimeFact::ViewportCount => 31,
-        RuntimeFact::AliasedImageblock { .. } => 32,
-        RuntimeFact::CallStackDepth { .. } => 33,
-        RuntimeFact::FlatGrid => 34,
-        RuntimeFact::TileThreadgroupMemory { .. } => 35,
-        RuntimeFact::TextureSwizzle { .. } => 36,
-        RuntimeFact::TileImageblock { .. } => 37,
-        RuntimeFact::AmplificationDraws { .. } => 38,
-        RuntimeFact::FoldedGroups => 40,
-        RuntimeFact::ZeroedColor { .. } => 42,
-        RuntimeFact::DroppedColor { .. } => 43,
-        RuntimeFact::DepthClampRange => 44,
-        RuntimeFact::FunctionTableRange { .. } => 45,
-        RuntimeFact::TileThreadgroup { .. } => 47,
-        RuntimeFact::ObjectThreadgroupArena { .. } => 55,
-        RuntimeFact::ReplayBindings => 58,
-        RuntimeFact::MergedDraws => 49,
-        RuntimeFact::QuadPrimitiveIds => 41,
-        RuntimeFact::RotatedWeights => 54,
-        RuntimeFact::PrivateList => 56,
-        RuntimeFact::PartialObjectThreadgroups => 59,
-        RuntimeFact::OpenClMode => 61,
-        RuntimeFact::BorderTexels { .. } => 46,
-        RuntimeFact::CallThreadgroups => 60,
-        RuntimeFact::PartialThreadgroups => 57,
-        RuntimeFact::OpenClLineTexture { .. } => 50,
-        RuntimeFact::AddressAlignment { .. } => 48,
-        RuntimeFact::GridTiles => 39,
-        RuntimeFact::PrivateArena { .. } => 51,
-        RuntimeFact::StencilBitDraws => 52,
-        RuntimeFact::RobustStorageBuffers => 53,
+        RuntimeFact::AccelerationStructureInstanceCount { .. } => 28,
+        RuntimeFact::PredicationVote => 29,
+        RuntimeFact::ViewportCount => 30,
+        RuntimeFact::AliasedImageblock { .. } => 31,
+        RuntimeFact::CallStackDepth { .. } => 32,
+        RuntimeFact::FlatGrid => 33,
+        RuntimeFact::TileThreadgroupMemory { .. } => 34,
+        RuntimeFact::TextureSwizzle { .. } => 35,
+        RuntimeFact::TileImageblock { .. } => 36,
+        RuntimeFact::AmplificationDraws { .. } => 37,
+        RuntimeFact::FoldedGroups => 39,
+        RuntimeFact::ZeroedColor { .. } => 41,
+        RuntimeFact::DroppedColor { .. } => 42,
+        RuntimeFact::DepthClampRange => 43,
+        RuntimeFact::FunctionTableRange { .. } => 44,
+        RuntimeFact::TileThreadgroup { .. } => 46,
+        RuntimeFact::ObjectThreadgroupArena { .. } => 54,
+        RuntimeFact::ReplayBindings => 57,
+        RuntimeFact::MergedDraws => 48,
+        RuntimeFact::QuadPrimitiveIds => 40,
+        RuntimeFact::RotatedWeights => 53,
+        RuntimeFact::PrivateList => 55,
+        RuntimeFact::PartialObjectThreadgroups => 58,
+        RuntimeFact::OpenClMode => 60,
+        RuntimeFact::BorderTexels { .. } => 45,
+        RuntimeFact::CallThreadgroups => 59,
+        RuntimeFact::PartialThreadgroups => 56,
+        RuntimeFact::OpenClLineTexture { .. } => 49,
+        RuntimeFact::AddressAlignment { .. } => 47,
+        RuntimeFact::GridTiles => 38,
+        RuntimeFact::PrivateArena { .. } => 50,
+        RuntimeFact::StencilBitDraws => 51,
+        RuntimeFact::RobustStorageBuffers => 52,
     }
 }
 
@@ -192,7 +176,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..62).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..61).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -211,10 +195,6 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::TileFunction
                 | RuntimeFact::OutOfBoundsAlpha { .. }
                 | RuntimeFact::BorderTexels { .. }
-                | RuntimeFact::SparseTexture {
-                    sparse_arm: true, ..
-                }
-                | RuntimeFact::SparseTexture { tile_map: true, .. }
                 | RuntimeFact::TileThreadgroupMemory { .. }
                 | RuntimeFact::TextureSwizzle { .. } => Mechanism::Specialization,
                 RuntimeFact::LocalSizeConstraint { .. }
@@ -222,11 +202,6 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::DeviceAddresses { .. }
                 | RuntimeFact::SimdgroupEmulation { .. }
                 | RuntimeFact::PredicationVote
-                | RuntimeFact::SparseTexture {
-                    sparse_arm: false,
-                    tile_map: false,
-                    ..
-                }
                 | RuntimeFact::ObjectThreadgroupArena { .. }
                 | RuntimeFact::AddressAlignment { .. } => Mechanism::PlanTimeCheck,
                 RuntimeFact::DispatchGrid

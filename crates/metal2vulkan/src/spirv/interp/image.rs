@@ -6,17 +6,6 @@
 //! a texel inside the image (`Root::Texel`): an atomic through it reads and writes the texel's
 //! first component, as an atomic of an `R32ui` / `R32i` image does.
 //!
-//! **Sparse residency**. An image may leave texels unmapped ([`Image::unmapped`]), as a sparse
-//! image with unbound memory does. `OpImageSparseFetch` and `OpImageSparseRead` return the struct
-//! of a residency code and the texel: the code is 0 where the texel read is mapped and 1 where it
-//! is not, and `OpImageSparseTexelsResident` is `code == 0`. A sparse or plain access reads an
-//! unmapped texel as [`Image::unmapped_texel`]: zero by default, as a device with
-//! `residencyNonResidentStrict` reads it, or another value a test chooses to model a device without
-//! it, whose value Vulkan leaves undefined. A write of an unmapped texel is discarded. A robust
-//! access outside the image reads the robust texel with code 1: Vulkan does not state its
-//! residency, and lavapipe reports it not resident (measured), so a module that answers Metal's
-//! word there (resident) must not take the device's.
-//!
 //! `OpImageFetch`'s `ConstOffset` is added to the coordinate's plane components before the texel
 //! is addressed, in 32-bit wrapping arithmetic (so a component the offset takes below zero is
 //! out of range, as any negative coordinate is); a layer is not offset (SPIR-V's image operands).
@@ -30,8 +19,6 @@
 //! permission Vulkan's robustness gives a load outside it: it returns the texel the same
 //! invocation last stored to that location, unless the load is volatile: the image's variable is
 //! decorated `Volatile`, or the read carries `VolatileTexel`.
-
-use std::collections::BTreeSet;
 
 use crate::pipeline::sym::ResourceSlot;
 use crate::spirv::ids::Value;
@@ -70,14 +57,6 @@ pub struct Image {
     /// load is volatile: the image's variable is `Volatile`, or the read carries `VolatileTexel`.
     /// `None` (the default) traps every access outside the image.
     pub robust: Option<[u32; 4]>,
-    /// The indices in [`Image::texels`] of the texels a sparse image leaves unmapped: a read of one
-    /// returns [`Image::unmapped_texel`], and a sparse access reports it not resident. Empty (the
-    /// default) for an image that is resident everywhere.
-    pub unmapped: BTreeSet<usize>,
-    /// What a read of an unmapped texel returns: zero (the default), as under Vulkan's
-    /// `residencyNonResidentStrict`. A device without it returns an undefined value, which a test
-    /// models by setting another one.
-    pub unmapped_texel: [u32; 4],
 }
 
 impl Image {
@@ -98,8 +77,6 @@ impl Image {
             samples,
             texels: Vec::new(),
             robust: None,
-            unmapped: BTreeSet::new(),
-            unmapped_texel: [0; 4],
         };
         let n: usize = (0..levels).map(|l| img.level_texels(l)).sum();
         img.texels = vec![[0; 4]; n];
@@ -262,18 +239,9 @@ pub(super) fn exec(
     inst: &Inst,
 ) -> IResult<Option<Option<Val>>> {
     Ok(Some(match inst {
-        Inst::ImageFetch {
-            image,
-            coord,
-            ops,
-            sparse,
-        }
+        Inst::ImageFetch { image, coord, ops }
         | Inst::ImageRead {
-            image,
-            coord,
-            ops,
-            sparse,
-            ..
+            image, coord, ops, ..
         } => {
             let (k, img) = image_of(p, l, *image)?;
             // A volatile load: the image's `Volatile` decoration, or the read's `VolatileTexel`
@@ -289,36 +257,20 @@ pub(super) fn exec(
                 (_, Some(_)) => return Err(Unmodelled::Opcode(crate::spv::Op::ImageRead).err()),
             }
             let (level, sample) = level_and_sample(p, l, ops)?;
-            let (t, resident) = match texel(sh, k, &img, &c, level, sample)? {
-                Ok(i) => {
-                    let image = bound(sh, k)?;
-                    if image.unmapped.contains(&i) {
-                        (image.unmapped_texel, false)
-                    } else {
-                        let t = image
-                            .texels
-                            .get(i)
-                            .copied()
-                            .ok_or_else(|| malformed("texel index"))?;
-                        (t, true)
-                    }
-                }
+            let t = match texel(sh, k, &img, &c, level, sample)? {
+                Ok(i) => bound(sh, k)?
+                    .texels
+                    .get(i)
+                    .copied()
+                    .ok_or_else(|| malformed("texel index"))?,
                 // Robustness's texel, or the invocation's own discarded store to this location
-                // where the load is not volatile; either is not resident.
+                // where the load is not volatile.
                 Err(robust) => match l.oob_stores.get(&(k, c, level, sample)) {
-                    Some(stored) if !volatile => (*stored, false),
-                    _ => (robust, false),
+                    Some(stored) if !volatile => *stored,
+                    _ => robust,
                 },
             };
-            let t = Val::C(t.iter().map(|x| Val::S(u64::from(*x))).collect());
-            Some(if *sparse {
-                Val::C(Box::new([Val::S(u64::from(!resident)), t]))
-            } else {
-                t
-            })
-        }
-        Inst::ImageSparseTexelsResident(code) => {
-            Some(Val::S(u64::from(l.get(p, *code)?.s()? == 0)))
+            Some(Val::C(t.iter().map(|x| Val::S(u64::from(*x))).collect()))
         }
         Inst::ImageWrite {
             image,
@@ -339,18 +291,14 @@ pub(super) fn exec(
                 *d = *s as u32;
             }
             // Robustness discards a write outside the image; the invocation remembers it, since
-            // a later load of the location may return it. A write of an unmapped texel is
-            // discarded.
+            // a later load of the location may return it.
             match texel(sh, k, &img, &c, level, sample)? {
                 Ok(i) => {
-                    let image = bound(sh, k)?;
-                    if !image.unmapped.contains(&i) {
-                        let slot = image
-                            .texels
-                            .get_mut(i)
-                            .ok_or_else(|| malformed("texel index"))?;
-                        *slot = t;
-                    }
+                    let slot = bound(sh, k)?
+                        .texels
+                        .get_mut(i)
+                        .ok_or_else(|| malformed("texel index"))?;
+                    *slot = t;
                 }
                 Err(_) => {
                     l.oob_stores.insert((k, c, level, sample), t);
@@ -359,7 +307,7 @@ pub(super) fn exec(
             None
         }
         // A pointer to a texel inside the image, an atomic's operand. Robustness's atomic outside
-        // the image, and one on an unmapped texel, are not modelled.
+        // the image is not modelled.
         Inst::ImageTexelPointer {
             image,
             coord,
@@ -381,7 +329,7 @@ pub(super) fn exec(
             let c = l.get(p, *coord)?.comps()?;
             let sample = l.get(p, *sample)?.s()?;
             match texel(sh, k, &img, &c, 0, sample)? {
-                Ok(i) if !bound(sh, k)?.unmapped.contains(&i) => Some(Val::P(Ptr {
+                Ok(i) => Some(Val::P(Ptr {
                     root: Root::Texel(k),
                     off: i as u64,
                     ms: None,

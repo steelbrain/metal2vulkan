@@ -84,9 +84,6 @@ pub enum BindingSource {
     },
     /// A tile function's color attachment of this color index, bound as a storage image.
     TileAttachment(u32),
-    /// The tile map of the sparse texture bound at a Metal `[[texture(n)]]` slot, a read-only
-    /// storage buffer (`pipeline::tile_map`).
-    TileMap(SlotRef),
 }
 
 /// One push-constant range of a [`PipelineLayout`]: a stage's fixed window (vertex `[0, 64)`,

@@ -7,9 +7,8 @@
 //! reading inside the bound, and an exact match with it is not a property of the translation. The
 //! user decided that such cases are listed, each with its bound and cause, keyed by case and
 //! candidate, so that a changed candidate leaves the list and is reviewed again. A row that ran a
-//! recorded near-equivalent no exact path replaces yet ([`DEFERRED_NEAR_EQUIVALENTS`]: a sparse
-//! texture's filtered access, an explicit cube
-//! gradient's footprint, a nearest cube texel from a correctly rounded reciprocal, a simdgroup
+//! recorded near-equivalent no exact path replaces yet ([`DEFERRED_NEAR_EQUIVALENTS`]: an explicit
+//! cube gradient's footprint, a nearest cube texel from a correctly rounded reciprocal, a simdgroup
 //! operation's lanes before a discard, a depth comparison the device makes, a bicubic sum's
 //! unpinned arithmetic, a varying a device interpolates otherwise than Metal, a vertex simdgroup
 //! the device groups otherwise than Apple's GPUs) is never such a reading: its difference stays
@@ -756,13 +755,6 @@ pub struct SlotRow {
 /// mismatch is still counted as one; only its reason names the note, whatever word differs, so a
 /// difference the note did not cause is labelled deferred too but hides nothing.
 ///
-/// - A sparse texture's filtered access (`SparseResidency`): outside Metal's measured footprint
-///   rule its residency word is the device's footprint, and its filtered value is the device's
-///   filter, whose sub-texel precision need not be Metal's 1/256; an emulation of Metal's measured
-///   filter would be exact but is not built. Neither can be told apart word by word: a residency
-///   word and a sampled value are ordinary data the function goes on to use (a branch on
-///   `resident()`, a blend), so a moved footprint or weight moves whatever later words they feed,
-///   and the bytes do not say which words came from a sparse access.
 /// - An explicit cube gradient's footprint (`CubeGradientFootprint`): the product passes the
 ///   Euclidean length of the gradient's two counted components where Apple combines them by its own
 ///   rule, so near a level or filter boundary a sample selects another level or filter than
@@ -813,8 +805,7 @@ pub struct SlotRow {
 /// denormal, a `half` rounding) belongs in a per-word judgement of a reading's differing words,
 /// beside the check of each against Apple's bound, never in this list: a row-level match would
 /// reopen every signed-off reading whose row merely records the note.
-pub const DEFERRED_NEAR_EQUIVALENTS: [PrecisionNote; 9] = [
-    PrecisionNote::SparseResidency,
+pub const DEFERRED_NEAR_EQUIVALENTS: [PrecisionNote; 8] = [
     PrecisionNote::CubeGradientFootprint,
     PrecisionNote::QuadsCountedBeforeDiscard,
     PrecisionNote::BicubicFilterArithmetic,
@@ -859,16 +850,6 @@ impl OpenReason {
 /// The measured bound of a deferred near-equivalent ([`DEFERRED_NEAR_EQUIVALENTS`]).
 fn near_equivalent_bound(note: PrecisionNote) -> &'static str {
     match note {
-        PrecisionNote::SparseResidency => {
-            "no bound: outside Metal's measured footprint rule (a runtime sampler, a mip level, \
-             repeat or mirrored addressing, a texel offset) a sample's or gather's residency is the \
-             device's footprint, which may count a texel of weight 0; a filtered value is the \
-             device's filter at its own sub-texel precision (Apple M3 Max's is 1/256, lavapipe's \
-             finer: values within 2^-9 on the cases measured, and a gather's texels one over \
-             where its position crosses a texel's center), and an unmapped texel's sampled value \
-             is the device's without residencyNonResidentStrict; exact path: an emulation of \
-             Metal's measured filter"
-        }
         PrecisionNote::CubeGradientFootprint => {
             "a cube gradient's footprint from the Euclidean length of its two counted components, \
              where Apple M3 Max's lies 2.2% below to 1.7% above it by their ratio, and the level the \

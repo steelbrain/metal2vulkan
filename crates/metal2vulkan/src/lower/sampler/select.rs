@@ -1035,7 +1035,7 @@ fn select_slot(
 /// emulated by fetches of the raw texels on every device (`extended`). Built: a 2D or 2D array
 /// texture's sample or gradient sample without comparison (and a `BGR10_XR` or `BGRA10_XR`
 /// form's, or `_sRGB` twin's, 3D texture's sample), with a `float` or `half` result, a
-/// constant texel offset or none, no `min_lod_clamp`, and no observed residency, through a
+/// constant texel offset or none, and no `min_lod_clamp`, through a
 /// constexpr sampler with one filter for minification and magnification (nearest or linear), no
 /// anisotropy, and no mip filter, a nearest one, or a linear one of a form whose levels' blend is
 /// built (`ExtendedRange::blends_levels`) or of a bfloat form (its nearest one, as Metal's), or
@@ -1285,8 +1285,6 @@ fn select_extended(
             SamplerArg::Heap(_) => return Err(refused()),
         },
     };
-    // An observed residency is the constant resident word; another observed bit is refused.
-    crate::lower::texture::residency(cx, at, ImageRef::Slot(index))?;
     // A swizzled texture of the slot's variant: the sample swizzles its decoded texel, a border
     // texel included, and a gather of a component gathers the component its swizzle names, as
     // plain Metal does.
@@ -1800,52 +1798,8 @@ fn select_one(
             .extend(routines.iter().copied());
         cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
     }
-    // An observed residency; a bicubic sample's fetches have no sparse form, so its slot takes
-    // none, and an LOD query has no status word.
-    let observed = !matches!(op, SampleOp::Lod { .. } | SampleOp::QueryLevel { .. })
-        && crate::lower::texture::residency(cx, at, image)?;
-    let fetches = matches!(op, SampleOp::Bicubic(_));
-    let sparse_images = cx
-        .profile
-        .fields()
-        .enabled
-        .features
-        .contains(&VkFeature::ShaderResourceResidency);
-    // Metal's footprint where its measured rule decides it, a constexpr sampler's, on a device
-    // without residency code of its own (no `shaderResourceResidency`), where the slot's tile map
-    // answers the residency. A device with it answers a sample's or gather's residency itself,
-    // its `OpImageSparse*` word (`PrecisionNote::SparseResidency`).
-    let footprint = match (observed, image, sampler) {
-        (true, ImageRef::Slot(_), SamplerArg::Static(SamplerRef::Constexpr(words), _))
-            if !sparse_images =>
-        {
-            let state = super::constexpr::state_of(words)?;
-            super::footprint::of(&state, &op, shape, integer)
-        }
-        _ => None,
-    };
-    // A tile map answers a pixel sampler's fetch, whose texel the shader names, and a sample or
-    // gather with Metal's footprint; every other sample's or gather's footprint is the device
-    // filter's.
-    let named = matches!(op, SampleOp::PixelFetch { .. }) || footprint.is_some();
-    // Where the profile enables `shaderResourceResidency`, a sparse texture is a sparse image: a
-    // sample's, gather's, or pixel fetch's texels in a block of it that holds no mapped tile read
-    // the device's non-resident value under either arm (zero only under
-    // `residencyNonResidentStrict`, and RADV's zero alpha where Metal reads a missing alpha as 1),
-    // and a sample's or gather's footprint and word on the sparse arm are the device's.
+    // An LOD query reads no texel.
     let texel_op = !matches!(op, SampleOp::Lod { .. } | SampleOp::QueryLevel { .. });
-    // No texture is sparse (the consumer refuses a sparse texture), and the view's own components
-    // read the lanes its format lacks.
-    if observed && !fetches && sparse_images {
-        cx.precision.insert(PrecisionNote::SparseResidency);
-    }
-    if let (true, ImageRef::Slot(index)) = (observed, image) {
-        if let Some(s) = cx.families.texture.slots.get_mut(&index) {
-            s.uses.plain_residency |= fetches;
-            s.uses.untiled_residency |= !named;
-        }
-    }
-    let residency = observed && !fetches;
     // Every sample, gather and level query goes to the device's own sampler
     // (`VkProperty::DeviceSampling`), whose answers the module records (a level query's level
     // clamped by the device into the sampler's clamp, the descriptor's).
@@ -1993,8 +1947,6 @@ fn select_one(
         result,
         pixel,
         position,
-        residency,
-        footprint,
         cube,
         swizzle,
         offset_base,

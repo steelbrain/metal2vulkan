@@ -205,7 +205,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   slot and a member of one class index one array. No variant is chosen there: a
   texture reads through the plain form whatever texture its ID names, its `float` or `half` reads
   take the device's sRGB decode with `PrecisionNote::SrgbTexelDecode`, and no texture is sparse
-  (the consumer refuses a sparse texture). A texture slot sampled through a runtime sampler slot
+  (the runtime makes none). A texture slot sampled through a runtime sampler slot
   samples set 1's element of the sampler arrays at the index of the sampler's pushed
   `gpuResourceID`, joined to the texture's element by `OpSampledImage`, and reads the sampler's
   word from that ID. One sampled through a constexpr sampler samples the element at the index the
@@ -1969,14 +1969,6 @@ category, and says what makes an operation carry the note and what may differ. E
   Through an argument buffer it holds only where the command can name a texture held by its raw
   texels in a form the function filters (`BGR10_XR`, `BGRA10_XR`, the padded forms; not a bfloat
   one).
-- `metal2vulkan-degrade-sparse-residency` (precision). `PrecisionNote::SparseResidency`: A stage
-  samples or gathers a texture whose residency it observes (`sparse_color::resident`) through the
-  slot's sparse form, which the module has where the profile enables `shaderResourceResidency`:
-  the word is the device's `OpImageSparse*` residency, whose footprint may count a texel of zero
-  weight Metal does not or call a footprint of the border alone not resident where Metal answers
-  resident, and an unmapped texel's lanes the device's non-resident value. Where the
-  device has no residency of its own, the slot's tile map answers Metal's footprint rule exactly,
-  unrecorded.
 - `metal2vulkan-degrade-device-nan-encoding` (precision). `PrecisionNote::DeviceNanEncoding`: A
   `float` NaN result's bit pattern follows the device: Metal answers the canonical `0x7fc00000` for
   the NaN results of its float arithmetic and functions, and Vulkan states no encoding, so a device

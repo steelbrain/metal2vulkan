@@ -70,11 +70,11 @@ pub const SEMANTICS_VERSION: u32 = 2368;
 /// re-typed in an encoded type, its `codec` body or its `envelope`. A variant removed while its tag
 /// stays unused needs no bump: an entry holding it fails to decode, which is a miss. The commit that
 /// bumps it says what changed; this comment keeps no history.
-pub const ARTIFACT_FORMAT_VERSION: u32 = 608;
+pub const ARTIFACT_FORMAT_VERSION: u32 = 609;
 
 /// The version of what this crate gives a runtime for the runs of a compiled pipeline, beside the
 /// compile: the device a run opens and what it enables, the Vulkan and Metal vocabularies a runtime
-/// maps, the record and table formats it writes (indirect commands, rate and tile maps, function
+/// maps, the record and table formats it writes (indirect commands, the rate map, function
 /// tables, argument-buffer layouts), the texel decoders, and the other run-time data `bind` holds.
 /// Independent of [`SEMANTICS_VERSION`] (what is compiled) and [`ARTIFACT_FORMAT_VERSION`] (how it
 /// is encoded): two runs of byte-identical artifacts under one runtime version do the same thing. A

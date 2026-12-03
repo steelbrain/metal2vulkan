@@ -430,8 +430,8 @@ pub struct ImageOperands {
     pub min_lod: Option<Value>,
 }
 
-/// The Vulkan memory model's texel operands of a storage-image access: an `OpImageRead`,
-/// `OpImageSparseRead`, or `OpImageWrite`, the only instructions that carry one. They are kept out
+/// The Vulkan memory model's texel operands of a storage-image access: an `OpImageRead` or
+/// `OpImageWrite`, the only instructions that carry one. They are kept out
 /// of [`ImageOperands`], which every image instruction holds: an IR instruction is as large as its
 /// largest form, so a field there grows every instruction. It is eight bytes, which keeps both
 /// storage accesses no larger than the sampling instruction.
@@ -518,10 +518,8 @@ impl TexelMemory {
     }
 }
 
-/// The shape of an image-sampling opcode. The eight combinations without `sparse` are the eight
-/// `OpImage[Sample|SampleProj][Dref]{Implicit,Explicit}Lod` opcodes; with `sparse` (never
-/// projective: SPIR-V reserves `OpImageSparseSampleProj*`) the four
-/// `OpImageSparseSample[Dref]{Implicit,Explicit}Lod` opcodes.
+/// The shape of an image-sampling opcode: its eight combinations are the eight
+/// `OpImage[Sample|SampleProj][Dref]{Implicit,Explicit}Lod` opcodes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SampleForm {
     /// Implicit LOD (needs implicit derivatives; tangled).
@@ -530,28 +528,21 @@ pub struct SampleForm {
     pub proj: bool,
     /// Depth comparison.
     pub dref: bool,
-    /// The sparse form: the result is the residency code and the texel (`SparseResidency`).
-    pub sparse: bool,
 }
 
 impl SampleForm {
-    /// The SPIR-V opcode. The builder never makes a sparse projective form, whose opcodes SPIR-V
-    /// reserves; it maps to the non-projective sparse opcode.
+    /// The SPIR-V opcode.
     pub fn to_spirv(self) -> crate::spv::Op {
         use crate::spv::Op;
-        match (self.sparse, self.proj, self.dref, self.implicit) {
-            (false, false, false, true) => Op::ImageSampleImplicitLod,
-            (false, false, false, false) => Op::ImageSampleExplicitLod,
-            (false, false, true, true) => Op::ImageSampleDrefImplicitLod,
-            (false, false, true, false) => Op::ImageSampleDrefExplicitLod,
-            (false, true, false, true) => Op::ImageSampleProjImplicitLod,
-            (false, true, false, false) => Op::ImageSampleProjExplicitLod,
-            (false, true, true, true) => Op::ImageSampleProjDrefImplicitLod,
-            (false, true, true, false) => Op::ImageSampleProjDrefExplicitLod,
-            (true, _, false, true) => Op::ImageSparseSampleImplicitLod,
-            (true, _, false, false) => Op::ImageSparseSampleExplicitLod,
-            (true, _, true, true) => Op::ImageSparseSampleDrefImplicitLod,
-            (true, _, true, false) => Op::ImageSparseSampleDrefExplicitLod,
+        match (self.proj, self.dref, self.implicit) {
+            (false, false, true) => Op::ImageSampleImplicitLod,
+            (false, false, false) => Op::ImageSampleExplicitLod,
+            (false, true, true) => Op::ImageSampleDrefImplicitLod,
+            (false, true, false) => Op::ImageSampleDrefExplicitLod,
+            (true, false, true) => Op::ImageSampleProjImplicitLod,
+            (true, false, false) => Op::ImageSampleProjExplicitLod,
+            (true, true, true) => Op::ImageSampleProjDrefImplicitLod,
+            (true, true, false) => Op::ImageSampleProjDrefExplicitLod,
         }
     }
 }

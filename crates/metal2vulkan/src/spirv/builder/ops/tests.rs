@@ -1703,7 +1703,6 @@ fn texel_operands_belong_to_storage_accesses() {
         ];
         for mem in forms {
             f.read(st, c2, &none, mem).expect("read");
-            f.sparse_read(st, c2, &none, mem).expect("sparse read");
             f.write(st, c2, texel, &none, mem).expect("write");
         }
         let recorded: Vec<TexelMemory> = f
@@ -1716,7 +1715,7 @@ fn texel_operands_belong_to_storage_accesses() {
                 _ => None,
             })
             .collect();
-        let want: Vec<TexelMemory> = forms.iter().flat_map(|&m| [m; 3]).collect();
+        let want: Vec<TexelMemory> = forms.iter().flat_map(|&m| [m; 2]).collect();
         assert_eq!(recorded, want);
         assert_eq!(TexelMemory::made(device, true).made_scope(), Some(device));
         f.read(sp, origin, &none, TexelMemory::PRIVATE)

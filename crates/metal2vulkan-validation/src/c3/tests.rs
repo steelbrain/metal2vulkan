@@ -1059,17 +1059,10 @@ fn an_entry_in_the_shape_before_the_shared_review_is_rejected() {
     assert!(ReviewedList::parse(&migrated.to_string()).is_ok());
 }
 
-/// A filtered sparse access ran the device's footprint and filter (`SparseResidency`): its mismatch
-/// stays open as a deferred near-equivalent with the note's bound, the list may not review it (a
-/// reading at the row's candidate reads inconsistent and the row stays a mismatch), and a row under
-/// the note that matches Metal is a match.
-#[test]
-fn a_sparse_residency_row_is_deferred_and_never_a_reviewed_reading() {
-    deferred_and_never_reviewed(PrecisionNote::SparseResidency, "SparseResidency:no bound");
-}
-
-/// An explicit cube gradient's footprint (`CubeGradientFootprint`) is deferred the same way, with
-/// its measured bound.
+/// An explicit cube gradient's footprint (`CubeGradientFootprint`): its mismatch stays open as a
+/// deferred near-equivalent with the note's measured bound, the list may not review it (a reading
+/// at the row's candidate reads inconsistent and the row stays a mismatch), and a row under the
+/// note that matches Metal is a match.
 #[test]
 fn a_cube_gradient_footprint_row_is_deferred_and_never_a_reviewed_reading() {
     deferred_and_never_reviewed(
@@ -2148,7 +2141,7 @@ fn a_regrouping_reading_is_keyed_by_its_cause_in_every_slot() {
         new_row(&fft, RADV, &OTHER, &METAL),
         &[
             PrecisionNote::FastMathRewrites,
-            PrecisionNote::SparseResidency,
+            PrecisionNote::CubeGradientFootprint,
         ],
     );
     let report = judge(&input_of(&deferred), &list);
@@ -2156,7 +2149,9 @@ fn a_regrouping_reading_is_keyed_by_its_cause_in_every_slot() {
     assert_eq!(verdict_of(stated, &fft), Verdict::Mismatch);
     assert_eq!(
         stated.rows[0].reason,
-        Some(OpenReason::NearEquivalent(PrecisionNote::SparseResidency))
+        Some(OpenReason::NearEquivalent(
+            PrecisionNote::CubeGradientFootprint
+        ))
     );
 
     // An apple_reading of the same rows stays keyed by candidate: its observation's slot alone.
@@ -3019,8 +3014,8 @@ fn a_ray_tracing_refusal_is_out_of_scope_never_refused_or_a_gap() {
     assert!(!stated.holds());
 }
 
-/// The user's decision of 2026-10-03: a row that ran a recorded near-equivalent (a sparse
-/// texture's residency here) stays open, with its measured bound as the reason, even when the list
+/// The user's decision of 2026-10-03: a row that ran a recorded near-equivalent (an explicit cube
+/// gradient's footprint here) stays open, with its measured bound as the reason, even when the list
 /// reviews it; a case whose rate map the product refuses is missing with the refusal as its reason.
 /// Neither holds C3, and an ordinary mismatch carries no reason.
 #[test]
@@ -3042,13 +3037,13 @@ fn a_deferred_near_equivalent_stays_open_with_its_reason() {
                 required_size: None,
             }),
             strategies: Default::default(),
-            precision: [PrecisionNote::SparseResidency].into(),
+            precision: [PrecisionNote::CubeGradientFootprint].into(),
             containment: None,
         }],
         artifact: None,
         output_words: None,
     });
-    row.comparison = ComparisonClass::Unbounded([PrecisionNote::SparseResidency].into());
+    row.comparison = ComparisonClass::Unbounded([PrecisionNote::CubeGradientFootprint].into());
     row.status = noted_if_different(row.status);
     assert!(row.class_holds());
     let mut refused = case(2, "refused");
@@ -3088,15 +3083,15 @@ fn a_deferred_near_equivalent_stays_open_with_its_reason() {
             .find(|row| row.case_id == case.case_id)
             .map(|row| (row.verdict, row.reason.clone()))
     };
-    let deferred = OpenReason::NearEquivalent(PrecisionNote::SparseResidency);
+    let deferred = OpenReason::NearEquivalent(PrecisionNote::CubeGradientFootprint);
     assert_eq!(
         open(&decoded),
         Some((Verdict::Mismatch, Some(deferred.clone())))
     );
     assert!(
         deferred.label().starts_with(
-            "deferred{near_equivalent:SparseResidency:no bound: outside Metal's measured \
-                 footprint rule"
+            "deferred{near_equivalent:CubeGradientFootprint:a cube gradient's footprint from the \
+                 Euclidean length"
         ),
         "{}",
         deferred.label()

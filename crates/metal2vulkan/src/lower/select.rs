@@ -1701,7 +1701,6 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
         f,
         RuntimeFact::ImageViewShape { .. }
             | RuntimeFact::StorageTextureNumericType { .. }
-            | RuntimeFact::SparseTexture { .. }
             | RuntimeFact::TextureSwizzle { .. }
     )
 }
