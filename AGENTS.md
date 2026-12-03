@@ -123,8 +123,9 @@ order, and a lower one never overrides a higher one.
 3. **Native-like speed.** Structure decides speed: driver-owned memory, optimal images in real
    layouts, direct addresses (for a compute function's buffer arguments, bound buffers where
    rule 2's query takes them), nothing copied that Metal would not copy. Optimal images have two
-   exceptions. A texture over a Shared buffer: a linear image on that buffer's memory, in the
-   device's own layout, created so its first use keeps the bytes, and where that memory is a
+   exceptions. A texture over a buffer, of any storage mode: a linear image on that buffer's
+   memory (a Managed buffer's device copy, where it has one), in the device's own layout, created
+   so its first use keeps the bytes, and where that memory is a
    host-pointer import on an integrated or CPU device (rule 2's unified memory), whose images
    must start undefined, a counted copy pair at the texture's making restores the bytes,
    with the alignment the guest reads from Metal's minimum linear texture alignment, and where a
