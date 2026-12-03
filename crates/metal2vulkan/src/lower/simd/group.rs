@@ -707,10 +707,10 @@ fn reduce(
 
 /// A `half` simdgroup sum or product on a subgroup tier, as Metal's tree ([`half_tree`]): in round
 /// `d` (1, 2, 4, 8, 16) each lane combines its partial with the partial of its sibling block of
-/// `d` lanes ([`half_step`]), so that after round `d` every lane of an aligned block of `2d` lanes
-/// holds its block's result. Where every lane of the simdgroup executes the block (no `live`),
-/// the sibling's partial is lane `L ^ d`'s, by `OpGroupNonUniformShuffleXor`; a mask below 32
-/// keeps it inside a `Cluster32` cluster. Where the group may be partly live
+/// `d` lanes ([`HalfTree::step`]), so that after round `d` every lane of an aligned block of `2d`
+/// lanes holds its block's result. Where every lane of the simdgroup executes the block (no
+/// `live`), the sibling's partial is lane `L ^ d`'s, by `OpGroupNonUniformShuffleXor`; a mask
+/// below 32 keeps it inside a `Cluster32` cluster. Where the group may be partly live
 /// (`super::partly_live`), a lane that takes no part holds no partial: the sibling block's
 /// partial is its first active lane's, read by `live`'s ballot of the active lanes, and a sibling
 /// block with none counts as the identity, the lane keeping its own partial, as Metal's tree
@@ -729,15 +729,18 @@ fn half_fold(
         Some(GroupArith::FMul) => AirBin::FMul,
         _ => return Err(dangling()),
     };
+    let tree = HalfTree::new(fb, g.form, op);
     let rounds = (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r);
-    let mut acc = v;
+    let mut acc = tree.enter(fb, v)?;
     let Some(live) = live else {
         for d in rounds {
             let mask = k(fb, d)?;
-            let y = fb.group_shuffle(ShuffleOp::Xor, acc, mask)?;
-            acc = half_step(fb, g, op, acc, y)?;
+            let w = tree.pack(fb, acc)?;
+            let y = fb.group_shuffle(ShuffleOp::Xor, w, mask)?;
+            let y = tree.unpack(fb, y)?;
+            acc = tree.step(fb, acc, y)?;
         }
-        return Ok(acc);
+        return tree.leave(fb, acc);
     };
     let active = ln.live_word(fb, live)?;
     let m = ln.metal(fb)?;
@@ -756,29 +759,106 @@ fn half_fold(
         let at = fb.binary(BinOp::BitwiseOr, sib, first)?;
         let at = ln.absolute(fb, at)?;
         let src = fb.select(there, at, ln.l)?;
-        let y = shuffle(fb, acc, src)?;
-        let r = half_step(fb, g, op, acc, y)?;
+        let w = tree.pack(fb, acc)?;
+        let y = shuffle(fb, w, src)?;
+        let y = tree.unpack(fb, y)?;
+        let r = tree.step(fb, acc, y)?;
         acc = fb.select(there, r, acc)?;
     }
-    Ok(acc)
+    tree.leave(fb, acc)
 }
 
-/// `a op b` (`op` a sum or a product) of two `half` values held in `f32`, rounded to `half` and
-/// kept apart (`Contraction::Forbidden`): the device's 16-bit instruction where the module
-/// computes `half` under the 16-bit float controls (`ops::f16_binary`), whose rounding a driver
-/// that folds a conversion's round trip keeps, and elsewhere the `f32` operation rounded by the
-/// module's rounding (`ops::float_binary`), as `half` arithmetic is (`lower::arith`).
-fn half_step(
-    fb: &mut FunctionBuilder<'_>,
-    g: &GroupPlan,
+/// How [`half_fold`]'s tree holds its partials. Where the module computes `half` under the 16-bit
+/// float controls (`half_controls`), at 16 bits: the operand narrowed once on the way in and the
+/// result widened once on the way out, both exact since they are `half` values; each step the
+/// device's 16-bit instruction (`ops::f16_instruction`, the instruction `half` `+` and `*` are
+/// there), whose rounding a driver that folds a conversion's round trip keeps; and each shuffle
+/// moves the partial's lanes two to a 32-bit word, an odd lane count padded with a zero lane the
+/// tree drops. Elsewhere, held in `f32`: each step the `f32` operation rounded by the module's
+/// rounding (`ops::float_binary`), as `half` arithmetic is (`lower::arith`), and each shuffle
+/// moves the `f32` lanes.
+struct HalfTree {
     op: AirBin,
-    a: SValue,
-    b: SValue,
-) -> BResult<SValue> {
-    if fb.module().half_controls() && (1..=4).contains(&g.form.lanes) {
-        ops::f16_binary(fb, op, g.form.lanes, Contraction::Forbidden, a, b)
-    } else {
-        ops::float_binary(fb, op, g.form, Contraction::Forbidden, a, b)
+    form: Form,
+    sixteen: bool,
+}
+
+impl HalfTree {
+    fn new(fb: &mut FunctionBuilder<'_>, form: Form, op: AirBin) -> Self {
+        let sixteen = fb.module().half_controls() && (1..=4).contains(&form.lanes);
+        HalfTree { op, form, sixteen }
+    }
+
+    /// The operand (a `half` held in `f32`) as the tree holds it.
+    fn enter(&self, fb: &mut FunctionBuilder<'_>, v: SValue) -> BResult<SValue> {
+        if !self.sixteen {
+            return Ok(v);
+        }
+        let h = ops::float_ty(fb, self.form.lanes, 16)?;
+        fb.convert(ConvOp::FConvert, v, h)
+    }
+
+    /// The result, held in `f32` again.
+    fn leave(&self, fb: &mut FunctionBuilder<'_>, acc: SValue) -> BResult<SValue> {
+        if !self.sixteen {
+            return Ok(acc);
+        }
+        let w = ops::float_ty(fb, self.form.lanes, 32)?;
+        fb.convert(ConvOp::FConvert, acc, w)
+    }
+
+    /// A partial as a shuffle moves it: at 16 bits, its lanes (padded to an even count) as
+    /// 32-bit words.
+    fn pack(&self, fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
+        if !self.sixteen {
+            return Ok(x);
+        }
+        let lanes = self.form.lanes;
+        let even = match lanes {
+            1 => {
+                let z = ops::f16_splat(fb, 1, 0)?;
+                let pair = ops::float_ty(fb, 2, 16)?;
+                fb.composite_construct(pair, &[x, z])?
+            }
+            3 => {
+                let z = ops::f16_splat(fb, 3, 0)?;
+                fb.vector_shuffle(x, z, &[0, 1, 2, 3])?
+            }
+            _ => x,
+        };
+        let u = fb.module().ty(Type::Int {
+            width: 32,
+            signed: false,
+        })?;
+        let words = match lanes.div_ceil(2) {
+            1 => u,
+            len => fb.module().ty(Type::Vector { elem: u, len })?,
+        };
+        fb.convert(ConvOp::Bitcast, even, words)
+    }
+
+    /// The partial [`HalfTree::pack`] packed, as the tree holds it.
+    fn unpack(&self, fb: &mut FunctionBuilder<'_>, w: SValue) -> BResult<SValue> {
+        if !self.sixteen {
+            return Ok(w);
+        }
+        let lanes = self.form.lanes;
+        let even = ops::float_ty(fb, lanes.next_multiple_of(2), 16)?;
+        let h = fb.convert(ConvOp::Bitcast, w, even)?;
+        match lanes {
+            1 => fb.composite_extract(h, &[0]),
+            3 => fb.vector_shuffle(h, h, &[0, 1, 2]),
+            _ => Ok(h),
+        }
+    }
+
+    /// `a op b` of two partials, rounded to `half` and kept apart (`Contraction::Forbidden`).
+    fn step(&self, fb: &mut FunctionBuilder<'_>, a: SValue, b: SValue) -> BResult<SValue> {
+        if self.sixteen {
+            ops::f16_instruction(fb, self.op, self.form.lanes, Contraction::Forbidden, a, b)
+        } else {
+            ops::float_binary(fb, self.op, self.form, Contraction::Forbidden, a, b)
+        }
     }
 }
 

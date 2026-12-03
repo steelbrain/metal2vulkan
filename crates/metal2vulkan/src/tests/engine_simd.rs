@@ -730,7 +730,8 @@ fn float_sums_record_their_precision() {
 /// Metal's `half` simdgroup sums and products (`metal2vulkan_devtools::half_simd_reductions`,
 /// measured on an M3 Max) are a tree of rounded `half` operations, in a block every lane executes
 /// and over a mask of lanes, and each subgroup tier computes them: the `Direct` tier at 32 lanes and
-/// the `Cluster32` tier at 64, on the CPU interpreter.
+/// the `Cluster32` tier at 64, on the CPU interpreter; the tree held in `f32` (MoltenVK's and the
+/// wave64 profile) and at 16 bits under the 16-bit float controls (NVIDIA's Linux profile).
 #[test]
 fn half_simd_sums_and_products_are_metals_trees() {
     use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
@@ -744,9 +745,12 @@ fn half_simd_sums_and_products_are_metals_trees() {
     };
     let cases: [(&str, u32, fn(u32) -> u32); 2] =
         [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
+    let nvidia = profile("nvidia-rtx50-linux", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    assert!(crate::lower::arith::narrow::half_controls(&nvidia));
     for (p, lanes) in [
         (moltenvk(), SubgroupSize::W32),
         (wave64(), SubgroupSize::W64),
+        (nvidia, SubgroupSize::W32),
     ] {
         for (kernel, n, want) in cases {
             let (plan, m) = typed_module(&bc, kernel, &p).expect("typed module");
