@@ -72,6 +72,7 @@ impl Refusal {
             Refusal::ManagedTextureBytes { .. } => RefusalBasis::Ours,
             Refusal::BufferTextureLayout { .. } => RefusalBasis::Ours,
             Refusal::TextureNotInPlace { .. } => RefusalBasis::Ours,
+            Refusal::RestoreFenceRefused { .. } => RefusalBasis::Ours,
             Refusal::TextureBufferAlignment { .. } => RefusalBasis::MetalDocumented,
             Refusal::TextureBufferNotOverBuffer => RefusalBasis::Ours,
             Refusal::HeapTexturePlace { .. } => RefusalBasis::Ours,

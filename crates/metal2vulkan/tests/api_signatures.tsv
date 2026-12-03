@@ -5986,7 +5986,9 @@ method	metal2vulkan-runtime::Buffer::did_modify_range	pub fn did_modify_range(&s
 method	metal2vulkan-runtime::Buffer::gpu_address	pub fn gpu_address(&self) -> u64
 method	metal2vulkan-runtime::Buffer::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
+method	metal2vulkan-runtime::Buffer::new_texture_fenced	pub fn new_texture_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::new_texture_in_place	pub fn new_texture_in_place(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
+method	metal2vulkan-runtime::Buffer::new_texture_in_place_fenced	pub fn new_texture_in_place_fenced(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64, fence: &mut dyn RestoreFence) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::offset	pub fn offset(&self) -> u64
 method	metal2vulkan-runtime::Buffer::texture_copy_cause	pub fn texture_copy_cause(&self, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
 method	metal2vulkan-runtime::ClearColor::new	pub fn new(red: f64, green: f64, blue: f64, alpha: f64) -> ClearColor
@@ -7204,6 +7206,7 @@ trait	metal2vulkan-air::graph::Graph	pub trait Graph
 trait	metal2vulkan-air::graph::NodeId	pub trait NodeId: Copy + Eq + Ord + Hash + Debug
 trait	metal2vulkan-air::ir::Idx	pub trait Idx: Copy + Eq + Ord + fmt::Debug
 trait	metal2vulkan-runtime::BlockMappings	pub trait BlockMappings: Send + Sync
+trait	metal2vulkan-runtime::RestoreFence	pub trait RestoreFence
 trait	metal2vulkan::cache::PipelineArtifact	pub trait PipelineArtifact: Sized + Send + Sync
 trait-impl	metal2vulkan-air::error::Attachment impl fmt::Display	impl fmt::Display for Attachment
 trait-impl	metal2vulkan-air::error::DiagName impl fmt::Debug	impl fmt::Debug for DiagName
@@ -7362,6 +7365,8 @@ trait-item	metal2vulkan-air::ir::Idx::from_index	fn from_index(index: usize) -> 
 trait-item	metal2vulkan-air::ir::Idx::index	fn index(self) -> usize
 trait-item	metal2vulkan-runtime::BlockMappings::map	fn map(&self, allocation: &AllocationInfo) -> bool
 trait-item	metal2vulkan-runtime::BlockMappings::unmap	fn unmap(&self, allocation: AllocationId)
+trait-item	metal2vulkan-runtime::RestoreFence::after	fn after(&mut self)
+trait-item	metal2vulkan-runtime::RestoreFence::before	fn before(&mut self) -> Result<(), &'static str>
 trait-item	metal2vulkan::cache::PipelineArtifact::from_bytes	fn from_bytes(bytes: &[u8], device: &Device) -> Result<Self, ArtifactError>
 trait-item	metal2vulkan::cache::PipelineArtifact::from_bytes_for_key	fn from_bytes_for_key(bytes: &[u8], key: &PipelineKey, device: &Device) -> Result<Self, ArtifactError>
 trait-item	metal2vulkan::cache::PipelineArtifact::key	fn key(&self) -> &PipelineKey
@@ -8768,6 +8773,7 @@ variant	metal2vulkan-runtime::Refusal::PatchIndexBufferOffset	PatchIndexBufferOf
 variant	metal2vulkan-runtime::Refusal::PointSizeTopology	PointSizeTopology { class: PrimitiveTopologyClass }
 variant	metal2vulkan-runtime::Refusal::ResolveFormat	ResolveFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::ResolveTexture	ResolveTexture
+variant	metal2vulkan-runtime::Refusal::RestoreFenceRefused	RestoreFenceRefused { reason: &'static str }
 variant	metal2vulkan-runtime::Refusal::SamplePositions	SamplePositions { kind: SamplePositionsKind, count: u32, samples: u32 }
 variant	metal2vulkan-runtime::Refusal::SamplerArgumentIndex	SamplerArgumentIndex { index: u32 }
 variant	metal2vulkan-runtime::Refusal::SamplerIds	SamplerIds { numbered: usize, given: usize }
