@@ -353,6 +353,7 @@ fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_t
                 );
                 continue;
             }
+            println!("M2V-ROW {name}: {}", row.name());
             copy_row(name, &device, &library, row, 4096 + at as u32);
             ran.push(row.name());
         }
