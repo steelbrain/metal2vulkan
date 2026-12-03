@@ -21,7 +21,7 @@ pub struct Workload {
 }
 
 /// The authored workloads.
-pub const WORKLOADS: [Workload; 51] = [
+pub const WORKLOADS: [Workload; 53] = [
     Workload {
         name: "bandwidth",
         plan: bandwidth,

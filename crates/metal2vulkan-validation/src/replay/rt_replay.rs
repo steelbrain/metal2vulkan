@@ -2439,7 +2439,13 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
                 ("usage", usage),
                 ("storageMode", 0),
             ]);
-            let args = [descriptor, Value::Uint(at as u64), Value::Uint(256)];
+            let made = 40 + i as u64;
+            w.call("m2v.textureDescriptor", 0, made, &[descriptor], &[])?;
+            let args = [
+                Value::Object(made),
+                Value::Uint(at as u64),
+                Value::Uint(256),
+            ];
             w.call(
                 "newTextureWithDescriptor:offset:bytesPerRow:",
                 10,
