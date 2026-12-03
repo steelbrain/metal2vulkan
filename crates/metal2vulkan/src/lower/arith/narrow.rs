@@ -26,7 +26,11 @@
 //! that instruction between exact conversions instead, with no rounding here (`ops::f16_binary`):
 //! under those float controls ([`half_controls`]), which make it so by the Vulkan spec and which the entry then
 //! declares ([`computes_in_16_bits`]), on a driver that folds the conversion's round trip too
-//! (NVIDIA's: the fold is the pair's, a 16-bit instruction keeps its rounding); there the emitted
+//! (NVIDIA's: the fold is the pair's, a 16-bit instruction keeps its rounding). A driver's compiler
+//! may compute that 16-bit arithmetic in `float` and leave it unrounded all the same (Intel's
+//! Windows driver on a UHD Graphics 630 does), so a module holding a 16-bit `+ - * /` or fused
+//! multiply-add records `PrecisionNote::NativeHalfConversion` on every device
+//! ([`computes_half_arithmetic`]), a static note of the rounding. There the emitted
 //! module holds every exact `half` at 16 bits, its moves, minimums, maximums and clamps, its
 //! demotion variables and thread arrays, and its `dot` and `mix`, 16-bit instructions
 //! (`spirv::half_hold`); a `half` `/` and `sqrt` under those controls are the device's 16-bit
@@ -1591,6 +1595,25 @@ fn has_bit(bits: &[u64], v: Value) -> bool {
 /// ([`QuantizeForm::Controlled`]) the entry then declares [`controlled_modes`], which make that
 /// arithmetic Metal's. One pass over the instructions.
 pub fn computes_in_16_bits(m: &TypedModule) -> bool {
+    sixteen_bit_arithmetic(m, true)
+}
+
+/// Whether module `m` computes a `half` `+`, `-`, `*`, `/` or fused multiply-add on the device's
+/// 16-bit instructions: an `OpFAdd`, `OpFSub`, `OpFMul`, `OpVectorTimesScalar` or `OpFDiv`, or a
+/// `GLSL.std.450 Fma`, whose result is a 16-bit float or a vector of them ([`computes_in_16_bits`]
+/// but a `Sqrt`). Metal's by the Vulkan spec under the controls the entry declares, but a driver's
+/// compiler may compute it in `float` between its operands' narrowing and its result's widening and
+/// leave it unrounded (Intel's Windows driver 101.2145 on a UHD Graphics 630 does), so the module
+/// records `PrecisionNote::NativeHalfConversion` on every device, a static note of the rounding.
+/// One pass over the instructions.
+pub fn computes_half_arithmetic(m: &TypedModule) -> bool {
+    sixteen_bit_arithmetic(m, false)
+}
+
+/// Whether module `m` holds a 16-bit float arithmetic result: an `OpFAdd`, `OpFSub`, `OpFMul` or
+/// `OpFDiv`, or a `GLSL.std.450 Fma`; and a `Sqrt` where `sqrt`, an `OpVectorTimesScalar` where
+/// not.
+fn sixteen_bit_arithmetic(m: &TypedModule, sqrt: bool) -> bool {
     let half = |v: Value| -> bool {
         let Ok(ty) = m.value(v).map(|v| v.ty) else {
             return false;
@@ -1605,8 +1628,9 @@ pub fn computes_in_16_bits(m: &TypedModule) -> bool {
         let arithmetic = match &n.inst {
             Inst::Binary { op, .. } => {
                 matches!(op, BinOp::FAdd | BinOp::FSub | BinOp::FMul | BinOp::FDiv)
+                    || (!sqrt && *op == BinOp::VectorTimesScalar)
             }
-            Inst::Glsl { op, .. } => matches!(op, GlslOp::Fma | GlslOp::Sqrt),
+            Inst::Glsl { op, .. } => *op == GlslOp::Fma || (sqrt && *op == GlslOp::Sqrt),
             _ => false,
         };
         arithmetic && n.result.is_some_and(half)

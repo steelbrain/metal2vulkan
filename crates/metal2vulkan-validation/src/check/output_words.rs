@@ -627,9 +627,66 @@ impl Scan<'_> {
         None
     }
 
-    /// The bytes of `inst`'s value from its operands' current facts; `None` for an instruction
-    /// with no value, or whose operands the scan has not reached.
+    /// The bytes of `inst`'s value from its operands' current facts, each fed by
+    /// [`Family::HalfArithmetic`] too where `inst` is a `half` operation
+    /// ([`Self::half_operation`]); `None` for an instruction with no value, or whose operands the
+    /// scan has not reached.
     fn transfer(&self, inst: &Inst) -> Option<Vec<ByteFact>> {
+        let bytes = self.transfer_bytes(inst)?;
+        if !self.half_operation(inst) {
+            return Some(bytes);
+        }
+        let half = Families::NONE.with(Family::HalfArithmetic);
+        Some(bytes.into_iter().map(|byte| byte.feed(half)).collect())
+    }
+
+    /// Whether `ty` is a `half` or a vector of them.
+    fn is_half(&self, ty: TypeId) -> bool {
+        match self.types().get(ty) {
+            Some(Type::Half) => true,
+            Some(Type::Vector { elem, .. }) => matches!(self.types().get(*elem), Some(Type::Half)),
+            _ => false,
+        }
+    }
+
+    /// Whether `inst` is a `half`-typed operation or a conversion to or from `half`
+    /// ([`Family::HalfArithmetic`]): a float operator or negation whose result is a `half`, a
+    /// float cast whose result or operand is one, or a call of a family ([`callee_families`]) whose
+    /// result or an argument is one.
+    fn half_operation(&self, inst: &Inst) -> bool {
+        match &inst.kind {
+            InstKind::BinOp { op, .. } => {
+                matches!(
+                    op,
+                    BinOp::FAdd | BinOp::FSub | BinOp::FMul | BinOp::FDiv | BinOp::FRem
+                ) && self.is_half(inst.ty)
+            }
+            InstKind::FNeg { .. } => self.is_half(inst.ty),
+            InstKind::Cast { op, v } => {
+                matches!(
+                    op,
+                    CastOp::FPTrunc
+                        | CastOp::FPExt
+                        | CastOp::FPToUI
+                        | CastOp::FPToSI
+                        | CastOp::UIToFP
+                        | CastOp::SIToFP
+                ) && (self.is_half(inst.ty) || self.value_ty(*v).is_some_and(|t| self.is_half(t)))
+            }
+            InstKind::Call(call) => {
+                callee_families(&call.callee) != Families::NONE
+                    && (self.is_half(inst.ty)
+                        || call
+                            .args
+                            .iter()
+                            .any(|arg| self.value_ty(*arg).is_some_and(|t| self.is_half(t))))
+            }
+            _ => false,
+        }
+    }
+
+    /// The bytes of `inst`'s value from its operands' current facts ([`Self::transfer`]).
+    fn transfer_bytes(&self, inst: &Inst) -> Option<Vec<ByteFact>> {
         let ty = inst.ty;
         let unknown = Families::NONE.with(Family::Unknown);
         match &inst.kind {

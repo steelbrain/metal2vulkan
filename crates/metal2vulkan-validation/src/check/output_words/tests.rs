@@ -79,7 +79,9 @@ fn placed_stores_give_each_word_its_own_operations() {
 
 /// `fused-multiply-add-rounding-and-fmuladd-without-fast-math` stores one 16-byte vector a thread:
 /// two `float` fused multiply-adds, a word of two `half` ones packed by `zext`, `shl` and `or`, and
-/// a `float` product.
+/// a `float` product. Only the `half` word is fed by `half` arithmetic: its bitcasts and packing
+/// keep the family of the `half` operations, and the `float` words, whose operands are loaded and
+/// never `half`, take none.
 #[test]
 fn packed_halves_keep_their_lanes_and_operations() {
     let Some(words) = public_words("fused-multiply-add-rounding-and-fmuladd-without-fast-math")
@@ -87,6 +89,7 @@ fn packed_halves_keep_their_lanes_and_operations() {
         return;
     };
     let fma = fed(&[Family::Fma]);
+    let half_fma = fed(&[Family::Fma, Family::HalfArithmetic]);
     let float = |fed_by| WordFacts {
         shape: WordShape::Float,
         fed_by,
@@ -96,7 +99,7 @@ fn packed_halves_keep_their_lanes_and_operations() {
             low: true,
             high: true,
         },
-        fed_by: fma,
+        fed_by: half_fma,
     };
     assert_eq!(
         words.words,

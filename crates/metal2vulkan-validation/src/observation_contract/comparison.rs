@@ -300,6 +300,12 @@ impl UlpTable {
 ///   result, `sum |a_i * b_i|`, `|x * (1 - t)| + |y * t|`, a divisor in `[2^-126, 2^126]`), which a
 ///   word does not carry: with cancellation the result's own ulps say nothing of it. The fixture
 ///   knows its inputs, so a per-case bound from the operands is a later form.
+/// - `NativeHalfConversion`: unbounded at the word. A driver may fold the conversion pair, fuse
+///   the `float` operation into the narrowing, or compute the 16-bit arithmetic between the
+///   conversions in `float` and leave it unrounded, so a chain of `half` operations is the `float`
+///   chain rounded once at its store. With cancellation the two answers differ by more than the
+///   stored value's ulps say (40 codes of a `half` measured on a UHD Graphics 630), and how far
+///   rests on the chain's operands, which a word does not carry.
 /// - Every other note bounds nothing on the stored value: Vulkan's transcendental and
 ///   arithmetic precision is stated per operation and input range (absolute error for
 ///   `sin`/`cos`, inherited bounds for `pow`), a device may drop signed zeros, infinities, and

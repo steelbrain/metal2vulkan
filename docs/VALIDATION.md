@@ -617,7 +617,8 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   it. What reaches a word is read from the case's AIR: the float lanes the word holds, and the
   operation families whose results feed it (float arithmetic, division, fused multiply-add, `dot`,
   `mix`, minimum and maximum, other functions, packs, textures, group operations, stage inputs,
-  and a store another thread of the kernel may make there). A note of the module whose entry
+  `half` operations and conversions to or from `half`, and a store another thread of the kernel
+  may make there). A note of the module whose entry
   writes the output reaches the words its operations feed; a note of any other module reaches
   every word, and so does every note of a word the scan cannot follow (a load of memory the
   function writes, a call outside the intrinsic families). A note with a bound (a lane table, the

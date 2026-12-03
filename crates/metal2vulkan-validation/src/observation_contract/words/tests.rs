@@ -210,6 +210,44 @@ fn the_access_order_note_reaches_only_words_another_thread_may_write() {
     );
 }
 
+/// `NativeHalfConversion` reaches only a word `half` arithmetic feeds, and there excuses no
+/// difference by a bound: a `half` word fed by `float` arithmetic alone, as a `float` result's
+/// narrowing by a move would leave it, is a mismatch; the same word fed by a `half` operation, or a
+/// `float` word fed by a conversion from `half`, is a noted difference.
+#[test]
+fn the_half_rounding_note_reaches_only_words_half_arithmetic_feeds() {
+    let halves = WordShape::Halves {
+        low: true,
+        high: true,
+    };
+    let note = [N::NativeHalfConversion];
+    let (metal, device) = (0x3c00_3c00, 0x3c00_3c28);
+    assert_eq!(
+        verdict(&note, halves, &[Family::FloatArithmetic], metal, device),
+        Verdict::Mismatch
+    );
+    assert_eq!(
+        verdict(
+            &note,
+            halves,
+            &[Family::FloatArithmetic, Family::HalfArithmetic],
+            metal,
+            device
+        ),
+        Verdict::Noted
+    );
+    assert_eq!(
+        verdict(
+            &note,
+            WordShape::Float,
+            &[Family::HalfArithmetic],
+            0x3f80_0000,
+            0x3f80_2000
+        ),
+        Verdict::Noted
+    );
+}
+
 /// `NativeNanEncoding` excuses a word only where both answers are NaNs of its lane's format.
 #[test]
 fn a_nan_encoding_excuses_only_two_nans() {
@@ -332,6 +370,10 @@ fn reach_rows_follow_the_notes_operations() {
     assert_eq!(
         reach(N::SimdgroupAccessOrder),
         Reach::Families(Families::of(&[Family::Unordered]))
+    );
+    assert_eq!(
+        reach(N::NativeHalfConversion),
+        Reach::Families(Families::of(&[Family::HalfArithmetic]))
     );
     assert_eq!(reach(N::DeviceLineRasterization), Reach::Every);
     assert_eq!(reach(N::NativeNanEncoding), Reach::Every);

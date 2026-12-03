@@ -50,6 +50,12 @@ pub enum Family {
     /// A fragment function's input: a varying, a fragment built-in, an interpolant's
     /// interpolation.
     StageInput,
+    /// A `half`-typed operation, or a conversion to or from `half`: `fadd`, `fsub`, `fmul`,
+    /// `fdiv`, `frem` or `fneg` whose result is a `half` or a vector of them, a cast between a
+    /// float and another number whose result or operand is one, and a call of a family above whose
+    /// result or an argument is one. It feeds beside the operation's own family; a move (a load,
+    /// a select, a bitcast, a lane move) is no operation.
+    HalfArithmetic,
     /// Another thread of the kernel may write the word: a store the scan cannot place among the
     /// bytes of its own thread.
     Unordered,
@@ -59,7 +65,7 @@ pub enum Family {
 }
 
 impl Family {
-    const ALL: [Family; 13] = [
+    const ALL: [Family; 14] = [
         Family::FloatArithmetic,
         Family::Division,
         Family::Fma,
@@ -71,6 +77,7 @@ impl Family {
         Family::Texture,
         Family::Group,
         Family::StageInput,
+        Family::HalfArithmetic,
         Family::Unordered,
         Family::Unknown,
     ];
@@ -253,11 +260,13 @@ pub fn reach(note: PrecisionNote) -> Reach {
         N::DeviceArithmetic => families(&[F::Division, F::Fma, F::Dot, F::Function, F::Group]),
         N::FastMathRewrites => families(&[F::FloatArithmetic, F::Fma]),
         N::DevicePackConversion => families(&[F::Pack, F::Texture]),
+        // The device's rounding of a `half` (its conversion pair, or its 16-bit arithmetic, which
+        // a driver may leave unrounded): only the words `half` arithmetic feeds.
+        N::NativeHalfConversion => families(&[F::HalfArithmetic]),
         N::DeviceDenormals
         | N::DeviceNanEncoding
         | N::DeviceSignedZeroInfNan
         | N::DeviceHalfDenormals
-        | N::NativeHalfConversion
         | N::NativeHalfQuantize => families(&ANY_FLOAT),
         N::GradFromBias
         | N::PixelSamplerScaling

@@ -231,8 +231,47 @@ pub fn quads(w: u32) -> Option<u32> {
     }
 }
 
+/// [`QUADS`]' word `w` as `float` arithmetic rounded to `half` once gives it, where this crate
+/// models it: each operation of [`quads`]' tree or lane-order chain in `f32` (the empty answers
+/// `-0` and 1), and the result rounded to `half` at the end. The answer
+/// `PrecisionNote::NativeHalfConversion` admits for a word fed by `half` arithmetic where a driver
+/// computes the device's 16-bit operations in `float` (Intel's Windows driver 101.2145 on a UHD
+/// Graphics 630: every half of these words Metal's or this one).
+pub fn quads_once(w: u32) -> Option<u32> {
+    let (t, k) = (w / QUAD_WORDS, w % QUAD_WORDS);
+    let operand = |table: &[[u16; 32]; 8], u: u32| table[(u / 32) as usize][(u % 32) as usize];
+    let base = t & !3;
+    // A `half` is exact in `f32`.
+    let lanes = |table| (base..base + 4).map(move |u| value(operand(table, u)) as f32);
+    let tree = |table, op: FloatOperation| {
+        let x: Vec<f32> = lanes(table).collect();
+        round(f64::from(op(op(x[0], x[1]), op(x[2], x[3]))))
+    };
+    let chain = |table, op: FloatOperation, empty: f32, inclusive: bool| {
+        let upto = (t - base) + u32::from(inclusive);
+        round(f64::from(lanes(table).take(upto as usize).fold(empty, op)))
+    };
+    let (add, mul): (FloatOperation, FloatOperation) = (|a, b| a + b, |a, b| a * b);
+    let pair = |low: u16, high: u16| u32::from(low) | (u32::from(high) << 16);
+    match k {
+        0 => Some(pair(tree(&SUM_OPERANDS, add), tree(&PRODUCT_OPERANDS, mul))),
+        1 => Some(pair(
+            chain(&SUM_OPERANDS, add, -0.0, true),
+            chain(&SUM_OPERANDS, add, -0.0, false),
+        )),
+        2 => Some(pair(
+            chain(&PRODUCT_OPERANDS, mul, 1.0, true),
+            chain(&PRODUCT_OPERANDS, mul, 1.0, false),
+        )),
+        _ => None,
+    }
+}
+
 /// A `half` operation of the model, on the operands' exact values.
 type Operation = fn(f64, f64) -> f64;
+
+/// A `float` operation of [`quads_once`], rounded to `f32`.
+type FloatOperation = fn(f32, f32) -> f32;
 
 /// The value of the `half` bits `h`.
 fn value(h: u16) -> f64 {

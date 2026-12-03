@@ -1531,13 +1531,16 @@ pub enum PrecisionNote {
     /// MoltenVK, and any device without them. Lavapipe, without `DenormPreserve` for 16 bits,
     /// computes under the other two ([`PrecisionNote::DeviceHalfDenormals`]), its pair recorded as
     /// NVIDIA's is. NVIDIA's modules compute under those controls all the same: a `half` `+`,
-    /// `-`, `*`, `/` and `sqrt` there are the device's 16-bit instructions, whose results take
-    /// no such rounding. Without them Vulkan leaves the conversion's rounding mode and its 16-bit
-    /// denormals to the device. Also recorded under those controls on RADV where the `half` is the
-    /// result of an `f32` addition, subtraction, multiply or fused multiply-add: its compiler fuses
-    /// the operation into the conversion and rounds the exact result once, one unit in the last
-    /// place from
-    /// Metal's `half` of the `float` result where that result lies on a `half` midpoint. On a
+    /// `-`, `*`, `/` and `sqrt` there are the device's 16-bit instructions, between exact
+    /// conversions. Those instructions are Metal's by the Vulkan spec, but a driver's compiler may
+    /// compute them in `float` and leave them unrounded, so a module holding a 16-bit `+`, `-`,
+    /// `*`, `/` or fused multiply-add records this note too, on every device, a static note of the
+    /// rounding (a `sqrt` alone does not). Without them Vulkan leaves the conversion's rounding
+    /// mode and its 16-bit denormals to the device. Also recorded under those controls on RADV
+    /// where the `half` is the result of an `f32` addition, subtraction, multiply or fused
+    /// multiply-add: its compiler fuses the operation into the conversion and rounds the exact
+    /// result once, one unit in the last place from Metal's `half` of the `float` result where
+    /// that result lies on a `half` midpoint. On a
     /// device `Device::from_queries` made, which reads no driver identity, every device with those
     /// controls takes the pair (NVIDIA's included), and every module that rounds through it records
     /// this note, a static note of the rounding: a driver's compiler may fold the pair or fuse the
@@ -1554,7 +1557,13 @@ pub enum PrecisionNote {
     ///   `RoundingModeRTE`, `DenormPreserve` and `SignedZeroInfNanPreserve` too (of all 2^32
     ///   inputs, every `float` that is no `half` comes back unchanged); lavapipe drops it in arithmetic on Mesa 26.2.4 with
     ///   LLVM 23.1.1 and for a loaded texel on Mesa 26.0.8 with LLVM 21.1.8, barrier or not, whose
-    ///   arithmetic measured rounded. The result is then the `float` computation itself: its
+    ///   arithmetic measured rounded; Intel's Windows driver 101.2145 on a UHD Graphics 630
+    ///   computes a 16-bit `OpFAdd`, or `Fma` of a product, decorated `NoContraction` under all
+    ///   three 16-bit controls, in `float` between its operands' narrowing and its result's
+    ///   widening, unrounded (a tree of three on 4,096 invocations: 2,284 sums and 4,080 products
+    ///   matched neither the `half` tree nor the `float` tree rounded once, each printed one a
+    ///   `float` of more significant bits than a `half` holds; the Iris Xe under Mesa ANV 26.2.6
+    ///   gave the `half` tree on every one). The result is then the `float` computation itself: its
     ///   differences from Metal's compound across operations, and a value past the `half`'s range
     ///   stays finite until a `half` store narrows it by the device's conversion (to infinity, or
     ///   to 65504 rounding toward zero). The RTX 5080 Laptop GPU on the

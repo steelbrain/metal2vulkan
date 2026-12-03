@@ -2428,12 +2428,22 @@ category, and says what makes an operation carry the note and what may differ. E
   exact result once (RADV's does, one `half` ulp from Metal's where the `float` result lies on a
   `half` midpoint), so a pipeline that rounds through the pair records the note there too, a
   static note of the rounding. Under those controls a `half` `+`, `-`, `*`, `/` and `sqrt` are the
-  device's 16-bit instructions, whose results take no such rounding. Also recorded where a `half`
-  read from its bits is the device's widening, or a `half` encoded to its bits (where they are not
-  the bits it was read from) is the device's narrowing, and that conversion is not under those
-  controls: the device's conversion without them, and `GLSL.std.450 UnpackHalf2x16` and
-  `PackHalf2x16` on every device without `shaderFloat16`. A half denormal may read or encode as the
-  zero of its sign.
+  device's 16-bit instructions between exact conversions, Metal's by the Vulkan spec, but a
+  driver's compiler may compute them in `float` and leave them unrounded, so a pipeline holding a
+  16-bit `+`, `-`, `*`, `/` or fused multiply-add records the note too, on every device, a static
+  note of the rounding (a `sqrt` alone does not). Intel's Windows driver 101.2145 on a UHD
+  Graphics 630 does so: a tree of three 16-bit `OpFAdd`s, or `Fma`s of a product, each decorated
+  `NoContraction` under all three 16-bit controls, on 4,096 invocations, matched neither the
+  `half` tree nor the `float` tree rounded once on 2,284 sums and 4,080 products, each printed one
+  a `float` of more significant bits than a `half` holds (job m3-max-83092; the Iris Xe under Mesa
+  ANV 26.2.6 gave the `half` tree on every one, job m3-max-83093). A chain the program then stores
+  as `half` is the `float` chain rounded once: in the runtime's quad test there, 112 of its 1,536
+  compared halves, by 1 code at 100 of them and by up to 40 where the operands cancel. Also
+  recorded where a `half` read from its bits is the device's widening, or a `half` encoded to its
+  bits (where they are not the bits it was read from) is the device's narrowing, and that
+  conversion is not under those controls: the device's conversion without them, and
+  `GLSL.std.450 UnpackHalf2x16` and `PackHalf2x16` on every device without `shaderFloat16`. A half
+  denormal may read or encode as the zero of its sign.
 - `metal2vulkan-degrade-device-half-denormals` (precision). `PrecisionNote::DeviceHalfDenormals`:
   half denormals may flush to zero where Metal preserves them. The module computes `half` under
   the 16-bit float controls on a device that offers `shaderFloat16` with 16-bit `RoundingModeRTE`
@@ -2442,7 +2452,9 @@ category, and says what makes an operation carry the note and what may differ. E
   the device's 16-bit instructions, its `half` values are held at 16 bits, a `float` rounds to
   `half` through the conversion and its widening, and a `half` widens from and narrows to its bits
   by the device's conversion, each Metal's but for a half denormal (a magnitude below `2^-14`),
-  operand or result, which the device may read or answer as the zero of its sign. Recorded by
+  operand or result, which the device may read or answer as the zero of its sign (and but for the
+  rounding `metal2vulkan-degrade-native-half-conversion` records for the 16-bit arithmetic and
+  the conversion pair). Recorded by
   every module that declares those controls on such a device, and by no other: a device with
   16-bit `DenormPreserve` declares it too and records nothing, and a device lacking another
   control computes `half` in `float` (`metal2vulkan-degrade-native-half-conversion`,

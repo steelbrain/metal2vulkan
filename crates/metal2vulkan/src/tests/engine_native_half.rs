@@ -715,13 +715,14 @@ fn rounding(words: &[u32]) -> Rounding {
 /// modes the device's independence ties to them (`RoundingModeRTE` for 32 and 64 bits on ANV,
 /// whose rounding modes are not independent; `RoundingModeRTE` and `DenormPreserve` for 64 bits on
 /// RADV, independent for 32 bits only); the module requires those float-controls properties,
-/// records `NativeHalfConversion` where it keeps the conversion and its widening as a pair (the
-/// narrowing alone; the sum computes on 16-bit floats from the narrowings, with no pair), a static
-/// note of the rounding on every device, as a driver's compiler may fold the pair or fuse the
-/// arithmetic computing it into the narrowing, and passes L3. On the interpreter (whose conversion
-/// rounds to nearest even) it answers Metal's `half(float)`: a tie to even, the largest half below
-/// 65520 and infinity from it, a half denormal, a zero's sign, and a sum. MoltenVK, the floor and
-/// Pascal's profile keep their forms.
+/// records `NativeHalfConversion` for every kernel, a static note of the rounding on every device:
+/// where it keeps the conversion and its widening as a pair (the narrowing alone), as a driver's
+/// compiler may fold the pair or fuse the arithmetic computing it into the narrowing, and where it
+/// computes on 16-bit floats from the narrowings with no pair (the sum), as a driver's compiler
+/// may compute that arithmetic in `float` and leave it unrounded; and passes L3. On the
+/// interpreter (whose conversion rounds to nearest even) it answers Metal's `half(float)`: a tie to
+/// even, the largest half below 65520 and infinity from it, a half denormal, a zero's sign, and a
+/// sum. MoltenVK, the floor and Pascal's profile keep their forms.
 #[test]
 fn a_controlled_conversion_rounds_half_where_the_float_controls_allow() {
     use crate::device::requirements::{FloatControl, FloatWidth};
@@ -810,9 +811,8 @@ fn a_controlled_conversion_rounds_half_where_the_float_controls_allow() {
                     "{what}: {kind:?} {width:?}"
                 );
             }
-            assert_eq!(
+            assert!(
                 a.precision.contains(&PrecisionNote::NativeHalfConversion),
-                !sum,
                 "{what}: {:?}",
                 a.precision
             );
