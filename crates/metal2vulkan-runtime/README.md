@@ -4227,6 +4227,15 @@ cache is answered compile-required on both.
 
 ### Known gaps of pipeline states
 
+- A `half` simdgroup sum or product is Metal's tree of rounded `half` operations on every device.
+  Where the module does not compute `half` under the 16-bit float controls (the 16-bit floats
+  query: a device without `shaderFloat16`, as NVIDIA's Pascal cards, or whose controls the module
+  cannot declare, as MoltenVK on the M3), the tree holds its partials in `float` and rounds every
+  step to `half`; that route alone. The closest measure, that form forced on an RTX 2080 for a
+  kernel of two `simd_sum` of `half4` (GPU time at the 50th percentile, three alternated rounds,
+  m3-max-81173): 691.6-695.4 us against 659.1-660.7 us for the device's reduction of the `float`
+  values rounded once (+5.1%), where the tree at 16 bits, the route of a device under the
+  controls, ran 613.3-614.1 us (-7.0%).
 - A kernel bound below its argument's alignment (an argument of 8 or 16 bytes at a multiple of 4)
   runs a relaxed form of the kernel, whose accesses of that buffer claim 4-byte alignment. A
   build that took that form for every such argument, bound so or not, ran the harness's four
