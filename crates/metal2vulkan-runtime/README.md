@@ -2006,7 +2006,8 @@ made, with no lock, and never rewritten for layouts.
   buffer declares the stage constant `SpecKey::TexelBufferWords`, false by default, under which
   each access is the texture's own view's and the word arms are dead code at pipeline creation;
   each `VkPipeline` of its state has a words twin, specialized with it true, made in the same make
-  (`Gauges::word_pipelines`, `Metrics::word_pipelines_created`). A draw or dispatch runs the twin
+  (`Metrics::word_contents` counts such contents, `Gauges::word_pipelines` the live twins and
+  `Metrics::word_pipelines_created` their makes). A draw or dispatch runs the twin
   where a texture buffer held as words is bound at a texture buffer slot a function declares, or,
   for a function that reaches a texture buffer through an argument buffer, while any texture
   buffer held as words lives on the device (`Gauges::word_texture_buffers`); every other draw
