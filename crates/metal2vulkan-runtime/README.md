@@ -5844,10 +5844,14 @@ cache is answered compile-required on both.
 - A `Clear` pass of one layer that encodes no draw clears Metal's render area rounded up to 32
   pixels a side, where a Mac clears the whole level and slice of a texture it keeps losslessly
   compressed, which no Vulkan query tells. A pass whose attachments differ in size reaches the
-  smallest attachment's level alone. What a Mac's resolve writes into the resolve texture past
-  Metal's render area is unmeasured; here a resolving pass resolves that band too, so after a
-  `Load` pass the band of the resolve texture takes the resolve of the samples the attachment held
-  there.
+  smallest attachment's level alone. A resolving pass resolves that band too, as a Mac's does:
+  on an M3 Max, a `Load` pass of a 300 by 300 render area that encodes no draw, over a 600 by 600
+  4-sample attachment, resolved its area and the band to 320 texels a side into the resolve
+  texture and left every texel past them as it was (the conformance probe
+  `resolve_band_past_render_area`, job m3-max-83924), so after a `Load` pass the band of the
+  resolve texture takes the resolve of the samples the attachment held there. The same pass under
+  `Clear` resolved the clear value into the whole 600 by 600 resolve texture, where here it
+  reaches the band alone, as with the whole-level clear above.
 - A `DontCare` store action stores (`VK_ATTACHMENT_STORE_OP_STORE`), as `Store` does, and so
   does an `Unknown` one. Vulkan fixes a rendering's store operation as the rendering begins, and
   a pass may become several renderings: it ends its rendering before the encoder ends and begins

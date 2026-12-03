@@ -26,6 +26,14 @@
 //     MTL_DEBUG_LAYER=1 ./resolve_band_past_render_area $c
 //     env -u MTL_DEBUG_LAYER ./resolve_band_past_render_area $c
 //   done
+//
+// WHAT IT MEASURED (Apple M3 Max, macOS 27.0.1, job m3-max-83924; the same with and without the
+// layer, every command buffer completed without an error):
+//
+//   load    area 90000 of 90000, band 12400 of 12400, rest 0 of 257600 changed: the loaded
+//           clear (BGRA bf 80 40 ff) to 320 a side, 0xee past it
+//   clear   every texel of all three regions changed, to the clear (BGRA 00 00 ff ff)
+//   full    every texel of all three regions changed, to the loaded clear
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
