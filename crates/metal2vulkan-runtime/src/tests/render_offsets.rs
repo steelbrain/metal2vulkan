@@ -81,7 +81,7 @@ mod on_device {
         let mut full = Vec::new();
         fill_push(
             (&mut full, &mut [Vec::new(), Vec::new()]),
-            (&encoder.tables, encoder.facts.nil, 0),
+            (&encoder.tables, encoder.facts.nil, [0; 3]),
             [encoder.alpha_test, encoder.viewport_count as u32],
             (&encoder.moved, &encoder.shadow_slots, &encoder.pass),
             state,

@@ -4640,24 +4640,28 @@ cache is answered compile-required on both.
   point, at its position), its synthesized control stage, the function as the evaluation stage,
   and the fragment function. The control stage reads each patch's factors from the encoder's
   tessellation factor buffer through their device address, which a draw pushes beside the
-  functions' values; it binds no descriptor, and nothing about the factors happens on the CPU at a
-  draw. The evaluation stage reads its control points' and per-patch attributes from their buffers
-  through the slots' pushed addresses, at the descriptor's layout strides, which the state fixes.
-  Its `[[patch_id]]`, `[[instance_id]]` and `[[base_instance]]` are patch inputs the control stage
-  writes from the vertex stage's position, `InstanceIndex` and `BaseInstance` (the draw's
-  `baseInstance`, its first instance, direct or indirect). A fragment function's
-  `[[primitive_id]]` behind it is a flat varying the evaluation stage writes from its patch
-  index: Metal's, the patch's position in its draw, `patchStart` included, the same in every
-  instance (measured on an Apple M3 Max), as a draw without a patch index buffer, the only patch
-  draw the runtime records, has it. The partition modes, windings and
+  functions' values, at the patch's position; it binds no descriptor, and nothing about the
+  factors happens on the CPU at a draw. A draw through a patch index buffer pushes its address
+  too, and the control stage takes each patch's `[[patch_id]]` from the `uint` there at its
+  position, its position without one; an indexed patch draw (`drawIndexedPatches`, through a state
+  of a control-point index type) pushes its control-point index buffer's address, and control
+  point `j` of a patch is the vertex the index there at `patch_id * N + j` names. Each index is
+  read through the address unchecked, as the factors are. The evaluation stage reads its control
+  points' and per-patch attributes from their buffers through the slots' pushed addresses, at the
+  descriptor's layout strides, which the state fixes. Its `[[patch_id]]`, `[[instance_id]]` and
+  `[[base_instance]]` are patch inputs the control stage writes from the patch index,
+  `InstanceIndex` and `BaseInstance` (the draw's `baseInstance`, its first instance, direct or
+  indirect). A fragment function's `[[primitive_id]]` behind it is a flat varying the evaluation
+  stage writes from the patch's position in its draw, `patchStart` included, the same in every
+  instance and with a patch index buffer or without (measured on an Apple M3 Max). The partition
+  modes, windings and
   maximum factors are the control stage's own, each as Metal states it (the translator's control
   stage), with its precision notes.
 - Refused at creation for a post-tessellation vertex function, naming what is not built: a
   per-instance factor step function (`PerInstance`, `PerPatchAndPerInstance`) and an enabled
   factor scale (`Gap::RenderPipeline` of `Tessellation`), whose instance stride and scale no draw
-  pushes; a control-point index type (`Error::Translation`, `Tessellation` not implemented: the
-  address form reads no control-point index buffer); a layout whose stride is set per bind
-  (`DrawInput`). No replay stream's tessellation state uses any of them.
+  pushes; a layout whose stride is set per bind (`DrawInput`). No replay stream's tessellation
+  state uses any of them.
 
 ### Known gaps of render pipeline states
 
@@ -5033,12 +5037,27 @@ cache is answered compile-required on both.
   primitives with one that is, is `Refusal::PatchDraw`; a patch draw with no factor buffer
   `Refusal::NoTessellationFactorBuffer`; factors at an odd byte
   `Refusal::TessellationFactorOffset` (an offset 2 past a multiple of 4, which Metal's validation
-  refuses, is read at that byte, as plain Metal reads it).
+  refuses, is read at that byte, as plain Metal reads it). A patch index buffer's address plus
+  its offset is pushed the same way, 0 for a draw without one.
+- `draw_indexed_patches` is
+  `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:`,
+  its index buffers a `PatchIndexBuffers`, with a state of a control-point index type (`UInt16`
+  or `UInt32`): a draw as `draw_patches`'s that also pushes the control-point index buffer's
+  address plus its offset. Each index buffer counts among the draw's reads as an index buffer
+  does, and the command buffer keeps it until it retires. As Metal's validation refuses them
+  (measured on an Apple M3 Max): `drawPatches` with a state of a control-point index type is
+  `Refusal::PatchDrawWithIndexType`; `drawIndexedPatches` with a state of none
+  `Refusal::IndexedPatchDrawWithoutIndexType`; a patch index buffer offset that is not a
+  multiple of 4 `Refusal::PatchIndexBufferOffset`; a control-point index buffer offset that is
+  not a multiple of the index size `Refusal::ControlPointIndexBufferOffset`; each direct and
+  indirect.
 - `draw_primitives_indirect` is `drawPrimitives:indirectBuffer:indirectBufferOffset:`,
   `draw_indexed_primitives_indirect` is
   `drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:`
-  and `draw_patches_indirect` is
-  `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`: one
+  `draw_patches_indirect` is
+  `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:` and
+  `draw_indexed_patches_indirect` is
+  `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:`: one
   `vkCmdDrawIndirect`, or `vkCmdDrawIndexedIndirect` for the indexed draw, on the buffer at its
   offset, which the GPU reads as Vulkan's own command, as Metal's
   `MTLDrawPrimitivesIndirectArguments`, `MTLDrawIndexedPrimitivesIndirectArguments` and
@@ -5230,9 +5249,8 @@ cache is answered compile-required on both.
   instance other than 0 through a state that steps a layout per instance at a rate above 1
   (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
   VUID-vkCmdDraw-pNext-09461); the same draw from base instance 0 runs. An indirect draw through
-  such a state, whose base instance the GPU reads, is refused alike. A patch draw through a patch
-  index buffer is `PatchIndexBuffer`: the control stage takes each patch's index from its position,
-  and no replay stream's patch draw names one. Every attachment the replay streams read through a
+  such a state, whose base instance the GPU reads, is refused alike. Every attachment the replay
+  streams read through a
   texture is a colour render target of `Private` storage, read from the fragment function; and their
   stepped draws (a WebGL stream's, at rates 2 and 3) are all at base instance 0.
 - A fetch (`[[color(n)]]`) orders the fragments of earlier draws before it, not the fragments of its
@@ -5406,9 +5424,8 @@ cache is answered compile-required on both.
   buffer completes. A declared write of a texture with no storage element refuses the encoder's
   later draws that may reach one beyond their slots (the known gaps of textures).
 - Not built, and so not methods: the store action options setters, tile functions,
-  `setVertexBuffer:offset:attributeStride:atIndex:`, `setTessellationFactorScale:` (read only by a
-  state that enables the scale, which is refused) and `drawIndexedPatches:` (whose control-point
-  index buffer only a state of a control-point index type reads, which is refused).
+  `setVertexBuffer:offset:attributeStride:atIndex:` and `setTessellationFactorScale:` (read only
+  by a state that enables the scale, which is refused).
   `useHeap:stages:` is `use_heap`, in the compute encoder's form: the command buffer keeps the
   block, declares no access, and moves each texture of the heap not yet moved from undefined.
 - Refused by `Gap::RenderPass`, naming its `RenderPassKind`: a depth and a stencil attachment

@@ -773,6 +773,35 @@ impl RtSide<'_> {
                 ))
                 .map_err(of_rt)
             }
+            RenderStep::DrawIndexedPatches {
+                control_points,
+                first,
+                count,
+                patch_indices,
+                patch_index_offset,
+                control_point_indices,
+                control_point_index_offset,
+                instances,
+                base_instance,
+            } => {
+                let patches = match patch_indices {
+                    Some(held) => Some((buffer(*held)?, *patch_index_offset)),
+                    None => None,
+                };
+                let indices = rt::PatchIndexBuffers {
+                    patches,
+                    control_points: (buffer(*control_point_indices)?, *control_point_index_offset),
+                };
+                (encoder.draw_indexed_patches(
+                    *control_points,
+                    *first,
+                    *count,
+                    indices,
+                    *instances,
+                    *base_instance,
+                ))
+                .map_err(of_rt)
+            }
             // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
             // every access of the encoder's draws so far before its later ones.
             RenderStep::BarrierScope { .. } => encoder.memory_barrier().map_err(of_rt),

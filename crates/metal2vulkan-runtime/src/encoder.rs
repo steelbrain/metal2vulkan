@@ -1970,6 +1970,8 @@ impl Parameters {
                 // A compute content has none of these (`pipeline::interface`).
                 FieldValue::Word(_)
                 | FieldValue::TessellationFactors
+                | FieldValue::PatchIndices
+                | FieldValue::ControlPointIndices
                 | FieldValue::AlphaTestReference
                 | FieldValue::FetchedColor(_)
                 | FieldValue::RenderTargetArrayLength

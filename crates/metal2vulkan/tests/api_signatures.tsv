@@ -1649,6 +1649,8 @@ field	metal2vulkan-runtime::OverCopyKind.height	pub height: u32
 field	metal2vulkan-runtime::OverCopyKind.pixel_format	pub pixel_format: PixelFormat
 field	metal2vulkan-runtime::OverCopyKind.usage	pub usage: TextureUsage
 field	metal2vulkan-runtime::OverCopyKind.width	pub width: u32
+field	metal2vulkan-runtime::PatchIndexBuffers.control_points	pub control_points: (&'a Buffer, u64)
+field	metal2vulkan-runtime::PatchIndexBuffers.patches	pub patches: Option<(&'a Buffer, u64)>
 field	metal2vulkan-runtime::PixelFormatInfo.cast_class	pub cast_class: u64
 field	metal2vulkan-runtime::PixelFormatInfo.flags	pub flags: u64
 field	metal2vulkan-runtime::PixelFormatInfo.name	pub name: &'static str
@@ -6124,6 +6126,8 @@ method	metal2vulkan-runtime::PixelFormatInfo::describes_a_format	pub fn describe
 method	metal2vulkan-runtime::PrecisionNote::of_float_operator	pub fn of_float_operator(op: AirBin, width: FloatWidth, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan-runtime::PrecisionNote::of_math_call	pub fn of_math_call(call: Math, fmf: FastMath, p: &DeviceProfile) -> Option<BTreeSet<PrecisionNote>>
 method	metal2vulkan-runtime::Refusal::basis	pub fn basis(self) -> RefusalBasis
+method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches	pub fn draw_indexed_patches(&mut self, number_of_patch_control_points: u32, patch_start: u32, patch_count: u32, indices: PatchIndexBuffers<'_>, instance_count: u32, base_instance: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_patches_indirect	pub fn draw_indexed_patches_indirect(&mut self, number_of_patch_control_points: u32, indices: PatchIndexBuffers<'_>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_primitives	pub fn draw_indexed_primitives(&mut self, primitive_type: PrimitiveType, index_count: u32, indices: IndexBuffer<'_>, instance_count: u32, base_vertex: i32, base_instance: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_indexed_primitives_indirect	pub fn draw_indexed_primitives_indirect(&mut self, primitive_type: PrimitiveType, indices: IndexBuffer<'_>, indirect_buffer: &Buffer, indirect_buffer_offset: u64) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::draw_patches	pub fn draw_patches(&mut self, number_of_patch_control_points: u32, patch_start: u32, patch_count: u32, patch_index_buffer: Option<(&Buffer, u64)>, instance_count: u32, base_instance: u32) -> Result<(), Error>
@@ -6909,6 +6913,7 @@ struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[no
 struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind
+struct	metal2vulkan-runtime::PatchIndexBuffers	#[derive(Clone, Copy)] pub struct PatchIndexBuffers<'a>
 struct	metal2vulkan-runtime::PhysicalDevice	#[derive(Clone)] pub struct PhysicalDevice
 struct	metal2vulkan-runtime::PixelFormatInfo	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct PixelFormatInfo
 struct	metal2vulkan-runtime::PlaneLayout	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct PlaneLayout
@@ -8423,7 +8428,6 @@ variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
 variant	metal2vulkan-runtime::DrawKind::LineWidth	LineWidth
-variant	metal2vulkan-runtime::DrawKind::PatchIndexBuffer	PatchIndexBuffer
 variant	metal2vulkan-runtime::DrawKind::SamplePositions	SamplePositions
 variant	metal2vulkan-runtime::DrawKind::StencilOutput	StencilOutput
 variant	metal2vulkan-runtime::DrawKind::Viewport	Viewport
@@ -8657,6 +8661,7 @@ variant	metal2vulkan-runtime::Refusal::BufferTextureLayout	BufferTextureLayout {
 variant	metal2vulkan-runtime::Refusal::BufferTooLong	BufferTooLong { length: u64, max: u64 }
 variant	metal2vulkan-runtime::Refusal::CommandRange	CommandRange
 variant	metal2vulkan-runtime::Refusal::Committed	Committed
+variant	metal2vulkan-runtime::Refusal::ControlPointIndexBufferOffset	ControlPointIndexBufferOffset { offset: u64, index_size: u64 }
 variant	metal2vulkan-runtime::Refusal::DefaultSamplePositions	DefaultSamplePositions { count: u32 }
 variant	metal2vulkan-runtime::Refusal::DrawableAcquired	DrawableAcquired
 variant	metal2vulkan-runtime::Refusal::DrawableDescriptor	DrawableDescriptor
@@ -8673,6 +8678,7 @@ variant	metal2vulkan-runtime::Refusal::HeapTexturePlace	HeapTexturePlace { offse
 variant	metal2vulkan-runtime::Refusal::ImageblockSize	ImageblockSize { width: u32, height: u32 }
 variant	metal2vulkan-runtime::Refusal::InScheduledHandler	InScheduledHandler
 variant	metal2vulkan-runtime::Refusal::IndexBufferOffset	IndexBufferOffset { offset: u64, length: u64 }
+variant	metal2vulkan-runtime::Refusal::IndexedPatchDrawWithoutIndexType	IndexedPatchDrawWithoutIndexType
 variant	metal2vulkan-runtime::Refusal::IndicesGranted	IndicesGranted { class: IndexClass, index: u32 }
 variant	metal2vulkan-runtime::Refusal::IndicesNotGranted	IndicesNotGranted { class: IndexClass, index: u32 }
 variant	metal2vulkan-runtime::Refusal::IndirectArgumentsPastEnd	IndirectArgumentsPastEnd { offset: u64, length: u64, needed: u64 }
@@ -8695,6 +8701,8 @@ variant	metal2vulkan-runtime::Refusal::NotDrawable	NotDrawable
 variant	metal2vulkan-runtime::Refusal::NotExported	NotExported { block: BlockId }
 variant	metal2vulkan-runtime::Refusal::OtherDevice	OtherDevice
 variant	metal2vulkan-runtime::Refusal::PatchDraw	PatchDraw
+variant	metal2vulkan-runtime::Refusal::PatchDrawWithIndexType	PatchDrawWithIndexType { index_type: TessellationControlPointIndexType }
+variant	metal2vulkan-runtime::Refusal::PatchIndexBufferOffset	PatchIndexBufferOffset { offset: u64 }
 variant	metal2vulkan-runtime::Refusal::PointSizeTopology	PointSizeTopology { class: PrimitiveTopologyClass }
 variant	metal2vulkan-runtime::Refusal::ResolveFormat	ResolveFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::ResolveTexture	ResolveTexture

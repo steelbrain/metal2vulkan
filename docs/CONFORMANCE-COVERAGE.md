@@ -31,19 +31,19 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 643 |
+| implemented Metal items | 645 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 641 |
-| of the reachable, exercised by the suite's Metal leg | 561 |
-| of the reachable, not exercised | 80 |
-| share of the reachable exercised | 88% |
-| of those exercised, no case reaching it loosens anything | 340 |
+| so reachable by some case | 643 |
+| of the reachable, exercised by the suite's Metal leg | 562 |
+| of the reachable, not exercised | 81 |
+| share of the reachable exercised | 87% |
+| of those exercised, no case reaching it loosens anything | 341 |
 | of those exercised, a case reaching it loosens some site | 221 |
 | case modules | 191 |
 | committed recordings | 1339 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7936 |
+| ledger rows (a case whose gap is recorded) | 7932 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -364,8 +364,8 @@ Every container with an implemented item, by how much of it the suite reaches. *
 |---|---|---|---|---|---|
 | `MTLArgument` | 17 | 0 | 0 | 17 |  |
 | `MTLRasterizationRateLayerDescriptor` | 9 | 0 | 2 | 7 | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
+| `MTLRenderCommandEncoder` | 66 | 0 | 59 | 7 | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`… |
 | `MTLDevice` | 29 | 1 | 22 | 6 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
-| `MTLRenderCommandEncoder` | 64 | 0 | 58 | 6 | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`… |
 | the header's free functions | 5 | 0 | 0 | 5 |  |
 | `MTLComputeCommandEncoder` | 29 | 0 | 26 | 3 | `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`… |
 | `MTLFunctionConstantValues` | 5 | 0 | 2 | 3 | `function_constants_half3`, `function_facts`, `library_facts` |
@@ -456,7 +456,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLArgument.h` | 77 | 59 | 18 |
 | `MTLRasterizationRate.h` | 25 | 12 | 13 |
 | `MTLDevice.h` | 39 | 31 | 8 |
-| `MTLRenderCommandEncoder.h` | 64 | 58 | 6 |
+| `MTLRenderCommandEncoder.h` | 66 | 59 | 7 |
 | `MTLLibrary.h` | 40 | 35 | 5 |
 | `MTLRenderPipeline.h` | 102 | 97 | 5 |
 | `MTLComputeCommandEncoder.h` | 29 | 26 | 3 |
@@ -696,7 +696,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `swizzled_storage` | 6 | 6 | every field | 41 |
 | `tessellation_crossings` | 6 | 6 | every field | 106 |
 | `tessellation_rendered` | 1 | 1 | every field | 122 |
-| `tessellation_sweeps` | 7 | 7 | every field | 107 |
+| `tessellation_sweeps` | 7 | 7 | every field | 108 |
 | `texel_swizzles` | 6 | 6 | every field | 39 |
 | `texture_accesses` | 1 | 1 | every field | 20 |
 | `texture_buffer_fills` | 3 | 0 | every field | 0 |
@@ -1351,6 +1351,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setTessellationFactorBuffer:offset:instanceStride:` | yes | `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps` | 14 |
 | `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:baseInstance:` | yes | `tessellation_crossings`, `tessellation_rendered`, `tessellation_sweeps` | 14 |
 | `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | no | — | — |
+| `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:` | yes | `tessellation_sweeps` | 7 |
+| `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:` | no | — | — |
 | `useResource:usage:` | yes | `render_residency` | 2 |
 | `useResources:count:usage:` | yes | `render_residency` | 2 |
 | `useResource:usage:stages:` | yes | `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `mesh_commands`, `render_residency` | 22 |
@@ -1975,7 +1977,6 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLRasterizationRateMap` `physicalSizeForLayer:` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRasterizationRateMap` `screenSize` | missing | rasterization rate maps; the render pass descriptor has no field for one | `rate_map_degenerate_forms`, `rate_map_sweeps`, `rate_maps` |
 | `MTLRenderCommandEncoder` `dispatchThreadsPerTile:` | missing | tile render pipelines; metal2vulkan-runtime makes none | `tile_threadgroups` |
-| `MTLRenderCommandEncoder` `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:` | missing | patches through a control-point index buffer | `tessellation_sweeps` |
 | `MTLRenderCommandEncoder` `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_barriers`, `mesh_draws`, `mesh_partial_barriers` |
 | `MTLRenderCommandEncoder` `drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_barriers`, `mesh_draws` |
 | `MTLRenderCommandEncoder` `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` | missing | mesh render pipelines; metal2vulkan-runtime makes none | `mesh_draws`, `mesh_partial_barriers` |
@@ -4561,10 +4562,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
 | `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
 | `tessellation-partition-steps` | Refused until built: a post-tessellation pipeline state with a per-instance factor step function or an enabled factor scale (`Gap::RenderPipeline` of `Tessellat… |
-| `tessellation-patch-indices` | Refused until built: a control-point index type (`tessellationControlPointIndexType`), which the translator's address form of the control stage does not read (`… |
-| `tessellation-patch-indices` | Refused until built: a control-point index type (`tessellationControlPointIndexType`), which the translator's address form of the control stage does not read (`… |
-| `tessellation-patch-indices` | Refused until built: a control-point index type (`tessellationControlPointIndexType`), which the translator's address form of the control stage does not read (`… |
-| `tessellation-patch-indices` | Refused until built: a control-point index type (`tessellationControlPointIndexType`), which the translator's address form of the control stage does not read (`… |
 | `texel-swizzles-r32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
 | `texel-swizzles-r32uint` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
 | `texel-swizzles-rg32float` | refused: a known gap of the runtime (its README, Known gaps of textures): a texture buffer with a swizzle other than each channel's own (`Gap::TextureBufferSwiz… |
@@ -7959,7 +7956,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `indirect-render-commands-drawn` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-executed` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-inherited-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
-| `indirect-render-commands-patch-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
+| `indirect-render-commands-patch-draws` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-under-the-pass-state` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no indirect command buffer). The rt side of the … |
 | `indirect-render-commands-vertex-stride` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every pipeline descriptor's supportIndirectComma… |
 | `library-from-data` | refused: the consumer's own (MTLBinaryArchive, binaryArchives). The consumer keeps its binary archives in its own bundle: the device's archive holds only each a… |

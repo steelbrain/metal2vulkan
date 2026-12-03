@@ -67,10 +67,13 @@
 //! `VkPipeline` is the patch class's, its main one: the translator's synthesized vertex and
 //! control stages, the function as the evaluation stage, and a `PATCH_LIST` of one control point
 //! per patch. Its control stage reads each patch's factors through their address, which a draw
-//! pushes ([`FieldValue::TessellationFactors`]); the evaluation stage reaches its control points'
-//! and patches' buffers through their pushed addresses, at the strides of the descriptor's layouts
-//! ([`FieldValue::Word`]). A per-instance factor step function and an enabled factor scale, which
-//! the replay streams' states never use, are refused ([`RenderPipelineKind::Tessellation`]).
+//! pushes ([`FieldValue::TessellationFactors`]), and through the addresses a draw pushes for them
+//! its patch indices ([`FieldValue::PatchIndices`]) and, under a control-point index type, its
+//! control points' indices ([`FieldValue::ControlPointIndices`]); the evaluation stage reaches
+//! its control points' and patches' buffers through their pushed addresses, at the strides of the
+//! descriptor's layouts ([`FieldValue::Word`]). A per-instance factor step function and an enabled
+//! factor scale, which the replay streams' states never use, are refused
+//! ([`RenderPipelineKind::Tessellation`]).
 
 use crate::cache::{self, Lowerings};
 use crate::counters::{Counters, FirstUse, Gauge, Metric};
@@ -92,7 +95,9 @@ use crate::times::host_time;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
-use metal2vulkan::metal::{BindingAccess, PrimitiveTopologyClass, TextureUsage};
+use metal2vulkan::metal::{
+    BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
+};
 use metal2vulkan::pipeline::{
     specialize, BufferKind, CombinedSampler, NumberedSampler, PrecisionNote, PushField, PushLoc,
     RenderPipeline, RenderPipelineDescriptor, RenderPipelineKeys, RuntimeFact, SamplerRef,
@@ -322,6 +327,12 @@ pub(crate) struct Draws {
     /// Whether the vertex function is post-tessellation: the content draws patches alone, through
     /// its patch-class `VkPipeline`, and reads the encoder's tessellation factor buffer.
     pub(crate) patches: bool,
+    /// A post-tessellation vertex function's control-point index type
+    /// (`tessellationControlPointIndexType`), `None` for any other function: other than `None`,
+    /// the content draws indexed patches alone, whose control stage reads each control point's
+    /// index at the address a draw pushes ([`FieldValue::ControlPointIndices`]); `None`, plain
+    /// patches alone.
+    pub(crate) control_point_index_type: TessellationControlPointIndexType,
     /// Whether the vertex function writes `[[viewport_array_index]]`
     /// (`GraphicsState::writes_viewport_index`): its primitives reach every viewport the encoder
     /// set, where any other function's reach viewport 0.
@@ -1070,6 +1081,8 @@ fn draws(
                 }
                 PushField::ZeroAddress => FieldValue::ZeroAddress,
                 PushField::TessellationFactorAddress => FieldValue::TessellationFactors,
+                PushField::PatchIndexAddress => FieldValue::PatchIndices,
+                PushField::ControlPointIndexAddress => FieldValue::ControlPointIndices,
                 // The encoder's reference, which a fragment function under the private alpha test
                 // compares its color 0's alpha with.
                 PushField::AlphaTestReference => FieldValue::AlphaTestReference,
@@ -1156,6 +1169,10 @@ fn draws(
         blocks,
         first_instance_zero: divided && !nonzero_first_instance,
         patches: pipeline.graphics.tessellation.is_some(),
+        control_point_index_type: (pipeline.graphics.tessellation.as_ref())
+            .map_or(TessellationControlPointIndexType::None, |t| {
+                t.control_point_index_type
+            }),
         selects_viewport: pipeline.graphics.writes_viewport_index,
         stencil_bit,
     };

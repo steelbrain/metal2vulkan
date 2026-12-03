@@ -6,7 +6,10 @@ use crate::floor::BelowFloor;
 use crate::import::ImportHandle;
 use crate::memory::{BlockId, MemoryClass};
 use ash::vk;
-use metal2vulkan::metal::{PixelFormat, PrimitiveTopologyClass, TextureType, TextureUsage};
+use metal2vulkan::metal::{
+    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureType,
+    TextureUsage,
+};
 use metal2vulkan::pipeline::{Stage, StageSource};
 use std::{fmt, io};
 
@@ -351,6 +354,23 @@ pub enum Refusal {
     /// at a quad patch draw with no tessellation factor buffer, where the same draw with one set
     /// runs and paints the target, the API validation layer off).
     NoTessellationFactorBuffer,
+    /// `drawIndexedPatches` with a render pipeline state whose control-point index type
+    /// (`tessellationControlPointIndexType`) is `None`: its control stage reads no control-point
+    /// index buffer.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: Metal's validation stops
+    /// `drawIndexedPatches` through a state of the index type `None`, directly and indirectly).
+    IndexedPatchDrawWithoutIndexType,
+    /// `drawPatches` with a render pipeline state whose control-point index type
+    /// (`tessellationControlPointIndexType`) is not `None`: its control stage reads a
+    /// control-point index buffer, which only `drawIndexedPatches` names.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: Metal's validation stops
+    /// `drawPatches` through a state of the index type `UInt16`, directly and indirectly).
+    PatchDrawWithIndexType {
+        /// The state's control-point index type.
+        index_type: TessellationControlPointIndexType,
+    },
     /// [`Device::new_render_pipeline_state`](crate::Device::new_render_pipeline_state) of a vertex
     /// function that writes `[[point_size]]` under the line or the triangle input primitive
     /// topology class (`inputPrimitiveTopology`). The point and the unspecified class make it.
@@ -1098,9 +1118,32 @@ pub enum Refusal {
         /// The offset asked for.
         offset: u64,
     },
-    /// An indirect dispatch's arguments, an indexed draw's indices, or a visibility result, at a
-    /// byte of the allocation the buffer's block lies in (its device copy's, for a Managed buffer
-    /// with one) that is not a multiple of 4, of the index size, or of 8.
+    /// A patch draw's patch index buffer (`patchIndexBuffer`) at an offset that is not a multiple
+    /// of 4: each patch index is a `uint`.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: Metal's validation stops a patch draw
+    /// whose `patchIndexBufferOffset` is not a multiple of 4, directly and indirectly).
+    PatchIndexBufferOffset {
+        /// The offset asked for.
+        offset: u64,
+    },
+    /// An indexed patch draw's control-point index buffer (`controlPointIndexBuffer`) at an
+    /// offset that is not a multiple of the index size the state's control-point index type
+    /// names.
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1: Metal's validation stops
+    /// `drawIndexedPatches` whose `controlPointIndexBufferOffset` is not a multiple of the index
+    /// size, directly and indirectly).
+    ControlPointIndexBufferOffset {
+        /// The offset asked for.
+        offset: u64,
+        /// The index size in bytes: 2 for `UInt16`, 4 for `UInt32`.
+        index_size: u64,
+    },
+    /// An indirect dispatch's arguments, an indexed draw's indices, a patch draw's patch or
+    /// control-point indices, or a visibility result, at a byte of the allocation the buffer's
+    /// block lies in (its device copy's, for a Managed buffer with one) that is not a multiple of
+    /// 4, of the index size, or of 8.
     ///
     /// Metal's offset rules keep each at such a multiple of the buffer's start, so only a buffer
     /// that starts off it meets this: a no-copy buffer
@@ -1112,7 +1155,8 @@ pub enum Refusal {
     ///
     /// Basis: ours (`vkCmdDispatchIndirect` reads its arguments at a multiple of 4 in the
     /// `VkBuffer`, `vkCmdBindIndexBuffer` takes indices at a multiple of their size in the
-    /// memory, and `vkCmdCopyQueryPoolResults` writes 64-bit results at a multiple of 8,
+    /// memory, a patch draw's control stage loads its indices through their address at that
+    /// alignment, and `vkCmdCopyQueryPoolResults` writes 64-bit results at a multiple of 8,
     /// `VUID-vkCmdCopyQueryPoolResults-flags-00823`; a Metal buffer starts at an aligned address,
     /// so Metal's offset rules alone keep each aligned there).
     ArgumentPlace {
@@ -1700,8 +1744,7 @@ pub enum RenderPipelineKind {
     /// A post-tessellation vertex function's tessellation state that the runtime does not build:
     /// a per-instance factor step function (`MTLTessellationFactorStepFunctionPerInstance` or
     /// `PerPatchAndPerInstance`) or an enabled factor scale (`tessellationFactorScaleEnabled`),
-    /// which no replay stream's states use. The translator refuses a control-point index type
-    /// (`tessellationControlPointIndexType`) itself. A descriptor's tessellation state with a vertex
+    /// which no replay stream's states use. A descriptor's tessellation state with a vertex
     /// function that is not post-tessellation is ignored, as Metal ignores it.
     Tessellation,
     /// Stages the translator synthesizes beside the functions' but a tessellation's: lines drawn as
@@ -1963,10 +2006,6 @@ pub enum DrawKind {
     /// draw from base instance 0 runs; an indirect draw through such a state, whose base instance
     /// the GPU reads, is refused alike.
     DividedBaseInstance,
-    /// A draw of patches through a patch index buffer (`drawPatches:`'s `patchIndexBuffer`), which
-    /// no replay stream's patch draws name: the control stage takes each patch's index from its
-    /// position.
-    PatchIndexBuffer,
     /// A command that ends the pass's rendering to record between, while a `Boolean` or
     /// `Counting` visibility result's query counts the draws (from the first draw after its
     /// `setVisibilityResultMode:offset:` to the next mode set): a memory barrier after draws that
@@ -2758,6 +2797,14 @@ impl fmt::Display for Refusal {
             Refusal::NoTessellationFactorBuffer => {
                 f.write_str("a draw of patches needs a tessellation factor buffer")
             }
+            Refusal::IndexedPatchDrawWithoutIndexType => f.write_str(
+                "an indexed patch draw needs a pipeline state with a control-point index type",
+            ),
+            Refusal::PatchDrawWithIndexType { index_type } => write!(
+                f,
+                "a patch draw of a pipeline state with the control-point index type \
+                 {index_type:?} needs control-point indices: draw indexed patches"
+            ),
             Refusal::PointSizeTopology { class } => write!(
                 f,
                 "the vertex function writes a point size, which the {class:?} input primitive \
@@ -3051,6 +3098,15 @@ impl fmt::Display for Refusal {
             Refusal::TessellationFactorOffset { offset } => write!(
                 f,
                 "tessellation factors at offset {offset} start at an odd byte"
+            ),
+            Refusal::PatchIndexBufferOffset { offset } => write!(
+                f,
+                "patch indices at offset {offset} are not at a multiple of 4"
+            ),
+            Refusal::ControlPointIndexBufferOffset { offset, index_size } => write!(
+                f,
+                "control-point indices at offset {offset} are not at a multiple of their \
+                 {index_size}-byte size"
             ),
             Refusal::ArgumentPlace { place, alignment } => write!(
                 f,

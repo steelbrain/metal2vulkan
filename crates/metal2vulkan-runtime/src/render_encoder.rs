@@ -119,7 +119,8 @@ use metal2vulkan::bind::alpha_test_code;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::state::{self, input_assembly, DepthStencilDescriptor};
 use metal2vulkan::metal::{
-    CullMode, DepthClipMode, IndexType, PrimitiveType, TriangleFillMode, Winding,
+    CullMode, DepthClipMode, IndexType, PrimitiveType, TessellationControlPointIndexType,
+    TriangleFillMode, Winding,
 };
 use metal2vulkan::pipeline::{PrecisionNote, Stage};
 use std::sync::Arc;
@@ -183,6 +184,31 @@ pub struct IndexBuffer<'a> {
     pub offset: u64,
     /// `indexType`.
     pub index_type: IndexType,
+}
+
+/// The index buffers of an indexed patch draw
+/// ([`RenderCommandEncoder::draw_indexed_patches`]): `patchIndexBuffer` and
+/// `patchIndexBufferOffset`, and `controlPointIndexBuffer` and `controlPointIndexBufferOffset`,
+/// which Metal's call takes as four arguments.
+#[derive(Clone, Copy)]
+pub struct PatchIndexBuffers<'a> {
+    /// `patchIndexBuffer` and `patchIndexBufferOffset`, where the draw has a patch index buffer:
+    /// the patch at position `p` (`patchStart` plus its place in the draw) takes the `uint` at
+    /// index `p` there as its `[[patch_id]]`, and `p` itself without one.
+    pub patches: Option<(&'a Buffer, u64)>,
+    /// `controlPointIndexBuffer` and `controlPointIndexBufferOffset`: control point `j` of the
+    /// patch `[[patch_id]]` names is the one at the index there at `patch_id * N + j`, `N` the
+    /// function's control points per patch, each index of the pipeline state's control-point
+    /// index type.
+    pub control_points: (&'a Buffer, u64),
+}
+
+/// The index buffers a patch draw reads: a patch index buffer where it has one, and a
+/// control-point index buffer where it is an indexed patch draw.
+#[derive(Clone, Copy)]
+struct PatchReads<'a> {
+    patches: Option<(&'a Buffer, u64)>,
+    control_points: Option<(&'a Buffer, u64)>,
 }
 
 /// Metal's most viewports and scissor rectangles (`setViewports:count:`), which Vulkan's
@@ -634,17 +660,23 @@ enum Call<'a> {
         indices: IndexBuffer<'a>,
         base_vertex: i32,
     },
-    /// A draw of patches: each patch one vertex of a patch list, at its position.
-    Patches { patch_start: u32, patch_count: u32 },
+    /// A draw of patches: each patch one vertex of a patch list, at its position, reading the
+    /// index buffers `reads` names.
+    Patches {
+        patch_start: u32,
+        patch_count: u32,
+        reads: PatchReads<'a>,
+    },
     /// A draw whose counts and starts the GPU reads from `arguments` at `offset`, each Metal's
     /// layout Vulkan's indirect command's too: `MTLDrawIndexedPrimitivesIndirectArguments` where it
-    /// has `indices`, `MTLDrawPatchIndirectArguments` where `patches` (each patch one vertex, as a
-    /// direct patch draw's), else `MTLDrawPrimitivesIndirectArguments`.
+    /// has `indices`, `MTLDrawPatchIndirectArguments` where it has `patches` (each patch one
+    /// vertex, as a direct patch draw's, reading the index buffers they name), else
+    /// `MTLDrawPrimitivesIndirectArguments`.
     Indirect {
         arguments: &'a Buffer,
         offset: u64,
         indices: Option<IndexBuffer<'a>>,
-        patches: bool,
+        patches: Option<PatchReads<'a>>,
     },
     /// An execution of `sequences` commands of an indirect command buffer from command `first`
     /// (`crate::indirect`), each a sequence of triangles: over the range the CPU gave, or, where
@@ -721,15 +753,15 @@ impl Declarations {
 /// blend color, the line width (lines drawn at 1 alone: a draw of lines at another width is
 /// [`DrawKind::LineWidth`]), the store actions an encoder sets for an attachment whose pass left
 /// them unknown, memory barriers, fences, draws of points, lines and triangles, indexed or not,
-/// draws of patches with a tessellation factor buffer, each direct or indirect, executions of an
+/// draws of patches with a tessellation factor buffer, through a patch index buffer or not, and of
+/// indexed patches, each direct or indirect, executions of an
 /// indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`, and every
 /// visibility result mode, an `Accumulate` pass's written as a `Reset` pass's are
 /// ([`VisibilityResultType::Accumulate`](crate::VisibilityResultType::Accumulate)). Not built,
 /// and so not methods: the store action options setters, tile functions, the `setVertexBuffer:offset:attributeStride:atIndex:` family,
-/// `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is refused),
-/// and indexed patch draws (`drawIndexedPatches:`, read by a pipeline of a control-point index
-/// type, which is refused). A draw of what the runtime does not build is [`Gap::Draw`], naming
-/// its [`DrawKind`].
+/// and `setTessellationFactorScale:` (read by a pipeline that enables the scale, which is
+/// refused). A draw of what the runtime does not build is [`Gap::Draw`], naming its
+/// [`DrawKind`].
 ///
 /// Owned: one thread encodes at a time. Dropping it ends it, as
 /// [`end_encoding`](Self::end_encoding) does.
@@ -760,6 +792,9 @@ pub struct RenderCommandEncoder {
     words: u64,
     /// The tessellation factor buffer and its offset, borrowed likewise.
     factors: Option<(Lent<Buffer>, u64)>,
+    /// The addresses of the patch index buffer and the control-point index buffer the push bytes
+    /// hold, each 0 where the last draw had none.
+    patch_indices: [u64; 2],
     /// Whether the pipeline state renders into the pass's attachments' formats.
     renders_into: bool,
     /// The depth-stencil state's tests, Metal's default state's where none is set.
@@ -875,6 +910,7 @@ impl CommandBuffer {
                     base: None,
                     words: 0,
                     factors: None,
+                    patch_indices: [0; 2],
                     renders_into: false,
                     tests: Tests::of(&DepthStencilDescriptor::default()),
                     viewports: [Viewport {
@@ -2443,7 +2479,7 @@ impl RenderCommandEncoder {
         indirect_buffer: &Buffer,
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
-        let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, false)?;
+        let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, None)?;
         self.draw(primitives(primitive_type), call, None)
     }
 
@@ -2495,12 +2531,7 @@ impl RenderCommandEncoder {
         indirect_buffer: &Buffer,
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
-        let call = self.indirect(
-            indirect_buffer,
-            indirect_buffer_offset,
-            Some(indices),
-            false,
-        )?;
+        let call = self.indirect(indirect_buffer, indirect_buffer_offset, Some(indices), None)?;
         self.draw(primitives(primitive_type), call, None)
     }
 
@@ -2550,14 +2581,23 @@ impl RenderCommandEncoder {
     /// (the shorter form is this call with one instance and base instance 0), with a pipeline
     /// state whose vertex function is post-tessellation: one `vkCmdDraw` of `patch_count` patches
     /// from `patch_start`, each one vertex of the state's patch list. The pipeline's control stage
-    /// reads each patch's factors from the tessellation factor buffer, which counts as a read.
-    /// `number_of_patch_control_points` does not change the draw: the function's own
-    /// `[[patch(_, N)]]` count is what Metal draws, whatever the draw names. A draw of no patches
-    /// or no instances records nothing.
+    /// reads each patch's factors from the tessellation factor buffer at the patch's position
+    /// (`patch_start` plus its place in the draw), and, with a patch index buffer, the patch's
+    /// `[[patch_id]]` from the `uint` at that position there, its control points the vertices of
+    /// that patch; without one, `[[patch_id]]` is the position. Each is read through the buffer's
+    /// address plus its offset, unchecked, as the factors are, and each buffer counts as a read
+    /// that the command buffer keeps until it retires. A fragment function's `[[primitive_id]]` is
+    /// the position either way. `number_of_patch_control_points` does not change the draw: the
+    /// function's own `[[patch(_, N)]]` count is what Metal draws, whatever the draw names. A draw
+    /// of no patches or no instances records nothing.
     ///
     /// Err: as [`draw_primitives`](Self::draw_primitives); [`Refusal::PatchDraw`] for a state
     /// whose vertex function is not post-tessellation; [`Refusal::NoTessellationFactorBuffer`];
-    /// [`Gap::Draw`] of [`DrawKind::PatchIndexBuffer`] for a patch index buffer.
+    /// [`Refusal::PatchDrawWithIndexType`] for a state with a control-point index type;
+    /// [`Refusal::PatchIndexBufferOffset`] for a patch index buffer offset that is not a multiple
+    /// of 4; [`Refusal::OtherDevice`] for another device's patch index buffer;
+    /// [`Refusal::ArgumentPlace`] for patch indices at a byte of the buffer's allocation that is
+    /// not a multiple of 4.
     pub fn draw_patches(
         &mut self,
         number_of_patch_control_points: u32,
@@ -2568,14 +2608,13 @@ impl RenderCommandEncoder {
         base_instance: u32,
     ) -> Result<(), Error> {
         let _ = number_of_patch_control_points;
-        if patch_index_buffer.is_some() {
-            return Err(Error::Unsupported(Gap::Draw {
-                kind: DrawKind::PatchIndexBuffer,
-            }));
-        }
         let call = Call::Patches {
             patch_start,
             patch_count,
+            reads: PatchReads {
+                patches: patch_index_buffer,
+                control_points: None,
+            },
         };
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
         self.draw(patches, call, Some([instance_count, base_instance]))
@@ -2587,7 +2626,8 @@ impl RenderCommandEncoder {
     /// count, instance count, patch start, base instance) the GPU reads as Vulkan's own command,
     /// each patch one vertex of the state's patch list as in
     /// [`draw_patches`](Self::draw_patches), so Metal's patch count is the draw's vertex count
-    /// unchanged. The buffer counts as a read, and the command buffer keeps it until it retires.
+    /// unchanged, and its patch index buffer, where it has one, read as that call's. The buffer
+    /// counts as a read, and the command buffer keeps it until it retires.
     ///
     /// Err: as [`draw_patches`](Self::draw_patches) and
     /// [`draw_primitives_indirect`](Self::draw_primitives_indirect).
@@ -2599,12 +2639,73 @@ impl RenderCommandEncoder {
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
         let _ = number_of_patch_control_points;
-        if patch_index_buffer.is_some() {
-            return Err(Error::Unsupported(Gap::Draw {
-                kind: DrawKind::PatchIndexBuffer,
-            }));
-        }
-        let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, true)?;
+        let reads = PatchReads {
+            patches: patch_index_buffer,
+            control_points: None,
+        };
+        let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, Some(reads))?;
+        let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
+        self.draw(patches, call, None)
+    }
+
+    /// `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:`
+    /// (the shorter form is this call with one instance and base instance 0), with a pipeline
+    /// state whose vertex function is post-tessellation and whose control-point index type
+    /// (`tessellationControlPointIndexType`) is `UInt16` or `UInt32`: a draw as
+    /// [`draw_patches`](Self::draw_patches)'s, but control point `j` of the patch `[[patch_id]]`
+    /// names is the vertex the index at `patch_id * N + j` of `indices.control_points` names, `N`
+    /// the function's control points per patch. The control stage reads each index through the
+    /// buffer's address plus its offset, unchecked, as it reads the factors, and the buffer counts
+    /// as a read that the command buffer keeps until it retires.
+    ///
+    /// Err: as [`draw_patches`](Self::draw_patches), but
+    /// [`Refusal::IndexedPatchDrawWithoutIndexType`] for a state whose control-point index type is
+    /// `None`; [`Refusal::ControlPointIndexBufferOffset`] for a control-point index buffer offset
+    /// that is not a multiple of the index size; [`Refusal::OtherDevice`] for another device's
+    /// index buffer; [`Refusal::ArgumentPlace`] for indices at a byte of the buffer's allocation
+    /// that is not a multiple of their size.
+    pub fn draw_indexed_patches(
+        &mut self,
+        number_of_patch_control_points: u32,
+        patch_start: u32,
+        patch_count: u32,
+        indices: PatchIndexBuffers<'_>,
+        instance_count: u32,
+        base_instance: u32,
+    ) -> Result<(), Error> {
+        let _ = number_of_patch_control_points;
+        let call = Call::Patches {
+            patch_start,
+            patch_count,
+            reads: PatchReads {
+                patches: indices.patches,
+                control_points: Some(indices.control_points),
+            },
+        };
+        let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
+        self.draw(patches, call, Some([instance_count, base_instance]))
+    }
+
+    /// `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:`:
+    /// one `vkCmdDrawIndirect` as [`draw_patches_indirect`](Self::draw_patches_indirect)'s, its
+    /// patches' control points read through `indices` as
+    /// [`draw_indexed_patches`](Self::draw_indexed_patches) reads them.
+    ///
+    /// Err: as [`draw_indexed_patches`](Self::draw_indexed_patches) and
+    /// [`draw_primitives_indirect`](Self::draw_primitives_indirect).
+    pub fn draw_indexed_patches_indirect(
+        &mut self,
+        number_of_patch_control_points: u32,
+        indices: PatchIndexBuffers<'_>,
+        indirect_buffer: &Buffer,
+        indirect_buffer_offset: u64,
+    ) -> Result<(), Error> {
+        let _ = number_of_patch_control_points;
+        let reads = PatchReads {
+            patches: indices.patches,
+            control_points: Some(indices.control_points),
+        };
+        let call = self.indirect(indirect_buffer, indirect_buffer_offset, None, Some(reads))?;
         let patches = (vk::PrimitiveTopology::PATCH_LIST, false);
         self.draw(patches, call, None)
     }
@@ -2616,7 +2717,7 @@ impl RenderCommandEncoder {
         arguments: &'a Buffer,
         offset: u64,
         indices: Option<IndexBuffer<'a>>,
-        patches: bool,
+        patches: Option<PatchReads<'a>>,
     ) -> Result<Call<'a>, Error> {
         if !arguments.is_of(&self.core) {
             return Err(Error::Refused(Refusal::OtherDevice));
@@ -2665,7 +2766,11 @@ impl RenderCommandEncoder {
         let patches = draws.patches;
         let patch_call = matches!(
             call,
-            Call::Patches { .. } | Call::Indirect { patches: true, .. }
+            Call::Patches { .. }
+                | Call::Indirect {
+                    patches: Some(_),
+                    ..
+                }
         );
         if patches != patch_call {
             return Err(Error::Refused(Refusal::PatchDraw));
@@ -2673,6 +2778,16 @@ impl RenderCommandEncoder {
         if patches && self.factors.is_none() {
             return Err(Error::Refused(Refusal::NoTessellationFactorBuffer));
         }
+        // A patch draw's patch index buffer and control-point index buffer, each with its offset.
+        let patch_reads = match call {
+            Call::Patches { reads, .. }
+            | Call::Indirect {
+                patches: Some(reads),
+                ..
+            } => patch_reads(&self.core, reads, draws.control_point_index_type)?,
+            _ => [None; 2],
+        };
+        let patch_buffers = patch_reads.map(|read| read.map(|(buffer, _)| buffer));
         if !self.renders_into {
             return gap(DrawKind::AttachmentFormats);
         }
@@ -2911,10 +3026,15 @@ impl RenderCommandEncoder {
             || index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
             || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
             || factors.is_some_and(|(buffer, _)| buffer.managed_overs().is_some())
+            || (patch_buffers.iter().flatten()).any(|buffer| buffer.managed_overs().is_some())
             || overs;
         self.draw_aliases()?;
         match each {
-            true => self.draw_reaches(reads, [index_buffer, arguments], overs, commands)?,
+            true => {
+                let [patch_indices, control_points] = patch_buffers;
+                let index = [index_buffer, arguments, patch_indices, control_points];
+                self.draw_reaches(reads, index, overs, commands)?
+            }
             false => {
                 if !self.shadow_slots.is_empty() {
                     self.shadow_slots.clear();
@@ -2940,10 +3060,26 @@ impl RenderCommandEncoder {
         if self.facts.host {
             building.wrote_host();
         }
-        // The command buffer keeps the index buffer and the arguments' buffer until it retires, as
-        // it keeps a buffer bound to a slot: the GPU reads them as the draw runs.
-        for buffer in [index_buffer, arguments].into_iter().flatten() {
+        // The command buffer keeps the index buffer, the arguments' buffer and a patch draw's
+        // index buffers until it retires, as it keeps a buffer bound to a slot: the GPU reads them
+        // as the draw runs.
+        let [patch_indices, control_points] = patch_buffers;
+        for buffer in [index_buffer, arguments, patch_indices, control_points]
+            .into_iter()
+            .flatten()
+        {
             building.keep(buffer);
+        }
+        // The push bytes hold the patch draw's index buffers' addresses: other ones fill them
+        // again.
+        let addresses = patch_reads.map(|read| {
+            read.map_or(0, |(buffer, offset)| {
+                buffer.gpu_address().wrapping_add(offset)
+            })
+        });
+        if addresses != self.patch_indices {
+            self.patch_indices = addresses;
+            self.push_filled = false;
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
@@ -2953,9 +3089,14 @@ impl RenderCommandEncoder {
                 let factors = (self.factors.as_ref()).map_or(0, |(buffer, offset)| {
                     buffer.gpu_address().wrapping_add(*offset)
                 });
+                let [patches, control_points] = self.patch_indices;
                 fill_push(
                     (&mut self.push, &mut self.blocks),
-                    (&self.tables, self.facts.nil, factors),
+                    (
+                        &self.tables,
+                        self.facts.nil,
+                        [factors, patches, control_points],
+                    ),
                     [self.alpha_test, self.viewport_count as u32],
                     (&self.moved, &self.shadow_slots, &self.pass),
                     state,
@@ -3097,6 +3238,7 @@ impl RenderCommandEncoder {
                         Call::Patches {
                             patch_start,
                             patch_count,
+                            ..
                         },
                         _,
                     ) => device.cmd_draw(
@@ -3545,14 +3687,14 @@ impl RenderCommandEncoder {
     /// hold copied; then the copies it needs first, its textures over a buffer in an image of
     /// their own (`crate::over`), where `overs`, and the textures over a Managed buffer's device
     /// copy it reaches (`crate::over::ManagedOvers`), each recorded between the rendering's end
-    /// and its new beginning. `index` is its index buffer and its indirect arguments' buffer, an
-    /// execution's range buffer among them; a patch draw reads the tessellation factor buffer as
-    /// such. An execution's (`commands`) reaches memory outside its resources through its
-    /// commands' slots.
+    /// and its new beginning. `index` is its index buffer, its indirect arguments' buffer, an
+    /// execution's range buffer among them, and a patch draw's patch and control-point index
+    /// buffers; a patch draw reads the tessellation factor buffer as such. An execution's
+    /// (`commands`) reaches memory outside its resources through its commands' slots.
     fn draw_reaches(
         &mut self,
         reads: Option<AttachmentReads>,
-        index: [Option<&Buffer>; 2],
+        index: [Option<&Buffer>; 4],
         overs: bool,
         commands: bool,
     ) -> Result<(), Error> {
@@ -3711,7 +3853,7 @@ impl RenderCommandEncoder {
     fn ends_rendering(
         &self,
         reads: Option<&AttachmentReads>,
-        index: [Option<&Buffer>; 2],
+        index: [Option<&Buffer>; 4],
         overs: bool,
     ) -> bool {
         if overs {
@@ -4147,6 +4289,61 @@ unsafe fn record_reference(device: &ash::Device, command: vk::CommandBuffer, ref
 }
 
 /// The topology of a draw of `primitive_type`, and whether it restarts strips.
+/// A patch draw's patch index buffer and control-point index buffer, each with its offset, as
+/// Metal's validation takes them for a state of the control-point index type `index_type`: a
+/// control-point index buffer where the type is not `None` and none where it is, a patch index
+/// buffer's offset a multiple of 4, and a control-point index buffer's a multiple of the index
+/// size. Each is the device's, its indices at such a multiple of its allocation.
+fn patch_reads<'a>(
+    core: &Arc<Core>,
+    reads: PatchReads<'a>,
+    index_type: TessellationControlPointIndexType,
+) -> Result<[Option<(&'a Buffer, u64)>; 2], Error> {
+    let index_size = match (index_type, reads.control_points) {
+        (TessellationControlPointIndexType::None, None) => 0,
+        (TessellationControlPointIndexType::None, Some(_)) => {
+            return Err(Error::Refused(Refusal::IndexedPatchDrawWithoutIndexType));
+        }
+        (index_type, None) => {
+            return Err(Error::Refused(Refusal::PatchDrawWithIndexType {
+                index_type,
+            }));
+        }
+        (TessellationControlPointIndexType::UInt16, Some(_)) => 2,
+        (_, Some(_)) => 4,
+    };
+    if let Some((_, offset)) = reads.patches {
+        if offset % 4 != 0 {
+            return Err(Error::Refused(Refusal::PatchIndexBufferOffset { offset }));
+        }
+    }
+    if let Some((_, offset)) = reads.control_points {
+        if offset % index_size != 0 {
+            return Err(Error::Refused(Refusal::ControlPointIndexBufferOffset {
+                offset,
+                index_size,
+            }));
+        }
+    }
+    let sized = [
+        reads.patches.map(|(buffer, offset)| (buffer, offset, 4)),
+        (reads.control_points).map(|(buffer, offset)| (buffer, offset, index_size)),
+    ];
+    for (buffer, offset, size) in sized.into_iter().flatten() {
+        if !buffer.is_of(core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        let place = buffer.device_range().1 + offset;
+        if !place.is_multiple_of(size) {
+            return Err(Error::Refused(Refusal::ArgumentPlace {
+                place,
+                alignment: size,
+            }));
+        }
+    }
+    Ok([reads.patches, reads.control_points])
+}
+
 fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     let (topology, restart) = input_assembly(primitive_type);
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
@@ -4159,10 +4356,16 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// image the pass `moved` to the feedback layout reads through its second element in that layout,
 /// and one in `shadow_slots`, which reads a shadow, through its second element, the shadow's; a
 /// colour attachment of `pass` the fragment function reads is read through its texture's second
-/// element; the alpha test's code and the encoder's viewport count are the encoder's.
+/// element; the alpha test's code and the encoder's viewport count are the encoder's; a patch
+/// draw's addresses are those of its tessellation factors, its patch indices and its control-point
+/// indices, `[factors, patches, control_points]`, each 0 where it has none.
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; 2]),
-    (tables, (nil, zero, whole), factors): (&[Tables; 2], (u64, u64, u64), u64),
+    (tables, (nil, zero, whole), [factors, patches, control_points]): (
+        &[Tables; 2],
+        (u64, u64, u64),
+        [u64; 3],
+    ),
     [alpha_test, viewports]: [u32; 2],
     (moved, shadow_slots, pass): (&[Moved], &[(usize, u32)], &Pass),
     state: &RenderPipelineState,
@@ -4236,6 +4439,10 @@ fn fill_push(
             FieldValue::Word(word) => bytes[at..at + 4].copy_from_slice(&word.to_le_bytes()),
             FieldValue::TessellationFactors => {
                 bytes[at..at + 8].copy_from_slice(&factors.to_le_bytes());
+            }
+            FieldValue::PatchIndices => bytes[at..at + 8].copy_from_slice(&patches.to_le_bytes()),
+            FieldValue::ControlPointIndices => {
+                bytes[at..at + 8].copy_from_slice(&control_points.to_le_bytes());
             }
             FieldValue::AlphaTestReference => {
                 bytes[at..at + 4].copy_from_slice(&alpha_test.to_le_bytes());
