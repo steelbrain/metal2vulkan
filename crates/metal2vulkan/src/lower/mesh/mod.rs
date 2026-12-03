@@ -1,8 +1,9 @@
 //! `lower::mesh`: an object function's mesh grid and a mesh function's outputs.
 //!
 //! An object function is a `TaskEXT` entry and a mesh function a `MeshEXT` entry. Both run in
-//! threadgroups like a kernel: their builtins and local size are `lower::dispatch`'s (the local
-//! size is a draw-time value, the kernel's specialization constants).
+//! threadgroups like a kernel: their builtins and local size are `lower::dispatch`'s (the workgroup
+//! is the pipeline's stated maximum, specialized once at its creation, and Metal's threadgroup of
+//! each draw is the region's within it, `lower::dispatch`'s threadgroups at the stated maximum).
 //!
 //! **The object function's grid.** `set_threadgroups_per_grid` stores into a workgroup `uvec3`
 //! ([`Declared::grid`]). The entry is a wrapper around the walked body ([`wrap_entry`]): thread 0
@@ -43,7 +44,8 @@
 //!   primitive's `CullPrimitiveEXT`, and gives every primitive its slot number as its
 //!   `PrimitiveId` (Metal's fragment `[[primitive_id]]` where the mesh function writes none: the
 //!   primitive's slot in its threadgroup, culled slots keeping their numbers), each invocation
-//!   taking every `N`-th slot from its own index, `N` the threadgroup's threads;
+//!   taking every `N`-th slot from its own index, `N` the workgroup's invocations (the stated
+//!   maximum's, `lower::dispatch`, Metal's threads and those past them alike);
 //! - zeroes the primitive count, a workgroup word ([`Declared::count`]), which
 //!   `set_primitive_count` stores (never called: nothing draws; the last call of one thread
 //!   holds);
@@ -407,10 +409,12 @@ pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
     workgroup_limit(cx).check(0)
 }
 
-/// Plan an object function's partial threadgroups, and a kernel's under
+/// Plan an object or mesh function's threadgroups, and a kernel's partial threadgroups under
 /// `LoweringInputs::partial_threadgroups`: it reads its region (`PushField::DispatchRegion`) and
-/// answers a partial threadgroup of a `drawMeshThreads`, or of a `dispatchThreads`, as Metal runs
-/// it, with the threads left (`lower::dispatch`'s partial threadgroups;
+/// answers Metal's threadgroup of each draw, the region's nominal size within its workgroup of the
+/// stated maximum (`lower::dispatch`'s threadgroups at the stated maximum), and a partial
+/// threadgroup of a `drawMeshThreads`, or of a `dispatchThreads`, as Metal runs it, with the
+/// threads left (`lower::dispatch`'s partial threadgroups;
 /// `RuntimeFact::PartialObjectThreadgroups`, `RuntimeFact::PartialThreadgroups`). Its invocations
 /// past them return before the body where the body holds no workgroup barrier; where it holds
 /// one, the body is walked predicated from its threadgroup's threads
@@ -425,7 +429,7 @@ pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
 /// (`PartialThreadgroupsCause`). Called before the push fields are placed.
 pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     match cx.stage {
-        Stage::Object => {}
+        Stage::Object | Stage::Mesh => {}
         Stage::Kernel if cx.inputs.partial_threadgroups => {
             let cause = if crate::lower::access::tile::is_tile(cx) {
                 Some(PartialThreadgroupsCause::TileFunction)
@@ -1298,12 +1302,9 @@ fn builtin(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, b: KernelBuiltin) 
     })
 }
 
-/// The builtins an entry wrapper reads (`dispatch::plan_kernel` derives them): its thread and
-/// its threadgroup's threads.
-pub const BUILTINS: [KernelBuiltin; 2] = [
-    KernelBuiltin::ThreadIndexInThreadgroup,
-    KernelBuiltin::ThreadsPerThreadgroup,
-];
+/// The builtins an entry wrapper reads (`dispatch::plan_kernel` derives them): its thread. Its
+/// workgroup's invocations are the stated maximum's (`KernelDecl::running_threads`).
+pub const BUILTINS: [KernelBuiltin; 1] = [KernelBuiltin::ThreadIndexInThreadgroup];
 
 /// Whether the entry has a wrapper that reads [`BUILTINS`].
 pub fn wraps(plan: &MeshPlan) -> bool {
@@ -1404,7 +1405,15 @@ pub fn wrap_entry(cx: &mut EmitCx<'_>, mb: &mut ModuleBuilder, body: FuncId) -> 
     let (Some(culled), Some(ids)) = (culled, ids) else {
         return Err(cx.fail("a mesh wrapper without its culled flags or primitive ids"));
     };
-    let threads = builtin(cx, &mut fb, KernelBuiltin::ThreadsPerThreadgroup)?;
+    // Every invocation of the workgroup runs the wrapper, those past Metal's threads at the stated
+    // maximum too (`lower::dispatch`), so each takes every `N`-th slot, `N` the workgroup's.
+    let threads = {
+        let decl: &crate::lower::emit::Declared = cx.decl;
+        let Some(k) = decl.families.dispatch.kernel.as_ref() else {
+            return Err(cx.fail("a mesh wrapper without its dispatch"));
+        };
+        k.running_threads(&mut fb)?
+    };
     let [tx, ty, tz] = [0, 1, 2].map(|i| fb.composite_extract(threads, &[i]));
     let txy = fb.binary(BinOp::IMul, tx?, ty?)?;
     let n = fb.binary(BinOp::IMul, txy, tz?)?;

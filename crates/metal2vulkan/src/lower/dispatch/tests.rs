@@ -39,6 +39,7 @@ fn plan(form: LocalSizeForm, multi_region: bool) -> DispatchPlan {
         pinned_subgroup_size: None,
         deep: false,
         private_arena: false,
+        at_max: false,
     }
 }
 
@@ -624,6 +625,121 @@ fn partial_object_threadgroups_match_metal() {
             for (live, rec) in run_partial(&m, threads, l, false, sg) {
                 assert_eq!(live, 1);
                 assert_eq!(rec, metal(position(&rec), threads, l), "{form:?}");
+            }
+        }
+    }
+}
+
+/// A run of an at-maximum module (`DispatchPlan::at_max`) whose workgroup is `max` threads in one
+/// row: the threadgroups `threads` fill in threadgroups of `l`, rounded up, one workgroup each,
+/// the region stating `grid` as its threads per grid (all 0 for a mesh function's, whose grid is
+/// `NumWorkgroups`) and flagged `NONUNIFORM` where `flagged`. Each invocation's live word and
+/// builtins.
+fn run_at_max(
+    m: &TypedModule,
+    (threads, l, max): ([u32; 3], [u32; 3], u32),
+    grid: [u32; 3],
+    flagged: bool,
+    sg: SubgroupSize,
+) -> Vec<(u32, Vec<u32>)> {
+    let groups: [u32; 3] = std::array::from_fn(|i| threads[i].div_ceil(l[i]));
+    let count = groups.iter().product::<u32>() * max;
+    let words = record_words() + 1;
+    let mut spec = BTreeMap::new();
+    spec.extend(crate::pipeline::threadgroup_constants([max, 1, 1]));
+    spec.insert(SpecKey::MultiRegion, 1);
+    let push = match flagged {
+        true => nonuniform_region_bytes([0; 3], grid, l),
+        false => region_bytes([0; 3], grid, l),
+    };
+    let res = Resources {
+        buffers: vec![Buffer {
+            slot: Some(ResourceSlot {
+                stage: Stage::Kernel,
+                kind: ResourceKind::Buffer,
+                index: 0,
+            }),
+            address: None,
+            bytes: vec![0; count as usize * words * 4],
+        }],
+        push: push.expect("pack").to_vec(),
+        spec,
+    };
+    let cfg = Config {
+        workgroups: groups,
+        subgroup: sg,
+        ..Config::default()
+    };
+    let out = run(m, &cfg, res).expect("run");
+    let w: Vec<u32> = out.buffers[0]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    w.chunks(words)
+        .map(|rec| (rec[0], rec[1..].to_vec()))
+        .collect()
+}
+
+/// Threadgroups at the stated maximum (`DispatchPlan::at_max`): one module whose workgroup is 64
+/// threads runs draws of smaller threadgroups `L`, each Metal thread exactly once among its live
+/// invocations with Metal's builtins and the rest not live, in both local-size forms and both
+/// modelled subgroup widths: whole threadgroups with the region's grid stated (an object
+/// function's direct draw) or all 0 (a mesh function's, whose grid is `NumWorkgroups`), and an
+/// object function's partial threadgroups with the region flagged.
+#[test]
+fn threadgroups_at_the_stated_maximum_match_metal() {
+    const MAX: u32 = 64;
+    for form in [LocalSizeForm::Spec, LocalSizeForm::Flat] {
+        let mut dp = plan(form, true);
+        dp.partial_groups = true;
+        dp.at_max = true;
+        let m = module(&dp);
+        for sg in [SubgroupSize::W32, SubgroupSize::W64] {
+            let whole: &[([u32; 3], [u32; 3])] = &[
+                ([8, 2, 1], [4, 1, 1]),
+                ([12, 4, 2], [4, 2, 1]),
+                ([10, 6, 1], [5, 3, 1]),
+                ([64, 2, 1], [32, 1, 1]),
+                ([8, 8, 4], [8, 4, 2]),
+                ([3, 1, 1], [1, 1, 1]),
+            ];
+            let mut cases = Vec::new();
+            for &(threads, l) in whole {
+                cases.push((threads, l, threads, false));
+                cases.push((threads, l, [0; 3], false));
+            }
+            for (threads, l) in [([6, 1, 1], [4, 1, 1]), ([5, 3, 1], [4, 2, 1])] {
+                cases.push((threads, l, threads, true));
+            }
+            for (threads, l, grid, flagged) in cases {
+                let what = format!("{form:?} {sg:?} {threads:?} {l:?} grid {grid:?}");
+                let mut seen: BTreeMap<[u32; 3], Vec<u32>> = BTreeMap::new();
+                let mut dead = 0;
+                for (live, rec) in run_at_max(&m, (threads, l, MAX), grid, flagged, sg) {
+                    if live == 0 {
+                        dead += 1;
+                        continue;
+                    }
+                    let p = position(&rec);
+                    assert!(seen.insert(p, rec).is_none(), "{what}: {p:?} twice");
+                }
+                let total: u32 = threads.iter().product();
+                let groups: u32 = (0..3).map(|i| threads[i].div_ceil(l[i])).product();
+                assert_eq!(
+                    seen.len(),
+                    total as usize,
+                    "{what}: every Metal thread once"
+                );
+                assert_eq!(
+                    dead,
+                    groups * MAX - total,
+                    "{what}: the invocations past them"
+                );
+                for (p, rec) in seen {
+                    assert_eq!(rec, metal(p, threads, l), "{what}: {p:?}");
+                }
             }
         }
     }
