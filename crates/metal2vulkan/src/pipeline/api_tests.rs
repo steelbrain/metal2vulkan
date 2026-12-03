@@ -121,6 +121,7 @@ mod serde_round_trips {
             private_list: true,
             open_cl_lines: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 1)]),
             region_viewports: true,
+            depth_range_fold: true,
         });
         round_trip(&SpecializationKey {
             data: vec![1, 0, 0, 0],
@@ -268,6 +269,7 @@ mod serde_round_trips {
             instanced_attributes: BTreeSet::from([1]),
             object_payload: Some(64),
             region_viewports: true,
+            depth_range_fold: true,
             push_base: 24,
             word_bound_buffers: BTreeSet::from([slot(Stage::Kernel, SlotClass::Buffer, 2)]),
             arrayed_fetches: BTreeSet::from([1]),

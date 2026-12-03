@@ -458,8 +458,9 @@ pub(crate) struct RenderCompiled {
     pub(crate) id: u64,
     /// What the content was made for beside its descriptor: the colours its fragment function
     /// fetches through 2D array views, the buffer slots it holds to 4, and the texture slots it
-    /// encodes sRGB writes at ([`Device::render_pipeline_state`]'s), which its depth range twin
-    /// is made for too.
+    /// encodes sRGB writes at, as
+    /// [`Device::render_pipeline_state`](crate::Device::render_pipeline_state) takes them, which
+    /// its depth range twin is made for too.
     content: (u8, u64, [u128; 2]),
     /// The content's depth range twin ([`RenderPipelineState::folded`]), made at the first draw
     /// that needs it and held as long as the content: no map of its own keeps it. Or the
