@@ -8,7 +8,9 @@
 //! shaders read the consumer's bytes as they are. In both forms a command buffer reads the bytes
 //! the consumer wrote and named before its commit (Metal's `didModifyRange:` contract), though the
 //! consumer's buffer and block handles go before it runs; nothing writes under a pending command
-//! buffer, where Metal leaves the range undefined for the GPU. A commit with nothing for the GPU (no
+//! buffer, where Metal leaves the range undefined for the GPU. A range is taken at the first commit
+//! whose encoders name its buffer: a reader committed after a commit that does not name it reads
+//! the bytes written after the name, with no second name. A commit with nothing for the GPU (no
 //! commands, or one dispatch of a kernel without effects) takes the ranges named before it: with a
 //! device copy its one submission is the copy-in, it completes after it, and the next commit
 //! captures nothing. A range of three 16 MiB units named
@@ -703,6 +705,55 @@ pub(crate) mod on_device {
             assert_eq!(captured, if copied { 512 } else { 0 }, "{name}: captured");
             println!("managed at commit: {name}: device copy {copied}; metrics {metrics:?}");
             drop((command_buffer, held, event, queue, zero, out, arena));
+        });
+    }
+
+    /// A range named takes the consumer's bytes at the first commit whose encoders name its
+    /// buffer, not at an earlier commit that does not, in either form: zeros are written and the
+    /// buffer named; a command buffer whose kernel reaches other buffers alone is committed and
+    /// completes; a kernel that reads the buffer is encoded; a table is written over the zeros
+    /// with no second name; that kernel's command buffer is committed and reads the table. Metal on
+    /// a discrete Mac GPU (an AMD Radeon Pro 5300M) takes a named range at the first commit whose
+    /// encoder binds its buffer (`Buffer::did_modify_range`), so a consumer that writes between
+    /// its `didModifyRange:` and that commit has its GPU read the last bytes it wrote.
+    #[test]
+    fn every_device_takes_a_named_range_at_the_first_commit_that_names_its_buffer() {
+        each_device_in_both_forms("managed first naming commit", |name, _, device| {
+            let copied = !device.core().unified_memory();
+            let mut arena = Arena::new(&device);
+            let (zero, other, out) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let scratch = arena.buffer();
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let table: Vec<u8> = (0..256u32).map(|i| (i * 7 + 3) as u8).collect();
+
+            write(&managed, 0, &[0; 256]);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let elsewhere = queue.command_buffer().expect("a command buffer");
+            kernel(&elsewhere, &state, [&other, &zero, &scratch]);
+            elsewhere.commit().expect("a commit");
+            finished("the kernel over other buffers", &elsewhere);
+            assert_eq!(elsewhere.error(), None, "{name}");
+
+            let reader = queue.command_buffer().expect("a command buffer");
+            kernel(&reader, &state, [&managed, &zero, &out]);
+            write(&managed, 0, &table);
+            reader.commit().expect("a commit");
+            finished("the reader", &reader);
+            assert_eq!(reader.error(), None, "{name}");
+            assert!(
+                read(&out, 256) == table,
+                "{name}: the reader reads the table written after the name, taken at the first \
+                 commit that names the buffer (device copy: {copied})"
+            );
+            drop((
+                elsewhere, reader, queue, managed, zero, other, out, scratch, arena,
+            ));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
