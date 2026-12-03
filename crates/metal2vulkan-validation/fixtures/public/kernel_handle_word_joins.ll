@@ -2,18 +2,21 @@
 ; Samplers and textures copied as their 64-bit integer bits and merged at a join, the form an older
 ; Metal frontend writes for
 ;
-;   sampler s = cond ? samplers[0] : fallback;   // fallback: a constexpr sampler
+;   sampler s = cond ? samplers[slot[gid] & 3] : fallback;   // fallback: a constexpr sampler
 ;
-; Each branch's handle is copied as an integer: the element of an `array<sampler, 1>` parameter as a
-; plain i64 load through its address, the constexpr sampler as the `ptrtoint` of its state. The
-; integers are merged in a `phi` (or a `select`), and the merged integer is turned back into a
-; sampler with `inttoptr` at its use. Today's frontend loads and merges the pointers instead; no MSL
-; it compiles spells this, so the text is written by hand, after the module today's compiler writes
-; for that source (`kernel_handle_word_joins.air.ll` is its typed-pointer twin, which Metal runs).
+; Each branch's handle is copied as an integer: an element of a sampler array, read at a run-time
+; index, as a plain i64 load through its address, the constexpr sampler as the `ptrtoint` of its
+; state. The integers are merged in a `phi` (or a `select`), and the merged integer is turned back
+; into a sampler with `inttoptr` at its use. Today's frontend loads and merges the pointers
+; instead; no MSL it compiles spells this, so the text is written by hand, after the module today's
+; compiler writes for that source (`kernel_handle_word_joins.air.ll` is its typed-pointer twin,
+; which Metal runs).
 ;
-; - `sampler_word_join`: odd threads sample through `samplers[0]`, even threads through the
-;   constexpr sampler (nearest, clamp to edge), at the coordinate `uv[gid]`: a branch and a `phi`
-;   of the two integers.
+; - `sampler_word_join`: odd threads sample through `samplers[slot[gid] & 3]`, even threads
+;   through the constexpr sampler (nearest, clamp to edge), at the coordinate `uv[gid]`: a branch
+;   and a `phi` of the two integers. The array is an `array<sampler, 1>`, since the authored cases
+;   bind a sampler array at its first slot only, and their slot values make the index 0;
+;   `engine_handle_words` compiles the same entries over an `array<sampler, 8>`.
 ; - `sampler_word_select`: the same choice as a `select` of the two integers.
 ; - `texture_word_join`: odd threads read `ts[slot[gid] & 3]`, even threads `other`: a `phi` of a
 ;   texture-array element's integer and the `ptrtoint` of a texture parameter.
@@ -27,7 +30,7 @@ target triple = "air64_v23-apple-macosx11.0.0"
 
 @__air_sampler_state = internal addrspace(2) constant i64 -9188470239253757879, align 8
 
-define void @sampler_word_join(ptr addrspace(1) %t, ptr readonly byval([1 x ptr addrspace(2)]) captures(none) %samplers, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %uv, ptr addrspace(1) writeonly captures(none) "air-buffer-no-alias" %out, i32 %gid) local_unnamed_addr #0 {
+define void @sampler_word_join(ptr addrspace(1) %t, ptr readonly byval([1 x ptr addrspace(2)]) captures(none) %samplers, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %slot, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %uv, ptr addrspace(1) writeonly captures(none) "air-buffer-no-alias" %out, i32 %gid) local_unnamed_addr #0 {
 entry:
   %i = zext i32 %gid to i64
   %odd = and i32 %gid, 1
@@ -35,7 +38,11 @@ entry:
   br i1 %pick, label %element, label %join
 
 element:
-  %elemp = getelementptr inbounds [1 x %"struct.metal::sampler"], ptr %samplers, i64 0, i64 0
+  %slotp = getelementptr inbounds i8, ptr addrspace(2) %slot, i64 %i
+  %slotv = load i8, ptr addrspace(2) %slotp, align 1
+  %k8 = and i8 %slotv, 3
+  %k = zext i8 %k8 to i64
+  %elemp = getelementptr inbounds [1 x %"struct.metal::sampler"], ptr %samplers, i64 0, i64 %k
   %word = load i64, ptr %elemp, align 8
   br label %join
 
@@ -51,12 +58,16 @@ join:
   ret void
 }
 
-define void @sampler_word_select(ptr addrspace(1) %t, ptr readonly byval([1 x ptr addrspace(2)]) captures(none) %samplers, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %uv, ptr addrspace(1) writeonly captures(none) "air-buffer-no-alias" %out, i32 %gid) local_unnamed_addr #0 {
+define void @sampler_word_select(ptr addrspace(1) %t, ptr readonly byval([1 x ptr addrspace(2)]) captures(none) %samplers, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %slot, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %uv, ptr addrspace(1) writeonly captures(none) "air-buffer-no-alias" %out, i32 %gid) local_unnamed_addr #0 {
 entry:
   %i = zext i32 %gid to i64
   %odd = and i32 %gid, 1
   %pick = icmp ne i32 %odd, 0
-  %elemp = getelementptr inbounds [1 x %"struct.metal::sampler"], ptr %samplers, i64 0, i64 0
+  %slotp = getelementptr inbounds i8, ptr addrspace(2) %slot, i64 %i
+  %slotv = load i8, ptr addrspace(2) %slotp, align 1
+  %k8 = and i8 %slotv, 3
+  %k = zext i8 %k8 to i64
+  %elemp = getelementptr inbounds [1 x %"struct.metal::sampler"], ptr %samplers, i64 0, i64 %k
   %word = load i64, ptr %elemp, align 8
   %bits = select i1 %pick, i64 %word, i64 ptrtoint (ptr addrspace(2) @__air_sampler_state to i64)
   %s = inttoptr i64 %bits to ptr addrspace(2)
@@ -101,7 +112,7 @@ join:
   ret void
 }
 
-define void @sampler_pointer_join(ptr addrspace(1) %t, ptr readonly byval([1 x ptr addrspace(2)]) captures(none) %samplers, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %uv, ptr addrspace(1) writeonly captures(none) "air-buffer-no-alias" %out, i32 %gid) local_unnamed_addr #0 {
+define void @sampler_pointer_join(ptr addrspace(1) %t, ptr readonly byval([1 x ptr addrspace(2)]) captures(none) %samplers, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %slot, ptr addrspace(2) readonly captures(none) "air-buffer-no-alias" %uv, ptr addrspace(1) writeonly captures(none) "air-buffer-no-alias" %out, i32 %gid) local_unnamed_addr #0 {
 entry:
   %i = zext i32 %gid to i64
   %odd = and i32 %gid, 1
@@ -109,7 +120,11 @@ entry:
   br i1 %pick, label %element, label %join
 
 element:
-  %elemp = getelementptr inbounds [1 x %"struct.metal::sampler"], ptr %samplers, i64 0, i64 0, i32 0
+  %slotp = getelementptr inbounds i8, ptr addrspace(2) %slot, i64 %i
+  %slotv = load i8, ptr addrspace(2) %slotp, align 1
+  %k8 = and i8 %slotv, 3
+  %k = zext i8 %k8 to i64
+  %elemp = getelementptr inbounds [1 x %"struct.metal::sampler"], ptr %samplers, i64 0, i64 %k, i32 0
   %elem = load ptr addrspace(2), ptr %elemp, align 8
   br label %join
 
@@ -151,12 +166,13 @@ attributes #5 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
 !6 = !{i32 1, !"wchar_size", i32 4}
 !7 = !{ptr @sampler_word_join, !8, !9}
 !8 = !{}
-!9 = !{!10, !11, !13, !14, !15}
+!9 = !{!10, !11, !12, !13, !14, !15}
 !10 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.sample", !"air.arg_type_name", !"texture2d<float, sample>", !"air.arg_name", !"t"}
 !11 = !{i32 1, !"air.sampler", !"air.location_index", i32 0, i32 1, !"air.arg_type_name", !"array<sampler, 1>", !"air.arg_name", !"samplers"}
-!13 = !{i32 2, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"float2", !"air.arg_name", !"uv"}
-!14 = !{i32 3, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
-!15 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
+!12 = !{i32 2, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_size", i32 1, !"air.arg_type_align_size", i32 1, !"air.arg_type_name", !"uchar", !"air.arg_name", !"slot"}
+!13 = !{i32 3, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read", !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"float2", !"air.arg_name", !"uv"}
+!14 = !{i32 4, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read_write", !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
+!15 = !{i32 5, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"gid"}
 !16 = !{ptr @sampler_word_select, !8, !9}
 !17 = !{ptr @texture_word_join, !8, !18}
 !18 = !{!19, !21, !22, !23, !24}

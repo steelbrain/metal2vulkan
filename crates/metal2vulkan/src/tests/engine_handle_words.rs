@@ -69,9 +69,7 @@ fn handles_merged_at_a_join_compile_on_every_profile() {
 /// The fixture's text with entry `entry`'s body edited (each `(from, to)` must occur once in it),
 /// assembled; `None` (skipped visibly) without `llvm-as`.
 fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let path = fixtures_dir().join("kernel_handle_word_joins.ll");
-    let text = std::fs::read_to_string(&path).expect("fixture");
+    let text = fixture_text();
     let start = text.find(&format!("define void @{entry}(")).expect("entry");
     let end = text[start..]
         .find("\n}\n")
@@ -82,7 +80,17 @@ fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
         assert_eq!(body.matches(from).count(), 1, "{entry}: {from}");
         body = body.replacen(from, to, 1);
     }
-    let edited = format!("{}{body}{}", &text[..start], &text[end..]);
+    assemble_text(entry, &format!("{}{body}{}", &text[..start], &text[end..]))
+}
+
+/// The fixture's text.
+fn fixture_text() -> String {
+    std::fs::read_to_string(fixtures_dir().join("kernel_handle_word_joins.ll")).expect("fixture")
+}
+
+/// `text` assembled in a scratch directory of its own; `None` (skipped visibly) without `llvm-as`.
+fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
         "m2v-handle-words-{}-{}",
         std::process::id(),
@@ -90,7 +98,7 @@ fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
     ));
     std::fs::create_dir_all(&dir).expect("scratch");
     let ll = dir.join("k.ll");
-    std::fs::write(&ll, &edited).expect("write");
+    std::fs::write(&ll, text).expect("write");
     let r = llvm_assemble(&ll);
     let _ = std::fs::remove_dir_all(&dir);
     match r {
@@ -99,8 +107,63 @@ fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {entry}: {why}"),
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
     }
+}
+
+/// The sampler entries over an `array<sampler, 8>` (the fixture's is of one, the most the authored
+/// cases bind): the element word is read at a run-time index over four of its elements, clamped,
+/// and merged with the constexpr sampler's bits, on every profile under either policy.
+#[test]
+fn a_sampler_word_at_a_run_time_index_of_eight_compiles_on_every_profile() {
+    let mut text = fixture_text();
+    for (from, to, n) in [
+        (
+            "byval([1 x ptr addrspace(2)])",
+            "byval([8 x ptr addrspace(2)])",
+            3,
+        ),
+        (
+            "[1 x %\"struct.metal::sampler\"]",
+            "[8 x %\"struct.metal::sampler\"]",
+            3,
+        ),
+        (
+            "i32 0, i32 1, !\"air.arg_type_name\", !\"array<sampler, 1>\"",
+            "i32 0, i32 8, !\"air.arg_type_name\", !\"array<sampler, 8>\"",
+            1,
+        ),
+    ] {
+        assert_eq!(text.matches(from).count(), n, "{from}");
+        text = text.replace(from, to);
+    }
+    let Some(bc) = assemble_text("eight_samplers", &text) else {
+        return;
+    };
+    let mut failed = Vec::new();
+    for policy in [DevicePolicy::RESIDENT_TABLES, DevicePolicy::default()] {
+        for (stem, p) in committed_profiles_with(policy).expect("profiles") {
+            for entry in [
+                "sampler_word_join",
+                "sampler_word_select",
+                "sampler_pointer_join",
+            ] {
+                let checked = compile(&bc, entry, &p)
+                    .map_err(|e| e.to_string())
+                    .and_then(|a| {
+                        link_and_validate(&a, &p).map_err(|e| format!("L3: {e}"))?;
+                        match uses(&a, "access.handle.array_load.clamped") {
+                            1 => Ok(()),
+                            n => Err(format!("{n} clamped element loads")),
+                        }
+                    });
+                if let Err(e) = checked {
+                    failed.push(format!("{stem} {policy:?} {entry}: {e}"));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
 /// The refusal compiling `entry` of `bc` meets on the M3's profile.
