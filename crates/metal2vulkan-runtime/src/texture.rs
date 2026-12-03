@@ -6920,6 +6920,17 @@ pub(crate) trait TextureObject {
         }
     }
 
+    /// Whether its level-0 element needs no write: it has none ([`LevelZero`]) or no index, or it
+    /// wrote it ([`TextureObject::hold_level_zero`]). One flag's read, which a draw makes before
+    /// it reads the sampler slots.
+    fn level_zero_held(&self) -> bool {
+        let inner = self.object();
+        match (&inner.level_zero, inner.index) {
+            (Some(zero), Some(_)) => zero.written.load(Ordering::Acquire),
+            _ => true,
+        }
+    }
+
     /// Its level-0 element of set 1's sampled-texture array, written where it has one
     /// ([`LevelZero`]) and has not written it yet: its sampled view where that has one level, else
     /// a view of its first level alone, which it makes now and keeps until it goes. Called by the

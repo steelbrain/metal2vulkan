@@ -358,7 +358,8 @@ struct DispatchFacts {
 /// Writes the level-0 element of each texture a function samples at it (`level_zero`, each its
 /// texture slot and the sampler slots it does so through, `TextureSlot::level_zero_samplers`)
 /// through a sampler slot that binds a state whose word reads unnormalized (`unnormalized`):
-/// `texture` is the texture bound at a slot. A dispatch and a draw take it before they record.
+/// `texture` is the texture bound at a slot. A dispatch and a draw take it before they record; a
+/// texture whose element needs no write (`TextureObject::level_zero_held`) costs one flag's read.
 ///
 /// Err: [`Error::Vulkan`] where a texture's view of its first level cannot be made.
 pub(crate) fn hold_level_zero<'a>(
@@ -367,8 +368,10 @@ pub(crate) fn hold_level_zero<'a>(
     unnormalized: impl Fn(u32) -> bool,
 ) -> Result<(), Error> {
     for &(slot, samplers) in level_zero {
-        let binds = (0..u16::BITS).any(|n| samplers & (1 << n) != 0 && unnormalized(n));
-        if let (true, Some(texture)) = (binds, texture(slot)) {
+        let Some(texture) = texture(slot).filter(|texture| !texture.level_zero_held()) else {
+            continue;
+        };
+        if (0..u16::BITS).any(|n| samplers & (1 << n) != 0 && unnormalized(n)) {
             texture.hold_level_zero()?;
         }
     }
