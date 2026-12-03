@@ -44,6 +44,7 @@ use crate::coverage::ExecutedCensus;
 use crate::cutover::List as _;
 use crate::engine::{bounded_detail, Outcome, RowSource};
 use crate::executor_contract::out_of_bounds::{self, OutOfBoundsRun, TargetRun};
+use crate::executor_contract::stage_inputs;
 use crate::gpu::wait::wait_timeout;
 use crate::gpu::DeviceType;
 use crate::hash::sha256_bytes;
@@ -66,13 +67,13 @@ use crate::worker::compile::{
 use crate::worker::device::{DeviceInput, DeviceOutcome, DeviceRun, OpenedDevice, VenueRun};
 use crate::worker::WorkerFailure;
 use base64::Engine as _;
-use metal2vulkan::bind::{Dispatch, DrawCall};
+use metal2vulkan::bind::{Dispatch, DrawCall, StageInRegion};
 use metal2vulkan::cache::Hash256;
 use metal2vulkan::device::DeviceProfile;
 use metal2vulkan::error::Error;
 use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
 use metal2vulkan::pipeline::Stage as ShaderStage;
-use metal2vulkan::pipeline::{ComputePipeline, RenderPipeline};
+use metal2vulkan::pipeline::{ComputePipeline, RenderPipeline, StageInputDescriptor};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -100,8 +101,8 @@ pub const ENGINE_EXECUTOR_ABI: &str = "vulkan-engine-v217";
 /// One kernel case in the terms the runtime route takes: what this executor supports of an
 /// [`AuthoredCase`] (buffers, device buffer arrays, argument-buffer buffers and textures,
 /// textures, texture arrays, samplers, threadgroup lengths, function
-/// constants, a `dispatchThreads` grid, and a buffer, argument-buffer buffer, texture or
-/// argument-buffer texture output).
+/// constants, stage inputs of a fixed stride and their stage-in region, a `dispatchThreads` grid,
+/// and a buffer, argument-buffer buffer, texture or argument-buffer texture output).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComputeCase {
     pub entry: String,
@@ -110,8 +111,19 @@ pub struct ComputeCase {
     /// array at `binding` is the buffer bound at `binding + i`, as the Metal oracle binds it
     /// (`executor_contract::device_buffer_array_completeness_error`) and as the product reads a
     /// buffer table. An argument buffer's owner covers each of its embedded pointer fields
-    /// ([`ComputeCase::argument_buffer_buffers`]).
+    /// ([`ComputeCase::argument_buffer_buffers`]). A stage input's data is the buffer at its slot
+    /// ([`ComputeCase::stage_input_locations`]).
     pub buffers: BTreeMap<u32, Vec<u8>>,
+    /// The kernel's stage-input descriptor, as both executors fetch the case's `[[stage_in]]`
+    /// data (`executor_contract::stage_inputs`); `None` for a case without stage inputs.
+    pub stage_input: Option<StageInputDescriptor>,
+    /// The stage-in region the dispatch sets (`setStageInRegion:`) for a case with stage
+    /// inputs: its dispatch's, or the grid's from the origin (`stage_inputs::region`).
+    pub stage_in_region: Option<StageInRegion>,
+    /// The location of the stage input whose data each of [`ComputeCase::buffers`] holds, by
+    /// Metal buffer index: an out-of-bounds target of that data is its
+    /// `OutOfBoundsResource::AttributeBuffer`.
+    pub stage_input_locations: BTreeMap<u32, u32>,
     /// Initial bytes of each argument-buffer buffer, by `(owner Metal index, field offset)`:
     /// a buffer the owner's argument buffer points to (loaded pointers). The run writes its guest
     /// address into the owner's bytes at the field offset, the pointer Metal's argument encoder
@@ -235,16 +247,22 @@ impl RunAttempt {
 /// Map `case` onto what this executor runs, or name what it does not implement yet. The families of
 /// the shared vocabulary that stop this executor for a kernel case
 /// (`executor_contract::case_requirements`: among them acceleration structures and
-/// intersection-function tables, imageblocks, stage inputs, rate maps, sparse textures and texture
-/// buffers, the runtime's limits, and every indirect command buffer and pipeline state an argument
-/// buffer holds) are `NotSupported::Requirements`; it runs buffers, device buffer arrays,
-/// argument-buffer buffers and textures, textures, texture arrays, samplers and threadgroup
-/// lengths, and visible-function tables (the run makes them, [`RuntimeKernel::tables`]), and a
-/// case whose literals do not map onto them is
+/// intersection-function tables, imageblocks, stage inputs of a dynamic stride, rate maps, sparse
+/// textures and texture buffers, the runtime's limits, and every indirect command buffer and
+/// pipeline state an argument buffer holds) are `NotSupported::Requirements`; it runs buffers,
+/// device buffer arrays, argument-buffer buffers and textures, textures, texture arrays, samplers
+/// and threadgroup lengths, visible-function tables (the run makes them,
+/// [`RuntimeKernel::tables`]), and stage inputs of a fixed stride, each its own buffer at the slot
+/// `interface`, the checked entry's AIR-layer interface, gives it, under the descriptor and region
+/// the Metal oracle sets (`executor_contract::stage_inputs`); a case whose literals do not map
+/// onto them is
 /// `NotSupported::NotImplemented` (graphics stages are `candidate::engine::graphics`). A case has no
 /// indirect dispatch to map: its dispatch is a `dispatchThreads` grid, and indirect work is
 /// authored only as indirect command buffers.
-pub fn compute_case(case: &AuthoredCase) -> Result<ComputeCase, NotSupported> {
+pub fn compute_case(
+    case: &AuthoredCase,
+    interface: &AirInterface,
+) -> Result<ComputeCase, NotSupported> {
     let gap = |what: &str| NotSupported::NotImplemented(format!("engine candidate: {what}"));
     if case.stage != Stage::Kernel {
         return Err(gap(&format!(
@@ -362,6 +380,30 @@ pub fn compute_case(case: &AuthoredCase) -> Result<ComputeCase, NotSupported> {
             return Err(gap(&format!("buffer {binding} bound twice")));
         }
     }
+    let fetches = match case.kernel_stage_inputs.is_empty() {
+        true => Vec::new(),
+        false => stage_inputs::authored(&case.kernel_stage_inputs, interface)
+            .map_err(|error| gap(&format!("stage inputs: {error}")))?,
+    };
+    let mut stage_input_locations = BTreeMap::new();
+    for fetch in &fetches {
+        if fetch.dynamic {
+            return Err(gap("a stage input of a dynamic stride"));
+        }
+        let Some(input) =
+            (resources.kernel_stage_inputs.iter()).find(|input| input.location == fetch.location)
+        else {
+            return Err(gap(&format!("stage input {} has no data", fetch.location)));
+        };
+        if buffers.insert(fetch.slot, input.bytes.clone()).is_some() {
+            return Err(gap(&format!("buffer {} bound twice", fetch.slot)));
+        }
+        stage_input_locations.insert(fetch.slot, fetch.location);
+    }
+    let stage_input = stage_inputs::descriptor(&fetches);
+    let stage_in_region = stage_input
+        .is_some()
+        .then(|| stage_inputs::region(dispatch.stage_in_region, dispatch.grid));
     let argument_buffer_buffers =
         argument_buffers::embed(&mut buffers, &resources.argument_buffer_buffers)
             .map_err(|error| gap(&error))?;
@@ -387,6 +429,9 @@ pub fn compute_case(case: &AuthoredCase) -> Result<ComputeCase, NotSupported> {
         entry: case.entry.clone(),
         constants,
         buffers,
+        stage_input,
+        stage_in_region,
+        stage_input_locations,
         argument_buffer_buffers,
         argument_buffer_textures,
         argument_buffer_samplers,
@@ -418,9 +463,9 @@ pub fn compute_case(case: &AuthoredCase) -> Result<ComputeCase, NotSupported> {
 /// Refuse the families of `case`'s own literals that stop this executor
 /// (`executor_contract::case_requirements`): argument-buffer intersection-function tables, linked
 /// intersection functions, the runtime's limits (a render stage's function tables, acceleration
-/// structures and intersection-function tables, imageblocks, stage inputs, rate maps, sparse
-/// textures, texture
-/// buffers and dynamic vertex strides among them), and the render executor's own (device buffer
+/// structures and intersection-function tables, implicit imageblocks, stage inputs of a dynamic
+/// stride, rate maps, sparse textures, texture buffers and dynamic vertex strides among them), and
+/// the render executor's own (device buffer
 /// arrays, a vertex case's depth/stencil attachment, a rasterization-disabled vertex case's render
 /// targets; it draws a tessellation case's patches). The checker computed them with the source's
 /// families ([`crate::check::CheckedShader::requirements`]), which [`prepare_case`] refuses; this
@@ -994,9 +1039,10 @@ fn linking(
 }
 
 /// The compile request for `case`'s kernel from `library` as the runtime compiles it for the
-/// case's dispatch (`PipelineRequest::Kernel`, its threadgroup size), linking the functions of
-/// `linked`, and its libraries in [`PipelineRequest::libraries`] order (`library`, then each of
-/// `linked`'s): the authored compile census's.
+/// case's dispatch (`PipelineRequest::Kernel`, its threadgroup size, under the case's
+/// stage-input descriptor), linking the functions of `linked`, and its libraries in
+/// [`PipelineRequest::libraries`] order (`library`, then each of `linked`'s): the authored compile
+/// census's.
 pub fn kernel_request<'a>(
     library: &RowSource<'a>,
     linked: &[LinkedModule],
@@ -1005,6 +1051,7 @@ pub fn kernel_request<'a>(
     let request = PipelineRequest::Kernel {
         function: linking(&case.entry, &case.constants, linked),
         threads_per_threadgroup: case.dispatch.threads_per_group(),
+        stage_input: case.stage_input.clone(),
     };
     (request, with_linked(&[library], linked))
 }
@@ -1273,7 +1320,7 @@ fn prepare(
         .map_err(NotSupported::Requirements)?;
     let case = &checked.primary.case;
     let mapped = match case.stage {
-        Stage::Kernel => Mapped::Compute(Box::new(compute_case(case)?)),
+        Stage::Kernel => Mapped::Compute(Box::new(compute_case(case, &checked.primary.interface)?)),
         Stage::Vertex | Stage::Fragment => Mapped::Render(Box::new(graphics::render_case(
             case,
             &checked.primary.interface,

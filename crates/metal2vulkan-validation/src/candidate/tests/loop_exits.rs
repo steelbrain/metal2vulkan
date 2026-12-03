@@ -66,6 +66,9 @@ fn run(entry: &str, bitcode: &[u8], n: u32, limits: [u32; 2]) -> (Vec<u32>, usiz
     let case = ComputeCase {
         out_of_bounds: Vec::new(),
         creation_bound: crate::budgets::PIPELINE_CREATION_CEILING,
+        stage_input: None,
+        stage_in_region: None,
+        stage_input_locations: BTreeMap::new(),
         entry: entry.into(),
         constants: FunctionConstantValues::defaults(),
         buffers: BTreeMap::from([

@@ -11,13 +11,14 @@ use metal2vulkan::device::Device;
 use metal2vulkan::error::Error;
 use metal2vulkan::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, KernelVariant, LoweringInputs,
-    RuntimeFact, StageSource,
+    RuntimeFact, StageInputDescriptor, StageSource,
 };
 use metal2vulkan::Budget;
 
 /// Compile `function` into a compute pipeline for `device` under `budget` as the runtime compiles
-/// it for a dispatch of threadgroups of `threads_per_threadgroup`: its plain module
-/// (`LoweringInputs::new`), or its emulated-simdgroups variant
+/// it for a dispatch of threadgroups of `threads_per_threadgroup`, under the stage-input
+/// descriptor `stage_input` where the kernel has one: its plain module (`LoweringInputs::new`
+/// with that descriptor), or its emulated-simdgroups variant
 /// (`KernelVariant::EmulatedSimdgroups`) where the threadgroup's threads are not a multiple of a
 /// `RuntimeFact::LocalSizeConstraint` the plain module states (a partial simdgroup its
 /// flattened simd tier cannot run), as the runtime's encoder chooses the module a dispatch runs.
@@ -25,6 +26,7 @@ pub fn compile_kernel(
     device: &Device,
     function: &FunctionDescriptor,
     threads_per_threadgroup: [u32; 3],
+    stage_input: Option<&StageInputDescriptor>,
     budget: &Budget,
 ) -> Result<ComputePipeline, Error> {
     let compile = |inputs: &LoweringInputs| {
@@ -32,7 +34,8 @@ pub fn compile_kernel(
         let descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
         device.compile_compute_pipeline(&descriptor, budget)
     };
-    let plain = LoweringInputs::new();
+    let mut plain = LoweringInputs::new();
+    plain.stage_input = stage_input.cloned();
     let pipeline = compile(&plain)?;
     let threads = threads_per_threadgroup
         .iter()
@@ -93,10 +96,10 @@ mod tests {
             under(&LoweringInputs::new().kernel_variant(KernelVariant::EmulatedSimdgroups));
         assert_ne!(plain, emulated);
         for n in [1, 4, 16] {
-            let kernel = compile_kernel(&device, &function, [n, 1, 1], &budget).unwrap();
+            let kernel = compile_kernel(&device, &function, [n, 1, 1], None, &budget).unwrap();
             assert_eq!(kernel, emulated, "{n}");
         }
-        let kernel = compile_kernel(&device, &function, [32, 1, 1], &budget).unwrap();
+        let kernel = compile_kernel(&device, &function, [32, 1, 1], None, &budget).unwrap();
         assert_eq!(kernel, plain);
     }
 }

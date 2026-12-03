@@ -42,7 +42,7 @@ use metal2vulkan::library::{FunctionConstantValues, Library};
 use metal2vulkan::pipeline::Stage;
 use metal2vulkan::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, LinkedFunction,
-    LinkedFunctions, PrecisionNote, RenderPipeline, StageModule, StageSource,
+    LinkedFunctions, PrecisionNote, RenderPipeline, StageInputDescriptor, StageModule, StageSource,
 };
 use metal2vulkan::vk;
 use metal2vulkan::Budget;
@@ -220,12 +220,15 @@ pub enum PipelineRequest {
         constants: FunctionConstantValues,
     },
     /// Kernel `function` as the runtime compiles it for a dispatch of threadgroups of
-    /// `threads_per_threadgroup` (`candidate::engine::variants::compile_kernel`): its plain module,
-    /// or its emulated-simdgroups variant where that threadgroup ends in a partial simdgroup. The
+    /// `threads_per_threadgroup` (`candidate::engine::variants::compile_kernel`), under its
+    /// stage-input descriptor `stage_input` where the case has stage inputs: its plain module, or
+    /// its emulated-simdgroups variant where that threadgroup ends in a partial simdgroup. The
     /// authored compile census's kernel.
     Kernel {
         function: RequestFunction,
         threads_per_threadgroup: [u32; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stage_input: Option<StageInputDescriptor>,
     },
     /// The L4 row `entry`, a `stage` function with the function-constant values `constants`
     /// (none, the default: Metal's undefined, the plain census's compile), built as [`row`]
@@ -668,12 +671,14 @@ fn compile_counted(
         PipelineRequest::Kernel {
             function: kernel,
             threads_per_threadgroup,
+            stage_input,
         } => {
             let kernel = function(0, Stage::Kernel, kernel, linked(0))?;
             let pipeline = crate::candidate::engine::variants::compile_kernel(
                 device,
                 &kernel,
                 *threads_per_threadgroup,
+                stage_input.as_ref(),
                 &budget,
             )?;
             AcceptancePipeline::Compute(Box::new(pipeline))
@@ -1527,6 +1532,7 @@ mod tests {
                 linked,
             },
             threads_per_threadgroup: [32, 1, 1],
+            stage_input: None,
         };
         let library = |names: &[&str]| LinkedLibrary {
             functions: names.iter().map(|name| (*name).to_owned()).collect(),
@@ -1591,6 +1597,7 @@ mod tests {
         let kernel = PipelineRequest::Kernel {
             function: function("k", 2),
             threads_per_threadgroup: [32, 1, 1],
+            stage_input: None,
         };
         assert_eq!(kernel.linked_ranges(), vec![Range { start: 1, end: 3 }]);
         assert_eq!(kernel.libraries(), 3);

@@ -869,6 +869,7 @@ mod tests {
                 ],
             },
             threads_per_threadgroup: [32, 1, 1],
+            stage_input: None,
         };
         let libraries = [caller.as_slice(), functions.as_slice(), caller.as_slice()];
         let (bytes, digest) = libraries_input(&device, &libraries, request.clone());

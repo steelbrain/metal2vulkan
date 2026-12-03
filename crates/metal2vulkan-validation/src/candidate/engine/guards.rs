@@ -44,12 +44,18 @@ pub fn declared_reach(
 }
 
 /// The guard reach of the buffer at Metal index `index` when `case` declares it an out-of-bounds
-/// target.
+/// target ([`buffer_resource`]).
 pub fn guard_reach(case: &ComputeCase, index: u32) -> Option<GuardReach> {
-    declared_reach(
-        &case.out_of_bounds,
-        OutOfBoundsResource::Buffer { binding: index },
-    )
+    declared_reach(&case.out_of_bounds, buffer_resource(case, index))
+}
+
+/// The out-of-bounds resource the buffer at Metal index `index` of `case` is: a stage input's
+/// data is its attribute buffer (`ComputeCase::stage_input_locations`), every other buffer itself.
+pub fn buffer_resource(case: &ComputeCase, index: u32) -> OutOfBoundsResource {
+    match case.stage_input_locations.get(&index) {
+        Some(&location) => OutOfBoundsResource::AttributeBuffer { location },
+        None => OutOfBoundsResource::Buffer { binding: index },
+    }
 }
 
 /// The guard reach of the texture buffer at Metal index `index` when `targets` declares it a

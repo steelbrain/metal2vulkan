@@ -218,12 +218,13 @@ pub enum ToolingRequirement {
     /// [`Self::RenderAccelerationStructure`]). The runtime makes no acceleration structure, and its
     /// compute encoder binds neither, so no call of it runs such a kernel.
     KernelAccelerationStructure,
-    /// A compute kernel's `[[stage_in]]` inputs, or its dispatch's stage-in region
-    /// (`executor_contract::case_requirements`). The runtime fetches stage inputs, but the engine's
-    /// run through it (`candidate::platform::runtime`) makes its pipeline state without the
-    /// case's stage-input descriptor and sets no stage-in region, so no call of it runs such a
-    /// case as written.
-    KernelStageInput,
+    /// A compute kernel's `[[stage_in]]` input of a layout of `MTLBufferLayoutStrideDynamic`
+    /// (`executor_contract::case_requirements`), whose data the case binds with the stride form.
+    /// The runtime refuses such a layout (`metal2vulkan_runtime::Gap::StageIn` of
+    /// `StageInKind::DynamicStride`): its compute encoder has no
+    /// `setBuffer:offset:attributeStride:atIndex:`, which is its guard. A kernel's stage inputs of
+    /// a fixed stride and its dispatch's stage-in region run through the runtime.
+    DynamicStageInStride,
     /// A rasterization-rate map (`executor_contract::case_requirements`): a render pass's, or one
     /// whose parameter data a buffer or an argument buffer's buffer holds. The runtime makes no
     /// rate map, and its render pass descriptor has no field for one, so no call of it makes one.
@@ -317,7 +318,7 @@ impl ToolingRequirement {
         Self::FragmentImageblock,
         Self::SparseTexture,
         Self::KernelAccelerationStructure,
-        Self::KernelStageInput,
+        Self::DynamicStageInStride,
         Self::RasterizationRateMap,
         Self::DynamicVertexStride,
         Self::IndirectComputeCommands,
@@ -364,7 +365,7 @@ impl ToolingRequirement {
             Self::FragmentImageblock => "fragment_imageblock",
             Self::SparseTexture => "sparse_texture",
             Self::KernelAccelerationStructure => "kernel_acceleration_structure",
-            Self::KernelStageInput => "kernel_stage_input",
+            Self::DynamicStageInStride => "dynamic_stage_in_stride",
             Self::RasterizationRateMap => "rasterization_rate_map",
             Self::DynamicVertexStride => "dynamic_vertex_stride",
             Self::IndirectComputeCommands => "indirect_compute_commands",
@@ -433,7 +434,7 @@ impl ToolingRequirement {
             | Self::FragmentImageblock
             | Self::SparseTexture
             | Self::KernelAccelerationStructure
-            | Self::KernelStageInput
+            | Self::DynamicStageInStride
             | Self::RasterizationRateMap
             | Self::DynamicVertexStride
             | Self::IndirectComputeCommands
@@ -462,7 +463,7 @@ impl ToolingRequirement {
     /// [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::KernelImageblock`],
     /// [`ToolingRequirement::FragmentImageblock`], [`ToolingRequirement::SparseTexture`],
     /// [`ToolingRequirement::KernelAccelerationStructure`],
-    /// [`ToolingRequirement::KernelStageInput`], [`ToolingRequirement::RasterizationRateMap`],
+    /// [`ToolingRequirement::DynamicStageInStride`], [`ToolingRequirement::RasterizationRateMap`],
     /// [`ToolingRequirement::DynamicVertexStride`], [`ToolingRequirement::IndirectComputeCommands`],
     /// [`ToolingRequirement::IndirectDrawTypes`], [`ToolingRequirement::IndirectCommandInheritance`],
     /// [`ToolingRequirement::HostEncodedIndirectCommands`] and
@@ -482,7 +483,7 @@ impl ToolingRequirement {
             | Self::FragmentImageblock
             | Self::SparseTexture
             | Self::KernelAccelerationStructure
-            | Self::KernelStageInput
+            | Self::DynamicStageInStride
             | Self::RasterizationRateMap
             | Self::DynamicVertexStride
             | Self::IndirectComputeCommands
@@ -726,7 +727,10 @@ mod tests {
                 ToolingRequirement::KernelAccelerationStructure,
                 "kernel_acceleration_structure",
             ),
-            (ToolingRequirement::KernelStageInput, "kernel_stage_input"),
+            (
+                ToolingRequirement::DynamicStageInStride,
+                "dynamic_stage_in_stride",
+            ),
             (
                 ToolingRequirement::RasterizationRateMap,
                 "rasterization_rate_map",
@@ -816,7 +820,7 @@ mod tests {
                 ToolingRequirement::FragmentImageblock,
                 ToolingRequirement::SparseTexture,
                 ToolingRequirement::KernelAccelerationStructure,
-                ToolingRequirement::KernelStageInput,
+                ToolingRequirement::DynamicStageInStride,
                 ToolingRequirement::RasterizationRateMap,
                 ToolingRequirement::DynamicVertexStride,
                 ToolingRequirement::IndirectComputeCommands,

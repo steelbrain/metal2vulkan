@@ -615,10 +615,7 @@ fn run(
     // What the dispatch changed around each guarded target.
     let escaped: BTreeMap<OutOfBoundsResource, GuardCount> = (buffers.iter())
         .filter_map(|(&index, placed)| {
-            Some((
-                OutOfBoundsResource::Buffer { binding: index },
-                placed.escaped()?,
-            ))
+            Some((guards::buffer_resource(case, index), placed.escaped()?))
         })
         .chain(members.iter().filter_map(|(&(owner, field), placed)| {
             let resource = OutOfBoundsResource::ArgumentBufferBuffer {
@@ -785,9 +782,10 @@ fn descriptor(
         .with_specialized(true)
         .with_linked(linked);
     function.constants = case.constants.clone();
-    Ok(ComputePipelineDescriptor::new(StageSource::Function(
-        function,
-    )))
+    let mut descriptor = ComputePipelineDescriptor::new(StageSource::Function(function));
+    // The stage-input descriptor the oracle's `MTLComputePipelineDescriptor` holds.
+    descriptor.stage_input = case.stage_input.clone();
+    Ok(descriptor)
 }
 
 /// The pipeline state `make` makes, within the per-attempt ceilings ([`within_ceilings`]), the
@@ -1062,6 +1060,12 @@ fn dispatched(
                 encoder
                     .set_imageblock_size(width, height)
                     .map_err(fail("the imageblock size"))?;
+            }
+            if let Some(region) = case.stage_in_region {
+                encoder.set_stage_in_region(rt::Region {
+                    origin: region.origin,
+                    size: region.size,
+                });
             }
             match dispatch {
                 rt::Dispatch::Threads(threads) => {

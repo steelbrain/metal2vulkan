@@ -81,6 +81,9 @@ pub(crate) fn case(entry: &str, buffer: Vec<u8>, dispatch: Dispatch) -> ComputeC
     ComputeCase {
         out_of_bounds: Vec::new(),
         creation_bound: crate::budgets::PIPELINE_CREATION_CEILING,
+        stage_input: None,
+        stage_in_region: None,
+        stage_input_locations: BTreeMap::new(),
         entry: entry.into(),
         constants: FunctionConstantValues::defaults(),
         buffers: BTreeMap::from([(0, buffer)]),

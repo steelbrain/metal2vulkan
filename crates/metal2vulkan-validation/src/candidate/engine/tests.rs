@@ -151,7 +151,94 @@ fn a_mismatch_is_held_open_by_the_gap_whose_note_reaches_every_unexcused_word() 
 /// [`compute_case`] of a case whose entry declares no stage input: every case here but the
 /// stage-input ones, which map against their own interface.
 fn map_kernel(case: &AuthoredCase) -> Result<ComputeCase, NotSupported> {
-    compute_case(case)
+    compute_case(case, &kernel_interface(vec![]))
+}
+
+/// A kernel's AIR-layer interface of `params` alone.
+fn kernel_interface(params: Vec<crate::check::interface::Param>) -> AirInterface {
+    let stage = metal2vulkan_air::abi::Stage::Kernel {
+        max_total_threads: None,
+        work_group_size: None,
+    };
+    AirInterface::synthetic(stage, params, vec![], vec![])
+}
+
+/// A kernel case's stage inputs of a fixed stride run through the runtime as the Metal oracle
+/// binds them (`executor_contract::stage_inputs`): each input's data is its own buffer at the
+/// slot its location takes, under the descriptor both executors derive and the dispatch's
+/// stage-in region (the grid's from the origin where the case sets none), each slot naming its
+/// input's location for its out-of-bounds guard. A dynamic stride is the runtime's refusal, a
+/// requirement before the case maps.
+#[test]
+fn stage_inputs_map_onto_their_slots_descriptor_and_region() {
+    use crate::case::indirect_commands::HostStageInRegion;
+    use crate::check::interface::tests::param;
+    use metal2vulkan_air::abi::{AbiInt, Access, BufferArg, ParamRole, Slot};
+    let slot = |index| Slot {
+        index: AbiInt::Const(index),
+        count: AbiInt::Const(1),
+    };
+    let buffer = ParamRole::Buffer(BufferArg {
+        location: slot(0),
+        access: Access::ReadWrite,
+        space: metal2vulkan_air::ir::AddrSpace::Device,
+        buffer_size: None,
+        layout: None,
+        raster_order_group: None,
+    });
+    let interface = kernel_interface(vec![
+        param(0, buffer),
+        param(1, ParamRole::StageIn { location: slot(2) }),
+    ]);
+    let data = [0x00, 0x00, 0x80, 0x3f];
+    let mut case = kernel_case();
+    case.kernel_stage_inputs = vec![crate::case::AttributeInput {
+        location: 2,
+        format: crate::case::AttributeFormat::Float,
+        stride: 4,
+        dynamic_stride: false,
+        bytes_b64: b64(&data),
+    }];
+    let fetches =
+        stage_inputs::authored(&case.kernel_stage_inputs, &interface).expect("the fetches");
+    let [fetch] = fetches.as_slice() else {
+        panic!("one fetch: {fetches:?}");
+    };
+    let grid = case.dispatch.as_ref().expect("a dispatch").grid;
+    let mapped = compute_case(&case, &interface).expect("a case of stage inputs");
+    assert_eq!(mapped.stage_input, stage_inputs::descriptor(&fetches));
+    assert_eq!(mapped.buffers.get(&fetch.slot), Some(&data.to_vec()));
+    assert_eq!(
+        mapped.stage_input_locations,
+        BTreeMap::from([(fetch.slot, 2)])
+    );
+    assert_eq!(
+        mapped.stage_in_region,
+        Some(StageInRegion::new([0; 3], grid))
+    );
+    let region = HostStageInRegion {
+        origin: [3, 0, 0],
+        size: [5, 1, 1],
+    };
+    if let Some(dispatch) = case.dispatch.as_mut() {
+        dispatch.stage_in_region = Some(region);
+    }
+    let regioned = compute_case(&case, &interface).expect("a case of a region");
+    assert_eq!(
+        regioned.stage_in_region,
+        Some(StageInRegion::new(region.origin, region.size))
+    );
+    case.kernel_stage_inputs[0].dynamic_stride = true;
+    assert_eq!(
+        compute_case(&case, &interface),
+        Err(NotSupported::Requirements(
+            [ToolingRequirement::DynamicStageInStride].into()
+        ))
+    );
+    // A case without stage inputs binds no slot for them and sets no region.
+    let plain = map_kernel(&kernel_case()).expect("a plain case");
+    assert_eq!((plain.stage_input, plain.stage_in_region), (None, None));
+    assert!(plain.stage_input_locations.is_empty());
 }
 
 fn kernel_case() -> AuthoredCase {
@@ -416,6 +503,7 @@ fn the_cases_own_function_links_and_its_libraries_follow_the_stages() {
         PipelineRequest::Kernel {
             function: linking(&kernel.entry),
             threads_per_threadgroup: kernel.dispatch.threads_per_group(),
+            stage_input: None,
         }
     );
     assert_eq!(given, expected_libraries(&[&case]));

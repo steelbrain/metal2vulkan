@@ -142,6 +142,9 @@ pub(super) mod device {
         Ok(ComputeCase {
             out_of_bounds: Vec::new(),
             creation_bound: crate::budgets::PIPELINE_CREATION_CEILING,
+            stage_input: None,
+            stage_in_region: None,
+            stage_input_locations: BTreeMap::new(),
             entry: kernel.entry.to_owned(),
             constants: FunctionConstantValues::defaults(),
             buffers,

@@ -95,7 +95,10 @@ mod tests;
 ///    draw or mesh draw with no binding plan's variant.
 /// 9: a kernel case with an explicit imageblock compiles at the size its run sets
 ///    (`ComputeCommandEncoder::set_imageblock_size`), where it was refused as `KernelImageblock`.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 9;
+/// 10: a kernel case with stage inputs of a fixed stride compiles under its stage-input descriptor
+///    (`PipelineRequest::Kernel::stage_input`), where it was refused as `kernel_stage_input`; one
+///    of a dynamic stride is refused as `dynamic_stage_in_stride`.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 10;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";
