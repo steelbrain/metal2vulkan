@@ -212,5 +212,28 @@
       ],
       "validated": "not_run"
     }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 11.59",
+      "instrument": 240,
+      "times": {
+        "case": "managed-named-declared",
+        "calls": 0,
+        "in_calls": 0,
+        "on_cpu": 0,
+        "blocked": 0,
+        "elsewhere": 0,
+        "spend": 0,
+        "spend_least": 0,
+        "spend_most": 0,
+        "stopped": "the case forbids running its Metal leg here: the oracle keeps one copy of a Managed buffer (hasUnifiedMemory true), so its run answers what one copy holds, not which commit takes a range to a second copy",
+        "per_call": []
+      }
+    }
   ]
 }
