@@ -1024,16 +1024,6 @@ pub struct TexturePlan {
 }
 
 impl TexturePlan {
-    /// Some heap group is declared as a storage-image class, once [`finish`] has run: its reads,
-    /// writes, and atomics are storage-image accesses, as a storage slot's are, which the Vulkan
-    /// memory model orders only with `NonPrivateTexel` (`sync::memory_model`).
-    pub fn heap_storage_images(&self) -> bool {
-        self.heap.values().any(|h| {
-            h.decl
-                .is_some_and(|d| d.usage == crate::spirv::ir::ImageUsage::Storage)
-        })
-    }
-
     /// Whether `image` is volatile, once [`finish`] has run: its slot's, or its heap group's
     /// class's.
     fn volatile(&self, image: &ImageRef) -> bool {

@@ -36,10 +36,10 @@
 //!   device addresses, the threadgroup arena) carries it, keeping the ordering barriers give it
 //!   under `GLSL450`; a coherent access adds `MakePointerAvailable` (a store) or
 //!   `MakePointerVisible` (a load) at `Device` scope, which is why the model also needs the device
-//!   scope. A storage-image access takes the texel operands of the same coherence
-//!   ([`Coherence::texel`]). Outside an interlocked body, a function with a storage image (a
-//!   storage slot's, a staged attachment's, or a heap storage class's) and a coherent access is not
-//!   implemented: its `NonPrivateTexel` accesses are not measured.
+//!   scope. A storage-image read or write (a storage slot's, a staged attachment's, or a heap
+//!   storage class's) takes the texel operands of the same coherence ([`Coherence::texel`]):
+//!   `NonPrivateTexel`, which a barrier orders with other invocations' accesses as under
+//!   `GLSL450`; the runtime's `coherent_texels` test measures one such handoff on each device.
 //! - **An interlocked body**: every access of memory another invocation may write is made available
 //!   and visible at `Device` scope, which is what a fragment-interlock critical section orders
 //!   (`VK_EXT_fragment_shader_interlock`: only coherent accesses inside it are ordered with the
@@ -232,19 +232,6 @@ pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     {
         note_device_scope(cx);
     }
-    // Outside an interlocked body, storage-image accesses under the Vulkan model are not
-    // implemented (module docs), nor beside coherent accesses in their `GLSL450` form, so that a
-    // function's outcome does not hang on which form the profile takes. A heap storage class is
-    // no per-stage descriptor, so it is asked of the texture family.
-    let storage_images =
-        cx.descriptors.storage_images > 0 || cx.families.texture.heap_storage_images();
-    let model = &cx.families.memory_model;
-    if (model.model == BarrierModel::Vulkan || model.coherent_resources)
-        && storage_images
-        && !interlocked(&cx.families)
-    {
-        return Err(not_implemented());
-    }
     check(&cx.families.memory_model, cx.profile)
 }
 
@@ -263,10 +250,6 @@ pub fn finish_interlock(cx: &mut SelectCx<'_>, slots: &[Option<SlotChoice>]) -> 
     }
     require_vulkan(cx);
     check(&cx.families.memory_model, cx.profile)
-}
-
-fn not_implemented() -> Error {
-    Unsupported::not_implemented(Feature::Lowering(LowerFamily::MemoryModel)).into()
 }
 
 /// The memory-model family's module-scope objects (none: the serializer derives the
