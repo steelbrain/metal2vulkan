@@ -48,8 +48,9 @@
 //! (`LoweringInputs::partial_threadgroups`) those are Metal's threads, which then write every cell
 //! of the slice among them; a cell none of them stored holds zero, as the threadgroup's memory
 //! starts. That is what the M3 Max recorded for Metal's own partial threadgroup, whose one write
-//! lands zero for the cells of the threads past the grid (probe `imageblock_slice_past_the_grid`):
-//! the zero is measured, not documented.
+//! lands zero for the cells of the threads past the grid (probe `imageblock_slice_past_the_grid`,
+//! and the conformance case `compute-imageblock-slice-past-the-grid`): the zero is measured, not
+//! documented.
 
 use crate::air::abi::{Builtin, ImageblockKind, ParamRole, Stage};
 use crate::air::intrinsics::{
