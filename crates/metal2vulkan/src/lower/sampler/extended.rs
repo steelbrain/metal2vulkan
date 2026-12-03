@@ -67,10 +67,14 @@
 //! values by the device's `FMix` along each axis ([`filtered`]), where Metal weighs each tap by the
 //! product of the axes' weights rounded onto `2^-16` and truncates each term as a 2D sum's
 //! (`PrecisionNote::BicubicFilterArithmetic`). The level follows the 2D rules under a nearest
-//! mip filter. A linear mip filter's blend of a 3D texture's two levels fits no rule tried (the
-//! closest, 284 of 8,192 samples apart), so it is refused, by the lowering for a constexpr sampler
-//! and by the binder for a runtime one; so are another form's 3D sample (not measured) and a 3D
-//! bicubic sample.
+//! mip filter. Under a linear one the sample blends its two levels' 3D filters as a 2D sample
+//! blends its levels' (the device's `FMix` at the clamped level's `f32` fraction), through a
+//! constexpr sampler and through a runtime one whose word states the filter. Metal's blend of a 3D texture's
+//! two levels fits no rule tried (the XR mip probe: the closest, 284 of 8,192 samples apart; the
+//! conformance crate's probe `extended_linear_mip_blends`: Metal's two levels' samples blended so
+//! lie within 0.033 of its 3D sample, and within 0.031 of its 2D one), so the blend records
+//! `PrecisionNote::BicubicFilterArithmetic`, as every level blend does. Another
+//! form's 3D sample (not measured) and a 3D bicubic sample are refused.
 //!
 //! **Bicubic samples** (an Apple M3 Max on macOS 26.7, the owned fixture `xr_bicubic`: random codes
 //! of each `BGR10_XR`, `BGRA10_XR` and two-plane format and `_sRGB` twin at 16 x 16, 7 x 5, 3 x 3,
@@ -457,7 +461,7 @@ impl Sample {
         let blends = match self.level {
             Level::Base => return (0, false),
             Level::Stated { stated, .. } => stated.linear,
-            Level::Word { .. } => self.form.blends_levels() && !self.volume,
+            Level::Word { .. } => self.form.blends_levels(),
         };
         let pair = if blends { super::level::LEVEL_WORDS } else { 0 };
         (super::level::LEVEL_WORDS + pair, blends)
@@ -928,8 +932,7 @@ fn levels(
             // leaves.
             let near = super::level::word_level(fb, word, Some(x))?;
             let near = fb.glsl(GlslOp::UMin, &[near, last])?;
-            // A 3D texture's linear mip filter is the binder's refusal.
-            if !r.form.blends_levels() || r.volume {
+            if !r.form.blends_levels() {
                 return Ok(Some(Levels {
                     first: near,
                     blend: None,

@@ -723,7 +723,14 @@ pub enum PrecisionNote {
     /// truncates a linear mip filter's level fraction onto sixty-fourths: a lane may differ by a
     /// few grid steps (`1/4080` at 8 bits), by the weights' distance times the taps (`2.1e-3` at
     /// most on an extended-range `_sRGB` texture's taps), and by up to `1/64` of the two levels'
-    /// difference under a linear mip filter. A tap of an 8-bit sRGB texture held as its UNORM twin
+    /// difference under a linear mip filter. An extended-range 3D texture's linear mip filter
+    /// blends its two levels' 3D filters as a 2D texture's do, where Metal's blend of a 3D
+    /// texture's levels fits no rule tried (the XR mip probe, an Apple M3 Max on macOS 27.0.1: the
+    /// closest rule 284 of 8,192 samples apart). The conformance crate's probe
+    /// `extended_linear_mip_blends` (the M3 Max, 16,384 lanes per form, filter and shape) puts
+    /// Metal's own two levels' samples, blended by `mix` at the fraction on sixty-fourths, within
+    /// `0.031` of its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture and within
+    /// `0.033` of a 3D one's. A tap of an 8-bit sRGB texture held as its UNORM twin
     /// is the device's decode of its code ([`PrecisionNote::SrgbTexelDecode`]). Through a runtime
     /// sampler slot the note is specialized on the word of the sampler bound there
     /// (`SpecKey::BoundSamplerWord`, which the runtime reads at each draw or dispatch): it holds

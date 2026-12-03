@@ -1975,7 +1975,14 @@ category, and says what makes an operation carry the note and what may differ. E
   filter choice, level and clamps are Metal's. Metal's fixed-point weights, exact grid sums, float
   accumulators and sixty-fourth level fractions are not reproduced: a lane may differ by a few grid
   steps (`1/4080` at 8 bits), by up to `2.1e-3` on an extended-range sRGB texture's bicubic sample,
-  and by up to `1/64` of the two levels' difference under a linear mip filter. Measured for the
+  and by up to `1/64` of the two levels' difference under a linear mip filter. An extended-range
+  3D texture's linear mip filter blends its two levels' 3D filters as a 2D texture's do, where
+  Metal's blend of a 3D texture's levels fits no rule tried (the XR mip probe, an Apple M3 Max on
+  macOS 27.0.1: the closest rule 284 of 8,192 samples apart). The conformance crate's probe
+  `extended_linear_mip_blends` (the M3 Max, 16,384 lanes per form, filter and shape) puts Metal's
+  own two levels' samples, blended by `mix` at the fraction on sixty-fourths, within `0.031` of
+  its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture and within `0.033` of a 3D
+  one's. Measured for the
   bicubic filter by the conformance case `bicubic-texel-classes` (Metal on an Apple M3 Max, macOS
   27.0.1): Metal's results lie on the format's grid, a sixteenth of a code for `RGBA8Unorm`,
   `R8Unorm` and `RGBA8Snorm`, a whole code for `RGBA16Unorm` and an exact `half` for

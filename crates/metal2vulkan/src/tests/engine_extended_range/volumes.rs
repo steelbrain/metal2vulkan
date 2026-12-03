@@ -7,8 +7,8 @@
 //!   textures of five levels, nearest and linear filters under a nearest mip filter, `float` and
 //!   `half` results, at explicit levels, clamped to the edge, and linear samples under mirrored
 //!   repeat and repeat.
-//! - What is not built is refused: a 3D texture's linear mip filter, by the lowering for a
-//!   constexpr sampler and by the binder for a runtime one, and a padded form's 3D sample.
+//! - A linear mip filter blends the two levels' 3D filters, through a constexpr sampler and
+//!   through a runtime one; a padded form's 3D sample, not measured, is refused.
 
 use super::levels::{constexpr_words, descriptor, level_kernel, probe_texture, run_levels, Shape};
 use super::samples::{form_of, Through};
@@ -188,11 +188,16 @@ fn volume_samples_are_metals_bytes() {
     assert!(checked > 0);
 }
 
-/// A 3D texture's linear mip filter is not built (its blend of two levels fits no rule tried):
-/// the lowering refuses a constexpr sampler's, `NotImplemented(Format)`, and builds its nearest
-/// one. A padded form's 3D sample is refused too (not measured).
+/// A 3D texture's linear mip filter blends its two levels' 3D filters as a 2D texture's does
+/// (Metal's blend of a 3D texture's levels fits no rule tried, the closest 284 of 8,192 samples
+/// apart; `PrecisionNote::BicubicFilterArithmetic`). A constexpr sampler's nearest and linear mip
+/// filters compile, valid, and the linear one records the note. On the CPU interpreter a sample
+/// through a runtime sampler whose word states a linear mip filter, at a level between two, lies
+/// on every lane between the nearest mip filter's samples of those two levels, and strictly
+/// between them on some. A padded form's 3D sample is refused (not measured).
 #[test]
-fn volume_linear_mip_filters_and_padded_forms_are_refused() {
+fn volume_linear_mip_filters_blend_two_levels() {
+    use crate::pipeline::artifact::PrecisionNote;
     let forms = [
         (PixelFormat::BGRA10XR, ExtendedRange::Bgra10 { srgb: false }),
         (
@@ -209,7 +214,7 @@ fn volume_linear_mip_filters_and_padded_forms_are_refused() {
         other => panic!("{what}: {other:?}"),
     };
     for mip in [SamplerMipFilter::Nearest, SamplerMipFilter::Linear] {
-        let words = volume_words(true, mip, edge);
+        let words = volume_words(false, mip, edge);
         let Some(bc) = assemble(
             "constexpr 3D mip",
             &volume_kernel(Through::Constexpr(words), false),
@@ -221,16 +226,74 @@ fn volume_linear_mip_filters_and_padded_forms_are_refused() {
                 let mut i = LowerInputs::new();
                 i.extended_range.insert(SOURCE, form);
                 let what = format!("{mip:?} {form:?} on {stem}");
-                let r = typed_module_with(&bc, "k", &p, &i).map(|_| ());
-                match mip {
-                    SamplerMipFilter::Nearest => r.unwrap_or_else(|e| panic!("{what}: {e}")),
-                    _ => refused(&what, r),
-                }
+                let a = validate_entry(&bc, "k", &i, &p, &what);
+                let noted = a
+                    .precision
+                    .contains(&PrecisionNote::BicubicFilterArithmetic);
+                assert_eq!(noted, mip == SamplerMipFilter::Linear, "{what}");
             }
             let mut i = LowerInputs::new();
             i.extended_range.insert(SOURCE, ExtendedRange::R10X6);
             let r = typed_module_with(&bc, "k", &p, &i).map(|_| ());
             refused(&format!("{mip:?} R10X6 on {stem}"), r);
         }
+    }
+    // Through a runtime sampler: the blend between the two levels' nearest samples.
+    let form = ExtendedRange::Bgra10 { srgb: false };
+    let levels = probe_texture(form, Shape::Volume, 7);
+    let Some(bc) = assemble("runtime 3D mip", &volume_kernel(Through::Runtime, false)) else {
+        return;
+    };
+    let mut inputs = LowerInputs::new();
+    inputs.extended_range.insert(SOURCE, form);
+    let mut s = 0x2545_f491_4f6c_dd1du64;
+    let mut unit = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let mut points = Vec::new();
+    for k in 0..64 {
+        let level = (k % 3) as f32 + (1 + k % 63) as f32 / 64.0;
+        points.push([unit(), unit(), unit(), level]);
+    }
+    let at = |level: fn(f32) -> f32| -> Vec<[f32; 4]> {
+        points
+            .iter()
+            .map(|&[u, v, w, l]| [u, v, w, level(l)])
+            .collect()
+    };
+    let (below, above) = (at(f32::floor), at(|l| l.floor() + 1.0));
+    for (stem, p) in profiles() {
+        let what = format!("runtime linear mip on {stem}");
+        validate(&bc, &inputs, &p, &what);
+        let (plan, m) =
+            typed_module_with(&bc, "k", &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let run = |mip, points: &[[f32; 4]]| {
+            let desc = volume_descriptor(false, mip, edge);
+            let shape = (form, levels.as_slice(), Shape::Volume);
+            run_levels(&plan, &m, shape, (points, false, false), Some(desc), &what)
+        };
+        let blended = run(SamplerMipFilter::Linear, &points);
+        let lo = run(SamplerMipFilter::Nearest, &below);
+        let hi = run(SamplerMipFilter::Nearest, &above);
+        let mut between = 0;
+        for (k, ((x, a), b)) in blended.iter().zip(&lo).zip(&hi).enumerate() {
+            for (lane, ((&x, &a), &b)) in x.iter().zip(a).zip(b).enumerate() {
+                let [x, a, b] = [x, a, b].map(f32::from_bits);
+                let (min, max) = (a.min(b), a.max(b));
+                assert!(
+                    x >= min - 1e-6 && x <= max + 1e-6,
+                    "{what}: point {:?} lane {lane}: {x} outside [{a}, {b}]",
+                    points[k]
+                );
+                between += usize::from(x > min && x < max);
+            }
+        }
+        assert!(
+            between > 0,
+            "{what}: no lane between its two levels' samples"
+        );
     }
 }
