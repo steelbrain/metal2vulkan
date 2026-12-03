@@ -1187,6 +1187,7 @@ field	metal2vulkan-air::ir::Global.linkage	pub linkage: Linkage
 field	metal2vulkan-air::ir::Global.name	pub name: Sym
 field	metal2vulkan-air::ir::Global.section	pub section: Option<Section>
 field	metal2vulkan-air::ir::Global.space	pub space: AddrSpace
+field	metal2vulkan-air::ir::Global.thread_local	pub thread_local: bool
 field	metal2vulkan-air::ir::Global.unnamed_addr	pub unnamed_addr: UnnamedAddr
 field	metal2vulkan-air::ir::Global.value_ty	pub value_ty: TypeId
 field	metal2vulkan-air::ir::Global.visibility	pub visibility: Visibility
