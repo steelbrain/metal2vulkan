@@ -1203,6 +1203,59 @@ fn a_word_into_a_buffer_noted_escaped_moves_with_it() {
     }
 }
 
+/// A written word whose value lies in a buffer noted escaped plays as recorded where its target is
+/// a buffer the stream reaches only as texels, through a texture over it: no shader loads an
+/// address from such a buffer, as a load needs the buffer bound, encoded or made resident, and
+/// each of those calls names it. The word is counted apart (`texel_only_words`), not as noted. The
+/// same buffer also named by a bind moves the word, as does one with no texture over it.
+#[test]
+fn a_noted_word_in_a_buffer_reached_only_through_a_texture_over_it_plays_as_recorded() {
+    let noted = BLOCK;
+    let word = |value: u64| value.to_le_bytes().to_vec();
+    for (bound, moved) in [(false, false), (true, true)] {
+        let mut kept = Kept::default();
+        let (report, ended) = played(&mut kept, |w| {
+            w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+            let length = [Value::Uint(0x100), Value::Uint(0)];
+            let made = "newBufferWithLength:options:";
+            w.call(made, 1, 2, &length, &addressed(noted, 0x100))?;
+            w.call("m2v.textureDescriptor", 0, 3, &[map(&[])], &[])?;
+            let over = [Value::Object(3), Value::Uint(0), Value::Uint(0x40)];
+            w.call(
+                "newTextureWithDescriptor:offset:bytesPerRow:",
+                2,
+                4,
+                &over,
+                &[],
+            )?;
+            w.call("m2v.bufferEscaped", 2, 0, &[Value::Uint(0)], &[])?;
+            let into = [Value::Uint(8), Value::Bytes(word(noted + 0x10))];
+            w.call("m2v.write", 2, 0, &into, &[])?;
+            match bound {
+                true => {
+                    let bind = [Value::Object(2), Value::Uint(0), Value::Uint(0)];
+                    w.call("setBuffer:offset:atIndex:", 9, 0, &bind, &[])
+                }
+                false => Ok(()),
+            }
+        });
+        ended.unwrap();
+        // The backend made the noted buffer at 0x1000_0000.
+        let played = match moved {
+            true => word(0x1000_0010),
+            false => word(noted + 0x10),
+        };
+        assert_eq!(kept.writes, [(2, 8, played)], "bound: {bound}");
+        let stream = &report.total.stream;
+        assert_eq!(stream["address_looking_words"], 1, "bound: {bound}");
+        assert_eq!(
+            (stream["noted_words"], stream["texel_only_words"]),
+            (u64::from(moved), u64::from(!moved)),
+            "bound: {bound}"
+        );
+    }
+}
+
 /// A copy from the guest's RAM lands each piece at its byte, as recorded: into a block, a word that
 /// looks like an address is counted at a multiple of 8 and apart 4 past one; into a buffer of no
 /// address, it is not counted. A copy of another form (one the platform refused, recorded before
