@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1351 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8167 |
+| ledger rows (a case whose gap is recorded) | 8207 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3103,8 +3103,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
+| `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2one-off-1-blend-source-alpha` | The device's own answer (rule 1): the device's fixed-function blend. The first differing element is red, the source's 0.25 blended over the destination's 1 at a… |
 | `a2one-on-1-blend-source-alpha` | The device's own answer (rule 1): with alpha-to-one the blend stores the source, whose green channel is 0.5, a tie between two 8-bit codes, stored by the device… |
+| `a2one-on-1-blend-source-alpha` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2one-on-1-mask-no-alpha` | The device's own answer (rule 1): with alpha-to-one and no alpha write, the stored green channel is 0.5, a tie between two 8-bit codes, stored by the device's c… |
 | `blit-generated-mipmaps` | `generateMipmapsForTexture:` of an 8x8 `RGBA8Unorm` texture of four levels is the device's own filter: its blit chain (`vkCmdBlitImage` with `VK_FILTER_LINEAR`)… |
 | `blit-generated-mipmaps` | `generateMipmapsForTexture:` of an 8x8 `RGBA8Unorm` texture of four levels is the device's own filter: its blit chain (`vkCmdBlitImage` with `VK_FILTER_LINEAR`)… |
@@ -3491,8 +3493,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3556,6 +3559,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1366x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3624,10 +3628,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3690,10 +3695,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3756,10 +3762,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3826,10 +3833,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3896,10 +3904,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands the device's… |
+| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3972,8 +3981,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
@@ -4068,8 +4079,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba8-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba8-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba8-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
@@ -5344,6 +5357,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -7408,6 +7422,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vector-word-phases-8` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `vector-word-phases-vec16-4-8` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `a2c-off-4-alpha-50-shadermask-5` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
+| `a2c-on-4-alpha-00` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
+| `a2c-on-4-alpha-25` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-mask-no-alpha` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-shadermask-5` | A four-sample draw at an alpha of 0.5 under alpha-to-coverage and the fragment function's sample mask, resolved: the site's largest difference, 48, is a sample'… |
@@ -7416,14 +7432,18 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `a2c-on-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-mask-no-alpha` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-shadermask-5` | A four-sample draw at an alpha of 0.5 under alpha-to-coverage and the fragment function's sample mask, resolved: the site's largest difference, 48, is a sample'… |
+| `a2c-on-4-alpha-50-shadermask-5` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-alpha-50-shadermask-a` | A four-sample draw at an alpha of 0.5 under alpha-to-coverage and the fragment function's sample mask, resolved: the site's largest difference, 48, is a sample'… |
+| `a2c-on-4-alpha-50-shadermask-a` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-off-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-off-4-alpha-50-shadermask-5` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-off-4-no-alpha-output` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-100` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
+| `a2c-on-4-alpha-50` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-alpha-50-mask-no-alpha` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-75` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
+| `a2c-on-4-alpha-75` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-no-alpha-output` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `argument-encoder-cross-nested` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
 | `argument-encoder-cross-offsets` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
@@ -8842,8 +8862,20 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
 | `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
 | `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
 | `texture-fills-10` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-103` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-105` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8897,6 +8929,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-23` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: this side's own gap. KosmicKrisp offers `textureCompressionASTC_HDR`, so rt makes the case's MTLPixelFormatASTC_12x12_HDR texture on this venue and the… |
 | `texture-fills-240` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatGBGR422). rt… |
 | `texture-fills-241` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRG422). rt… |
 | `texture-fills-25` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8907,6 +8943,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-30` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-40` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | The device's own answer (rule 2): KosmicKrisp makes no texture of A1BGR5Unorm for the usage (the device's format query), so the case is refused at its first res… |
 | `texture-fills-42` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-43` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-53` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
