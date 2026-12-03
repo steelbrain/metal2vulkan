@@ -841,7 +841,11 @@ contract (below) where the surface is made, and each check matches where the sta
     mapping (`skipped_guest_ram_writes`). `optimizeContentsForGPUAccess:`, a layout hint, plays
     as nothing, and `generateMipmapsForTexture:` as the runtime's `generate_mipmaps`.
 
-  A buffer-to-buffer copy plays as the runtime's (`copy_from_buffer_to_buffer`). The copies
+  A buffer-to-buffer copy plays as the runtime's (`copy_from_buffer_to_buffer`). A copy of whole
+  surfaces between textures (`copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:
+  destinationLevel:sliceCount:levelCount:`) plays as the runtime's region copies
+  (`copy_from_texture`), one for each slice and level, of the source level's whole extent from the
+  origin to the origin. The copies
   between the guest's RAM and a buffer play in the host's form, the one-copy form: one buffer copy a call, in a command buffer of the backend's own on the queue of the
   call's command buffer, through a Shared scratch of the backend's own; the report's `guest RAM`
   line says so. A copy from the guest's RAM gathers its pieces on the CPU into the scratch, laid

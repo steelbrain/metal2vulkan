@@ -70,6 +70,48 @@ fn texture_place(call: &Call, at: usize) -> Result<rt::TexturePlace, PlayError> 
     })
 }
 
+/// `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:
+/// sliceCount:levelCount:` as the runtime's region copies: for each of `levels` levels and
+/// `slices` slices from `from`'s `[slice, level]` and `to`'s, one copy of the source level's whole
+/// extent, from the origin to the origin. Metal requires the two levels' extents to be equal; the
+/// runtime refuses a copy past either texture.
+fn whole_surfaces(
+    encoder: &mut rt::BlitCommandEncoder,
+    (from, [from_slice, from_level]): (&rt::Texture, [u32; 2]),
+    (to, [to_slice, to_level]): (&rt::Texture, [u32; 2]),
+    [slices, levels]: [u32; 2],
+) -> Result<(), rt::Error> {
+    let d = from.descriptor();
+    for level in 0..levels {
+        let extent = |texels: u32| {
+            let shift = from_level.saturating_add(level);
+            texels.checked_shr(shift).unwrap_or(0).max(1)
+        };
+        let size = [extent(d.width), extent(d.height), extent(d.depth)];
+        for slice in 0..slices {
+            let place = |slice: u32, level: u32| rt::TexturePlace {
+                slice,
+                level,
+                origin: [0; 3],
+            };
+            encoder.copy_from_texture(
+                from,
+                place(
+                    from_slice.saturating_add(slice),
+                    from_level.saturating_add(level),
+                ),
+                size,
+                to,
+                place(
+                    to_slice.saturating_add(slice),
+                    to_level.saturating_add(level),
+                ),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// A region's layout in a buffer: its offset and strides, arguments `at` to `at + 2`.
 fn buffer_layout(call: &Call, at: usize) -> Result<rt::BufferLayout, PlayError> {
     Ok(rt::BufferLayout {
@@ -534,6 +576,19 @@ impl NewRuntime {
                 let to_place = texture_place(call, 6)?;
                 self.blit(id)
                     .copy_from_texture(&from, place, region, &to, to_place)
+            }
+            "copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:\
+             destinationLevel:sliceCount:levelCount:" => {
+                let (from, to) = (
+                    self.texture_of(call, Self::id(call, 0)?)?,
+                    self.texture_of(call, Self::id(call, 3)?)?,
+                );
+                let (from_at, to_at) = (
+                    [index(call, 1)?, index(call, 2)?],
+                    [index(call, 4)?, index(call, 5)?],
+                );
+                let counts = [index(call, 6)?, index(call, 7)?];
+                whole_surfaces(self.blit(id), (&from, from_at), (&to, to_at), counts)
             }
             // A skipped resource is counted above, with the blits that name a skipped object.
             "synchronizeResource:" => {
