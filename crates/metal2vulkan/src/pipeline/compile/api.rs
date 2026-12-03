@@ -590,9 +590,12 @@ impl Device {
         let dependencies = dependencies(&artifacts, self);
         let (mut graphics, requirements) =
             graphics_requirements(requirements, &linked, &artifacts, p)?;
-        graphics.max_total_threads_per_object_threadgroup = (object.as_ref())
-            .map(|o| stated_threads(d.max_total_threads_per_object_threadgroup, o));
+        graphics.max_total_threads_per_object_threadgroup = object.as_ref().map(|o| {
+            let required = d.required_threads_per_object_threadgroup;
+            stated_threads(required, d.max_total_threads_per_object_threadgroup, o)
+        });
         graphics.max_total_threads_per_mesh_threadgroup = Some(stated_threads(
+            d.required_threads_per_mesh_threadgroup,
             d.max_total_threads_per_mesh_threadgroup,
             &mesh,
         ));
@@ -1381,13 +1384,19 @@ fn check_function_maxima(
     Ok(())
 }
 
-/// A mesh render pipeline stage's thread maximum by Metal's rule, before any device limit: the
-/// descriptor's `max` where it states one, else function `f`'s
-/// `[[max_total_threads_per_threadgroup(n)]]`, else [`METAL_MAX_THREADS`]
-/// (`GraphicsState::max_total_threads_per_object_threadgroup`). Where both are stated they are
-/// equal ([`check_function_maxima`]).
-fn stated_threads(max: Option<u32>, f: &CompiledFunction) -> u32 {
-    (max.filter(|&max| max > 0))
+/// A mesh render pipeline stage's thread maximum by Metal's rule, before any device limit
+/// (`GraphicsState::max_total_threads_per_object_threadgroup`): the threads of the descriptor's
+/// `required` size where it states one, else its `max` where it states one, else function `f`'s
+/// `[[max_total_threads_per_threadgroup(n)]]`, else [`METAL_MAX_THREADS`]. Measured on an M3 Max
+/// under macOS 27.0.1, each a first compile (the conformance probe `mesh_pipeline_limits.m`):
+/// `plain`, which states none, answers 1024 for both stages; a required size answers its threads,
+/// below a function's maximum too (`required-object-32-attribute-64` answers 32); a maximum or an
+/// attribute answers itself. Where a maximum is stated beside another it agrees with it or Metal
+/// refuses the descriptor ([`check_mesh_fields`], [`check_function_maxima`]). A required size is
+/// within [`METAL_MAX_THREADS`] threads, so its product is a `u32`.
+fn stated_threads(required: Option<[u32; 3]>, max: Option<u32>, f: &CompiledFunction) -> u32 {
+    (required_size(required).map(|axes| axes.iter().product()))
+        .or(max.filter(|&max| max > 0))
         .or(f.artifact().kernel.max_total_threads.filter(|&n| n > 0))
         .unwrap_or(METAL_MAX_THREADS)
 }
@@ -1672,14 +1681,17 @@ fn primitive_varyings_written(a: &FunctionArtifact) -> std::collections::BTreeSe
 }
 
 /// The mesh descriptor fields the artifact's key holds: its fixed-function state, as a render
-/// pipeline's ([`render_fields`]), and its thread and grid maxima.
+/// pipeline's ([`render_fields`]), its thread and grid maxima, and its required threadgroup
+/// sizes, whose threads its stated maxima are (`stated_threads`).
 fn mesh_fields(d: &MeshPipelineDescriptor) -> String {
     format!(
-        "{:?} {:?} {:?} {:?}",
+        "{:?} {:?} {:?} {:?} {:?} {:?}",
         RenderLinkInputs::from(d),
         d.max_total_threads_per_object_threadgroup,
         d.max_total_threads_per_mesh_threadgroup,
-        d.max_total_threadgroups_per_mesh_grid
+        d.max_total_threadgroups_per_mesh_grid,
+        required_size(d.required_threads_per_object_threadgroup),
+        required_size(d.required_threads_per_mesh_threadgroup),
     )
 }
 

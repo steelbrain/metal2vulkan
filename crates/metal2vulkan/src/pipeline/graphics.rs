@@ -183,8 +183,10 @@ pub struct GraphicsState {
     #[cfg_attr(feature = "serde", serde(default))]
     pub logic_op: Option<vk::LogicOp>,
     /// A mesh render pipeline's `maxTotalThreadsPerObjectThreadgroup` by Metal's rule, before
-    /// any device limit: the descriptor's maximum where it states one, else the object
-    /// function's `[[max_total_threads_per_threadgroup(n)]]`, else Metal's 1024. `None` for a
+    /// any device limit: the threads of the descriptor's required object threadgroup size where
+    /// it states one, else its maximum where it states one, else the object function's
+    /// `[[max_total_threads_per_threadgroup(n)]]`, else 1024, each as an M3 Max answers a first
+    /// compile under macOS 27.0.1 (the conformance probe `mesh_pipeline_limits.m`). `None` for a
     /// pipeline without an object function. A consumer answers the least of it and the task
     /// stage's `maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, and specializes the
     /// object stage's workgroup to that many threads (`SpecKey::ObjectLocalSize`).
