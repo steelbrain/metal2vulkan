@@ -1787,7 +1787,13 @@ bound.
   `precise::cos` of a NaN answer `0` on the Apple M3 Max through MoltenVK 1.4.2, where Metal answers
   the NaN).
 - `metal2vulkan-degrade-reduction-order` (precision). `PrecisionNote::ReductionOrder`: Float
-  reductions use the device's association order.
+  reductions use the device's association order: a `float` or `double` simdgroup sum or product,
+  every float simdgroup prefix sum or product, and the multiply-adds of simdgroup matrices. A
+  `half` simdgroup sum or product does not record it: every route computes Metal's tree with
+  `half` rounding at each step, the order measured on an Apple M3 Max over all 32 lanes and over
+  masks of them. Metal's order for a `half` prefix sum is not measured: it matches none of the
+  `float` sum rounded once per lane, a lane-order chain of `half` additions, or a Hillis-Steele
+  scan of them.
 - `metal2vulkan-degrade-device-denormals` (precision). `PrecisionNote::DeviceDenormals`: `float`
   denormals follow the device: Metal reads an `f32` denormal operand of its float arithmetic,
   comparisons, and functions as the zero of its sign and flushes a denormal result to one, where a

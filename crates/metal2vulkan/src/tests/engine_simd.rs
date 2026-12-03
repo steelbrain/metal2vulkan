@@ -708,17 +708,23 @@ fn reconvergence_follows_the_profile() {
     assert!(a.precision.contains(&PrecisionNote::DeviceReconvergence));
 }
 
-/// Float sums record the device's association order.
+/// A `float` sum records the device's association order; a `half` sum, Metal's tree on every
+/// tier, and an integer operation record none.
 #[test]
 fn float_sums_record_their_precision() {
     let Some(bc) = assemble("simd_ops") else {
         return;
     };
     let p = moltenvk();
-    let a = compile(&bc, "simd_half_sum_k", &p).expect("compile");
+    let a = compile(&bc, "simd_sum_k", &p).expect("compile");
     assert!(a.precision.contains(&PrecisionNote::ReductionOrder));
-    let a = compile(&bc, "simd_xor_k", &p).expect("compile");
-    assert!(!a.precision.contains(&PrecisionNote::ReductionOrder));
+    for kernel in ["simd_half_sum_k", "simd_xor_k"] {
+        let a = compile(&bc, kernel, &p).expect("compile");
+        assert!(
+            !a.precision.contains(&PrecisionNote::ReductionOrder),
+            "{kernel}"
+        );
+    }
 }
 
 /// Metal's `half` simdgroup sums and products (`metal2vulkan_devtools::half_simd_reductions`,

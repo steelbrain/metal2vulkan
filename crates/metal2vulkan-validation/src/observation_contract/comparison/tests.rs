@@ -168,7 +168,7 @@ fn the_class_is_derived_from_the_notes_and_the_census() {
         reordered(0, 62)
     );
     assert_eq!(
-        class(&[N::ReductionOrder], &["simd.reduce.fadd.half"]),
+        class(&[N::ReductionOrder], &["simd.scan.fadd.half"]),
         reordered(63, 0)
     );
     assert_eq!(

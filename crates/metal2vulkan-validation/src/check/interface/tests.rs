@@ -543,7 +543,7 @@ fn an_entrys_float_reductions_are_its_simdgroup_float_sums_and_products() {
     );
     assert_eq!(
         reductions(&products, "simd_half_products"),
-        BTreeSet::from(["simd.reduce.fmul.half", "simd.scan.fmul.half"])
+        BTreeSet::from(["simd.scan.fmul.half"])
     );
     assert!(reductions(&products, "simd_int_products").is_empty());
     let ops = fixture("engine/simd_ops.ll");
@@ -551,10 +551,7 @@ fn an_entrys_float_reductions_are_its_simdgroup_float_sums_and_products() {
         reductions(&ops, "simd_sum_k"),
         BTreeSet::from(["simd.reduce.fadd.float"])
     );
-    assert_eq!(
-        reductions(&ops, "simd_half_sum_k"),
-        BTreeSet::from(["simd.reduce.fadd.half"])
-    );
+    assert!(reductions(&ops, "simd_half_sum_k").is_empty());
     assert_eq!(
         reductions(&ops, "simd_float_prefix_k"),
         BTreeSet::from(["simd.scan.fadd.float"])

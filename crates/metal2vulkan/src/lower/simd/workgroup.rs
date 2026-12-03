@@ -43,8 +43,9 @@
 //!   shuffles keep Metal's rule of reading the calling lane where the source leaves the simdgroup
 //!   or quad;
 //! - simdgroup reductions combine the lanes below `N` in a tree of five exchange rounds
-//!   (`tree_fold`): exact for integers, a narrow float sum rounded after each addition, and a float
-//!   sum's association order the tree's (`ReductionOrder` is recorded as in every tier); prefix
+//!   (`tree_fold`): exact for integers, a narrow float sum rounded after each addition (for `half`,
+//!   Metal's tree, `group::half_tree`), and another float sum's association order the tree's
+//!   (`ReductionOrder` is recorded as in every tier); prefix
 //!   sums take five rounds too (`tree_scan`; a float exclusive sum shifts the operands one lane
 //!   first), exact for integers and associated as the rounds for floats;
 //! - votes and ballots OR each lane's bit into the simdgroup's word (bit `i` is Metal lane `i`)
@@ -1112,8 +1113,9 @@ fn distances() -> impl Iterator<Item = u32> {
 /// does not say which operand `NMin` and `NMax` return for equal zeros, so a device that returns
 /// the second can answer `+0` where the per-round flags answered `-0` (Metal's choice is not
 /// measured). A lane with no active lane in its simdgroup is not live and keeps its own operand.
-/// Integer operations are associative and commutative, so the result is exact; a float sum's
-/// association order is the tree's, which `ReductionOrder` (recorded in every tier) allows; a float
+/// Integer operations are associative and commutative, so the result is exact; a `half` sum or
+/// product is Metal's tree (`group::half_tree`); another float sum's association order is the
+/// tree's, which `ReductionOrder` (recorded in every tier) allows; a float
 /// min or max combines its operands in lane order, so a `±0` tie resolves the same way in every
 /// lane.
 fn tree_fold(

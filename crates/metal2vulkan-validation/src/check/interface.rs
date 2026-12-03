@@ -1627,7 +1627,8 @@ impl<'m> Uses<'m> {
 /// product's association order is the device's (`PrecisionNote::ReductionOrder`), so these are
 /// the operations that note is recorded for: a comparison of a run whose modules the executor
 /// cannot read (a run through the runtime) bounds each by its own operation, read from the AIR.
-/// A quad's operations, which run in Metal's order, are not among them.
+/// A `half` simdgroup sum or product and a quad's operations, which run in Metal's order, are not
+/// among them.
 pub fn float_reductions(
     module: &Module,
     roots: impl IntoIterator<Item = FuncId>,

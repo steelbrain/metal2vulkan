@@ -1134,7 +1134,7 @@ mod tests {
         assert!(!uncensused.dependency_matches(&dependencies));
         let mut other = accepted.clone();
         other.comparison =
-            ComparisonClass::derive([PrecisionNote::ReductionOrder], ["simd.reduce.fadd.half"]);
+            ComparisonClass::derive([PrecisionNote::ReductionOrder], ["simd.scan.fadd.half"]);
         assert!(!other.dependency_matches(&dependencies));
         let mut tighter = row(&golden, one_ulp, CandidateStatus::Match);
         assert!(tighter.dependency_matches(&dependencies));

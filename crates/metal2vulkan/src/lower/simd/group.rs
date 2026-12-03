@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::air::intrinsics::{GroupOp, GroupScope};
-use crate::air::ir::{InstId, InstKind, Value};
+use crate::air::ir::{BinOp as AirBin, InstId, InstKind, Value};
 use crate::device::subgroup::{OpBits, Tier};
 use crate::lower::arith::legal::{FloatFmt, Form, Held};
 use crate::lower::arith::{narrow, ops};
@@ -15,8 +15,8 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, Dangling};
 use crate::spirv::ids::{BlockId, GlobalId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, GlslOp, GroupArith, MemAccess, QuadDirection, ShuffleOp,
-    Type, UnOp,
+    BinOp, ConstBits, Constant, Contraction, ConvOp, GlslOp, GroupArith, MemAccess, QuadDirection,
+    ShuffleOp, Type, UnOp,
 };
 
 use super::workgroup::{Emu, Published};
@@ -62,6 +62,20 @@ pub(super) fn exclusive(op: GroupOp) -> bool {
     )
 }
 
+/// Whether `g` is a `half` simdgroup sum or product. Metal's is a tree of `half` operations: in
+/// round `d` (1, 2, 4, 8, 16) each aligned block of `2d` lanes holds its lower and upper halves'
+/// results combined and rounded to `half`, a lane that takes no part counting as the identity
+/// (measured on an M3 Max over all 32 lanes and over three masks of them,
+/// `metal2vulkan_devtools::half_simd_reductions`). Every tier computes that tree: the subgroup
+/// tiers by shuffles ([`half_fold`]), the emulated tier by its exchange rounds
+/// (`workgroup::tree_fold`), rather than the device's reduction of the `f32` values rounded once.
+pub(super) fn half_tree(g: &GroupPlan) -> bool {
+    g.scope == GroupScope::Simdgroup
+        && matches!(g.op, GroupOp::Sum | GroupOp::Product)
+        && matches!(g.arith, Some(GroupArith::FAdd | GroupArith::FMul))
+        && g.form.float_fmt() == Some(FloatFmt::Half)
+}
+
 /// Whether `g` is an operation this module emits with the form it was selected for: a `bool`
 /// vote or `is_first`, a simdgroup's 64-bit ballot and active mask, a quad's 32-bit-container
 /// (`ushort`) ballot and active mask, and a combining operation for every reduction and prefix
@@ -96,6 +110,7 @@ pub fn direct_ops(g: &GroupPlan) -> OpBits {
         (_, G::BroadcastFirst | G::Ballot | G::ActiveThreadsMask) => OpBits::BALLOT,
         (_, G::All | G::Any) => OpBits::VOTE,
         (_, G::IsFirst) => OpBits::BASIC,
+        _ if half_tree(g) => OpBits::SHUFFLE,
         (_, op) if combines(op) => OpBits::ARITHMETIC,
         _ => OpBits::SHUFFLE,
     }
@@ -110,6 +125,7 @@ pub fn cluster_ops(g: &GroupPlan) -> OpBits {
         (_, G::BroadcastFirst) => OpBits::BALLOT.union(OpBits::SHUFFLE),
         (_, G::All | G::Any | G::Ballot | G::IsFirst | G::ActiveThreadsMask) => OpBits::BALLOT,
         (_, op) if scan(op) => OpBits::BALLOT.union(OpBits::SHUFFLE),
+        _ if half_tree(g) => OpBits::SHUFFLE,
         (_, op) if combines(op) => OpBits::CLUSTERED,
         _ => OpBits::SHUFFLE,
     }
@@ -139,14 +155,16 @@ fn quad_ops(g: &GroupPlan) -> OpBits {
 /// constant 0, which is the value itself, nor a fragment's read within its quad, which reads a
 /// lane only where that lane's quad vote says it takes part, [`fragment_quad`]). Such a read names
 /// a lane that may not take part, so where its group may be partly live it reads through the
-/// ballot of the live lanes ([`Lane::read_from`], `super::partly_live`). The other operations
-/// read only active lanes: the first active lane's broadcast, the reductions, prefix sums, votes
-/// and ballots.
+/// ballot of the live lanes ([`Lane::read_from`], `super::partly_live`). So does a `half` simdgroup
+/// sum or product ([`half_tree`]), whose rounds read other lanes' partials by their index
+/// ([`half_fold`]). The other operations read only active lanes: the first active lane's
+/// broadcast, the other reductions, prefix sums, votes and ballots.
 pub fn reads_lanes(g: &GroupPlan) -> bool {
     use GroupOp as G;
     match (g.op, g.scope, g.konst) {
         (G::ShuffleXor, GroupScope::Quad, Some(0)) => false,
         _ if fragment_quad(g) => false,
+        _ if half_tree(g) => true,
         (
             G::Broadcast
             | G::Shuffle
@@ -176,9 +194,10 @@ pub(super) fn fragment_quad(g: &GroupPlan) -> bool {
     g.helpers && g.scope == GroupScope::Quad && !wide
 }
 
-/// The census name of a group strategy. A float sum or product and a float prefix sum or product,
-/// whose association order is the device's (`PrecisionNote::ReductionOrder`), name their float
-/// format, so the census states the reductions a comparison class tolerates.
+/// The census name of a group strategy. A float sum or product and a float prefix sum or product
+/// name their float format, so the census states the reductions a comparison class tolerates:
+/// their association order is the device's (`PrecisionNote::ReductionOrder`) but for a `half`
+/// simdgroup sum or product, Metal's tree on every tier ([`half_tree`]).
 pub(super) fn name(g: &GroupPlan) -> &'static str {
     use GroupOp as G;
     let fadd = match g.arith {
@@ -261,6 +280,9 @@ pub(super) fn words(g: &GroupPlan) -> u32 {
             // fragment's quad votes), three combinations and the result's rounding
             // ([`quad_tree`]).
             op if combines(op) && g.scope == GroupScope::Quad => 512 + 4 * round,
+            // Five rounds, each a read of the sibling's partial (through the active lanes' ballot
+            // where the group may be partly live) and its rounded step ([`half_fold`]).
+            _ if half_tree(g) => 5 * (192 + ops::f16_binary_words(g.form).max(16 + round)),
             op if combines(op) => 64 + round,
             G::All | G::Any => 128,
             // A fragment's quad's four votes and their bits, or four reads and their selects
@@ -392,6 +414,17 @@ impl Lane {
     fn active(&self, fb: &mut FunctionBuilder<'_>) -> BResult<SValue> {
         let t = true_(fb)?;
         self.word(fb, t)
+    }
+
+    /// The active lanes of the calling lane's simdgroup, from `live`'s ballot of `true`
+    /// ([`Lane::live_lanes`]): its word that covers the simdgroup, as [`Lane::word`] takes it.
+    fn live_word(&self, fb: &mut FunctionBuilder<'_>, live: Live) -> BResult<SValue> {
+        if self.cluster {
+            let i = bin_k(fb, BinOp::ShiftRightLogical, self.l, 5)?;
+            fb.vector_extract_dynamic(live.ballot, i)
+        } else {
+            fb.composite_extract(live.ballot, &[0])
+        }
     }
 
     /// The calling lane's quad's four bits of `word`, a word of its simdgroup (bit `i` Metal lane
@@ -672,6 +705,83 @@ fn reduce(
     post(fb, g, r)
 }
 
+/// A `half` simdgroup sum or product on a subgroup tier, as Metal's tree ([`half_tree`]): in round
+/// `d` (1, 2, 4, 8, 16) each lane combines its partial with the partial of its sibling block of
+/// `d` lanes ([`half_step`]), so that after round `d` every lane of an aligned block of `2d` lanes
+/// holds its block's result. Where every lane of the simdgroup executes the block (no `live`),
+/// the sibling's partial is lane `L ^ d`'s, by `OpGroupNonUniformShuffleXor`; a mask below 32
+/// keeps it inside a `Cluster32` cluster. Where the group may be partly live
+/// (`super::partly_live`), a lane that takes no part holds no partial: the sibling block's
+/// partial is its first active lane's, read by `live`'s ballot of the active lanes, and a sibling
+/// block with none counts as the identity, the lane keeping its own partial, as Metal's tree
+/// does. Each lane combines its own partial with the sibling's, and the sum and the product of
+/// two values do not depend on their order, so every lane of a block holds the same bits. The
+/// partials are `half` values, so the result needs no rounding of its own.
+fn half_fold(
+    fb: &mut FunctionBuilder<'_>,
+    ln: &Lane,
+    live: Option<Live>,
+    g: &GroupPlan,
+    v: SValue,
+) -> BResult<SValue> {
+    let op = match g.arith {
+        Some(GroupArith::FAdd) => AirBin::FAdd,
+        Some(GroupArith::FMul) => AirBin::FMul,
+        _ => return Err(dangling()),
+    };
+    let rounds = (0..SIMD_WIDTH.trailing_zeros()).map(|r| 1u32 << r);
+    let mut acc = v;
+    let Some(live) = live else {
+        for d in rounds {
+            let mask = k(fb, d)?;
+            let y = fb.group_shuffle(ShuffleOp::Xor, acc, mask)?;
+            acc = half_step(fb, g, op, acc, y)?;
+        }
+        return Ok(acc);
+    };
+    let active = ln.live_word(fb, live)?;
+    let m = ln.metal(fb)?;
+    let zero = k(fb, 0)?;
+    for d in rounds {
+        let sib = bin_k(fb, BinOp::BitwiseXor, m, d)?;
+        let sib = if d > 1 {
+            bin_k(fb, BinOp::BitwiseAnd, sib, !(d - 1))?
+        } else {
+            sib
+        };
+        let bits = fb.binary(BinOp::ShiftRightLogical, active, sib)?;
+        let bits = bin_k(fb, BinOp::BitwiseAnd, bits, (1 << d) - 1)?;
+        let there = fb.binary(BinOp::INotEqual, bits, zero)?;
+        let first = fb.glsl(GlslOp::FindILsb, &[bits])?;
+        let at = fb.binary(BinOp::BitwiseOr, sib, first)?;
+        let at = ln.absolute(fb, at)?;
+        let src = fb.select(there, at, ln.l)?;
+        let y = shuffle(fb, acc, src)?;
+        let r = half_step(fb, g, op, acc, y)?;
+        acc = fb.select(there, r, acc)?;
+    }
+    Ok(acc)
+}
+
+/// `a op b` (`op` a sum or a product) of two `half` values held in `f32`, rounded to `half` and
+/// kept apart (`Contraction::Forbidden`): the device's 16-bit instruction where the module
+/// computes `half` under the 16-bit float controls (`ops::f16_binary`), whose rounding a driver
+/// that folds a conversion's round trip keeps, and elsewhere the `f32` operation rounded by the
+/// module's rounding (`ops::float_binary`), as `half` arithmetic is (`lower::arith`).
+fn half_step(
+    fb: &mut FunctionBuilder<'_>,
+    g: &GroupPlan,
+    op: AirBin,
+    a: SValue,
+    b: SValue,
+) -> BResult<SValue> {
+    if fb.module().half_controls() && (1..=4).contains(&g.form.lanes) {
+        ops::f16_binary(fb, op, g.form.lanes, Contraction::Forbidden, a, b)
+    } else {
+        ops::float_binary(fb, op, g.form, Contraction::Forbidden, a, b)
+    }
+}
+
 /// A simdgroup operation; `live` is a partly live lane read's [`Lane::live_lanes`]
 /// (`super::partly_live`).
 fn simd_op(
@@ -755,6 +865,7 @@ fn simd_op(
                 reduce(fb, g, v()?, GroupMode::InclusiveScan)
             }
         }
+        G::Sum | G::Product if half_tree(g) => half_fold(fb, ln, live, g, v()?),
         G::Sum | G::Product | G::Min | G::Max | G::And | G::Or | G::Xor => {
             let mode = if ln.cluster {
                 GroupMode::Clustered(SIMD_WIDTH)
