@@ -897,6 +897,29 @@ copy below, since
 its shaders would read the host's memory across the device's link at each use, slower there than the
 copy (Known gaps of memory blocks).
 
+The caller's fence. `Buffer::new_texture_fenced` and `Buffer::new_texture_in_place_fenced` make the
+texture as `new_texture` and `new_texture_in_place` do, and take a `RestoreFence`, two calls of the
+caller's that the runtime makes on this make alone, the one that restores, on the make's thread. In
+order: the make waits for the GPU work already submitted, calls `before`, adds the image's move home
+to the upload, flushes it, waits for the submission that carries it, and calls `after`. Between
+`before` and `after` the runtime saves, moves and writes back the block's bytes, so a host write to
+them in that span is lost, and a host read of them then may see them undefined. The span holds that
+whole submission, a group's command buffers too where one carries the upload. A caller that can have
+such a writer fences it there; a caller without one passes nothing, through the calls without a
+fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
+resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
+ownership from the source instance or API", and section 7.7.6, the release and acquire of an
+ownership transfer), and the other owner of host memory is the host itself, whose accesses Vulkan
+leaves to host access synchronization ("it is the application's responsibility to synchronize
+device and non-device access to the payload", section 11.2.6). `before` may refuse the make with a
+reason (`Refusal::RestoreFenceRefused`): then nothing is saved, moved or written back, no texture is
+made, and `after` is not called. Once `before` returned, `after` is called on every exit of the
+make: the texture made, the make failed (`Error::Quiesced`, or `Error::Vulkan` where the device is
+lost), or a panic unwinding through it. No other make calls either, a refusal ahead of the restore
+(`Refusal::InScheduledHandler`, `Refusal::TextureNotInPlace`, the descriptor's) included, and the
+make is the same with a fence or without one: an unused seam costs one branch. Metal's make touches
+no bytes, so Metal has no such span.
+
 Anything else is the counted copy of a texture over a buffer: an image of its own, which the
 device copies the buffer's bytes into before the submissions that use it and back after a
 command writes it (`Metrics::over_copies`, `Metrics::over_copies_imported`). That covers a
@@ -1482,7 +1505,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   group's, and returns once it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
   host write to those bytes from another thread while the make runs may be lost, and a host read
   of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
-  GPU work already submitted, as well as for its own. The pair copies the texture's bytes out and
+  GPU work already submitted, as well as for its own. A caller that can have such a writer gives
+  the make a `RestoreFence` (Imported blocks) and fences the writer between its `before` and
+  `after`, which hold the save, the move and the write-back. The pair copies the texture's bytes out and
   back, so the make's time grows with its size. A make of a 1920 by 1080 BGRA8Unorm texture in
   place takes, in microseconds (the median of 16 makes, then the largest), 848 and 1149 on the
   Apple M3 Max (KosmicKrisp 26.3.1, job m3-max-81753), 720 and 1426 on the Radeon 780M (RADV,
@@ -2166,6 +2191,10 @@ made, with no lock, and never rewritten for layouts.
   runtime would copy gets the runtime's in-place texture everywhere else. With `index` None, for
   any usage, the texture takes no index of its own and shaders reach it through its views alone,
   as they reach an image `Device::new_texture_for_views` makes, each view at an index of its own.
+- `Buffer::new_texture_fenced` and `Buffer::new_texture_in_place_fenced` make the texture the
+  two calls above make, and take the caller's `RestoreFence`, which the runtime calls around the
+  save, move and write-back of a texture in place over host memory's import, and on no other make
+  (Imported blocks).
 - The staging region is 16 MiB of the Shared type in an allocation of its own, made by the
   block-maker thread as its first work and kept for the device's life, so no copy allocates
   memory. Its bytes are never zeroed:

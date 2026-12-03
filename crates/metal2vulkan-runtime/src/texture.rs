@@ -2298,8 +2298,15 @@ impl Device {
         // already submitted completed, its `before`, ahead of the move home, since a commit from
         // another thread may carry the upload out as soon as the move is in it; its `after` as
         // `fenced` drops, once the write-back completed or the make failed after `before`.
-        let fenced: Option<Fenced<'_>> = None;
-        let _ = fence;
+        let fenced = match fence {
+            Some(fence) if restored => {
+                core.done.wait(core, core.work.progress())?;
+                (fence.before())
+                    .map_err(|reason| Error::Refused(Refusal::RestoreFenceRefused { reason }))?;
+                Some(Fenced(fence))
+            }
+            _ => None,
+        };
         if !unmoved {
             core.work.home(core, texture.inner.imaged())?;
         }
@@ -6913,7 +6920,9 @@ impl Buffer {
     /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
     /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
     /// another thread while the make runs may be lost, and a host read of them then may see them
-    /// undefined; one before the make or after it returns holds. Metal copies nothing here. A
+    /// undefined; one before the make or after it returns holds. A caller that can have such a
+    /// writer makes the texture with [`Buffer::new_texture_fenced`], and the runtime calls the
+    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A
     /// texture in place over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
     ///

@@ -274,9 +274,10 @@ pub enum Refusal {
     /// [`Device::zero_block_range`](crate::Device::zero_block_range)), and the objects that take
     /// an upload ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer),
     /// [`Device::new_buffer`](crate::Device::new_buffer) zeroing a buffer in a Private block, and
-    /// [`Buffer::new_texture`](crate::Buffer::new_texture) and
-    /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) of a texture in
-    /// place over host memory's import, whose make runs its restore in a submission of its own).
+    /// [`Buffer::new_texture`](crate::Buffer::new_texture),
+    /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) and their fenced
+    /// twins of a texture in place over host memory's import, whose make waits for the submission
+    /// that carries its restore).
     /// Refused on every device and whatever the runtime holds: a scheduled handler runs on the
     /// submit thread, before its command buffer's submission, and each of these calls may wait
     /// for that thread to submit. On Metal (Apple M3 Max, macOS 27.0.1, the conformance probe
