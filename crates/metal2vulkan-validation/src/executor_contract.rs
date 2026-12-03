@@ -3116,10 +3116,13 @@ entry:
             dynamic_stride,
             bytes_b64: "AAAAAA==".into(),
         };
+        // The engine candidate runs a kernel's stage inputs and its stage-in region through the
+        // runtime; only a layout of a dynamic stride stops it (the runtime's `Gap::StageIn` of
+        // `DynamicStride`).
         let mut staged = kernel.clone();
         staged.kernel_stage_inputs = vec![input(false)];
-        only(&staged, ToolingRequirement::KernelStageInput);
-        let mut region = kernel.clone();
+        assert!(case_requirements(&staged).is_empty());
+        let mut region = staged.clone();
         region.dispatch = Some(Dispatch {
             grid: [1, 1, 1],
             threads_per_threadgroup: [1, 1, 1],
@@ -3128,7 +3131,10 @@ entry:
                 size: [1, 1, 1],
             }),
         });
-        only(&region, ToolingRequirement::KernelStageInput);
+        assert!(case_requirements(&region).is_empty());
+        let mut dynamic = kernel.clone();
+        dynamic.kernel_stage_inputs = vec![input(true)];
+        only(&dynamic, ToolingRequirement::KernelStageInput);
         let mut fetched = kernel.clone();
         fetched.stage = Stage::Vertex;
         fetched.vertex_observation = Some(VertexObservation::Position);
