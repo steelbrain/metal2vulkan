@@ -1343,8 +1343,9 @@ runtime on every device; its README states what it binds, pushes and refuses.
 
 Textures follow Metal's texel rules: a texture's observed residency (`sparse_color::resident()`)
 reads resident, as Metal's does over a texture that is not sparse on the M3 Max and the Radeon Pro
-5300M (the UHD Graphics 630 answers not resident; both are Metal's), and no texture the runtime
-makes is sparse, `Depth32Float` texels are the device's depth image's (a value it clamps or a
+5300M (the UHD Graphics 630 answers not resident; both are Metal's), through a sampler too (MSL
+4.1's `sparse_read(sampler, coord)`, resident on the M3 Max inside the texture and outside it),
+and no texture the runtime makes is sparse, `Depth32Float` texels are the device's depth image's (a value it clamps or a
 denormal it flushes is the device's, `PrecisionNote::DepthDenormals`), a `ulong` texture is an
 `RG32` unsigned image whose two words the function joins and splits (its atomics are refused,
 `ImageAtomics`), and `half` and sRGB reads give Metal's values or record their bound (an sRGB texel

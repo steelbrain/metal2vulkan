@@ -244,6 +244,8 @@ engine/a2_front_facing.air.ll	a2_front_facing	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	o
 engine/a2_front_facing.ll	a2_front_facing	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a2_kernel_lod_filter.air.ll	a2_kernel_lod_filter	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a2_kernel_lod_filter.ll	a2_kernel_lod_filter	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/a2_sparse_read_through.air.ll	a2_sparse_read_through	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/a2_sparse_read_through.ll	a2_sparse_read_through	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a2_sparse_status.air.ll	a2_sparse_status	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a2_sparse_status.ll	a2_sparse_status	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/a2_storage_read_formats.air.ll	a2_storage_read_formats	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{IdentityDomains; NotImplemented}

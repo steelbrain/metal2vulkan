@@ -1402,6 +1402,9 @@ enum Out {
     /// is observed, its alpha not (the block's array, which its texels go through, is read as the
     /// values stored: `canon::forward`).
     Resident,
+    /// A sparse read's texel with lane 3 replaced by `1.0` where it is resident and `0.0` where
+    /// not: its residency is observed, its alpha not.
+    ResidentOne,
 }
 
 impl Out {
@@ -1409,6 +1412,10 @@ impl Out {
         match self {
             Out::Vec4 => t.iter().flat_map(|w| w.to_le_bytes()).collect(),
             Out::Rgb2 | Out::Resident => [t[0], t[1], t[2], fl(2.0)]
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect(),
+            Out::ResidentOne => [t[0], t[1], t[2], fl(1.0)]
                 .iter()
                 .flat_map(|w| w.to_le_bytes())
                 .collect(),
@@ -1428,7 +1435,12 @@ impl Out {
 
     fn len(self) -> usize {
         match self {
-            Out::Vec4 | Out::Rgb2 | Out::Lane0 | Out::Reversed | Out::Resident => 16,
+            Out::Vec4
+            | Out::Rgb2
+            | Out::Lane0
+            | Out::Reversed
+            | Out::Resident
+            | Out::ResidentOne => 16,
             Out::First | Out::Alpha => 4,
             Out::Half4 => 8,
         }
@@ -1473,7 +1485,7 @@ impl ReadCase {
     fn alpha(&self) -> bool {
         match self.out {
             Out::Vec4 | Out::Half4 | Out::Lane0 | Out::Alpha | Out::Reversed => true,
-            Out::Rgb2 | Out::First | Out::Resident => false,
+            Out::Rgb2 | Out::First | Out::Resident | Out::ResidentOne => false,
         }
     }
 
@@ -2113,32 +2125,6 @@ fn a_cube_s_or_a_narrow_read_through_a_sampler_is_refused() {
         ] {
             typed_module(bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
         }
-    }
-}
-
-/// Metal 4.1's `sparse_read(sampler s, ...)` through a clamp-to-edge sampler is an edge read
-/// whose status word the function observes. What clamp-to-edge addressing does to the residency
-/// of a sparse texture's texels the specification does not say, and the M3 measured it only over
-/// a texture that is not sparse, so it is refused on every profile, never given the slot
-/// residency of a plain read. The same read with its status word unused is a clamp-to-edge read,
-/// and translates.
-#[test]
-fn a_sparse_read_through_a_clamp_to_edge_sampler_is_refused() {
-    let Some(bc) = assemble_text("sparse_edge_reads", SPARSE_EDGE_READS) else {
-        return;
-    };
-    let want = Unsupported::not_implemented(Feature::Lowering(LowerFamily::Texture));
-    for (stem, p) in profiles() {
-        match typed_module(&bc, "sparse_edge", &p) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
-                (want.feature.clone(), want.needs.clone()),
-                "{stem}"
-            ),
-            Ok(_) => panic!("{stem}: sparse_edge translated"),
-            Err(e) => panic!("{stem}: sparse_edge: {e}"),
-        }
-        typed_module(&bc, "edge_plain", &p).unwrap_or_else(|e| panic!("{stem}: edge_plain: {e}"));
     }
 }
 

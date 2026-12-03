@@ -1,0 +1,351 @@
+{
+  "format": 1,
+  "case": "sparse-read-through",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "a2_sparse_read_through.ll",
+      "entry": "a2_sparse_read_through",
+      "source_sha256": "503a066d24018e70b436c4d4cfb8ba2c838fed21a8a76cb9ff5a735d3d248e76"
+    },
+    {
+      "fixture": "a2_sparse_read_through.air.ll",
+      "entry": "a2_sparse_read_through",
+      "source_sha256": "bacef4a468f9e6b728aaddce7dec795e5f0c56144fb20f9e4c3b73a3640e3fcd"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "503a066d24018e70b436c4d4cfb8ba2c838fed21a8a76cb9ff5a735d3d248e76"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bacef4a468f9e6b728aaddce7dec795e5f0c56144fb20f9e4c3b73a3640e3fcd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "d32fb7e3ab4f2c02a7b991d65c1ec4b2139495f2e2641fd16c04160d1a55845f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "positions",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "29b926e7376d8f1a4480c442cd37e9d4eddd80ce96d95df2dc41f536d59c8592"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/positions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/out",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "stored",
+                  "observed": {
+                    "value": {
+                      "bytes": "AACgPwAAIEAAABA/AACAPwAAoD8AACBAAAAQPwAAgD8AAKA/AAAgQAAAED8AAIA/AACgPwAAIEAAABA/AACAPwEAAAABAAAAAQAAAAEAAAAAAFBAAABgQAAAcD8AAIA/AABQQAAAYEAAAHA/AACAPwAAUEAAAGBAAABwPwAAgD8AAFBAAABgQAAAcD8AAIA/AQAAAAEAAAABAAAAAQAAAAAAUEAAAMA/AADgPgAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAUEAAAMA/AADgPgAAgD8BAAAAAQAAAAEAAAABAAAAAACAPgAAIEAAAAA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AACAPgAAIEAAAAA/AACAPwEAAAABAAAAAQAAAAEAAAAAABBAAAAAPwAAAD4AAIA/AAAAAAAAAAAAAAAAAAAAAAAAgD8AAIA/AACAPwAAgD8AABBAAAAAPwAAAD4AAIA/AQAAAAEAAAABAAAAAQAAAAAAUEAAAGBAAABwPwAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAgD8AAIA/AACAPwAAUEAAAGBAAABwPwAAgD8BAAAAAQAAAAEAAAABAAAAAACAPgAAAD8AAAAAAACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AACAPgAAAD8AAAAAAACAPwEAAAABAAAAAQAAAAEAAAAAAKA/AADAPwAAoD4AAIA/AACgPwAAwD8AAKA+AACAPwAAoD8AAMA/AACgPgAAgD8AAKA/AADAPwAAoD4AAIA/AQAAAAEAAAABAAAAAQAAAAAAUEAAAAA/AABAPgAAgD8AAFBAAAAAPwAAQD4AAIA/AABQQAAAAD8AAEA+AACAPwAAUEAAAAA/AABAPgAAgD8BAAAAAQAAAAEAAAABAAAAAABQQAAAYEAAAHA/AACAPwAAAAAAAAAAAAAAAAAAAAAAAIA/AACAPwAAgD8AAIA/AABQQAAAYEAAAHA/AACAPwEAAAABAAAAAQAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAEAAAABAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAQAAAAEAAAABAAAA"
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 960
+                          }
+                        },
+                        "element": "u32",
+                        "row_offset": 0,
+                        "row_elements": 20,
+                        "row_pitch": 80,
+                        "rows": 12,
+                        "image_pitch": 960,
+                        "images": 1,
+                        "gaps": "ignored"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 12.22",
+      "instrument": 293,
+      "times": {
+        "case": "sparse-read-through",
+        "calls": 8,
+        "in_calls": 34154083,
+        "on_cpu": 1241126,
+        "blocked": 32942792,
+        "elsewhere": 4091834,
+        "spend": 38263001,
+        "spend_least": 35415335,
+        "spend_most": 44320168,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 2,
+            "most_calls": 2,
+            "wall": 6917,
+            "on_cpu": 7083,
+            "blocked": 0,
+            "wall_least": 6417,
+            "wall_most": 10875,
+            "wall_total": 21875,
+            "on_cpu_total": 22292,
+            "blocked_total": 0
+          },
+          {
+            "call": "compute_pipeline",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 133000,
+            "on_cpu": 133416,
+            "blocked": 0,
+            "wall_least": 126833,
+            "wall_most": 157375,
+            "wall_total": 133000,
+            "on_cpu_total": 133416,
+            "blocked_total": 0
+          },
+          {
+            "call": "dispatch_threads",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 172625,
+            "on_cpu": 172833,
+            "blocked": 0,
+            "wall_least": 168125,
+            "wall_most": 236042,
+            "wall_total": 172625,
+            "on_cpu_total": 172833,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 29058875,
+            "on_cpu": 769375,
+            "blocked": 28289500,
+            "wall_least": 26297250,
+            "wall_most": 34836958,
+            "wall_total": 29058875,
+            "on_cpu_total": 769375,
+            "blocked_total": 28289500
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 9167,
+            "on_cpu": 9417,
+            "blocked": 0,
+            "wall_least": 7000,
+            "wall_most": 10125,
+            "wall_total": 9167,
+            "on_cpu_total": 9417,
+            "blocked_total": 0
+          },
+          {
+            "call": "texture",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 94334,
+            "on_cpu": 94667,
+            "blocked": 0,
+            "wall_least": 86917,
+            "wall_most": 103959,
+            "wall_total": 94334,
+            "on_cpu_total": 94667,
+            "blocked_total": 0
+          },
+          {
+            "call": "wait",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 4590125,
+            "on_cpu": 26417,
+            "blocked": 4569041,
+            "wall_least": 4537667,
+            "wall_most": 4738792,
+            "wall_total": 4590125,
+            "on_cpu_total": 26417,
+            "blocked_total": 4569041
+          }
+        ]
+      }
+    }
+  ]
+}

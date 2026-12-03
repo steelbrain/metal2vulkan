@@ -91,9 +91,10 @@
 //! index can be out of bounds as a plain read's, contained as above. A heap element's border
 //! texels are bits 0-11 of its resource ID's word, which its handle carries (`HANDLE_WORD`), as a
 //! slot's are its resource ID's, for a constexpr sampler's color or a runtime or argument-buffer
-//! sampler's word's alike. A `ulong` texel's border is not implemented. A cube's read through a
-//! sampler (unclamped on the M3), a sparse one's (its residency unmeasured) and a `read_write`
-//! texture's at a computed level (Metal 4.1 has no such overload) are refused.
+//! sampler's word's alike. A `ulong` texel's border is not implemented. A sparse read through a
+//! sampler reads as the plain one does, its observed residency the constant word (status words,
+//! below). A cube's read through a sampler (unclamped on the M3) and a `read_write` texture's at a
+//! computed level (Metal 4.1 has no such overload) are refused.
 //!
 //! **Storage levels**. A storage access reaches its view's base level only
 //! (`OpImageRead`/`OpImageWrite` take no `Lod`). A storage slot that is read or written at a level
@@ -141,8 +142,11 @@
 //! sparse texture. Over a texture that is not sparse, Metal's `sparse_sample`, `sparse_gather` and
 //! `sparse_read` answer resident on the M3 Max (macOS 27.0.1) and the Radeon Pro 5300M (macOS
 //! 26.7.1), and not resident on the UHD Graphics 630 (macOS 26.7.1), each with the texel's colour:
-//! both answers are Metal's, and the word is the first. A word with another bit observed, or a
-//! whole `{T, i8}` value exposed, is refused.
+//! both answers are Metal's, and the word is the first. Metal 4.1's `sparse_read` through a sampler
+//! answers resident on the M3 Max at each coordinate and level measured, inside the texture, past
+//! each edge and past its last level, through edge, border and repeat addressing alike, with the
+//! colour a read through that sampler reads. A word with another bit observed, or a whole
+//! `{T, i8}` value exposed, is refused.
 //!
 //! **Atomics** (`atomic`). `atomic_fetch_max` is `OpAtomic{U,S}Max` on the texel pointer of an
 //! `R32ui` / `R32i` storage image; only lane 0 of its result may be read.
@@ -1976,13 +1980,6 @@ fn select_read(
     // face's extent at the read's level, and the base level's texel at one within it. That read
     // is not built, so it is refused.
     if through.is_some() && shape.dim == ImageDim::Cube {
-        return Err(refuse());
-    }
-    // Metal 4.1's `sparse_read(sampler s, ...)` is a read through a sampler whose status word the
-    // function observes. What the sampler's addressing does to the residency of a sparse
-    // texture's texels the specification does not say, and the M3 measured it only over a
-    // texture that is not sparse (resident throughout), so it is refused.
-    if through.is_some() && status_use(cx, at).is_some() {
         return Err(refuse());
     }
     if let Some(t) = through {
