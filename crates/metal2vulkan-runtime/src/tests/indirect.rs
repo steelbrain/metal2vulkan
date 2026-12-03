@@ -91,7 +91,6 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         buffers: Vec::new(),
         textures: Vec::new(),
         texel_buffers: Vec::new(),
-        own_views: (Vec::new(), false),
         usages: Vec::new(),
         storage_reads: Vec::new(),
         formatless: Vec::new(),

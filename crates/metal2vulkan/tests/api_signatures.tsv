@@ -8530,7 +8530,6 @@ variant	metal2vulkan-runtime::Gap::StageSize	StageSize { weight: u64, cause: Sta
 variant	metal2vulkan-runtime::Gap::StorageElement	StorageElement { slot: Option<u32>, pixel_format: PixelFormat, case: StorageElementCase, backing: TextureBacking }
 variant	metal2vulkan-runtime::Gap::SurfaceUsage	SurfaceUsage { pixel_format: PixelFormat, missing: u32 }
 variant	metal2vulkan-runtime::Gap::SwizzledReadWrite	SwizzledReadWrite { slot: u32 }
-variant	metal2vulkan-runtime::Gap::TexelBufferOwnView	TexelBufferOwnView { slot: Option<u32>, pixel_format: Option<PixelFormat> }
 variant	metal2vulkan-runtime::Gap::TextureBufferSwizzle	TextureBufferSwizzle { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureBytes	TextureBytes { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Gap::TextureCopy	TextureCopy { source: PixelFormat, destination: PixelFormat }
@@ -10228,7 +10227,6 @@ variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureLevelViews	StorageTex
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureLevels	StorageTextureLevels { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureWriteRounding	StorageTextureWriteRounding { slot: SlotRef, halves: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::TexelBufferOwnView	TexelBufferOwnView { stage: Stage, texture: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::TexelBufferParts	TexelBufferParts { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::TexelBufferRange	TexelBufferRange { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::TextureSwizzle	TextureSwizzle { slot: SlotRef }

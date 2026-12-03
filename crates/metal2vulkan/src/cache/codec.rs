@@ -1268,7 +1268,6 @@ codec_enum! {
         PrivateArena { slot_bytes },
         StencilBitDraws,
         RobustStorageBuffers,
-        TexelBufferOwnView { stage, texture },
     }
     Mechanism {
         Specialization, Variant, PushConstant, DynamicState, DynamicStateOrPushConstant,

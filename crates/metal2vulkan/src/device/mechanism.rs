@@ -166,9 +166,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         RuntimeFact::StencilBitDraws => Mechanism::PushConstant,
         // The pipeline's robustness, which the consumer states as it makes it.
         RuntimeFact::RobustStorageBuffers => Mechanism::PipelineState,
-        // The runtime refuses a draw or dispatch that binds a texture buffer held as words where
-        // the function reaches its own view.
-        RuntimeFact::TexelBufferOwnView { .. } => Mechanism::PlanTimeCheck,
         // Keyed by the slots bound to a texture buffer of more texels than one view holds.
         RuntimeFact::TexelBufferParts { .. } => Mechanism::Variant,
         // The runtime refuses a dispatch whose slot address is not a multiple of the alignment.

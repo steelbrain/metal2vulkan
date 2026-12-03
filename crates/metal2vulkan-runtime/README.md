@@ -2290,15 +2290,12 @@ made, with no lock, and never rewritten for layouts.
   against 163.8 us, harness row `texel_buffer_b5g6r5_read`, job m3-max-81336) and 2.1% more on an
   RX 7900 XTX (93.1 us against 91.2 us, job m3-max-81364); they write it within 0.4% of those
   words on both.
-- A texture buffer held as words is read (through a sampler too), written and asked its width
-  through the words alone: a function that reaches one by any other access (a read that observes
-  residency, a read or write in another numeric class than the texture's, a read of an sRGB
-  texture's codes, a write of fewer than four lanes) reads the texture's own view, which such a
-  texture buffer lacks. Such an access compiles as on a device that holds every format directly
-  (`RuntimeFact::TexelBufferOwnView`), and a draw or dispatch that binds a texture buffer held as
-  words where it reaches one is refused (`Gap::TexelBufferOwnView`); through an argument
-  buffer's texture, any such draw or dispatch while a texture buffer held as words is live on the
-  device. A texture buffer of a format the device holds directly runs as Metal's.
+- A texture buffer held as words is read (through a sampler too, and where the function observes
+  its residency), written and asked its width through the words. Its other accesses have no own
+  view to take: the translator refuses, on a device that holds some format as words, a function
+  that reads or writes a texture buffer in another numeric class than its texture's
+  (`LoweringInputs::cross_class`, which the runtime never sets), reads an sRGB texture buffer's
+  codes or writes fewer than four lanes; MSL reaches none of them.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
@@ -2411,9 +2408,8 @@ made, with no lock, and never rewritten for layouts.
   `texel_buffer_bgra8_read` and `texel_buffer_b5g6r5_read` take a GPU p50 of 11857.1 us and 12133.8
   us as words against 9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median
   of 8 rounds of 500 runs each, the two forms' builds alternating, the own views' build against
-  itself within 0.1%; job m3-max-82136), and a read through a sampler, which the own view serves,
-  would be `Gap::TexelBufferOwnView`. No further form is built for this; that changes on a guest's
-  run or stream that meets this refusal.
+  itself within 0.1%; job m3-max-82136). No further form is built for this; that changes on a
+  guest's run or stream that meets this refusal.
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`

@@ -26,11 +26,14 @@
 //! reads the border it hands back its format's border texel, from its code ([`border_texels`]):
 //! a texture buffer of a word layout carries its fields in its word's border texels, so a slot's
 //! read through a sampler of its own view takes its format's from its code too. A read that
-//! observes its residency, a read or write in another numeric class than the bound texture's, a
-//! read of an sRGB texture's codes and a write of fewer than four lanes are not built for the
-//! words: such an access takes the texture's own view alone, as on a profile that holds no format
-//! as words, and the stage records `RuntimeFact::TexelBufferOwnView` for its slot or its handles,
-//! where the runtime refuses a texture buffer held as words.
+//! observes its residency is the words' too, its status 0, Metal's for a texture that is not
+//! sparse, as a texture buffer never is. A read or write in another numeric class than the bound
+//! texture's (`LoweringInputs::cross_class`), a read of an sRGB texture's codes and a write of
+//! fewer than four lanes are not built for the words, and a texture buffer held as words has no
+//! own view to take them: on a profile that holds some format so, the compile refuses such an
+//! access (`Feature::Format`, not implemented). MSL reaches none of them: the AIR front end takes
+//! a colour texture's write of four lanes alone, an sRGB texture's codes are never a texture
+//! buffer's (`srgb_texels`), and the runtime asks no cross-class variant.
 //!
 //! A read converts each channel as Metal reads it: a normalized code `c` of `n` bits to
 //! `c / (2^n - 1)` correctly rounded ([`unorm_values`]: the code's repeating binary expansion,
@@ -72,7 +75,6 @@ use crate::metal::format::{
 };
 use crate::metal::resource_word::TextureWord;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::{ChannelWrite, StorageImageClass};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, Merged};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
@@ -217,8 +219,9 @@ impl Words {
 /// has a texel: under the identity domains, a texture buffer's read, write and width query, of a
 /// slot or an argument buffer's texture, become [`Words`], with the routine and arrays they reach
 /// planned, the device-scope atomics a write may take, and the precision notes of the conversions
-/// a `float` access may take; but a read or write the routines do not build stays `s`, its own
-/// view's alone ([`own_view`]). Any other strategy is `s`.
+/// a `float` access may take; but a read or write the routines do not build is refused, since a
+/// texture buffer held as words has no own view to take it (module docs). Any other strategy is
+/// `s`.
 pub(super) fn wrap(
     cx: &mut SelectCx<'_>,
     (image, dim): (ImageRef, ImageDim),
@@ -237,8 +240,8 @@ pub(super) fn wrap(
     let class = class.filter(|c| *c != TexelClass::Uint64);
     let routine = match (&s, class) {
         (TextureStrategy::Read(r), Some(class)) => {
-            if r.declared.is_some() || r.residency || r.raw {
-                return Ok(own_view(cx, image, s));
+            if r.declared.is_some() || r.raw {
+                return Err(not_built());
             }
             Some(Routine::Read {
                 class,
@@ -248,7 +251,7 @@ pub(super) fn wrap(
         }
         (TextureStrategy::Write(w), Some(class)) => {
             if w.cross.is_some() || w.texel.lanes != 4 {
-                return Ok(own_view(cx, image, s));
+                return Err(not_built());
             }
             Some(Routine::Write { class, nonuniform })
         }
@@ -308,19 +311,9 @@ pub(super) fn wrap(
     })))
 }
 
-/// `s`, an access of texture buffer `image` the words do not build ([`wrap`]), which takes the
-/// texture's own view alone: recorded as `RuntimeFact::TexelBufferOwnView` of the slot, or of the
-/// stage's handles, where the binder refuses a texture buffer held as words.
-fn own_view(cx: &mut SelectCx<'_>, image: ImageRef, s: TextureStrategy) -> TextureStrategy {
-    let texture = match image {
-        ImageRef::Slot(n) => Some(n),
-        ImageRef::Heap { .. } => None,
-    };
-    cx.facts.insert(RuntimeFact::TexelBufferOwnView {
-        stage: cx.stage,
-        texture,
-    });
-    s
+/// The refusal of a texture buffer's access the words do not build ([`wrap`]).
+fn not_built() -> Error {
+    crate::error::Unsupported::not_implemented(crate::error::Feature::Format).into()
 }
 
 /// The declaration of a texel-buffer array of unsigned integer elements: the uniform one, or the

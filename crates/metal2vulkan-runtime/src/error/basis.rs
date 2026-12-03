@@ -167,7 +167,6 @@ impl Gap {
             Gap::RenderPipeline { .. } => RefusalBasis::Ours,
             Gap::SwizzledReadWrite { .. } => RefusalBasis::Ours,
             Gap::OpenClLineTexture { .. } => RefusalBasis::Ours,
-            Gap::TexelBufferOwnView { .. } => RefusalBasis::Ours,
             Gap::StorageElement { .. } => RefusalBasis::Ours,
             Gap::BicubicTexels { .. } => RefusalBasis::Ours,
             Gap::TextureView { .. } => RefusalBasis::Ours,

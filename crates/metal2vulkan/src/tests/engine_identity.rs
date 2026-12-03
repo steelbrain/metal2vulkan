@@ -572,11 +572,11 @@ fn a_texture_buffer_is_the_texel_buffer_element_its_resource_id_names() {
 }
 
 /// A read through a sampler of a texture buffer slot (`kernel_read_through`'s `rt_buffer`,
-/// `rt_buffer_ow` and `rt_arg_buffer`) compiles under the identity domains on each profile, passes
-/// L3 and records no `RuntimeFact::TexelBufferOwnView`: where the profile holds some format's
-/// texture buffers as words it reads one through the words' read routine, its index addressed by
-/// its sampler's state against their width (`lower::texture::words`); on a profile that holds none
-/// so it plans no routine. One of the profiles holds some so.
+/// `rt_buffer_ow` and `rt_arg_buffer`) compiles under the identity domains on each profile and
+/// passes L3: where the profile holds some format's texture buffers as words it reads one through
+/// the words' read routine, its index addressed by its sampler's state against their width
+/// (`lower::texture::words`); on a profile that holds none so it plans no routine. One of the
+/// profiles holds some so.
 #[test]
 fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
     let Some(bc) = assemble("kernel_read_through") else {
@@ -591,14 +591,50 @@ fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
             let (a, plan, _) =
                 compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
-            let own =
-                (plan.facts.iter()).any(|f| matches!(f, RuntimeFact::TexelBufferOwnView { .. }));
-            assert!(!own, "{stem} {entry}: an own view's fact");
             let routines = &plan.families.texture.words.routines;
             assert_eq!(!routines.is_empty(), held, "{stem} {entry}: {routines:?}");
         }
     }
     assert!(holding > 0, "no profile holds a format as words");
+}
+
+/// `a8r_buffers`' `a8r_buffer_write` with its texel narrowed to two lanes
+/// (`air.write_texture_buffer_1d.v2f32`), which no MSL spells: a colour texture's write takes four.
+fn two_lane_write() -> String {
+    "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
+target triple = \"air64_v28-apple-macosx26.0.0\"\n\n\
+define void @tb_write_two(ptr addrspace(1) %0, ptr addrspace(2) noundef \"air-buffer-no-alias\" %1, i32 noundef %2) {\n\
+  %4 = load <2 x float>, ptr addrspace(2) %1, align 8\n\
+  tail call void @air.write_texture_buffer_1d.v2f32(ptr addrspace(1) %0, i32 %2, <2 x float> %4, i32 2)\n\
+  ret void\n\
+}\n\n\
+declare void @air.write_texture_buffer_1d.v2f32(ptr addrspace(1), i32, <2 x float>, i32)\n\n\
+!air.kernel = !{!0}\n!air.version = !{!5}\n!air.language_version = !{!6}\n\
+!0 = !{ptr @tb_write_two, !1, !2}\n!1 = !{}\n!2 = !{!3, !4, !7}\n\
+!3 = !{i32 0, !\"air.texture\", !\"air.location_index\", i32 0, i32 1, !\"air.write\", !\"air.arg_type_name\", !\"texture_buffer<float, write>\", !\"air.arg_name\", !\"t\"}\n\
+!4 = !{i32 1, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read\", !\"air.address_space\", i32 2, !\"air.arg_type_size\", i32 8, !\"air.arg_type_align_size\", i32 8, !\"air.arg_type_name\", !\"float2\", !\"air.arg_name\", !\"color\"}\n\
+!7 = !{i32 2, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"g\"}\n\
+!5 = !{i32 2, i32 8, i32 0}\n!6 = !{!\"Metal\", i32 4, i32 0, i32 0}\n"
+        .to_string()
+}
+
+/// A texture buffer's write of fewer than four lanes ([`two_lane_write`]), which the words do not
+/// build, is refused on each profile, whether or not it holds a format's texture buffers as words:
+/// the AIR front end takes a colour texture's write of four lanes alone, so the call is an
+/// unknown intrinsic (`Feature::UnknownIntrinsic`), and the words never meet one.
+#[test]
+fn a_texture_buffer_write_of_two_lanes_is_refused_on_every_profile() {
+    let Some(bc) = assemble_text("tb_write_two", &two_lane_write()) else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        match compile(&bc, "tb_write_two", &p) {
+            Err(Error::Unsupported(u)) if u.feature == Feature::UnknownIntrinsic => {}
+            Err(e) => panic!("{stem}: another refusal: {e:?}"),
+            Ok(_) => panic!("{stem}: a texture buffer's write of two lanes compiled"),
+        }
+    }
 }
 
 /// The words of `sample_up`'s constexpr sampler (`fixtures/public/harness/workloads.ll`).
