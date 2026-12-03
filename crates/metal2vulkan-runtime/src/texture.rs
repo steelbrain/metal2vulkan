@@ -727,8 +727,10 @@ pub(crate) struct ResolveCopy {
 
 /// What holds the memory an image lies in that is not its own.
 enum Under {
-    /// A heap texture's block, and the image's first byte there.
-    Heap { block: Arc<Block>, at: u64 },
+    /// A heap texture's block, and the image's first byte there; `None` for a Shared heap's
+    /// texture on a device without unified memory, whose image is one of its own
+    /// ([`Device::new_heap_texture`]).
+    Heap { block: Arc<Block>, at: Option<u64> },
     /// The buffer a texture over a buffer lies over: its block, or its device copy.
     Buffer { _buffer: Buffer },
     /// A surface plane's image in place ([`Device::new_exported_surface`]): the opaque
@@ -1482,8 +1484,10 @@ impl Device {
     /// rounded up to, and the alignment raised to, the device's buffer-image granularity, so that
     /// a buffer placed by the same answers never shares a granularity page with the texture.
     ///
-    /// The answer is the same for every storage mode: a texture whose image does not take the
-    /// Shared memory type is sized here and refused where it is placed in a Shared heap
+    /// The answer is the same for every storage mode. On a device with unified memory
+    /// ([`Device::has_unified_memory`]), a texture whose image does not take the Shared memory type
+    /// is sized here and refused where it is placed in a Shared heap; elsewhere a Shared heap's
+    /// texture is an image of its own, placed in the heap by these answers
     /// ([`Device::new_heap_texture`]).
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) has no image: its answer is its texels'
@@ -1629,12 +1633,18 @@ impl Device {
     /// holds the block.
     ///
     /// The heap's block is Private or Shared, as Metal's heap is: in either, the image is the
-    /// device's optimal one, bound in the block's memory alike. The host reaches a Shared heap's
-    /// texture as any texture's, through [`Texture::replace_region`] and [`Texture::get_bytes`],
-    /// whose copies go through the GPU; the block's mapping over the image holds the device's own
-    /// layout, which Metal's texture states nothing of. On a discrete device, whose Shared memory
-    /// is system memory, the image's reads and writes cross the device's bus (the crate's README,
-    /// the known gaps of textures).
+    /// device's optimal one. In a Private heap, and in a Shared heap on a device with unified
+    /// memory ([`Device::has_unified_memory`]: an integrated GPU or a CPU device), it is bound in
+    /// the block's memory. On a device without it, whose Shared memory is system memory the
+    /// device reaches across its bus, a Shared heap's texture is an image of its own in device
+    /// memory, as [`Device::new_texture`] makes one, and its range in the heap is left unused:
+    /// it allocates, it aliases nothing in the heap, and its bytes are its own, not zeroed, as
+    /// Metal's heap textures are not; its place in the heap is checked as one in the heap's
+    /// memory is, and its uses take the heap's id as one there does (the crate's README, the
+    /// known gaps of textures). The host reaches a Shared heap's texture as any texture's,
+    /// through [`Texture::replace_region`] and [`Texture::get_bytes`], whose copies go through
+    /// the GPU; where it lies in the block, the block's mapping over the image holds the device's
+    /// own layout, which Metal's texture states nothing of.
     ///
     /// A texture buffer ([`TextureType::TextureBuffer`]) is made in place in the heap's bytes, as
     /// Metal's is: a buffer of its texels' bytes is placed at `offset` as
@@ -1650,7 +1660,8 @@ impl Device {
     /// consumer does not hold; [`Gap::HeapTexture`] for an image in an exported block
     /// ([`Device::new_exported_block`](crate::Device::new_exported_block)), or an image the device
     /// requires an allocation of its own for or that does not take the memory type of the block's
-    /// class (the Private or the Shared type); [`Refusal::HeapTexturePlace`] for a heap range that
+    /// class (the Private or the Shared type; for a Shared heap's image of its own, as
+    /// [`Device::heap_texture_size_and_align`]); [`Refusal::HeapTexturePlace`] for a heap range that
     /// leaves its block, or a texture that does not fit in the heap at `offset` or is not aligned
     /// there as the device requires ([`Device::heap_texture_size_and_align`]).
     pub fn new_heap_texture(
@@ -1670,7 +1681,9 @@ impl Device {
     /// `MTLHeap`'s `newTextureWithDescriptor:offset:`, for a texture reached through its views
     /// alone: a texture as [`Device::new_texture_for_views`] makes it, its image bound at
     /// `offset` in `heap` as [`Device::new_heap_texture`] binds one, by the same rule. Nothing is
-    /// allocated, and the bytes are those the heap's memory holds there; its uses, and its
+    /// allocated, and the bytes are those the heap's memory holds there, but for a Shared heap's
+    /// texture on a device without unified memory, an image of its own as
+    /// [`Device::new_heap_texture`] makes one there; its uses, and its
     /// views', take the heap's id in the compute encoders' hazard sets, and the texture holds the
     /// block. Where Metal's heap texture has a `gpuResourceID` of its own, this one has none, as
     /// [`Device::new_texture_for_views`] says: shaders reach it through its views
@@ -1693,10 +1706,15 @@ impl Device {
     }
 
     /// The source of a texture placed at `offset` in `heap`: the heap's block, which the consumer
-    /// holds and which is a Private or Shared block of the pool's memory.
+    /// holds and which is a Private or Shared block of the pool's memory. On a device without
+    /// unified memory (rule 2's unified-memory query, [`Device::has_unified_memory`]), a Shared
+    /// heap's texture is an image of its own, its place in the heap checked against the size
+    /// query's answers ([`Device::heap_texture_size_and_align`]) as an image in the heap's memory
+    /// is against its own.
     ///
-    /// Err: [`Error::NoSuchBlock`]; [`Gap::HeapTexture`] for an exported block, whose memory is
-    /// dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`).
+    /// Err: [`Error::NoSuchBlock`]; for an image of its own, [`Device::heap_texture_size_and_align`]'s
+    /// errors and [`Refusal::HeapTexturePlace`]; else [`Gap::HeapTexture`] for an exported block,
+    /// whose memory is dedicated to its buffer (`VUID-vkBindImageMemory-memory-10926`).
     fn heap_source(
         &self,
         descriptor: &TextureDescriptor,
@@ -1704,6 +1722,12 @@ impl Device {
         offset: u64,
     ) -> Result<Source<'static>, Error> {
         let block = self.block(heap.block)?;
+        if block.memory.class == MemoryClass::Shared && !self.core().unified_memory() {
+            let fit = self.heap_texture_size_and_align(descriptor)?;
+            let (base, block_len) = (block.memory.base(), block.memory.len);
+            heap_place(heap, offset, fit, base, block_len)?;
+            return Ok(Source::HeapOwn(block, heap));
+        }
         if block.memory.own.is_some() {
             return Err(Error::Unsupported(Gap::HeapTexture {
                 pixel_format: descriptor.pixel_format,
@@ -1988,6 +2012,9 @@ impl Device {
                 Some(core.heap_ids.of(core, heap.block, heap.offset)),
                 Some(heap.offset.saturating_add(*offset)),
             ),
+            Source::HeapOwn(_, heap) => {
+                (Some(core.heap_ids.of(core, heap.block, heap.offset)), None)
+            }
             _ => (None, None),
         };
         // Over a buffer in place, the memory its image lies in (`check_over`).
@@ -1998,7 +2025,9 @@ impl Device {
             _ => Unplaced::Copy,
         };
         let (named, first, home) = match &source {
-            Source::Plain | Source::Heap(..) => (None, vk::ImageLayout::UNDEFINED, plan.home()),
+            Source::Plain | Source::Heap(..) | Source::HeapOwn(..) => {
+                (None, vk::ImageLayout::UNDEFINED, plan.home())
+            }
             Source::Managed(bytes, places) => {
                 check_places(&d, plan.unit, bytes, places)?;
                 let named = Named {
@@ -2051,8 +2080,17 @@ impl Device {
                     offset,
                 };
                 let at = heap.offset.saturating_add(offset);
-                (bind, Some(Under::Heap { block, at }))
+                (
+                    bind,
+                    Some(Under::Heap {
+                        block,
+                        at: Some(at),
+                    }),
+                )
             }
+            // On a device without unified memory, an image of its own in device memory
+            // (`heap_source`); the texture holds the heap's block, as one in it does.
+            Source::HeapOwn(block, _) => (Bind::Pooled, Some(Under::Heap { block, at: None })),
             Source::Over(..)
                 if named
                     .as_ref()
@@ -3994,6 +4032,9 @@ enum Source<'a> {
     Managed(&'a Buffer, &'a [BytesPlace]),
     /// A block, a heap's range of it, and the texture's offset in the heap.
     Heap(Arc<Block>, HeapRange, u64),
+    /// A Shared heap's block and range, for an image of its own in device memory, on a device
+    /// without unified memory ([`Device::new_heap_texture`]).
+    HeapOwn(Arc<Block>, HeapRange),
     /// A buffer, the texture's offset in it, its rows' pitch, and what the making does where the
     /// device's linear image does not take it.
     Over(&'a Buffer, u64, u64, Unplaced),
@@ -4097,6 +4138,38 @@ fn heap_fit(
     })
 }
 
+/// The byte in its block's memory where a heap texture of `fit` at `offset` in `heap` lies: its
+/// block's memory starts at `base` in the allocation and is `block_len` bytes long.
+///
+/// Err: [`Refusal::HeapTexturePlace`] for a heap range that leaves its block, or a texture past
+/// the heap's end or whose byte is off `fit`'s alignment.
+fn heap_place(
+    heap: HeapRange,
+    offset: u64,
+    fit: SizeAndAlign,
+    base: u64,
+    block_len: u64,
+) -> Result<u64, Error> {
+    let heap_end = heap.offset.checked_add(heap.len);
+    let at = (heap.offset.checked_add(offset)).and_then(|at| base.checked_add(at));
+    let end = offset.checked_add(fit.size);
+    match at {
+        Some(at)
+            if heap_end.is_some_and(|heap_end| heap_end <= block_len)
+                && end.is_some_and(|end| end <= heap.len)
+                && at.is_multiple_of(fit.align) =>
+        {
+            Ok(at)
+        }
+        _ => Err(Error::Refused(Refusal::HeapTexturePlace {
+            offset,
+            size: fit.size,
+            align: fit.align,
+            heap_len: heap.len,
+        })),
+    }
+}
+
 /// What [`make`] has made so far.
 #[derive(Default)]
 struct Made {
@@ -4174,22 +4247,8 @@ impl Made {
         {
             let dedicated = dedicated.requires_dedicated_allocation != vk::FALSE;
             let fit = heap_fit(core, d, class, &requirements, dedicated)?;
-            let refused = Error::Refused(Refusal::HeapTexturePlace {
-                offset,
-                size: fit.size,
-                align: fit.align,
-                heap_len: heap.len,
-            });
-            let heap_end = heap.offset.checked_add(heap.len);
-            let at = heap.offset.checked_add(offset);
-            let end = offset.checked_add(fit.size);
-            let fits = heap_end.is_some_and(|heap_end| heap_end <= block_len)
-                && end.is_some_and(|end| end <= heap.len)
-                && at.is_some_and(|at| (base + at).is_multiple_of(fit.align));
-            match (fits, at) {
-                (true, Some(at)) => (Backing::InBlock, memory, base + at),
-                _ => return Err(refused.into()),
-            }
+            let at = heap_place(heap, offset, fit, base, block_len)?;
+            (Backing::InBlock, memory, at)
         } else if let Some((place, block)) = pooled {
             (
                 Backing::Placed(place),
@@ -6730,7 +6789,10 @@ pub(crate) trait TextureObject {
     fn bound(&self) -> Option<crate::blit::Span> {
         let image = self.object().image_of()?;
         let (buffer, base) = match &image._under {
-            Some(Under::Heap { block, at }) => block.memory.range(*at),
+            Some(Under::Heap {
+                block,
+                at: Some(at),
+            }) => block.memory.range(*at),
             _ => self.in_place().map(|rows| (rows.buffer, rows.offset))?,
         };
         Some(crate::blit::Span {

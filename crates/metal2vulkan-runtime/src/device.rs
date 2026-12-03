@@ -1043,7 +1043,8 @@ impl Device {
 
     /// `hasUnifiedMemory`: true where Vulkan's device type is integrated or CPU, false for a
     /// discrete or virtual GPU. On a discrete GPU, `Shared` memory is system memory the GPU reads
-    /// across its bus, as on a Mac with a discrete GPU.
+    /// across its bus, as on a Mac with a discrete GPU, and a Shared heap's texture is an image of
+    /// its own in device memory ([`Device::new_heap_texture`]).
     pub fn has_unified_memory(&self) -> bool {
         self.shared.core.unified_memory
     }
@@ -1826,8 +1827,9 @@ impl Core {
     }
 
     /// Whether Vulkan's device type is integrated or CPU ([`Device::has_unified_memory`]): then a
-    /// Managed buffer is its Shared range, with no device copy; else every Managed buffer keeps
-    /// one.
+    /// Managed buffer is its Shared range, with no device copy, and a Shared heap's texture lies in
+    /// its heap; else every Managed buffer keeps one, and a Shared heap's texture is an image of
+    /// its own ([`Device::new_heap_texture`]).
     pub(crate) fn unified_memory(&self) -> bool {
         self.unified_memory
     }

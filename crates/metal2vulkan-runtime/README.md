@@ -1976,12 +1976,22 @@ made, with no lock, and never rewritten for layouts.
   answers differ by device, so the consumer places by this device's, and are the same for every
   storage mode. An image the device requires an allocation of its own for, or whose memory types
   leave out the heap's (`VkMemoryRequirements::memoryTypeBits`), is `Gap::HeapTexture`: at the
-  size query, the Private type; at the placement, the block's class's type.
+  size query, the Private type; at the placement, the block's class's type (a Shared heap's on a
+  device without unified memory, below: the size query's answer).
   `Device::new_heap_texture(descriptor, index, heap, offset)` binds the texture's image at that
   offset in the heap, where the consumer's own placement put it: no allocation and no texture
   block, the bytes those the memory holds, as Metal does not zero heap textures. In a Shared
-  block the image is the device's optimal image, bound in the Shared type's memory as one in a
-  Private block is in the Private type's. The host reaches its texels as any texture's, through
+  block on a device with unified memory (`Device::has_unified_memory`, Vulkan's device type
+  integrated or CPU) the image is the device's optimal image, bound in the Shared type's memory
+  as one in a Private block is in the Private type's. On a device without it, whose Shared memory
+  is system memory it reaches across its link, a Shared heap's texture is an optimal image of
+  its own in device memory, made as `Device::new_texture` makes one but not zeroed, and its range
+  in the heap is left unused: it takes a place in a texture block or an allocation of its own,
+  which spills as a texture's does, it aliases no other resource of the heap, and no write of
+  another moves it from undefined. Its placement is checked against
+  `heap_texture_size_and_align`'s answers as one in the heap is, its uses take the heap's id in
+  the hazard sets, a `use_heap` of its heap covers it, and it holds the block, as one in the heap
+  does (the known gaps of textures). The host reaches its texels as any texture's, through
   `Texture::replace_region` and `Texture::get_bytes`, whose copies go through the GPU and flush or
   invalidate only their own staging bytes. The block's mapping over the image holds the device's
   own layout, which Metal's texture states nothing of, so the image's range needs no flush or
@@ -2543,21 +2553,27 @@ made, with no lock, and never rewritten for layouts.
 - `Device::pixel_format_info` answers as an Apple M3 Max under macOS 27.0.1, which describes
   none of the values from 630 to 645 (`BGRA10Unorm`, its packed, sRGB, PQ and HLG forms,
   `R10UintX6`, `RG10UintX12` and the rest); an Apple M4 under that release describes them.
-- A texture in a Shared heap is placed only where the device's optimal image of it takes the Shared
-  memory type with no allocation of its own; elsewhere its placement is `Gap::HeapTexture`, which
-  the consumer counts. lavapipe, the Radeon 780M and the Iris Xe (Mesa 26.2.6) take it (jobs
-  m3-max-79654, m3-max-79685 and m3-max-79854); the RTX 2080 (NVIDIA 620.70.06) does not, so a
-  Shared heap's texture is that gap there (job m3-max-79682), and is expected to be on the RTX 3090,
-  which runs the same driver and was not run.
-- On a discrete device whose images take the Shared type, a Shared heap's texture lies in system
-  memory, and every read and write of it crosses the device's link; nothing is copied. A Mac whose
-  Metal makes Shared heap textures has unified memory, where no such cost arises. Measured on the
-  RX 7900 XTX (RADV, Mesa 26.2.6) behind a PCIe 4.0 x4 link (job m3-max-79841): a kernel sampled a
-  4096 by 4096 `RGBA16Float` texture of incompressible texels, 10 times over in each command
-  buffer. A command buffer took 203.1 ms with the texture in a Shared heap and 2.10 ms with it in
-  a Private heap, 97 times as long, about 6.6 GB/s against 640 GB/s. Each figure is the median of
-  7 command buffers, the two alternated in one job, and they ranged 203.08 to 203.18 ms and
-  2.093 to 2.103 ms.
+- On a device with unified memory, a texture in a Shared heap is placed only where the device's
+  optimal image of it takes the Shared memory type with no allocation of its own; elsewhere its
+  placement is `Gap::HeapTexture`, which the consumer counts. lavapipe, the Radeon 780M and the
+  Iris Xe (Mesa 26.2.6) take it (jobs m3-max-79654, m3-max-79685 and m3-max-79854). A device
+  without unified memory makes it as an image of its own (below), whether or not its images take
+  the Shared type.
+- On a device without unified memory, a Shared heap's texture is an image of its own in device
+  memory, and its range in the heap is left unused, where a Mac whose Metal makes Shared heap
+  textures has unified memory and the heap's memory is the textures'. So the device memory a
+  program's Shared heaps' textures take is the sum of their images' sizes, on top of the heaps'
+  blocks, which are system memory the consumer took: their bytes are held twice, once unused.
+  Where device memory runs out, such an image spills as any texture's does (a Private allocation's
+  rule, above): it takes the next memory type the image allows, in the device's order, and its
+  make fails out of device memory only once each of those types is out too, where Metal's
+  placement in a heap whose memory it already holds takes no memory. Before this form, the image
+  lay in the heap's system memory, where every read and write crossed the link: on the RX 7900 XTX
+  (RADV, Mesa 26.2.6) behind a PCIe 4.0 x4 link (job m3-max-79841) a kernel that sampled a 4096 by
+  4096 `RGBA16Float` texture of incompressible texels, 10 times over in each command buffer, took
+  203.1 ms a command buffer with the texture in a Shared heap and 2.10 ms with it in a Private
+  heap, 97 times as long, about 6.6 GB/s against 640 GB/s (each figure the median of 7 command
+  buffers, the two alternated in one job, ranging 203.08 to 203.18 ms and 2.093 to 2.103 ms).
 - A heap texture whose bytes another resource of its heap wrote moves out of
   `VK_IMAGE_LAYOUT_UNDEFINED` before its next use that writes it (`Metrics::heap_moves`), as
   Vulkan's memory aliasing asks: "each of those image subresources must have its layout

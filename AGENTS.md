@@ -62,10 +62,13 @@ order, and a lower one never overrides a higher one.
    atomics, 64-bit floats, SIMD groups (the subgroup size range with its stages and operations,
    and maximal reconvergence), unified memory (decided by
    Vulkan's physical device type alone: one copy of a Managed buffer on an integrated or CPU
-   device, two elsewhere, and a texture over a host-pointer import in place on an integrated or
+   device, two elsewhere; a texture over a host-pointer import in place on an integrated or
    CPU device, after one counted copy pair at its making, and through its per-use counted copy
-   elsewhere), the attachment feedback loop (a device without it reads a render
-   target through a counted copy of that target, recorded as a known gap), run-time texel
+   elsewhere; and a Shared heap's image texture in its heap on an integrated or CPU device, and
+   elsewhere an optimal image of its own in device memory, its heap range left unused, whose
+   device memory beside the heap's block is recorded as a known gap), the attachment feedback
+   loop (a device without it reads a render target through a counted copy of that target,
+   recorded as a known gap), run-time texel
    offsets (a device with the maintenance8 feature takes a run-time texel offset as the sampling
    or read instruction's own operand; a device without it branches over the offset's values, and
    that branch's compile time is recorded as a known gap), the push window (the device's

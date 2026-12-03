@@ -8,8 +8,9 @@
 //!
 //! 1. the alignment is a power of two, for every query;
 //! 2. for a Private or Shared query, a heap of its storage mode, `align + size` bytes, takes a
-//!    texture of the descriptor at offset `align` (a Shared one where the device's image of it
-//!    takes the Shared memory type; it is held to the first alone where the placement is
+//!    texture of the descriptor at offset `align` (a Shared one on a device without unified
+//!    memory, as an image of its own, and on one with it where the device's image of it takes
+//!    the Shared memory type; it is held to the first alone where the placement is
 //!    `Gap::HeapTexture`);
 //! 3. there, where the runtime moves the format's bytes, level 0's first slice written from a
 //!    buffer reads back unchanged: a `Depth32Float` slice's bytes are depths within `[0, 1]`, the
@@ -55,8 +56,8 @@ pub(super) fn hold(
     let index = on.texture_index(descriptor.pixel_format, descriptor.usage);
     let texture = match on.device.new_heap_texture(descriptor, index, heap, align) {
         Ok(texture) => texture,
-        // A device whose image of the descriptor takes no Shared memory type sizes it, and places
-        // none of it in a Shared heap: the answer is held to step 1 there.
+        // A device with unified memory whose image of the descriptor takes no Shared memory type
+        // sizes it, and places none of it in a Shared heap: the answer is held to step 1 there.
         Err(rt::Error::Unsupported(rt::Gap::HeapTexture { .. }))
             if query.storage == Storage::Shared =>
         {
