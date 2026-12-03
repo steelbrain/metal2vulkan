@@ -5715,6 +5715,16 @@ encoder's pipeline state (`inheritPipelineState`) and bind their own vertex and 
 writes into the commands, an execution in a later encoder of its command buffer reads: a render
 pass's end orders its writes before every later command.
 
+- The floor enables the two extensions where the device reports both features, the Vulkan index
+  buffer input mode, the vertex and fragment stages in `supportedIndirectCommandsShaderStages`,
+  and a stride and a token offset of the largest record (536 bytes), and keeps the device's limits
+  in `floor::IndirectCommandLimits`: `maxIndirectSequenceCount` (`sequences`, the most commands
+  of a buffer), `maxIndirectCommandsTokenCount` (`tokens`), `maxIndirectCommandsTokenOffset`
+  (`token_offset`), `maxIndirectCommandsIndirectStride` (`stride`), and whether
+  `supportedIndirectCommandsShaderStages` holds the tessellation control and evaluation stages
+  (`tessellation_stages`), which an execution of patch draws runs: without them a buffer of patch
+  draws is refused (`TessellationStages`, below). lavapipe and NVIDIA's 620.70.06 list both stages
+  (`vulkaninfo`, jobs m3-max-81586 and m3-max-81601).
 - Its records are a Private block in the layout `metal2vulkan::pipeline::IndirectDrawLayout` names:
   a 24-byte header (the capacity, the vertex and fragment slots a command holds, the stride, and
   the index address a reset command binds), then one command a stride: an 8-byte word a slot, the
