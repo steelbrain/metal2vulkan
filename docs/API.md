@@ -2492,7 +2492,9 @@ category, and says what makes an operation carry the note and what may differ. E
   `fadd`, `fsub`, `fmul`, `fdiv` or fused multiply-add whose other operands only the run knows:
   Metal keeps its bits, and the device's move of it as a `float` may quiet it (an RTX 3090 stores
   `0x7fc00321` where Metal stores `0x7f800321`; the other cards in the runs so far kept the bits).
-  A `half` constant moves as its bits and records nothing; `double` is not measured.
+  A `half` constant moves as its bits and records nothing; `double` is not measured. The note
+  covers a NaN's payload moved through loads, stores and selects as well as one an operation
+  computes.
 - `metal2vulkan-degrade-native-min-max` (precision). `PrecisionNote::NativeMinMax`: Native device
   maths: Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` (its `clamp(x, +0, 1)`) on
   `float` or `half` is the device's `GLSL.std.450` `NMin`, `NMax` or `NClamp`, and `median3`

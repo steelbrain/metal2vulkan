@@ -1653,9 +1653,10 @@ pub enum PrecisionNote {
     /// device that may flush 16-bit ones ([`PrecisionNote::NativeHalfConversion`]). And by every
     /// module whose entry reaches a `float` constant whose bits are a signalling NaN, the
     /// program's own or one Metal's compiler leaves where a NaN operand decides an operation:
-    /// Metal keeps its bits, and the device's move of it as a `float` may quiet it. Validation
-    /// excuses a float lane its operations feed only where Metal's answer and the device's are
-    /// both NaNs of the lane's format, and matches it there.
+    /// Metal keeps its bits, and the device's move of it as a `float` may quiet it. So the note
+    /// covers a NaN's payload moved through loads, stores and selects as well as one an operation
+    /// computes: validation excuses a word in any float lane only where Metal's answer and the
+    /// device's are both NaNs of the lane's format, and matches it there.
     NativeNanEncoding,
     /// Native device maths: Metal's `fmin`, `fmax`, `min3`, `max3`, `clamp` or `saturate` (its
     /// `clamp(x, +0, 1)`) on `float` or `half` is the device's `GLSL.std.450` `NMin`, `NMax` or
