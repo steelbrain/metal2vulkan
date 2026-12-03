@@ -1747,6 +1747,64 @@ fn identity_admits(plan: &Plan) -> Result<(), Error> {
     }
 }
 
+/// Whether the identity domains push encoder value `field`, placed at `loc`, for a plan whose
+/// buffer arguments are reached through their storage views where `views`
+/// (`AccessPlan::robust_views`): the encoder values [`identity_admits`] reads, a buffer slot's
+/// bounds and the zero address its checked loads read, a bicubic sample's texel treatment, the
+/// parameter block's address in the push window, and a slot's bind offset where the views are
+/// reached. The match names every field, with no wildcard: a field added to [`PushField`] does not
+/// compile until it is placed on one side of it.
+fn identity_pushes(field: PushField, loc: PushLoc, views: bool) -> bool {
+    match field {
+        PushField::ArgumentTableAddress => matches!(loc, PushLoc::Push { .. }),
+        PushField::SlotBindOffset(_) => views,
+        PushField::SlotGuestBase(_)
+        | PushField::SlotBounds(_)
+        | PushField::ZeroAddress
+        | PushField::DispatchRegion
+        | PushField::TextureIntegerChannels(_)
+        | PushField::TextureLevels(_)
+        | PushField::TextureLevelBase(_)
+        | PushField::BicubicTexels(_)
+        | PushField::ConstexprSampler(_)
+        | PushField::StageInRegion
+        | PushField::StageInStride(_)
+        | PushField::VertexBufferStride(_)
+        | PushField::AlphaTestReference
+        | PushField::FetchedColor { .. }
+        | PushField::StencilBit
+        | PushField::RenderTargetArrayLength
+        | PushField::PrivateArenaAddress
+        | PushField::ViewportCount
+        | PushField::IndirectRange
+        | PushField::IndirectSequence
+        | PushField::IndirectBase => true,
+        PushField::RootTableAddress
+        | PushField::CaptureIndexAddress
+        | PushField::MergedDrawAddress
+        | PushField::AmplificationId
+        | PushField::AmplificationLayerOffset
+        | PushField::AmplificationViewportOffset
+        | PushField::ReplayRegionAddress
+        | PushField::BaseVertexInstance
+        | PushField::VerticesPerPrimitive
+        | PushField::TessellationFactorOffset
+        | PushField::TessellationFactorInstanceStride
+        | PushField::TessellationFactorScale
+        | PushField::InstanceCount(_)
+        | PushField::PatchIndexOffset
+        | PushField::PatchIndexBound
+        | PushField::ControlPointIndexOffset
+        | PushField::LineBand
+        | PushField::DepthClampRange
+        | PushField::CaptureLayout
+        | PushField::TessellationFactorAddress
+        | PushField::PatchIndexAddress
+        | PushField::ControlPointIndexAddress
+        | PushField::TailWord => false,
+    }
+}
+
 /// The first form plan `plan` holds that the identity domains do not lower yet, as a Metal
 /// program reaches it, which [`identity_admits`]'s refusal names (diagnostics only); `None` where
 /// it holds none.
@@ -1760,34 +1818,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
     // A kernel on a device that binds its buffer arguments reaches each storage view at its
     // pushed bind offset (`AccessPlan::robust_views`).
     let views = plan.families.access.robust_views;
-    let field = plan.push.fields.iter().find(|f| match (f.field, f.loc) {
-        (PushField::ArgumentTableAddress, loc) => !matches!(loc, PushLoc::Push { .. }),
-        (PushField::SlotBindOffset(_), _) => !views,
-        (field, _) => !matches!(
-            field,
-            PushField::SlotGuestBase(_)
-                | PushField::SlotBounds(_)
-                | PushField::ZeroAddress
-                | PushField::DispatchRegion
-                | PushField::TextureIntegerChannels(_)
-                | PushField::TextureLevels(_)
-                | PushField::TextureLevelBase(_)
-                | PushField::BicubicTexels(_)
-                | PushField::ConstexprSampler(_)
-                | PushField::StageInRegion
-                | PushField::StageInStride(_)
-                | PushField::VertexBufferStride(_)
-                | PushField::AlphaTestReference
-                | PushField::FetchedColor { .. }
-                | PushField::StencilBit
-                | PushField::RenderTargetArrayLength
-                | PushField::PrivateArenaAddress
-                | PushField::ViewportCount
-                | PushField::IndirectRange
-                | PushField::IndirectSequence
-                | PushField::IndirectBase
-        ),
-    });
+    let field = (plan.push.fields.iter()).find(|f| !identity_pushes(f.field, f.loc, views));
     if let Some(f) = field {
         return Some((
             IdentityCause::EncoderValue,
