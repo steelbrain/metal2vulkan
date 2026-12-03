@@ -24,8 +24,8 @@ use crate::spirv::ir::{BinOp, ConstBits, Constant};
 /// How one leaf access is contained.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Check {
-    /// No in-shader check: a device-address access under the identity domains, which nothing
-    /// bounds (`AccessPlan::psb_contained`).
+    /// No in-shader check: a device-address access under the identity domains of a slot no access
+    /// reaches at a run-time offset, which nothing bounds (`AccessPlan::psb_contained`).
     None,
     /// The normative in-shader check.
     InShader,

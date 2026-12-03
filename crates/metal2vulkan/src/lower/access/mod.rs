@@ -468,11 +468,12 @@ impl AccessPlan {
         )
     }
 
-    /// The containment check target `t` takes as emitted (`emit::prepare`): none for a
-    /// device-address slot, whose accesses are checked against its pushed length where they may
-    /// reach another offset ([`AccessPlan::variable`]), else the in-shader check.
+    /// The containment check target `t` is named by: the in-shader check for a storage view, and
+    /// for a device-address slot that reads its pushed length ([`AccessPlan::bounded`]), against
+    /// which its accesses at an offset that is not a constant are checked (`emit::prepare`); none
+    /// for any other device-address slot, which no access reaches at a run-time offset.
     pub fn check(&self, t: &Target) -> Check {
-        match self.by_address(t) {
+        match self.by_address(t) && !self.bounded.contains(&t.slot) {
             true => Check::None,
             false => Check::InShader,
         }
@@ -709,6 +710,11 @@ pub struct AccessPlan {
     /// slot is reached by its device address reads `PushField::ZeroAddress` outside its buffer
     /// (`emit::prepare`, `pulled`), whatever offset its own access proved.
     pub read: BTreeSet<SlotRef>,
+    /// The memory-plan slots reached by their device address that read their
+    /// `PushField::SlotBounds` ([`AccessPlan::variable`]): an access of one whose emitted offset
+    /// is not a constant is checked against it (`emit::prepare`), and every access of one is
+    /// named checked ([`AccessPlan::check`]).
+    pub bounded: BTreeSet<usize>,
     /// Under the identity domains, a kernel on a device that binds its buffer arguments
     /// (`DeviceProfile::binds_kernel_buffers`): its storage views are its slots' buffers, each
     /// bound over its buffer, and its pipeline's robust buffer access 2 contains them
@@ -1202,6 +1208,9 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
             }
             SlotLowering::Psb { .. } => {
                 addressed_slot(cx, plan.slot);
+                if cx.families.access.variable.contains(&plan.slot) {
+                    cx.families.access.bounded.insert(i);
+                }
                 if let Some(align) = address_alignment(cx, plan) {
                     // A word memory's base is a multiple of 4; a slot each of whose accesses is
                     // one narrow unit needs only that unit's alignment.
