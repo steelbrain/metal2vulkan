@@ -1,8 +1,8 @@
 //! A wide-gamut client's render pipelines into `BGRA10_XR` and its `_sRGB` twin: what a draw
 //! stores, compared code for code.
 //!
-//! A `CAMetalLayer` that asks for wide gamut hands its client `BGRA10_XR` drawables, and a client
-//! such as Impeller then makes every pipeline over that format: four samples resolved into the
+//! A `CAMetalLayer` that asks for wide gamut hands its client `BGRA10_XR` drawables, and a 2D
+//! renderer then makes every pipeline over that format: four samples resolved into the
 //! drawable, a stencil (or depth and stencil) attachment, and blending on by default. Three
 //! families hold those shapes against Metal:
 //!
@@ -50,8 +50,8 @@ use crate::values::StoreAction;
 use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, half_bits, not_read, program, shader_refs, shape, texel_layout,
-    Format, FILLS, FILL_FLOAT, FILL_HALF, FORMATS, VERTEX,
+    blend_notices, fixture, fixture_inputs, half_bits, not_read, program, shader_refs, shape,
+    texel_layout, Format, FILLS, FILL_FLOAT, FILL_HALF, FORMATS, VERTEX,
 };
 
 /// The fixture's fill that writes depth alone (`[[depth(any)]]`), reading a `float` a sample.
@@ -312,9 +312,12 @@ impl Case for GamutDraw {
         MetalSource::Run
     }
 
-    /// The family's notices, and nothing else: every texel compares exactly.
+    /// The family's notices, and a `BGRA10_XR` target's blend of its codes (`blend_notices`):
+    /// every texel compares exactly.
     fn allowances(&self) -> Vec<Allowance> {
-        notices()
+        let mut allowances = notices();
+        allowances.extend(blend_notices(self.format.format, Some(&self.blend)));
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -733,9 +736,12 @@ impl Case for MaskedDraw {
         MetalSource::Run
     }
 
-    /// The family's notices, and nothing else: every texel compares exactly.
+    /// The family's notices, and the second draw's blend of a `BGR10_XR` or `BGRA10_XR` target's
+    /// codes (`blend_notices`): every texel compares exactly.
     fn allowances(&self) -> Vec<Allowance> {
-        notices()
+        let mut allowances = notices();
+        allowances.extend(blend_notices(self.format.format, self.blend.as_ref()));
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

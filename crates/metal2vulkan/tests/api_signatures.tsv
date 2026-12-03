@@ -2494,6 +2494,14 @@ field	metal2vulkan::pipeline::EntryPlan.strategies	pub strategies: BTreeMap<Stri
 field	metal2vulkan::pipeline::ExtendedRangeColor.blended	pub blended: bool
 field	metal2vulkan::pipeline::ExtendedRangeColor.form	pub form: metal::format::ExtendedRange
 field	metal2vulkan::pipeline::ExtendedRangeColor.nearest_even	pub nearest_even: bool
+field	metal2vulkan::pipeline::ExtendedUnormBlend.alpha_operation	pub alpha_operation: metal::BlendOperation
+field	metal2vulkan::pipeline::ExtendedUnormBlend.destination_alpha	pub destination_alpha: metal::BlendFactor
+field	metal2vulkan::pipeline::ExtendedUnormBlend.destination_rgb	pub destination_rgb: metal::BlendFactor
+field	metal2vulkan::pipeline::ExtendedUnormBlend.rgb_operation	pub rgb_operation: metal::BlendOperation
+field	metal2vulkan::pipeline::ExtendedUnormBlend.source_alpha	pub source_alpha: metal::BlendFactor
+field	metal2vulkan::pipeline::ExtendedUnormBlend.source_rgb	pub source_rgb: metal::BlendFactor
+field	metal2vulkan::pipeline::ExtendedUnormColor.blend	pub blend: Option<ExtendedUnormBlend>
+field	metal2vulkan::pipeline::ExtendedUnormColor.pixel_format	pub pixel_format: metal::PixelFormat
 field	metal2vulkan::pipeline::FunctionDescriptor.constants	pub constants: FunctionConstantValues
 field	metal2vulkan::pipeline::FunctionDescriptor.function	pub function: Function
 field	metal2vulkan::pipeline::FunctionDescriptor.libraries	pub libraries: DynamicLibraries
@@ -2556,6 +2564,7 @@ field	metal2vulkan::pipeline::LoweringInputs.dropped_colors	pub dropped_colors: 
 field	metal2vulkan::pipeline::LoweringInputs.emulated_simdgroups	pub emulated_simdgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.extended_range	pub extended_range: BTreeMap<SlotRef, metal::format::ExtendedRange>
 field	metal2vulkan::pipeline::LoweringInputs.extended_range_colors	pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>
+field	metal2vulkan::pipeline::LoweringInputs.extended_unorm_colors	pub extended_unorm_colors: BTreeMap<u32, ExtendedUnormColor>
 field	metal2vulkan::pipeline::LoweringInputs.flat_grid	pub flat_grid: bool
 field	metal2vulkan::pipeline::LoweringInputs.folded_groups	pub folded_groups: bool
 field	metal2vulkan::pipeline::LoweringInputs.indirect_range	pub indirect_range: bool
@@ -2913,6 +2922,7 @@ fn	metal2vulkan::metal::format::byte_format	pub fn byte_format(pf: PixelFormat) 
 fn	metal2vulkan::metal::format::color_record	pub fn color_record(formats: &[Option<PixelFormat>]) -> Option<Vec<Option<(u32, u32)>>>
 fn	metal2vulkan::metal::format::copies_only	pub fn copies_only(pf: PixelFormat) -> bool
 fn	metal2vulkan::metal::format::direct_format	pub fn direct_format(pf: PixelFormat) -> Option<vk::Format>
+fn	metal2vulkan::metal::format::extended_unorm_clear	pub fn extended_unorm_clear(pf: PixelFormat, rgba: [f64; 4]) -> Option<[f32; 4]>
 fn	metal2vulkan::metal::format::footprint	pub fn footprint(pf: PixelFormat) -> Option<Footprint>
 fn	metal2vulkan::metal::format::image_type	pub fn image_type(ty: TextureType) -> Option<(vk::ImageType, vk::ImageCreateFlags)>
 fn	metal2vulkan::metal::format::image_view_type	pub fn image_view_type(ty: TextureType) -> Option<vk::ImageViewType>
@@ -6605,6 +6615,9 @@ method	metal2vulkan::pipeline::DynamicLibraries::with_preloaded	pub fn with_prel
 method	metal2vulkan::pipeline::EntryDescriptor::new	pub fn new(bitcode: &'a [u8], entry: EntryRef<'a>) -> EntryDescriptor<'a>
 method	metal2vulkan::pipeline::ExtendedRangeColor::new	pub fn new(form: metal::format::ExtendedRange, blended: bool) -> ExtendedRangeColor
 method	metal2vulkan::pipeline::ExtendedRangeColor::with_rounding	pub fn with_rounding(self, rounding: metal::TextureWriteRoundingMode) -> ExtendedRangeColor
+method	metal2vulkan::pipeline::ExtendedUnormBlend::of	pub fn of(c: &crate::pipeline::ColorAttachmentDescriptor) -> ExtendedUnormBlend
+method	metal2vulkan::pipeline::ExtendedUnormColor::new	pub fn new(pixel_format: metal::PixelFormat) -> ExtendedUnormColor
+method	metal2vulkan::pipeline::ExtendedUnormColor::with_blend	pub fn with_blend(self, blend: ExtendedUnormBlend) -> ExtendedUnormColor
 method	metal2vulkan::pipeline::FunctionDescriptor::needs_specialization	pub fn needs_specialization(&self, budget: &Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan::pipeline::FunctionDescriptor::new	pub fn new(function: Function) -> FunctionDescriptor
 method	metal2vulkan::pipeline::FunctionDescriptor::with_libraries	pub fn with_libraries(mut self, libraries: DynamicLibraries) -> FunctionDescriptor
@@ -7115,6 +7128,8 @@ struct	metal2vulkan::pipeline::EntryDescriptor	#[derive(Clone, Debug)] #[non_exh
 struct	metal2vulkan::pipeline::EntryPlan	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct EntryPlan
 struct	metal2vulkan::pipeline::ExecutionCounts	#[derive(Clone, Copy, Debug)] pub struct ExecutionCounts
 struct	metal2vulkan::pipeline::ExtendedRangeColor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ExtendedRangeColor
+struct	metal2vulkan::pipeline::ExtendedUnormBlend	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ExtendedUnormBlend
+struct	metal2vulkan::pipeline::ExtendedUnormColor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct ExtendedUnormColor
 struct	metal2vulkan::pipeline::FunctionDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct FunctionDescriptor
 struct	metal2vulkan::pipeline::FunctionHandle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct FunctionHandle(u32)
 struct	metal2vulkan::pipeline::GraphicsState	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct GraphicsState
@@ -8645,6 +8660,8 @@ variant	metal2vulkan-runtime::PrecisionNote::DeviceSignedZeroInfNan	DeviceSigned
 variant	metal2vulkan-runtime::PrecisionNote::DeviceTexelConversion	DeviceTexelConversion
 variant	metal2vulkan-runtime::PrecisionNote::DeviceTranscendentals	DeviceTranscendentals
 variant	metal2vulkan-runtime::PrecisionNote::DeviceVertexConversion	DeviceVertexConversion
+variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBlend
+variant	metal2vulkan-runtime::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
 variant	metal2vulkan-runtime::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan-runtime::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
 variant	metal2vulkan-runtime::PrecisionNote::F16IntConvDoubleRounding	F16IntConvDoubleRounding
@@ -10039,6 +10056,8 @@ variant	metal2vulkan::pipeline::PrecisionNote::DeviceSignedZeroInfNan	DeviceSign
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceTexelConversion	DeviceTexelConversion
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceTranscendentals	DeviceTranscendentals
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceVertexConversion	DeviceVertexConversion
+variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlend	ExtendedRangeBlend
+variant	metal2vulkan::pipeline::PrecisionNote::ExtendedRangeBlendWindow	ExtendedRangeBlendWindow
 variant	metal2vulkan::pipeline::PrecisionNote::ExtrapolatedInterpolation	ExtrapolatedInterpolation
 variant	metal2vulkan::pipeline::PrecisionNote::F16FmaDoubleRounding	F16FmaDoubleRounding
 variant	metal2vulkan::pipeline::PrecisionNote::F16IntConvDoubleRounding	F16IntConvDoubleRounding

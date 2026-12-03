@@ -729,7 +729,7 @@ mod on_device {
                     c.load_action = LoadAction::Clear;
                     c.clear_color = ClearColor::new(clear[0], clear[1], clear[2], clear[3]);
                     let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = (command_buffer.render_command_encoder(&p))
+                    let encoder = (command_buffer.render_command_encoder(&p))
                         .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
                     encoder.end_encoding();
                     run(name, &command_buffer);

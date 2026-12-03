@@ -177,6 +177,16 @@ pub struct StageIo {
     /// stage compiled for another map than the pipeline's (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub extended_range_colors: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedRangeColor>,
+    /// The `BGR10_XR` and `BGRA10_XR` attachments the fragment function writes a `float` or
+    /// `half` output to through output variables of dual-source index 0
+    /// (`LoweringInputs::extended_unorm_colors`), by color index: each output variable there is
+    /// declared as four 32-bit `float` components and holds the codes' fractions the device
+    /// stores ([`StageIo::declared_type`]; the variable's `ty` stays the Metal output's), and link
+    /// gives the attachment the UNORM image's format, Metal's mask on its channels and the blend
+    /// whose source the function corrected, and refuses a stage compiled for another map than the
+    /// pipeline's (`NeedsInput(ColorWrites)`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub extended_unorm_colors: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedUnormColor>,
     /// The word attachments the fragment function writes a `float` or `half` output to through
     /// output variables of dual-source index 0 (`LoweringInputs::word_colors`), by color index:
     /// each output variable there is declared as the word's unsigned integer and holds the word
@@ -490,8 +500,8 @@ impl StageIo {
 
     /// The type variable `v` is declared with: its `ty`, but for a color output of dual-source
     /// index 0 to an attachment among `extended_range_colors` the raw texel's, the raw format's
-    /// unsigned 32-bit components, and to one among `word_colors` the word's, one unsigned 32-bit
-    /// component.
+    /// unsigned 32-bit components, to one among `extended_unorm_colors` four 32-bit `float`
+    /// components, and to one among `word_colors` the word's, one unsigned 32-bit component.
     pub(crate) fn declared_type(&self, v: &IoVariable) -> IoType {
         let IoRole::Color {
             attachment,
@@ -504,6 +514,13 @@ impl StageIo {
             return IoType {
                 numeric: IoNumeric::Uint,
                 components: 1,
+                source_bits: 32,
+            };
+        }
+        if self.extended_unorm_colors.contains_key(&attachment) {
+            return IoType {
+                numeric: IoNumeric::Float,
+                components: 4,
                 source_bits: 32,
             };
         }

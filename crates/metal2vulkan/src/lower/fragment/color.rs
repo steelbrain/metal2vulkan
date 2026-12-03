@@ -129,6 +129,14 @@ pub(super) fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<Co
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(color)).into());
     }
+    // A fetch of a `BGR10_XR` or `BGRA10_XR` attachment, its image the UNORM codes of its bits
+    // (`LoweringInputs::extended_unorm_colors`), would read the codes' fractions where Metal's
+    // tile holds the draws' `half`s: not implemented (link refuses a fetch of one the function
+    // does not write, `link::graphics`).
+    if cx.inputs.extended_unorm_colors.contains_key(&color) {
+        let refused = Unsupported::not_implemented(Feature::Format);
+        return Err(refused.at_attachment(Attachment::Color(color)).into());
+    }
     // A fetch of a bfloat attachment is unmeasured (its draws are built; what a fetch reads of the
     // `half`s Metal's tile holds is not).
     if extended.is_some_and(|e| e.form.bfloat()) {

@@ -41,8 +41,9 @@ use crate::transcript::{Node, Observed, Sites, Value};
 use metal2vulkan::metal::BlendFactor;
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, half_bytes, not_read, program, read_layout, shader_refs, shape,
-    texel_layout, Format, FILLS, FILL_HALF, FORMATS, HEIGHT, PLANES, READ_FLOAT, VERTEX, WIDTH,
+    blend_notices, fixture, fixture_inputs, half_bytes, not_read, program, read_layout,
+    shader_refs, shape, texel_layout, Format, FILLS, FILL_HALF, FORMATS, HEIGHT, PLANES,
+    READ_FLOAT, VERTEX, WIDTH,
 };
 
 /// The kernel that writes a `float4` into a two-plane extended-range texture, which is how the
@@ -240,9 +241,12 @@ impl Case for ExtendedRangeBlend {
         // device that blends as Metal does shows as announced with nothing differing -- which is
         // what this M3 Max and lavapipe both show -- and one that does not shows the code. The
         // allowance fails the case if the notice stops firing, so it cannot outlive its reason.
-        vec![crate::replay::notice_allowance(
+        let mut allowances = vec![crate::replay::notice_allowance(
             Degradation::HalfOutputFastMathBlend.code(),
-        )]
+        )];
+        // A `BGR10_XR` or `BGRA10_XR` target's blend of its codes (`blend_notices`).
+        allowances.extend(blend_notices(self.format.format, Some(&self.blend)));
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

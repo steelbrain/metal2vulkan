@@ -586,6 +586,21 @@ fn function_keys_cover_their_inputs() {
     assert_ne!(writes(&[(0, unorm)]), writes(&[(0, srgb)]));
     assert_ne!(writes(&[(0, unorm)]), writes(&[(0, device)]));
     assert_ne!(layer, writes(&[(0, device)]));
+    // So is how it writes a `BGR10_XR` or `BGRA10_XR` attachment, by attachment and format.
+    use crate::pipeline::lower_inputs::ExtendedUnormColor;
+    let unorm_colors = |entries: &[(u32, metal::PixelFormat)]| {
+        let mut i = LoweringInputs::new();
+        i.extended_unorm_colors = entries
+            .iter()
+            .map(|&(color, pf)| (color, ExtendedUnormColor::new(pf)))
+            .collect();
+        a.function_compile_key(&fd, &i)
+    };
+    let bgr10 = unorm_colors(&[(0, metal::PixelFormat::BGR10XR)]);
+    assert_ne!(with_true, bgr10);
+    assert_ne!(writes(&[(0, unorm)]), bgr10);
+    assert_ne!(bgr10, unorm_colors(&[(1, metal::PixelFormat::BGR10XR)]));
+    assert_ne!(bgr10, unorm_colors(&[(0, metal::PixelFormat::BGRA10XR)]));
 }
 
 /// A key without the emulated-simdgroups input and the later ones hashes the inputs as it did
@@ -672,7 +687,8 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", depth_range_fold: false", "")
                 .replace(", push_base: 0", "")
                 .replace(", word_bound_buffers: {}", "")
-                .replace(", arrayed_fetches: {}", ""),
+                .replace(", arrayed_fetches: {}", "")
+                .replace(", extended_unorm_colors: {}", ""),
             "{derived}"
         );
     }

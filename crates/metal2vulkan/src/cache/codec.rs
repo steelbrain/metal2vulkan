@@ -51,7 +51,10 @@ use crate::pipeline::interface::{
 use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
 };
-use crate::pipeline::lower_inputs::{ChannelWrite, ExtendedRangeColor, FactorLane, VertexFetch};
+use crate::pipeline::lower_inputs::{
+    ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor, FactorLane,
+    VertexFetch,
+};
 use crate::pipeline::stage_io::{
     CoverageLoop, CoverageLoopRefusal, DepthCompares, DepthMode, Interpolation as IoInterpolation,
     IoNumeric, IoRole, IoType, IoVariable, PulledInput, Sampling as IoSampling, StageBuiltin,
@@ -1122,7 +1125,8 @@ codec_struct! {
     StageIo {
         inputs, outputs, builtins, pulled, stage_in, multisampled, varyings_at_pixel,
         position_depth, coverage_loop, color_writes, rounded_colors, primitive_inputs,
-        early_fragment_tests, extended_range_colors, unattached_colors, sample_mask,
+        early_fragment_tests, extended_range_colors, extended_unorm_colors, unattached_colors,
+        sample_mask,
         rotated_colors, rotated_factors, rotated_blends, decoded_fetches,
         texture_write_rounding, uniform_outputs, uniform_inputs, instanced_attributes,
         half_blend_colors, half_fast_colors, float_blend_colors, zero_indices,
@@ -1131,6 +1135,11 @@ codec_struct! {
     DepthCompares { samplers, clamped }
     WordField { shift, bits }
     ExtendedRangeColor { form, blended, nearest_even }
+    ExtendedUnormColor { pixel_format, blend }
+    ExtendedUnormBlend {
+        source_rgb, destination_rgb, rgb_operation, source_alpha, destination_alpha,
+        alpha_operation,
+    }
     PulledInput { index, ty, fetch }
     StageInInput { index, ty, fetch }
     StageInFetch { format, buffer_index, offset, stride, step_function, step_rate, index }
@@ -1412,6 +1421,8 @@ codec_enum! {
         StencilOutputOverlap,
         DeviceHalfDenormals,
         RoundedSampleDepthCopy,
+        ExtendedRangeBlend,
+        ExtendedRangeBlendWindow,
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,

@@ -311,6 +311,8 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::DeviceColorConversion
         | N::BlendedWriteRounding
         | N::RotatedBlendRounding
+        | N::ExtendedRangeBlend
+        | N::ExtendedRangeBlendWindow
         | N::HalfOutputPrecision
         | N::HalfOutputFastMathBlend
         | N::DevicePointSize

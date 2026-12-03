@@ -463,6 +463,7 @@ fn a_fetched_extended_range_attachment_is_refused() {
         );
         inputs.extended_range_colors =
             crate::pipeline::color_writes::extended_range_colors(colors, Default::default());
+        inputs.extended_unorm_colors = crate::pipeline::color_writes::extended_unorm_colors(colors);
         inputs
     };
     let refused = |r: Result<std::sync::Arc<crate::library::FunctionArtifact>, Error>,

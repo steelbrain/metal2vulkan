@@ -2,7 +2,7 @@
 //! its gradients into: what the pass stores, compared code for code.
 //!
 //! A `CAMetalLayer` that asks for wide gamut hands its client `BGRA10_XR` drawables, and a 2D
-//! renderer such as Impeller fills its gradients there by draws that evaluate the gradient in the
+//! renderer fills its gradients there by draws that evaluate the gradient in the
 //! fragment function from a buffer of color stops, often at four samples resolved into the
 //! drawable. Each case here is one pass over a 32 x 32 target cleared to an opaque color, with two
 //! draws of the owned fixture `xr_gradients`:
@@ -34,7 +34,8 @@ use crate::values::StoreAction;
 use metal2vulkan::metal::BlendFactor as F;
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, not_read, program, shader_refs, texel_layout, Format, FORMATS,
+    blend_notices, fixture, fixture_inputs, not_read, program, shader_refs, texel_layout, Format,
+    FORMATS,
 };
 
 /// The fixture and its entry points.
@@ -245,9 +246,13 @@ impl Case for GradientDraw {
     /// still compares exactly): `half-output-fast-math-blend` (the fixture is a fast-math module
     /// whose `half4` gradient a pipeline blends).
     fn allowances(&self) -> Vec<Allowance> {
-        vec![crate::replay::notice_allowance(
+        let mut allowances = vec![crate::replay::notice_allowance(
             Degradation::HalfOutputFastMathBlend.code(),
-        )]
+        )];
+        // A `BGRA10_XR` target's blend of its codes (`blend_notices`).
+        let blend = self.blended.then_some(&OVER);
+        allowances.extend(blend_notices(self.format.format, blend));
+        allowances
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

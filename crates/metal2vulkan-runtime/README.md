@@ -1946,11 +1946,11 @@ once, as it is made, with no lock, and never rewritten for layouts.
   format), and the device's image format query takes the image. `BGR10_XR` and `BGRA10_XR` are
   made in the UNORM format of their bits (`A2R10G10B10_UNORM_PACK32`, `R16G16B16A16_UNORM`) for
   shader reads, whose codes every identity function's `float` sample, gather and read maps to
-  Metal's values where the texture's word names them (docs/API.md). Their render targets are not
-  built yet: a texture of either with `RenderTarget` usage, or on a device whose format query
-  lacks that format for the usage, is `Gap::TextureFormat` (a render pipeline with an attachment
-  of either is made, writing their raw texels, so no draw reaches it), and one made for shader
-  writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
+  Metal's values where the texture's word names them, and for rendering: a fragment function
+  writes the codes Metal stores, a pass clears to them and resolves them, and a blend whose source
+  the function can correct is Vulkan's blend of the codes (docs/API.md). On a device whose format
+  query lacks that format for the usage the texture is `Gap::TextureFormat`, and one made for
+  shader writes has no storage element (below). Elsewhere it is `Gap::TextureFormat`: the shaders of the
   identity domains read a texture through its view alone, so another format whose texels the
   shader converts (the
   extended-range `_sRGB` and two-plane formats, the padded 10-bit ones, bfloat, YCbCr, decoded,
@@ -2396,6 +2396,20 @@ once, as it is made, with no lock, and never rewritten for layouts.
   sample across the edge blends toward it. A sample of a `BGRA10_XR` texel whose fields'
   low 6 bits, which Metal neither reads nor writes, hold ones (bytes a CPU copy or a blit wrote)
   filters them in, within `63/64` of a code step (`1 / 510`) of Metal's.
+- A blended `BGR10_XR` or `BGRA10_XR` attachment blends its codes in the device's precision,
+  rounding to the field at every draw, where Metal's tile blends `half` values through the pass:
+  a channel stores Metal's code or one beside it a draw, and a `BGRA10_XR` field's six low bits
+  hold the fraction (`PrecisionNote::ExtendedRangeBlend`, docs/API.md). Where the blend's corrected
+  source term can leave the code range (an addition with a negative source; premultiplied
+  source-over with a source below `-0.7529` times its alpha), Vulkan clamps it, and a channel
+  stores a code up to 386 from Metal's (`PrecisionNote::ExtendedRangeBlendWindow`). Trigger: a
+  kept stream or a walk in which a pipeline carrying `ExtendedRangeBlendWindow` blends an
+  extended-range target and a picture differs from Metal's; the exact form, an ordered read of
+  the attachment where the device has the pixel interlock, then goes back to the planner. A blend
+  whose factors read the destination's colour, `BGRA10_XR`'s destination alpha, the blend colour
+  or a second output of the function's own, or a reverse subtraction, is refused
+  (`NotImplemented(Format)`); a blend whose destination factor reads the source's colour or alpha
+  reads it from a second output, which needs dual-source blending at attachment 0.
 - A texture buffer with a swizzle other than each channel's own is `Gap::TextureBufferSwizzle`:
   Metal applies it to the reads, and neither a buffer view nor a `gpuResourceID` carries one.
 - A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) is `Gap::TextureView`
@@ -5767,9 +5781,9 @@ cache is answered compile-required on both.
   (`PushField::FetchedColor`), if a guest meets it:
   - a padded extended-range attachment's blend (`R10Unorm_X6`, `RG10Unorm_X12`, their `_sRGB`
     twins and `RGB10A2Unorm_sRGB`), refused naming `FramebufferFetch`, not implemented;
-  - a write of some of the codes one word of an extended-range attachment holds (`BGR10_XR`, the
-    two-plane forms' colour word and their `_sRGB` twins, under a mask of some of those codes),
-    refused naming `FramebufferFetch`, not implemented;
+  - a write of some of the codes one word of an extended-range attachment holds (the two-plane
+    forms' colour word and the `_sRGB` twins', under a mask of some of those codes), refused
+    naming `FramebufferFetch`, not implemented;
   - a blend no Vulkan state gives on an attachment whose image holds its channels rotated
     (`ARGB8Unorm` reading destination alpha), refused naming `FramebufferFetch`, not implemented;
   - a word attachment written under a mask of some of its channels, which takes its format's own
@@ -5938,8 +5952,8 @@ cache is answered compile-required on both.
   `VUID-VkRenderingInfo-multisampledRenderToSingleSampled-06857`), a resolve the runtime does not
   build (`Resolve`: into a resolve texture of another pixel format, of more than one sample, or
   whose level is not the attachment level's size; out of an attachment of one sample; of an
-  extended-range, bfloat or YCbCr format, whose image Vulkan's average would read in its own
-  encoding; or of a depth and a stencil attachment into two views), a resolve into a texture made
+  extended-range format but `BGR10_XR` and `BGRA10_XR`, or of a bfloat or YCbCr format, whose
+  image Vulkan's average would read in its own encoding; or of a depth and a stencil attachment into two views), a resolve into a texture made
   without `RenderTarget` usage whose image has no attachment usage (`ResolveUsage`: Metal
   resolves into a texture of any usage; Vulkan only into a view with the attachment usage,
   `VUID-VkRenderingInfo-colorAttachmentCount-09476`, which a one-sample colour texture of an
@@ -5961,7 +5975,7 @@ cache is answered compile-required on both.
   `resolveDepthPlane` (`TextureType`; a resolve texture of another type is resolved into as at
   plane 0, as Metal with its validation layer off does, probe `resolve_depth_planes.m`), the
   `CustomSampleDepthStore` store action, a clear of a format only a shader clears (extended
-  range, bfloat, YCbCr), a `renderTargetArrayLength` past the device's `maxFramebufferLayers`
+  range but `BGR10_XR` and `BGRA10_XR`, bfloat, YCbCr), a `renderTargetArrayLength` past the device's `maxFramebufferLayers`
   (`ArrayLength`: Vulkan renders at most that many layers,
   `VUID-VkRenderingInfo-layerCount-07817`, and requires 256 of it, where Metal's arrays hold 2048
   slices), and a pass with no attachment past the device's `maxFramebufferWidth` or

@@ -1816,9 +1816,14 @@ pub enum PrecisionNote {
     /// device's own stands; a float channel's average may differ in its last bits, and a NaN or
     /// infinite sample's average is the device's. Measured against Metal's rules at 2 and 4
     /// samples: on RADV, ANV, NVIDIA and lavapipe every unorm, snorm and packed 16-bit unorm
-    /// channel within one code of Metal's, an sRGB channel within two. Static per operation: no
-    /// pipeline stage records it; `metal2vulkan-runtime`'s render pass carries it for every color
-    /// attachment it resolves (`RenderPassDescriptor::precision_note`), on every device.
+    /// channel within one code of Metal's, an sRGB channel within two. A `BGR10_XR` or `BGRA10_XR`
+    /// attachment, held as the UNORM codes of its bits, averages its codes, as the values average
+    /// (the map is affine): a `BGRA10_XR` field keeps the average's fraction of a code in its six
+    /// low bits, which Metal writes as zero (lavapipe: 146 of the 4,096 fields of
+    /// `xr-gradient-bgra10xr-unblended-x4`, within 48 of a code's 64 steps). Static per
+    /// operation: no pipeline stage records it; `metal2vulkan-runtime`'s render pass carries it
+    /// for every color attachment it resolves (`RenderPassDescriptor::precision_note`), on every
+    /// device.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
@@ -2013,6 +2018,39 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     RoundedSampleDepthCopy,
+    /// A fragment function writes a `BGR10_XR` or `BGRA10_XR` color attachment the pipeline blends
+    /// by more than storing its source as it is (`LoweringInputs::extended_unorm_colors`): the
+    /// device blends the image's UNORM codes, with a source term the function corrects so the
+    /// blend is Metal's blend of the values (`pipeline::extended_blend`), in its own precision,
+    /// and rounds the result to the field at every draw, where Metal blends `half` values and its
+    /// tile keeps them through the pass. Where the source term lies in the code range, a channel
+    /// stores Metal's code or one beside it a draw: of 40,000 random single draws a blend, on
+    /// `BGR10_XR`, straight alpha-over stored a code one from Metal's on 2,169 channels,
+    /// destination-in on 1,296 and destination-out on 1,595; a `BGRA10_XR` field's six low bits,
+    /// which Metal writes as zero and reads past, hold the blend's fraction of a code on about 98%
+    /// of its channels. A destination code Metal's blend reads clamped (a color code 1023, an
+    /// alpha code outside 384 to 894) is read as it is. Where the source term can leave the code
+    /// range, the pipeline also carries `ExtendedRangeBlendWindow`.
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    ExtendedRangeBlend,
+    /// A `BGR10_XR` or `BGRA10_XR` color attachment's blend (`ExtendedRangeBlend`) whose corrected
+    /// source term can leave `[0, 1]` for a source in Metal's range, or whose destination factor
+    /// Vulkan reads from a second output Metal's value of which can leave `[0, 1]`
+    /// (`pipeline::extended_blend::window_holds`, from the blend's factors and operations): Vulkan
+    /// clamps both to `[0, 1]`, so a source outside the window stores a code up to 386 from
+    /// Metal's. An addition of one and one with a negative source, and premultiplied source-over
+    /// with a source below `-0.7529` times its alpha, are outside it: on the conformance suite's
+    /// random sources, 12,450 of 32,768 `BGRA10_XR` channels and 8,421 of 24,576 `BGR10_XR` ones
+    /// under the addition, and 4,724 of 32,768 and 4,233 of 24,576 under premultiplied
+    /// source-over, lie more than 32 codes from Metal's (a model of the blend whose count of
+    /// differing elements is lavapipe's replay's to within 11 of 32,768).
+    /// Premultiplied source-over of a premultiplied extended-range source stays inside it.
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    ExtendedRangeBlendWindow,
 }
 
 impl PrecisionNote {
@@ -2150,6 +2188,10 @@ impl PrecisionNote {
             PrecisionNote::DeviceHalfDenormals => "metal2vulkan-degrade-device-half-denormals",
             PrecisionNote::RoundedSampleDepthCopy => {
                 "metal2vulkan-degrade-rounded-sample-depth-copy"
+            }
+            PrecisionNote::ExtendedRangeBlend => "metal2vulkan-degrade-extended-range-blend",
+            PrecisionNote::ExtendedRangeBlendWindow => {
+                "metal2vulkan-degrade-extended-range-blend-window"
             }
         }
     }

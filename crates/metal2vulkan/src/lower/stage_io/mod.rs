@@ -153,6 +153,7 @@
 
 pub(crate) mod color_write;
 pub(crate) mod extended_color;
+mod extended_unorm_color;
 pub mod fetch;
 mod plan;
 pub(crate) mod stage_in;
@@ -422,6 +423,10 @@ pub struct StageIoPlan {
     /// as the raw texel Metal stores (`extended_color::encode`), with the form each is held in
     /// (and, a bfloat one's rounding).
     pub extended: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedRangeColor>,
+    /// The `BGR10_XR` and `BGRA10_XR` attachments whose `float` or `half` output each return
+    /// stores as the codes' fractions, or the corrected source of their blend
+    /// (`extended_unorm_color::encode`).
+    pub extended_unorm: BTreeMap<u32, crate::pipeline::lower_inputs::ExtendedUnormColor>,
     /// The word attachments whose `float` or `half` output each return stores as the word Metal
     /// stores (`word_color::encode`), with each word's layout.
     pub words_written: BTreeMap<u32, crate::metal::format::WordAttachment>,
@@ -2264,10 +2269,17 @@ fn output_part(
         Some(color) => match (
             cx.plan.families.stage_io.words_written.get(&color).copied(),
             cx.plan.families.stage_io.extended.get(&color).copied(),
+            cx.plan
+                .families
+                .stage_io
+                .extended_unorm
+                .get(&color)
+                .copied(),
         ) {
-            (Some(w), _) => word_color::encode(fb, w, (o.link.form, part))?,
-            (None, Some(e)) => extended_color::encode(fb, e, o.link.form, part)?,
-            (None, None) => color_write::round(cx, fb, color, o.link.form, part)?,
+            (Some(w), _, _) => word_color::encode(fb, w, (o.link.form, part))?,
+            (None, Some(e), _) => extended_color::encode(fb, e, o.link.form, part)?,
+            (None, None, Some(e)) => extended_unorm_color::encode(fb, e, o.link.form, part)?,
+            (None, None, None) => color_write::round(cx, fb, color, o.link.form, part)?,
         },
         None => part,
     };

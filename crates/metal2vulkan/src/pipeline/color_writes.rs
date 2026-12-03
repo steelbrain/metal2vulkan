@@ -56,7 +56,9 @@ use crate::metal::TextureWriteRoundingMode;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::graphics::ColorAttachmentState;
-use crate::pipeline::lower_inputs::{ChannelWrite, ExtendedRangeColor, FactorLane};
+use crate::pipeline::lower_inputs::{
+    ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend, ExtendedUnormColor, FactorLane,
+};
 use crate::pipeline::rotated_blend::{inexact, rotated_blend, RotatedBlend};
 use crate::pipeline::stage_io::IoRole;
 
@@ -267,7 +269,7 @@ fn nearest_even(
 /// `colors` (alpha-to-coverage on where `alpha_to_coverage`, rounding by `rounding`) on `p`: the
 /// color writes it compiled under are the pipeline's for the attachments it writes
 /// ([`writes_hold`]), and so are its extended-range attachments' writes
-/// ([`wanted_extended_range`]), and every color it stores nowhere (`StageIo::unattached_colors`)
+/// ([`wanted_extended_range`], [`wanted_extended_unorm`]), and every color it stores nowhere (`StageIo::unattached_colors`)
 /// has no attachment and is not color 0 under alpha to coverage, and the second outputs it writes
 /// for rotated attachments are the pipeline's ([`wanted_rotated_factors`]), and so are those of
 /// their blends not exact by construction ([`wanted_rotated_blends`]), and the attachments holding
@@ -290,6 +292,7 @@ pub(crate) fn check(
     });
     if writes_hold(fragment, colors, (alpha_to_coverage, rounding), p)
         && wanted_extended_range(fragment, colors, rounding) == io.extended_range_colors
+        && wanted_extended_unorm(fragment, colors) == io.extended_unorm_colors
         && wanted_word_colors(fragment, colors, alpha_to_coverage, p) == io.word_colors
         && wanted_rotated(fragment, colors, p) == io.rotated_colors
         && wanted_alpha_in_red(fragment, colors, p) == io.alpha_in_red_colors
@@ -318,11 +321,55 @@ pub(crate) fn extended_range_colors(
         .enumerate()
         .filter_map(|(i, c)| {
             let c = c.as_ref()?;
-            let form = metal::format::ExtendedRange::of_attachment(c.pixel_format)?;
+            let form = metal::format::ExtendedRange::of(c.pixel_format)?;
             let write = ExtendedRangeColor::new(form, c.blending_enabled).with_rounding(rounding);
             Some((i as u32, write))
         })
         .collect()
+}
+
+/// Whether Vulkan blends attachment `c`, of `BGR10_XR` or `BGRA10_XR`: the pipeline blends there
+/// by more than storing its source as it is (`ExtendedUnormBlend::stores_source`), placeholders
+/// resolved.
+pub(crate) fn extended_unorm_blended(c: &ColorAttachmentDescriptor) -> bool {
+    c.blending_enabled && !ExtendedUnormBlend::of(c).stores_source(c.pixel_format)
+}
+
+/// The color attachments of `BGR10_XR` and `BGRA10_XR` of a render pipeline whose color
+/// attachments are `colors`, by color index (`LoweringInputs::extended_unorm_colors`): each with
+/// Metal's blend where the pipeline blends there.
+pub(crate) fn extended_unorm_colors(
+    colors: &[Option<ColorAttachmentDescriptor>],
+) -> BTreeMap<u32, ExtendedUnormColor> {
+    colors
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            let c = c.as_ref()?;
+            if !metal::format::extended_unorm(c.pixel_format) {
+                return None;
+            }
+            let write = ExtendedUnormColor::new(c.pixel_format);
+            let write = match c.blending_enabled {
+                true => write.with_blend(ExtendedUnormBlend::of(c)),
+                false => write,
+            };
+            Some((i as u32, write))
+        })
+        .collect()
+}
+
+/// The `BGR10_XR` and `BGRA10_XR` writes the fragment stage `fragment` compiles under in a render
+/// pipeline whose color attachments are `colors`: [`extended_unorm_colors`]'s, for the
+/// attachments it writes through output variables of dual-source index 0.
+pub(crate) fn wanted_extended_unorm(
+    fragment: &FunctionArtifact,
+    colors: &[Option<ColorAttachmentDescriptor>],
+) -> BTreeMap<u32, ExtendedUnormColor> {
+    let written: BTreeSet<u32> = written(fragment).collect();
+    let mut out = extended_unorm_colors(colors);
+    out.retain(|a, _| written.contains(a));
+    out
 }
 
 /// Whether color attachment `c`, of an extended-range form that holds its three color codes in
@@ -343,10 +390,7 @@ pub(crate) fn merges_extended(
 ) -> bool {
     use metal::format::ExtendedRange as X;
     use metal::ColorWriteMask as M;
-    let word = matches!(
-        X::of_attachment(pf),
-        Some(X::Bgr10 { .. } | X::Planes { .. })
-    );
+    let word = matches!(X::of(pf), Some(X::Bgr10 { .. } | X::Planes { .. }));
     let rgb = M::RED.union(M::GREEN).union(M::BLUE);
     let color = mask & rgb;
     word && !blended && !color.is_empty() && color != rgb
@@ -550,9 +594,10 @@ pub(crate) fn rotated_blend_in_shader(c: &ColorAttachmentDescriptor, p: &DeviceP
     !second
 }
 
-/// The second outputs of the attachments of `colors` held with their channels rotated, on `p`
-/// (`LoweringInputs::rotated_factors`): every such attachment whose blend Vulkan's factors read
-/// from a second output the rotation needs (`rotated_blend::RotatedBlend::Synthesized`). An
+/// The second outputs of the attachments of `colors` held with their channels rotated, or of
+/// `BGR10_XR` or `BGRA10_XR`, on `p` (`LoweringInputs::rotated_factors`): every such attachment
+/// whose blend Vulkan's factors read from a second output the rotation or the codes need
+/// (`rotated_blend::RotatedBlend::Synthesized`, `extended_blend::ExtendedBlend::lanes`). An
 /// attachment whose blend no Vulkan state gives has none; link refuses its pipeline.
 pub(crate) fn rotated_factors(
     colors: &[Option<ColorAttachmentDescriptor>],
@@ -563,6 +608,13 @@ pub(crate) fn rotated_factors(
         .enumerate()
         .filter_map(|(i, c)| {
             let c = c.as_ref()?;
+            if metal::format::extended_unorm(c.pixel_format) {
+                if !extended_unorm_blended(c) {
+                    return None;
+                }
+                let blend = crate::pipeline::extended_blend::extended_blend(c, p).ok()??;
+                return blend.lanes.map(|lanes| (i as u32, lanes));
+            }
             if !metal::format::rotated_channels(c.pixel_format) {
                 return None;
             }

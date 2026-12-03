@@ -2186,8 +2186,9 @@ pub enum RenderPassKind {
     /// A resolve the runtime does not build: into a resolve texture of another pixel format than
     /// its attachment's (the format's sRGB twin among them), of more than one sample, or whose
     /// level is not the attachment level's width and height; of an attachment of one sample; of
-    /// an extended-range, bfloat or YCbCr color attachment, whose image Vulkan's average would
-    /// read in its own encoding; or of a depth and a stencil attachment into two views
+    /// an extended-range color attachment but `BGR10_XR` and `BGRA10_XR` (whose codes average as
+    /// their values do), or a bfloat or YCbCr one, whose image Vulkan's average would read in its
+    /// own encoding; or of a depth and a stencil attachment into two views
     /// (VUID-VkRenderingInfo-pDepthAttachment-06086).
     Resolve,
     /// A resolve into a texture made without `RenderTarget` usage (and not of Metal's unknown
@@ -2271,7 +2272,8 @@ pub enum RenderPassKind {
     /// `setColorStoreAction:atIndex:` family.
     StoreAction,
     /// A `Clear` load action on an attachment whose format the runtime clears only through a
-    /// shader: an extended-range, bfloat or YCbCr format.
+    /// shader: an extended-range format but `BGR10_XR` and `BGRA10_XR`, or a bfloat or YCbCr
+    /// format.
     ClearFormat,
     /// A pass with no attachment wider or taller than the device's `maxFramebufferWidth` or
     /// `maxFramebufferHeight`: Vulkan's rendering covers at most that

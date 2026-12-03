@@ -68,6 +68,8 @@ fn every_precision_note_has_its_table_row() {
         (N::CoverageReadsRoundedAlpha, Allowance::Recorded),
         (N::DeviceAlphaCoverage, Allowance::Recorded),
         (N::RotatedBlendRounding, Allowance::Recorded),
+        (N::ExtendedRangeBlend, Allowance::Recorded),
+        (N::ExtendedRangeBlendWindow, Allowance::Recorded),
         (N::UnorderedFetchWithinDraw, Allowance::Recorded),
         (N::NativeLogicOperation, Allowance::Recorded),
         (N::CappedLodBias, Allowance::Unbounded),

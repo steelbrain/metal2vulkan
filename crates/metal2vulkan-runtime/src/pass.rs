@@ -205,8 +205,9 @@ impl ClearColor {
 ///
 /// A store action that resolves resolves into `resolve_texture` by the device's average (the
 /// module's documentation). Refused, as [`Gap::RenderPass`] of [`RenderPassKind::Resolve`]: a
-/// resolve of an extended-range, bfloat or YCbCr format, which Vulkan's average would take in the
-/// image's own encoding. An integer format has no resolve, [`Refusal::ResolveFormat`].
+/// resolve of an extended-range format but `BGR10_XR` and `BGRA10_XR` (whose codes average as their
+/// values do), or of a bfloat or YCbCr format, which Vulkan's average would take in the image's
+/// own encoding. An integer format has no resolve, [`Refusal::ResolveFormat`].
 ///
 /// Not built: `storeActionOptions`, whose one option needs more than one sample.
 ///
@@ -928,11 +929,14 @@ impl Pass {
                     if !matches!(formats::sampled_type(pf), Some(SampledType::Float)) {
                         return Err(Error::Refused(Refusal::ResolveFormat { pixel_format: pf }));
                     }
+                    // `BGR10_XR`'s and `BGRA10_XR`'s codes average as their values do (the map
+                    // is affine), the device rounding the average.
                     if !matches!(
                         texture.emulation(),
                         FormatEmulation::Direct
                             | FormatEmulation::RotatedView
                             | FormatEmulation::AlphaInRed
+                            | FormatEmulation::ExtendedRangeUnorm
                     ) {
                         return Err(gap(RenderPassKind::Resolve));
                     }
@@ -1358,14 +1362,19 @@ fn target(
 /// The Vulkan clear value of `color` for a color attachment of `pf` held as `emulation`: an
 /// integer channel's value truncated toward zero and saturated to its range, NaN 0; any other
 /// channel's as a `float`, in the image's channels: a rotated format's, and `A8Unorm`'s held in
-/// `R8_UNORM`, rotated (`to_rotated_image`), so its alpha lands in red. `None` where only a shader
-/// clears the format: an extended-range, bfloat or YCbCr format.
+/// `R8_UNORM`, rotated (`to_rotated_image`), so its alpha lands in red; `BGR10_XR`'s and
+/// `BGRA10_XR`'s as the UNORM codes Metal's clear stores (`metal::format::extended_unorm_clear`).
+/// `None` where only a shader clears the format: another extended-range, bfloat or YCbCr format.
 pub(crate) fn clear_color(
     pf: PixelFormat,
     emulation: FormatEmulation,
     color: ClearColor,
 ) -> Option<vk::ClearColorValue> {
     let rgba = [color.red, color.green, color.blue, color.alpha];
+    if emulation == FormatEmulation::ExtendedRangeUnorm {
+        return formats::extended_unorm_clear(pf, rgba)
+            .map(|float32| vk::ClearColorValue { float32 });
+    }
     if !matches!(
         emulation,
         FormatEmulation::Direct | FormatEmulation::RotatedView | FormatEmulation::AlphaInRed

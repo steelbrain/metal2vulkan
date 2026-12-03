@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8134 |
+| ledger rows (a case whose gap is recorded) | 8207 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -5369,6 +5369,75 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
 | `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
 | `vertex-fetch-past-4gib-small-buffer` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
+| `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): an addition of one and one, wh… |
+| `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over, who… |
+| `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgr10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): an addition of one and one, wh… |
+| `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-add` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over, who… |
+| `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-blend-bgra10xr-premul` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of t… |
+| `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-over-half-x4-stencil` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): straight alpha-over of the case's premultiplied extended-range sources, insi… |
+| `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-float-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): straight alpha-over of the case's premultiplied extended-range sources, insi… |
+| `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-float-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): straight alpha-over of the case's premultiplied extended-range sources, insi… |
+| `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): straight alpha-over of the case's premultiplied extended-range sources, insi… |
+| `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gamut-bgra10xr-straight-half-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): premultiplied source-over of the gradient over the first draw, inside the wi… |
+| `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x1` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md): premultiplied source-over of the gradient over the first draw, inside the wi… |
+| `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-blended-x4` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-unblended-x1` | The device's own arithmetic of the gradient (the device notes the case announces, `PrecisionNote::DeviceArithmetic` among them): an output a step of `half` from… |
+| `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md): the resolve averages the four samples' 16-bit fields, keeping the aver… |
+| `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-gradient-bgra10xr-unblended-x4` | The device's average of the samples (`PrecisionNote::DeviceRoundedResolve`, docs/API.md), as the case's llvmpipe row records; the counts are this device's. |
+| `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of a… |
+| `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgr10xr-red-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgr10xr-srgb-blue-green` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The st… |
 | `xr-masked-bgr10xr-srgb-red` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The st… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -5378,6 +5447,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md): premultiplied source-over of a… |
+| `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
+| `xr-masked-bgra10xr-rgb-over` | The device's blend of the codes (`PrecisionNote::ExtendedRangeBlend` and `PrecisionNote::ExtendedRangeBlendWindow`, docs/API.md), as the case's llvmpipe row rec… |
 | `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |

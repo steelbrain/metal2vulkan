@@ -39,8 +39,8 @@ use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
-    ColorState, Dispatch, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep,
-    RenderWork, TargetSpec,
+    Blend, ColorState, Dispatch, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec,
+    RenderStep, RenderWork, TargetSpec,
 };
 use crate::transcript::{
     Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
@@ -266,6 +266,37 @@ pub(super) fn half_bytes() -> Vec<u8> {
         .iter()
         .flat_map(|texel| texel.map(half_bits))
         .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+/// The notices a pipeline announces that blends `blend` into an attachment of `format`, where the
+/// attachment is `BGR10_XR` or `BGRA10_XR`, whose images blend their codes: `extended-range-blend`
+/// where the blend stores more than its source as it is, and `extended-range-blend-window` beside
+/// it where its corrected source term can leave the code range. This restates the translator's
+/// classification from the blend's factors (`PrecisionNote::ExtendedRangeBlendWindow`) for the
+/// blends this family draws: one and zero, added, stores its source; straight alpha-over holds the
+/// window; an addition of one and one and premultiplied source-over do not. A blend the family does
+/// not draw is a panic here, so a new one is classified before it is recorded. Every texel still
+/// compares exactly: a difference is the gap the notes describe.
+pub(super) fn blend_notices(format: PixelFormat, blend: Option<&Blend>) -> Vec<Allowance> {
+    use metal2vulkan::metal::BlendFactor as F;
+    let codes = matches!(format, PixelFormat::BGR10XR | PixelFormat::BGRA10XR);
+    let Some(blend) = blend.filter(|_| codes) else {
+        return Vec::new();
+    };
+    let window = match (blend.source_rgb, blend.destination_rgb) {
+        (F::One, F::Zero) => return Vec::new(),
+        (F::SourceAlpha, F::OneMinusSourceAlpha) => false,
+        (F::One, F::One) | (F::One, F::OneMinusSourceAlpha) => true,
+        other => panic!("a blend this family does not draw: {other:?}"),
+    };
+    let mut notes = vec![Degradation::ExtendedRangeBlend];
+    if window {
+        notes.push(Degradation::ExtendedRangeBlendWindow);
+    }
+    notes
+        .into_iter()
+        .map(|kind| crate::replay::notice_allowance(kind.code()))
         .collect()
 }
 

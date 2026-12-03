@@ -451,6 +451,12 @@ pub fn function_key(
         h.bytes(b"arrayed-fetches")
             .bytes(format!("{:?}", inputs.arrayed_fetches).as_bytes());
     }
+    // Appended only when set, as `signed_color_attachments`: a fragment function that writes no
+    // `BGR10_XR` or `BGRA10_XR` attachment keeps its key.
+    if !inputs.extended_unorm_colors.is_empty() {
+        h.bytes(b"extended-unorm-colors")
+            .bytes(format!("{:?}", inputs.extended_unorm_colors).as_bytes());
+    }
     // Appended only when present, so a stage that links nothing keeps its key: the tag's length
     // prefix keeps the encoding unambiguous.
     if !linked.is_empty() {

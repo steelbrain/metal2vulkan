@@ -396,6 +396,8 @@ surface! {
         struct AmplificationDraws N;
         enum ChannelWrite N;
         struct ExtendedRangeColor N;
+        struct ExtendedUnormBlend N;
+        struct ExtendedUnormColor N;
         enum FactorLane N;
         enum KernelVariant N;
         struct LoweringInputs N;
@@ -579,6 +581,7 @@ surface! {
         fn writes_dropped;
         fn ycbcr_renders;
         fn ycbcr_pass_refused;
+        fn extended_unorm_clear;
         fn x_channel;
         fn bound_texel_format;
         fn integer_channels_word;

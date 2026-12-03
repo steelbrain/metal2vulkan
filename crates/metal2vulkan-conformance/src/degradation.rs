@@ -174,6 +174,10 @@ pub enum Degradation {
     DeviceHalfDenormals,
     /// [`PrecisionNote::RoundedSampleDepthCopy`].
     RoundedSampleDepthCopy,
+    /// [`PrecisionNote::ExtendedRangeBlend`].
+    ExtendedRangeBlend,
+    /// [`PrecisionNote::ExtendedRangeBlendWindow`].
+    ExtendedRangeBlendWindow,
 }
 
 impl Degradation {
@@ -260,6 +264,8 @@ impl Degradation {
         Degradation::StencilOutputOverlap,
         Degradation::DeviceHalfDenormals,
         Degradation::RoundedSampleDepthCopy,
+        Degradation::ExtendedRangeBlend,
+        Degradation::ExtendedRangeBlendWindow,
     ];
 
     /// The kind's code, `metal2vulkan-degrade-<kind>`: its precision note's, which the translator
@@ -354,6 +360,8 @@ impl Degradation {
             Degradation::StencilOutputOverlap => PrecisionNote::StencilOutputOverlap,
             Degradation::DeviceHalfDenormals => PrecisionNote::DeviceHalfDenormals,
             Degradation::RoundedSampleDepthCopy => PrecisionNote::RoundedSampleDepthCopy,
+            Degradation::ExtendedRangeBlend => PrecisionNote::ExtendedRangeBlend,
+            Degradation::ExtendedRangeBlendWindow => PrecisionNote::ExtendedRangeBlendWindow,
         }
     }
 
@@ -443,6 +451,8 @@ impl Degradation {
             PrecisionNote::StencilOutputOverlap => Degradation::StencilOutputOverlap,
             PrecisionNote::DeviceHalfDenormals => Degradation::DeviceHalfDenormals,
             PrecisionNote::RoundedSampleDepthCopy => Degradation::RoundedSampleDepthCopy,
+            PrecisionNote::ExtendedRangeBlend => Degradation::ExtendedRangeBlend,
+            PrecisionNote::ExtendedRangeBlendWindow => Degradation::ExtendedRangeBlendWindow,
         }
     }
 }

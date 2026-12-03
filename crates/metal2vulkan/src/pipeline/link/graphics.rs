@@ -222,7 +222,8 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
         if metal::format::rotated_channels(pf)
             || metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
-            || ExtendedRange::of_attachment(pf).is_some()
+            || ExtendedRange::of(pf).is_some()
+            || metal::format::extended_unorm(pf)
         {
             let refused = Unsupported::not_implemented(Feature::Format);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
@@ -351,7 +352,7 @@ pub fn graphics_state(
     let unblendable = r.color_attachments.iter().position(|a| {
         a.is_some_and(|a| {
             a.blending_enabled
-                && ExtendedRange::of_attachment(a.pixel_format).is_some_and(ExtendedRange::bfloat)
+                && ExtendedRange::of(a.pixel_format).is_some_and(ExtendedRange::bfloat)
         })
     });
     if let Some(index) = unblendable {
@@ -395,6 +396,51 @@ pub fn graphics_state(
                             blend: None,
                         });
                     }
+                    // A `BGR10_XR` or `BGRA10_XR` attachment is its UNORM image, which the
+                    // function writes as the codes over their maximum
+                    // (`LoweringInputs::extended_unorm_colors`): Metal's mask on the image's
+                    // channels (`BGRA10_XR`'s red and blue exchanged; `BGR10_XR`'s two alpha bits
+                    // written as ones with its codes, as Metal's store writes them), and Vulkan's
+                    // blend of the codes with a source factor of one (`pipeline::extended_blend`).
+                    if metal::format::extended_unorm(a.pixel_format) {
+                        use vk::ColorComponentFlags as C;
+                        let written_here = written.contains(&(index as u32));
+                        let blend = match written_here && color_writes::extended_unorm_blended(a) {
+                            true => crate::pipeline::extended_blend::extended_blend(a, p)?,
+                            false => None,
+                        };
+                        let mut usages = BTreeSet::from([FormatUsage::ColorAttachment]);
+                        if blend.is_some() {
+                            usages.insert(FormatUsage::ColorAttachmentBlend);
+                        }
+                        let format = vk_format(a.pixel_format, &usages, p)?.format;
+                        let mask = color_write_mask(a.write_mask)?;
+                        let write_mask = match a.pixel_format {
+                            _ if !written_here => C::empty(),
+                            metal::PixelFormat::BGRA10XR => {
+                                let mut swapped = mask & (C::G | C::A);
+                                if mask.contains(C::R) {
+                                    swapped |= C::B;
+                                }
+                                if mask.contains(C::B) {
+                                    swapped |= C::R;
+                                }
+                                swapped
+                            }
+                            _ => {
+                                let color = mask & (C::R | C::G | C::B);
+                                match color.is_empty() {
+                                    true => color,
+                                    false => color | C::A,
+                                }
+                            }
+                        };
+                        return Ok(ColorAttachmentState {
+                            format,
+                            write_mask,
+                            blend: blend.map(|b| b.state),
+                        });
+                    }
                     // Metal's blend of one and zero stores the output as written, as no blend
                     // does, so an attachment the function writes whose format converts the
                     // output (its channels take a rule of Metal's in this pipeline,
@@ -423,7 +469,7 @@ pub fn graphics_state(
                     // unwritten attachment (the module docs), so its blend changes nothing: it
                     // takes none, nor the blend usage its raw unsigned format lacks (a padded
                     // one's too; a bfloat one's blend is refused above).
-                    let extended = ExtendedRange::of_attachment(a.pixel_format);
+                    let extended = ExtendedRange::of(a.pixel_format);
                     let written_here = written.contains(&(index as u32));
                     let unwritten_extended = !written_here && extended.is_some();
                     // An attachment held with its channels rotated takes the function's rotated
@@ -862,11 +908,11 @@ fn reads_alpha_to_coverage(
             metal: MetalAnswer::EndsProcess,
         }));
     }
-    // An extended-range attachment 0 is written as raw texels, whose alpha the coverage cannot
-    // read: what Metal's coverage is there is unmeasured.
-    if r.color_attachments[0]
-        .is_some_and(|a| ExtendedRange::of_attachment(a.pixel_format).is_some())
-    {
+    // An extended-range attachment 0 is written as raw texels or codes, whose alpha the coverage
+    // cannot read: what Metal's coverage is there is unmeasured.
+    if r.color_attachments[0].is_some_and(|a| {
+        ExtendedRange::of(a.pixel_format).is_some() || metal::format::extended_unorm(a.pixel_format)
+    }) {
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(0)).into());
     }

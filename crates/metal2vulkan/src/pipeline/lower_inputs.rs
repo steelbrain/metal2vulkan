@@ -422,6 +422,19 @@ pub struct LoweringInputs {
     /// one compiled under another as `NeedsInput(ColorWrites)`. Empty for any other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub extended_range_colors: BTreeMap<u32, ExtendedRangeColor>,
+    /// The color attachments the fragment function's render pipeline gives `BGR10_XR` or
+    /// `BGRA10_XR`, by color index ([`ExtendedUnormColor`]): each such attachment's image holds
+    /// the UNORM codes of the format's bits (`metal::format::FormatEmulation::ExtendedRangeUnorm`),
+    /// so the function writes it through a `float` output variable of four components, each
+    /// channel the code Metal stores for its `float` or `half` output over the code's maximum
+    /// (`BGRA10_XR`'s red and blue exchanged, `BGR10_XR`'s alpha 1), and under a blend the value
+    /// Vulkan's blend of the codes takes to Metal's blend of the values
+    /// (`lower::stage_io::extended_color`). `Device::compile_render_pipeline` sets it for a
+    /// `Function` fragment stage from the pipeline's color attachments, and link refuses a
+    /// fragment compiled under another map as `NeedsInput(ColorWrites)`. Empty for any other
+    /// function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub extended_unorm_colors: BTreeMap<u32, ExtendedUnormColor>,
     /// The color attachments the device renders through a word view
     /// (`metal::format::WordAttachment`), by color index: an attachment the pipeline writes
     /// unblended (or blended with factors one and zero, added), under a write mask of all of the
@@ -752,6 +765,96 @@ pub struct LoweringInputs {
     /// it does not read is ignored.
     #[cfg_attr(feature = "serde", serde(default))]
     pub arrayed_fetches: BTreeSet<u32>,
+}
+
+/// How a fragment function writes a color attachment of `BGR10_XR` or `BGRA10_XR`
+/// (`LoweringInputs::extended_unorm_colors`), whose image holds the UNORM codes of the format's
+/// bits: unblended, each channel is the code Metal stores for the output (a `float` output
+/// rounded to `half` first, nearest even, then encoded as a kernel write encodes it) over the
+/// code's maximum, which the device's conversion stores as that code. Where the pipeline blends
+/// there, the output is clamped first as Metal's blend clamps its source; under a blend that stores
+/// the source as it is its codes are written so, and under another Vulkan blends the codes, with a
+/// source factor of one, and the function writes the value that makes that blend Metal's blend of
+/// the values: the source term Metal's source factor gives, less the offset the destination factor
+/// weighs (`lower::stage_io::extended_unorm_color`).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ExtendedUnormColor {
+    /// The attachment's format: `BGR10_XR` or `BGRA10_XR`.
+    pub pixel_format: metal::PixelFormat,
+    /// Metal's blend at the attachment, its placeholders resolved; `None` where the pipeline
+    /// does not blend there.
+    pub blend: Option<ExtendedUnormBlend>,
+}
+
+impl ExtendedUnormColor {
+    /// The unblended write of an attachment of `pixel_format`.
+    pub fn new(pixel_format: metal::PixelFormat) -> ExtendedUnormColor {
+        ExtendedUnormColor {
+            pixel_format,
+            blend: None,
+        }
+    }
+
+    /// This write under the blend `blend`.
+    pub fn with_blend(self, blend: ExtendedUnormBlend) -> ExtendedUnormColor {
+        ExtendedUnormColor {
+            blend: Some(blend),
+            ..self
+        }
+    }
+}
+
+/// Metal's blend at a color attachment of `BGR10_XR` or `BGRA10_XR`
+/// ([`ExtendedUnormColor::blend`]): its factors and operations, as the pipeline descriptor gives
+/// them with Metal's placeholders resolved.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ExtendedUnormBlend {
+    /// `sourceRGBBlendFactor`.
+    pub source_rgb: metal::BlendFactor,
+    /// `destinationRGBBlendFactor`.
+    pub destination_rgb: metal::BlendFactor,
+    /// `rgbBlendOperation`.
+    pub rgb_operation: metal::BlendOperation,
+    /// `sourceAlphaBlendFactor`.
+    pub source_alpha: metal::BlendFactor,
+    /// `destinationAlphaBlendFactor`.
+    pub destination_alpha: metal::BlendFactor,
+    /// `alphaBlendOperation`.
+    pub alpha_operation: metal::BlendOperation,
+}
+
+impl ExtendedUnormBlend {
+    /// The blend of color attachment `c`, its placeholders resolved
+    /// (`ColorAttachmentDescriptor::specialized`).
+    pub fn of(c: &crate::pipeline::ColorAttachmentDescriptor) -> ExtendedUnormBlend {
+        let c = c.specialized();
+        ExtendedUnormBlend {
+            source_rgb: c.source_rgb_blend_factor,
+            destination_rgb: c.destination_rgb_blend_factor,
+            rgb_operation: c.rgb_blend_operation,
+            source_alpha: c.source_alpha_blend_factor,
+            destination_alpha: c.destination_alpha_blend_factor,
+            alpha_operation: c.alpha_blend_operation,
+        }
+    }
+
+    /// Whether this blend stores its source as it is at an attachment of `pf`: one and zero,
+    /// added, for the color, and for the alpha of `BGRA10_XR` (`BGR10_XR` stores no alpha).
+    pub(crate) fn stores_source(&self, pf: metal::PixelFormat) -> bool {
+        use metal::{BlendFactor as F, BlendOperation as O};
+        let identity = |src, dst, op| (src, dst, op) == (F::One, F::Zero, O::Add);
+        identity(self.source_rgb, self.destination_rgb, self.rgb_operation)
+            && (pf != metal::PixelFormat::BGRA10XR
+                || identity(
+                    self.source_alpha,
+                    self.destination_alpha,
+                    self.alpha_operation,
+                ))
+    }
 }
 
 /// One channel of the second output a fragment function writes for an attachment held with its

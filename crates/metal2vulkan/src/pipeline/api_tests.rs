@@ -234,6 +234,14 @@ mod serde_round_trips {
                     true,
                 ),
             )]),
+            extended_unorm_colors: BTreeMap::from([(
+                6,
+                ExtendedUnormColor::new(metal::PixelFormat::BGRA10XR).with_blend(
+                    ExtendedUnormBlend::of(&crate::pipeline::ColorAttachmentDescriptor::new(
+                        metal::PixelFormat::BGRA10XR,
+                    )),
+                ),
+            )]),
             word_colors: BTreeMap::from([(
                 5,
                 crate::metal::format::WordAttachment::layout(metal::PixelFormat::ABGR4Unorm)

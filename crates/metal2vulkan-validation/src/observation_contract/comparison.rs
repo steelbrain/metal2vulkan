@@ -260,6 +260,10 @@ impl UlpTable {
 ///   not exact by construction may store a channel one code apart from Metal's, which moves every
 ///   later word that reads it: a difference is a mismatch for review, deferred until an exact path
 ///   exists.
+/// - `ExtendedRangeBlend` and `ExtendedRangeBlendWindow`: [`Allowance::Recorded`]. A blended
+///   `BGR10_XR` or `BGRA10_XR` channel rounds to the field at each draw, a code from Metal's value
+///   where its source term lies in the code range and up to 384 codes outside it: a difference is
+///   a mismatch for review.
 /// - `HalfOutputPrecision`, `DevicePointSize`, `LoopedSampleOutputs`, `NativeLogicOperation` and
 ///   `UnorderedFetchWithinDraw`: [`Allowance::Recorded`]. Each note's documentation keeps a
 ///   difference a mismatch for review.
@@ -336,6 +340,8 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::CoverageReadsRoundedAlpha
         | N::DeviceAlphaCoverage
         | N::RotatedBlendRounding
+        | N::ExtendedRangeBlend
+        | N::ExtendedRangeBlendWindow
         | N::HalfOutputPrecision
         | N::DevicePointSize
         | N::LoopedSampleOutputs

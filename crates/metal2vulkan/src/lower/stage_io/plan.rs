@@ -1081,7 +1081,9 @@ fn zeroed_output(
     }
     // What Metal stores into an extended-range attachment the pipeline lacks is unmeasured (its
     // tile holds decoded values, not the raw texel's bytes).
-    if crate::metal::format::ExtendedRange::of_attachment(format).is_some() {
+    if crate::metal::format::ExtendedRange::of(format).is_some()
+        || crate::metal::format::extended_unorm(format)
+    {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
     cx.facts.insert(RuntimeFact::ZeroedColor { color, format });
@@ -2336,6 +2338,23 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             }
             _ => false,
         };
+        // A `BGR10_XR` or `BGRA10_XR` attachment whose blend reads a second output the codes need
+        // (`LoweringInputs::rotated_factors`) takes it beside the first output.
+        if let OutputRole::RenderTarget {
+            attachment: AbiInt::Const(attachment),
+            index: 0,
+            ..
+        } = o.role
+        {
+            if cx.stage == Stage::Fragment
+                && cx.inputs.extended_unorm_colors.contains_key(&attachment)
+                && link.form.float_fmt().is_some()
+            {
+                if let Some(&lanes) = cx.inputs.rotated_factors.get(&attachment) {
+                    seconds.push((attachment, o.field, link.form, lanes));
+                }
+            }
+        }
         let added = raw.and_then(|(_, _, field)| offset(field));
         cx.families.stage_io.outputs.push(PlannedOutput {
             field: o.field,
@@ -2828,7 +2847,12 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
             // and a word attachment's word; the interface keeps the Metal output's type.
             let declared = match super::word_color::plan(cx, attachment, index, f)? {
                 Some(word) => word,
-                None => super::extended_color::plan(cx, attachment, index, f)?.unwrap_or(io),
+                None => match super::extended_color::plan(cx, attachment, index, f)? {
+                    Some(raw) => raw,
+                    None => {
+                        super::extended_unorm_color::plan(cx, attachment, index, f)?.unwrap_or(io)
+                    }
+                },
             };
             let key = VaryingKey::color(attachment, index);
             let deco = IoDecor {

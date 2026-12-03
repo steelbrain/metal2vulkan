@@ -558,7 +558,7 @@ pub(crate) fn pack(
 }
 
 /// A `vec4` constant of the four `f32` lanes `v`.
-fn per_lane_f(fb: &mut FunctionBuilder<'_>, v: [f32; 4]) -> BResult<Value> {
+pub(crate) fn per_lane_f(fb: &mut FunctionBuilder<'_>, v: [f32; 4]) -> BResult<Value> {
     let ft = crate::lower::arith::ops::ty(fb, floats())?;
     let e = fb.module().ty(Type::Float { width: 32 })?;
     let mut parts = Vec::with_capacity(4);

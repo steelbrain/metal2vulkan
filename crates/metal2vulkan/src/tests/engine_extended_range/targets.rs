@@ -1,6 +1,8 @@
 //! Extended-range render targets: a fragment function's `float` or `half` output to an attachment
-//! of one of Apple's extended-range formats is written as the raw texel Metal stores, and the
-//! attachment holds the format's raw texels.
+//! of one of Apple's extended-range formats held raw is written as the raw texel Metal stores, and
+//! the attachment holds the format's raw texels; to a `BGR10_XR` or `BGRA10_XR` attachment, held
+//! as the UNORM codes of its bits, as the codes' fractions
+//! ([`fragment_outputs_to_unorm_targets_write_codes`]).
 //!
 //! - On every committed profile, a fragment function compiled for a pipeline with such an
 //!   attachment (`rt6_fill_rgba32float`, `rt6_fill_rgba16float`) records the attachment
@@ -45,14 +47,12 @@ const VENUES: [&str; 5] = [
     "nvidia-rtx5080-laptop",
 ];
 
-/// The six formats and their forms.
-const FORMATS: [(PixelFormat, ExtendedRange); 6] = [
-    (PixelFormat::BGR10XR, ExtendedRange::Bgr10 { srgb: false }),
+/// The four formats held raw and their forms.
+const FORMATS: [(PixelFormat, ExtendedRange); 4] = [
     (
         PixelFormat::BGR10XRSRGB,
         ExtendedRange::Bgr10 { srgb: true },
     ),
-    (PixelFormat::BGRA10XR, ExtendedRange::Bgra10 { srgb: false }),
     (
         PixelFormat::BGRA10XRSRGB,
         ExtendedRange::Bgra10 { srgb: true },
@@ -99,7 +99,7 @@ fn pipeline_of(pf: PixelFormat, mask: ColorWriteMask, blended: bool) -> RenderLi
 
 /// The form an attachment of `pf` is held in.
 fn form_of(pf: PixelFormat) -> ExtendedRange {
-    ExtendedRange::of_attachment(pf).expect("an extended-range format")
+    ExtendedRange::of(pf).expect("an extended-range format")
 }
 
 fn render(r: &RenderLinkInputs) -> LinkInputs {
@@ -207,6 +207,139 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
                         _ => "%_ptr_Output_v4uint = OpTypePointer Output %v4uint",
                     };
                     assert!(text.contains(pointer), "{what}\n{text}");
+                }
+            }
+        }
+    }
+}
+
+/// The fixture's `float4` and `half4` fills compile for a `BGR10_XR` and a `BGRA10_XR` attachment
+/// on every venue: the function records the attachment (`StageIo::extended_unorm_colors`), keeps
+/// its interface variable's Metal type, declares four `float`s, and links with the UNORM image's
+/// format, Metal's mask on its channels (`BGRA10_XR`'s red and blue traded; `BGR10_XR`'s alpha
+/// bits written with its codes) and no blend, both modules passing L3. Under premultiplied
+/// source-over, either format blends with Vulkan's source factor one over one minus the source
+/// alpha, which it reads from a second output the function writes, Metal's channels in the image's
+/// (every venue blends dual-source), `BGR10_XR`'s alpha bits written as ones; a blend reading
+/// `BGRA10_XR`'s destination alpha is refused `NotImplemented(Format)`.
+#[test]
+fn fragment_outputs_to_unorm_targets_write_codes() {
+    use crate::metal::BlendFactor as F;
+    use crate::pipeline::lower_inputs::{ExtendedUnormBlend, ExtendedUnormColor, FactorLane};
+    use vk::BlendFactor as V;
+    use vk::ColorComponentFlags as C;
+    let Some(bc) = fixture() else {
+        return;
+    };
+    let masks = [
+        ColorWriteMask::ALL,
+        ColorWriteMask::NONE,
+        ColorWriteMask::RED,
+        ColorWriteMask::BLUE.union(ColorWriteMask::GREEN),
+        ColorWriteMask::ALPHA,
+    ];
+    for stem in VENUES {
+        let p = venue(stem);
+        assert!(p.fields().fragment.dual_src_blend, "{stem}");
+        let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
+        for pf in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR] {
+            let four = pf == PixelFormat::BGRA10XR;
+            for entry in ["rt6_fill_rgba32float", "rt6_fill_rgba16float"] {
+                for mask in masks {
+                    let what = format!("{stem} {entry} {pf:?} {mask:?}");
+                    let r = pipeline_of(pf, mask, false);
+                    let inputs = fragment_inputs(&r, &p);
+                    let f = compile_with(&bc, entry, &p, &inputs)
+                        .unwrap_or_else(|e| panic!("{what}: {e}"));
+                    assert_eq!(
+                        f.interface.io.extended_unorm_colors,
+                        BTreeMap::from([(0, ExtendedUnormColor::new(pf))]),
+                        "{what}"
+                    );
+                    let l = link(&[&v, &f], &render(&r), &p)
+                        .unwrap_or_else(|e| panic!("{what}: link: {e}"));
+                    let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
+                        .expect("attachment");
+                    let format = match four {
+                        true => vk::Format::R16G16B16A16_UNORM,
+                        false => vk::Format::A2R10G10B10_UNORM_PACK32,
+                    };
+                    assert_eq!(a.format, format, "{what}");
+                    let want = match (four, mask) {
+                        (_, m) if m == ColorWriteMask::NONE => C::empty(),
+                        (_, m) if m == ColorWriteMask::ALL => C::R | C::G | C::B | C::A,
+                        (true, m) if m == ColorWriteMask::RED => C::B,
+                        (true, m) if m == ColorWriteMask::ALPHA => C::A,
+                        (true, _) => C::R | C::G,
+                        (false, m) if m == ColorWriteMask::RED => C::R | C::A,
+                        (false, m) if m == ColorWriteMask::ALPHA => C::empty(),
+                        (false, _) => C::G | C::B | C::A,
+                    };
+                    assert_eq!(a.write_mask, want, "{what}");
+                    assert!(a.blend.is_none(), "{what}");
+                    for s in [&*v, &*f] {
+                        let w = relocate(s, &l.table).expect("relocate");
+                        check_words_valid(&w, &s.requirements, &p)
+                            .unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                    }
+                }
+                // Premultiplied source-over, and destination-over, which reads the destination's
+                // alpha.
+                for (name, factors) in [
+                    ("over", [F::One, F::OneMinusSourceAlpha]),
+                    ("destination-over", [F::OneMinusDestinationAlpha, F::One]),
+                ] {
+                    let what = format!("{stem} {entry} {pf:?} {name}");
+                    let mut r = pipeline_of(pf, ColorWriteMask::ALL, true);
+                    let c = r.color_attachments[0].as_mut().expect("attachment");
+                    c.source_rgb_blend_factor = factors[0];
+                    c.destination_rgb_blend_factor = factors[1];
+                    c.source_alpha_blend_factor = factors[0];
+                    c.destination_alpha_blend_factor = factors[1];
+                    let inputs = fragment_inputs(&r, &p);
+                    let compiled = compile_with(&bc, entry, &p, &inputs);
+                    if four && name == "destination-over" {
+                        let e = compiled.expect_err("refused");
+                        assert!(is_format_refusal(&e), "{what}: {e:?}");
+                        continue;
+                    }
+                    let f = compiled.unwrap_or_else(|e| panic!("{what}: {e}"));
+                    let blend = ExtendedUnormBlend::of(r.color_attachments[0].as_ref().unwrap());
+                    assert_eq!(
+                        f.interface.io.extended_unorm_colors,
+                        BTreeMap::from([(0, ExtendedUnormColor::new(pf).with_blend(blend))]),
+                        "{what}"
+                    );
+                    let l = link(&[&v, &f], &render(&r), &p)
+                        .unwrap_or_else(|e| panic!("{what}: link: {e}"));
+                    let a = l.graphics.as_ref().expect("graphics").color_attachments[0]
+                        .expect("attachment");
+                    let b = a.blend.expect("a blend");
+                    assert_eq!(b.src_color, V::ONE, "{what}");
+                    let (dst, lanes) = match (four, name) {
+                        (true, _) => (
+                            V::ONE_MINUS_SRC1_ALPHA,
+                            Some([2, 1, 0, 3].map(FactorLane::Output)),
+                        ),
+                        (false, "over") => (
+                            V::ONE_MINUS_SRC1_ALPHA,
+                            Some([0, 1, 2, 3].map(FactorLane::Output)),
+                        ),
+                        (false, _) => (V::ONE, None),
+                    };
+                    let mask = C::R | C::G | C::B | C::A;
+                    assert_eq!(b.dst_color, dst, "{what}");
+                    assert_eq!(a.write_mask, mask, "{what}");
+                    assert_eq!(
+                        f.interface.io.rotated_factors.get(&0).copied(),
+                        lanes,
+                        "{what}"
+                    );
+                    for s in [&*v, &*f] {
+                        let w = relocate(s, &l.table).expect("relocate");
+                        check_words_valid(&w, &s.requirements, &p)
+                            .unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                    }
                 }
             }
         }

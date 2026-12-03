@@ -146,8 +146,8 @@ fn direct_formats_round_trip() {
             FormatEmulation::Direct => back.entry(candidates[0].format).or_default().push(pf),
             FormatEmulation::ExtendedRange => {}
             // `BGR10_XR`'s and `BGRA10_XR`'s bits in the UNORM format of the same bits, which
-            // `BGR10A2Unorm` and `RGBA16Unorm` hold directly; no raw-held form names them but an
-            // attachment's (their second candidate, raw).
+            // `BGR10A2Unorm` and `RGBA16Unorm` hold directly; no raw-held form names them, and
+            // the image is the only candidate, for its attachments too.
             FormatEmulation::ExtendedRangeUnorm => {
                 assert!(
                     matches!(pf, PixelFormat::BGR10XR | PixelFormat::BGRA10XR),
@@ -158,10 +158,10 @@ fn direct_formats_round_trip() {
                     "{pf:?}"
                 );
                 assert!(!crate::metal::texel_format::crosses_classes(pf), "{pf:?}");
-                assert!(ExtendedRange::of_attachment(pf).is_some(), "{pf:?}");
+                assert_eq!(candidates.len(), 1, "{pf:?}");
                 assert_eq!(
-                    candidates.get(1).map(|c| c.emulation),
-                    Some(FormatEmulation::ExtendedRange),
+                    write_conversion(pf),
+                    Some(WriteConversion::Encoded),
                     "{pf:?}"
                 );
             }

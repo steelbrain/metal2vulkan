@@ -82,6 +82,7 @@ pub(crate) mod artifact;
 pub(crate) mod color_writes;
 pub(crate) mod compile;
 pub(crate) mod descriptor;
+pub(crate) mod extended_blend;
 pub(crate) mod facts;
 pub(crate) mod graphics;
 mod indirect_draws;
@@ -132,8 +133,9 @@ pub use link::{
     heap_sampler_capacity, heap_unused_while_pending, LEVEL_ZERO_ELEMENT, UNNORMALIZED_TWIN_ELEMENT,
 };
 pub use lower_inputs::{
-    AliasView, AmplificationDraws, ChannelWrite, ExtendedRangeColor, FactorLane, KernelVariant,
-    LoweringInputs, StorageImageChoice, StorageImageClass, VertexFetch, VertexFetchProjection,
+    AliasView, AmplificationDraws, ChannelWrite, ExtendedRangeColor, ExtendedUnormBlend,
+    ExtendedUnormColor, FactorLane, KernelVariant, LoweringInputs, StorageImageChoice,
+    StorageImageClass, VertexFetch, VertexFetchProjection,
 };
 pub use own::{
     own_draw, own_kernel, ExecutionCounts, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes,
