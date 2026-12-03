@@ -220,7 +220,15 @@ the runtime's, the command line's, the compile worker's and every validation too
   `metal::format::BICUBIC_TEXELS_UNBOUND` for a slot bound to nothing). `bicubic_texels_word` has no word for a
   compressed, YUV, stencil, integer, extended-range or 8-bit sRGB format, so such a texture has
   no bicubic sample there (the runtime refuses the dispatch, `Gap::BicubicTexels`). Its
-  arithmetic is noted `PrecisionNote::BicubicFilterArithmetic`. A
+  arithmetic is noted `PrecisionNote::BicubicFilterArithmetic`. The bicubic filter is not
+  documented Metal, in 1D or in 2D: what the sample does is Metal's measured answer on an Apple M3
+  Max. A 2D texture's is the Catmull-Rom filter (`a = -1/2`) of 4 by 4 taps, bilinear over the
+  inner 2 by 2 for a 32-bit float format or a level under four texels; a 1D texture's is the
+  bilinear filter of taps `i` and `i + 1` in every format. Both read the texel-space coordinate `x`
+  as `q = floor(256 (x - 1/2) + 1/2)`: base tap `i = q >> 8`, fraction `(q & 255) / 256`, rounded
+  half up. A 1D texture's taps clamp to the edge texel at both ends under `clamp_to_edge` (macOS
+  27.0.1, `RGBA32Float`, `RGBA16Float` and `RGBA8Unorm`: the runtime's device test
+  `bicubic_line`). A
   fragment function under the pipeline's private alpha test
   (`PrivateRenderState::alpha_test_enabled`, a compare function other
   than `Never` or `Always`) compares its color 0's alpha with the code the consumer pushes
