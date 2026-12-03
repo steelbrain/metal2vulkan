@@ -250,12 +250,14 @@ const KERNELS: [&str; 5] = [
 ];
 
 /// The view's swizzle: `(Green, Red, One, Zero)`.
-const SWIZZLE: TextureSwizzleChannels = TextureSwizzleChannels::new(
-    TextureSwizzle::Green,
-    TextureSwizzle::Red,
-    TextureSwizzle::One,
-    TextureSwizzle::Zero,
-);
+fn swizzle() -> TextureSwizzleChannels {
+    TextureSwizzleChannels::new(
+        TextureSwizzle::Green,
+        TextureSwizzle::Red,
+        TextureSwizzle::One,
+        TextureSwizzle::Zero,
+    )
+}
 
 /// The texture's texels, row major, four bytes each.
 fn texels() -> Vec<u8> {
@@ -370,7 +372,7 @@ impl Case for DepthColourReads {
         let uploads = [Upload::level_0(SIZE, SIZE[0] * 4, SIZE[1], &bytes)];
         let parent = texture().loaded(&uploads);
         let mut view = parent;
-        view.swizzle = SWIZZLE;
+        view.swizzle = swizzle();
         let mut inputs = vec![
             Input {
                 name: "air".to_owned(),
@@ -412,7 +414,7 @@ impl Case for DepthColourReads {
         let uploads = [Upload::level_0(SIZE, SIZE[0] * 4, SIZE[1], &bytes)];
         let parent = made(sites, "texture", side.texture(&texture().loaded(&uploads)))?;
         let mut view = texture().viewing(parent);
-        view.swizzle = SWIZZLE;
+        view.swizzle = swizzle();
         let swizzled = made(sites, "texture/swizzled-view", side.texture(&view))?;
         let mut samplers = Vec::with_capacity(Sampler::ALL.len());
         for sampler in Sampler::ALL {
