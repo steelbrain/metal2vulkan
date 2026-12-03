@@ -23,6 +23,9 @@ mod on_device {
     };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
+    /// Metal's word `w` of a kernel's output, where the crate models it.
+    type Model = fn(u32) -> Option<u32>;
+
     /// Each kernel's threadgroup gives Metal's words on every device.
     #[test]
     fn every_device_sums_and_multiplies_half_simdgroups_as_metal() {
@@ -36,7 +39,7 @@ mod on_device {
         };
         let library = Library::from_air(&bitcode).expect("the library");
         // Each kernel's threads, the words they write, and Metal's word where the crate models it.
-        let cases: [(&str, u32, u32, fn(u32) -> Option<u32>); 3] = [
+        let cases: [(&str, u32, u32, Model); 3] = [
             (FULL, THREADS, THREADS, |w| Some(h::full(w))),
             (MASKED, 3 * THREADS, 3 * THREADS, |w| Some(h::masked(w))),
             (QUADS, THREADS, QUAD_WORDS * THREADS, h::quads),
