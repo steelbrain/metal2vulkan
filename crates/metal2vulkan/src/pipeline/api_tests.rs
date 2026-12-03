@@ -119,7 +119,6 @@ mod serde_round_trips {
             primitive_id_indices: Some(metal::IndexType::UInt16),
             quad_primitive_ids: true,
             private_list: true,
-            anisotropic_samplers: BTreeSet::from([slot(Stage::Fragment, SlotClass::Sampler, 1)]),
             open_cl_lines: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 1)]),
             region_viewports: true,
         });
@@ -264,7 +263,6 @@ mod serde_round_trips {
             threadgroup_size_matches_tile_size: true,
             rotated_blends: BTreeSet::from([4, 6]),
             texture_write_rounding: metal::TextureWriteRoundingMode::NearestEven,
-            anisotropic_samplers: BTreeSet::from([slot(Stage::Fragment, SlotClass::Sampler, 3)]),
             open_cl_lines: BTreeSet::from([slot(Stage::Kernel, SlotClass::Texture, 2)]),
             uniform_varyings: BTreeSet::from([VaryingKey::user(b"user(tint)")]),
             instanced_attributes: BTreeSet::from([1]),

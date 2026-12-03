@@ -8,8 +8,8 @@ use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::{BResult, BuildError, OperandRule};
 use crate::spirv::ids::{TypeId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, ConvOp, DerivOp, GlslOp, ImageOperands, ImageQuery, MemAccess,
-    Type as SType, UnOp,
+    BinOp, ConstBits, Constant, Contraction, ConvOp, DerivOp, GlslOp, ImageOperands, ImageQuery,
+    MemAccess, Type as SType, UnOp,
 };
 
 use crate::air::ir::ValueId;
@@ -415,8 +415,8 @@ fn scaled_axis_gradients(
 ///
 /// - [`CubeFootprint::Length`] (an isotropic sampler): each gradient's two tangent components
 ///   combined by Metal's length, `max(M + 3m/16, 49M/64 + 21m/32)` of the larger and smaller
-///   magnitude (the anisotropic emulation's, measured on 2D textures), on the tangent `(a + 2) mod
-///   3` alone. Vulkan's rule ("Cube Map Derivative Transformation") reads a gradient whose normal
+///   magnitude (Metal's gradient length, measured on 2D textures; [`metal_length`]), on the
+///   tangent `(a + 2) mod 3` alone. Vulkan's rule ("Cube Map Derivative Transformation") reads a gradient whose normal
 ///   component is zero as `∂s_c / (2 |m_a|)` and `∂t_c / (2 |m_a|)`, so the device reads Metal's
 ///   length whatever its approximation of a vector's (one component is nonzero); its level is its
 ///   own logarithm of it, where Metal's piecewise-linear one minifies only past a footprint of
@@ -535,7 +535,7 @@ fn tangent_length(
         // and `y` on a `z` face.
         let first = fb.select(m.y_or_z, gx, gy)?;
         let second = fb.select(m.z, gy, gz)?;
-        let length = super::anisotropic::metal_length(fb, first, second)?;
+        let length = metal_length(fb, first, second)?;
         // The tangent `(a + 2) mod 3`: `z` for an `x` face, `x` for a `y` face, `y` for a `z`
         // face.
         let on_x = fb.select(m.y, length, zero)?;
@@ -849,11 +849,6 @@ pub(super) fn sampled_value(
     s: &Sampling,
     grads: Option<(SValue, SValue)>,
 ) -> BResult<SValue> {
-    // Metal's anisotropic filter emulated by the device's samples at explicit levels; a runtime
-    // sampler's where its word states anisotropy, the rest of this path elsewhere.
-    if let Some(a) = s.anisotropic.as_ref() {
-        return super::anisotropic::sample(cx, fb, s, a, grads);
-    }
     let (si, image, live) = sampled_image(cx, fb, s.source)?;
     if let SampleOp::QueryLevel { min } = &s.op {
         let x = query_level(cx, fb, si, *min)?;
@@ -1636,20 +1631,6 @@ pub(super) fn plane_axis_gradients(
     axis_gradients(fb, (dx, dy), bias, size, size_lanes)
 }
 
-/// Whether sampler word `word` (a `u32`) has any bit of `bits`.
-pub(super) fn word_states_any(
-    fb: &mut FunctionBuilder<'_>,
-    word: SValue,
-    bits: u32,
-) -> BResult<SValue> {
-    let m = fb.u32_const(bits)?;
-    let m = fb.module().const_value(m)?;
-    let zero = fb.u32_const(0)?;
-    let zero = fb.module().const_value(zero)?;
-    let have = fb.binary(BinOp::BitwiseAnd, word, m)?;
-    fb.binary(BinOp::INotEqual, have, zero)
-}
-
 /// The derivatives of plane coordinate `plane` (`lanes` floats) in the open block, scaled by
 /// `2^bias` ([`bias_gradients`]).
 fn plane_bias_gradients(
@@ -1768,6 +1749,27 @@ fn word_min_level(fb: &mut FunctionBuilder<'_>, word: SValue) -> BResult<SValue>
 }
 
 /// The `f32` constant with bits `bits`.
+/// Metal's length of the gradient of components `x` and `y` (`f32`s): `max(M + 3m/16, 49M/64 +
+/// 21m/32)` of their larger and smaller magnitude `M` and `m`, each product and sum rounded as
+/// written (no contraction). Measured on an Apple M4 under macOS 27.0.1, 2D textures sampled with
+/// gradients through anisotropic samplers.
+fn metal_length(fb: &mut FunctionBuilder<'_>, x: SValue, y: SValue) -> BResult<SValue> {
+    let x = fb.glsl(GlslOp::FAbs, &[x])?;
+    let y = fb.glsl(GlslOp::FAbs, &[y])?;
+    let big = fb.glsl(GlslOp::FMax, &[x, y])?;
+    let small = fb.glsl(GlslOp::FMin, &[x, y])?;
+    let term = |fb: &mut FunctionBuilder<'_>, p: f32, q: f32| -> BResult<SValue> {
+        let pc = f32_const(fb, p.to_bits())?;
+        let qc = f32_const(fb, q.to_bits())?;
+        let a = fb.binary_with(BinOp::FMul, big, pc, Contraction::Forbidden)?;
+        let b = fb.binary_with(BinOp::FMul, small, qc, Contraction::Forbidden)?;
+        fb.binary_with(BinOp::FAdd, a, b, Contraction::Forbidden)
+    };
+    let first = term(fb, 1.0, 0.1875)?;
+    let second = term(fb, 0.765_625, 0.656_25)?;
+    fb.glsl(GlslOp::FMax, &[first, second])
+}
+
 fn f32_const(fb: &mut FunctionBuilder<'_>, bits: u32) -> BResult<SValue> {
     let f = f32_ty(fb)?;
     let c = fb.module().constant(Constant::Scalar {

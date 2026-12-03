@@ -550,9 +550,7 @@ pub(crate) fn emit(
     let f = match cx.sampling.get(&shape, &tys) {
         Some(f) => f,
         None => {
-            let Shape::Extended(r) = &shape else {
-                return Err(cx.fail("an extended-range routine of another shape"));
-            };
+            let Shape::Extended(r) = &shape;
             let mut rcx = cx.for_new_function();
             let made = define(&mut rcx, fb.module(), r, &tys);
             cx.adopt(rcx);

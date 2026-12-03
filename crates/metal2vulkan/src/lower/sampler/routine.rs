@@ -8,13 +8,9 @@
 //! emulation as one routine that 256 sites call, declared `DontInline`, made in 0.39 s on the RTX
 //! 3090 where the 256 inlined copies took 10.2 s.
 //!
-//! **What a routine holds.** One per shape ([`Shape`]):
-//! - [`Filter`]: Metal's anisotropic filter emulated (`anisotropic`): the level-0 size and level
-//!   count, the sampler's degree and mip filter, the footprint, and the taps' samples at explicit
-//!   levels and their sum.
-//! - [`Extended`]: an extended-range texture's sample (`extended`): the levels its mip filter
-//!   reads, the filter's footprint and addressing, the fetches and their decodes, the sums' calls,
-//!   the border and the swizzle.
+//! **What a routine holds.** One per shape ([`Shape`]): [`Extended`], an extended-range texture's
+//! sample (`extended`): the levels its mip filter reads, the filter's footprint and addressing,
+//! the fetches and their decodes, the sums' calls, the border and the swizzle.
 //!
 //! The routine reads its binding's image and sampler variables and its slots' specialization
 //! constants (the runtime sampler's word, the offset tests) itself, so no image handle crosses a
@@ -22,23 +18,15 @@
 //! keeps the word's tests, the device's sample with its level, bias or gradients, and the texel's
 //! conversion: no implicit level crosses a call, so every answer is the one the inline code gave.
 //!
-//! An anisotropic sample's call passes its coordinate (a cube's direction, its ties broken), its
-//! gradients (a cube's on its face) and a cube's face steps, the array layer and the
-//! `min_lod_clamp`, and its texel offset, constant or dynamic, where the profile admits the
-//! `Offset` operand on a sample (`maintenance8` and `shaderImageGatherExtended`), which the taps'
-//! samples take, so the samples at every offset call one routine; elsewhere a constant offset is
-//! the shape's, as the taps' `ConstOffset`. The site keeps the gradients (no implicit derivative
-//! crosses a call), the word's test, the plain arm and the texel's conversion of the sum. An
-//! extended-range sample's call passes its coordinate, the array layer and the level its mip
+//! An extended-range sample's call passes its coordinate, the array layer and the level its mip
 //! filter reads at (an explicit level, or the level of detail its site takes from derivatives or
 //! gradients), and its constant texel offset, which the routine places on each lane, so the
 //! samples at every offset call one routine; the site keeps the result's status word.
 //!
 //! **Not routines.** A heap image's sample (an argument buffer's), whose `NonUniform` handle a
 //! call would carry (a later step's check); a switch-at-use's shared emulation
-//! (`sampler::shared_value`), which runs once already; a gather's fetches; an anisotropic sample
-//! at a dynamic texel offset on a profile without the `Offset` operand on a sample, whose arms its
-//! site's access reads; and the bicubic filter's site code.
+//! (`sampler::shared_value`), which runs once already; a gather's fetches; and the bicubic filter's
+//! site code.
 //!
 //! **The call's control.** A sampling routine is a kept routine (`ModuleBuilder::kept_routine`),
 //! declared `DontInline` on every device: a driver that honours the control (NVIDIA's) compiles
@@ -47,18 +35,16 @@
 //!
 //! **Census**. An extended-range sample's routine is counted once per shape the plan notes
 //! ([`note_extended`], `sampler::routine_words`), under `sampler.extended_range.routine`
-//! (`extended::Sample::words` its site's). The census counts no anisotropic emulation, at its
-//! sites or in a routine.
+//! (`extended::Sample::words` its site's).
 
 use std::collections::HashMap;
 
 use crate::metal::format::ExtendedRange;
 use crate::spirv::ids::{FuncId, TypeId};
 
-use super::anisotropic::Anisotropic;
 use super::bicubic::Bicubic;
 use super::extended;
-use super::{BindingKey, SamplerPlan};
+use super::SamplerPlan;
 
 /// The estimated words a routine adds besides its body: `OpFunction`, its parameters, the entry
 /// label, the return, and `OpFunctionEnd`.
@@ -72,8 +58,6 @@ pub const CALL_WORDS: u32 = 32;
 /// argument types.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Shape {
-    /// Metal's anisotropic filter emulated (`anisotropic`).
-    Anisotropic(Filter),
     /// An extended-range texture's sample (`extended`).
     Extended(Box<Extended>),
 }
@@ -82,7 +66,6 @@ impl Shape {
     /// The census name of the shape's routines.
     pub fn census_name(&self) -> &'static str {
         match self {
-            Shape::Anisotropic(_) => "sampler.anisotropic.routine",
             Shape::Extended(_) => "sampler.extended_range.routine",
         }
     }
@@ -91,39 +74,9 @@ impl Shape {
     /// the function's own.
     pub fn words(&self) -> u32 {
         match self {
-            Shape::Anisotropic(_) => FILTER_WORDS + ROUTINE_WORDS,
             Shape::Extended(e) => e.words + ROUTINE_WORDS,
         }
     }
-}
-
-/// The estimated words of an anisotropic emulation's body (`anisotropic`), its taps past the first
-/// in one loop: about 2,100 measured on a runtime slot's.
-pub const FILTER_WORDS: u32 = 2_400;
-
-/// Metal's anisotropic filter emulated (`anisotropic`), as a sample of a texture slot through its
-/// combined binding takes it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Filter {
-    /// The sample's combined binding.
-    pub binding: BindingKey,
-    /// The sampler's degree, mip filter and the device's anisotropy.
-    pub filter: Anisotropic,
-    /// The coordinate's plane lanes (2; a cube direction's 3).
-    pub lanes: u8,
-    /// The sample reads a cube: its call passes the face's steps.
-    pub cube: bool,
-    /// The sample reads an array's layer.
-    pub layer: bool,
-    /// The sample states a `min_lod_clamp`.
-    pub min_lod: bool,
-    /// The constant texel offset the taps' samples take as `ConstOffset`, where the sample has one
-    /// and the profile admits no `Offset` operand on a sample.
-    pub offset: Option<Vec<i32>>,
-    /// The call passes the sample's texel offset, constant or dynamic, which the taps' samples
-    /// take as their `Offset` operand: on a profile that admits it on a sample (`maintenance8`
-    /// and `shaderImageGatherExtended`), so the samples at every offset call one routine.
-    pub passed_offset: bool,
 }
 
 /// An extended-range texture's sample (`extended::Sample`) without the operands its call passes:

@@ -2049,7 +2049,6 @@ field	metal2vulkan::cache::SpecializationKey.data	pub data: Vec<u8>
 field	metal2vulkan::cache::SpecializationKey.entries	pub entries: Vec<vk::SpecializationMapEntry>
 field	metal2vulkan::cache::VariantKey.addressed_function_tables	pub addressed_function_tables: bool
 field	metal2vulkan::cache::VariantKey.amplification_draws	pub amplification_draws: Option<crate::pipeline::AmplificationDraws>
-field	metal2vulkan::cache::VariantKey.anisotropic_samplers	pub anisotropic_samplers: BTreeSet<SlotRef>
 field	metal2vulkan::cache::VariantKey.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::cache::VariantKey.depth_clamp_range	pub depth_clamp_range: bool
 field	metal2vulkan::cache::VariantKey.dropped_colors	pub dropped_colors: BTreeSet<u32>
@@ -2537,7 +2536,6 @@ field	metal2vulkan::pipeline::LoweringInputs.addressed_function_tables	pub addre
 field	metal2vulkan::pipeline::LoweringInputs.alpha_in_red_colors	pub alpha_in_red_colors: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.alpha_test	pub alpha_test: Option<crate::metal::CompareFunction>
 field	metal2vulkan::pipeline::LoweringInputs.amplification_draws	pub amplification_draws: Option<AmplificationDraws>
-field	metal2vulkan::pipeline::LoweringInputs.anisotropic_samplers	pub anisotropic_samplers: BTreeSet<SlotRef>
 field	metal2vulkan::pipeline::LoweringInputs.arrayed_fetches	pub arrayed_fetches: BTreeSet<u32>
 field	metal2vulkan::pipeline::LoweringInputs.call_threadgroups	pub call_threadgroups: bool
 field	metal2vulkan::pipeline::LoweringInputs.color_writes	pub color_writes: BTreeMap<u32, [Option<ChannelWrite>; 4]>
@@ -8602,7 +8600,6 @@ variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { w
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Structure	Structure { cause: PartialThreadgroupsCause }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }
-variant	metal2vulkan-runtime::PrecisionNote::AnisotropicFilter	AnisotropicFilter
 variant	metal2vulkan-runtime::PrecisionNote::ArgumentPixelSamplerScaling	ArgumentPixelSamplerScaling
 variant	metal2vulkan-runtime::PrecisionNote::BicubicFilterArithmetic	BicubicFilterArithmetic
 variant	metal2vulkan-runtime::PrecisionNote::BlendedWriteRounding	BlendedWriteRounding
@@ -8613,7 +8610,6 @@ variant	metal2vulkan-runtime::PrecisionNote::CoverageReadsRoundedAlpha	CoverageR
 variant	metal2vulkan-runtime::PrecisionNote::CubeGradientFootprint	CubeGradientFootprint
 variant	metal2vulkan-runtime::PrecisionNote::DepthDenormals	DepthDenormals
 variant	metal2vulkan-runtime::PrecisionNote::DeviceAlphaCoverage	DeviceAlphaCoverage
-variant	metal2vulkan-runtime::PrecisionNote::DeviceAnisotropicFilter	DeviceAnisotropicFilter
 variant	metal2vulkan-runtime::PrecisionNote::DeviceArithmetic	DeviceArithmetic
 variant	metal2vulkan-runtime::PrecisionNote::DeviceColorConversion	DeviceColorConversion
 variant	metal2vulkan-runtime::PrecisionNote::DeviceDenormals	DeviceDenormals
@@ -10007,7 +10003,6 @@ variant	metal2vulkan::pipeline::OwnKernel::ExecutionCounts	ExecutionCounts
 variant	metal2vulkan::pipeline::OwnKernel::SamplesToBytes	SamplesToBytes { aspect: SampleAspect, arrayed: bool }
 variant	metal2vulkan::pipeline::PatchDomain::Quad	Quad
 variant	metal2vulkan::pipeline::PatchDomain::Triangle	Triangle
-variant	metal2vulkan::pipeline::PrecisionNote::AnisotropicFilter	AnisotropicFilter
 variant	metal2vulkan::pipeline::PrecisionNote::ArgumentPixelSamplerScaling	ArgumentPixelSamplerScaling
 variant	metal2vulkan::pipeline::PrecisionNote::BicubicFilterArithmetic	BicubicFilterArithmetic
 variant	metal2vulkan::pipeline::PrecisionNote::BlendedWriteRounding	BlendedWriteRounding
@@ -10018,7 +10013,6 @@ variant	metal2vulkan::pipeline::PrecisionNote::CoverageReadsRoundedAlpha	Coverag
 variant	metal2vulkan::pipeline::PrecisionNote::CubeGradientFootprint	CubeGradientFootprint
 variant	metal2vulkan::pipeline::PrecisionNote::DepthDenormals	DepthDenormals
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceAlphaCoverage	DeviceAlphaCoverage
-variant	metal2vulkan::pipeline::PrecisionNote::DeviceAnisotropicFilter	DeviceAnisotropicFilter
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceArithmetic	DeviceArithmetic
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceColorConversion	DeviceColorConversion
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceDenormals	DeviceDenormals
@@ -10245,7 +10239,6 @@ variant	metal2vulkan::pipeline::SpecKey::Presence	Presence(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaHeight	RenderAreaHeight
 variant	metal2vulkan::pipeline::SpecKey::RenderAreaWidth	RenderAreaWidth
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
-variant	metal2vulkan::pipeline::SpecKey::SamplerAnisotropy	SamplerAnisotropy(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::SparseTexture	SparseTexture(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }

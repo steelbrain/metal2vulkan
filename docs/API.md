@@ -277,7 +277,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   0-11 of the ID's word, a slot's pushed and a member's in the argument buffer). Any other
   function is refused as `Unsupported{IdentityDomains}`, whose cause (`Cause::Identity`) names
   the family of the first such form the function holds and whose symbol names the form: one that samples through an argument buffer's sampler or samples an
-  argument buffer's texture, emulates a sampler's anisotropy, samples a 1D
+  argument buffer's texture, samples a 1D
   texture through a bicubic filter, uses a slot's swizzle, a two-plane, extended-range or sRGB-twin form, reads an
   argument buffer's texture
   through another numeric type or as raw texels, or uses any other state of a texture or sampler
@@ -2045,8 +2045,7 @@ category, and says what makes an operation carry the note and what may differ. E
   `PrecisionNote::CubeGradientFootprint`: An explicit-gradient sample of a cube texture takes
   Metal's footprint in the form Vulkan's rule reads, in every stage on every device. Cost: the
   sample takes the device's logarithm of Metal's footprint and, if anisotropic, the device's taps,
-  so a level or blend near a boundary can differ from Metal's. Where the shader takes Metal's level
-  and taps itself (`PrecisionNote::AnisotropicFilter`) this note is not recorded.
+  so a level or blend near a boundary can differ from Metal's.
 - `metal2vulkan-degrade-half-texel-conversion` (precision). `PrecisionNote::HalfTexelConversion`:
   The module reads, gathers, or samples a texture with a `half` result, the device's `float` texel
   rounded to nearest even on every device: within one `half` ulp of Metal's, but a 32-bit float
@@ -2259,28 +2258,6 @@ category, and says what makes an operation carry the note and what may differ. E
   some channel written (`StageIo::half_blend_colors`, which the pipeline's stage reads), or its
   module names no math mode (under fast math the pipeline's stage records
   `PrecisionNote::HalfOutputFastMathBlend` instead).
-- `metal2vulkan-degrade-anisotropic-filter` (precision). `PrecisionNote::AnisotropicFilter`: The
-  module samples a texture through an anisotropic sampler with Metal's anisotropic filter emulated
-  by the device's samples at explicit levels (`lower::sampler::anisotropic`), on a device without
-  `samplerAnisotropy`, every Vulkan sampler being isotropic there, each tap the device's isotropic
-  filter: a sample without comparison of a 2D texture or 2D array at the fragment's implicit
-  level or with explicit gradients, or of a cube or cube array with explicit gradients, through a
-  constexpr sampler of `maxAnisotropy` above 1, or through a runtime sampler slot whose word states
-  anisotropy (under that word alone). A device with the feature samples with its own anisotropic
-  filter. The footprint's logarithms and powers are the device's `Log2` and `Exp2`, its level and
-  spacing unrounded, and a linear mip filter's two levels the device's own blend at the fractional
-  level, where Metal takes a piecewise-linear `log2`, 256ths and 4096ths. Cost: a
-  cube's taps step across its face by Metal's face gradients, and a tap past the face's edge reads
-  the next face as the device projects it, which Metal's own is not measured against.
-- `metal2vulkan-degrade-device-anisotropic-filter` (precision).
-  `PrecisionNote::DeviceAnisotropicFilter`: The module samples a texture through a sampler whose
-  anisotropy is known where Metal's anisotropic filter is not emulated
-  (`PrecisionNote::AnisotropicFilter`'s reach), on a device without `samplerAnisotropy`, which
-  filters it isotropically: a cube, a 3D texture, a comparison, a sample whose residency the
-  function observes, or a texture of another class than its declared one, at an implicit level or
-  with explicit gradients, through a constexpr sampler of `maxAnisotropy` above 1 or a runtime
-  sampler slot whose word states anisotropy (under that word alone). An argument buffer's
-  anisotropic sampler, which the function cannot record, is refused there (`SamplerAnisotropy`).
 - `metal2vulkan-degrade-device-point-size` (precision). `PrecisionNote::DevicePointSize`: A vertex
   function writes `[[point_size]]`, or a mesh function that outputs points `set_point_size`, on a
   device whose `pointSizeRange` ends below Metal's largest point, 511 pixels

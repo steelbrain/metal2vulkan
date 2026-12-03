@@ -663,7 +663,6 @@ fn the_inputs_encoding_is_the_earlier_derived_debug() {
                 .replace(", threadgroup_size_matches_tile_size: false", "")
                 .replace(", rotated_blends: {}", "")
                 .replace(", texture_write_rounding: TowardZero", "")
-                .replace(", anisotropic_samplers: {}", "")
                 .replace(", open_cl_lines: {}", "")
                 .replace(", uniform_varyings: {}", "")
                 .replace(", instanced_attributes: {}", "")

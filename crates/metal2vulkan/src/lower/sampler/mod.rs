@@ -123,7 +123,6 @@
 //! sampled through several sampler candidates, the binding-array rule, and the bicubic forms
 //! [`bicubic`] refuses.
 
-pub mod anisotropic;
 pub mod bicubic;
 mod constexpr;
 mod emit;
@@ -653,10 +652,6 @@ pub struct Sampling {
     /// base-level size, which Metal reads, is not a power of two where the bound view's is
     /// (`position::offset_dropped`).
     pub offset_base: bool,
-    /// A sample through an anisotropic sampler that Metal's anisotropic filter, emulated by the
-    /// device's samples at explicit levels, answers ([`anisotropic`]): through a constexpr
-    /// sampler always, through a runtime sampler slot where its word states anisotropy.
-    pub anisotropic: Option<anisotropic::Anisotropic>,
     /// A fragment function's depth comparison whose reference the pipeline's private
     /// `fragmentDepthCompareClampMask` clamps (`LoweringInputs::depth_compare_clamp_mask`): the
     /// reference is clamped to `[0, 1]`, a NaN taken as 0, before every comparison
@@ -973,9 +968,6 @@ pub struct RuntimeSlot {
     /// extended-range sample whose linear mip filter blends two levels (`extended::Level::Word`):
     /// the function reads its `SpecKey::SamplerMinLevel` specialization.
     pub min_level: bool,
-    /// An emulated anisotropic sample reads it ([`anisotropic`]): the function reads its word's
-    /// anisotropy and mip filter and its `SpecKey::SamplerAnisotropy` specialization.
-    pub emulated: bool,
     /// A Metal 4.1 read through it addresses its texel by its word (`texture::Through`): the
     /// function reads its word's address modes, border color, and mip filter.
     pub reads: bool,
@@ -1085,9 +1077,6 @@ pub struct Declared {
     /// The `SamplerMinLevel` specialization constant (`u32`) of each runtime sampler slot a
     /// clamped LOD query outside a fragment function reads.
     pub min_levels: BTreeMap<u32, SValue>,
-    /// The `SamplerAnisotropy` specialization constant (`u32`) of each runtime sampler slot an
-    /// emulated anisotropic sample reads ([`anisotropic`]).
-    pub degrees: BTreeMap<u32, SValue>,
     /// The 2D bicubic samples' routine, when the module has one.
     pub bicubic_plane: Option<bicubic::routines::Plane>,
     /// The 1D bicubic samples' routine, when the module has one.
@@ -1353,14 +1342,6 @@ pub fn declare(
             let c = mb.spec(SpecKey::SamplerMinLevel(r.slot), u, ConstBits(0))?;
             d.min_levels.insert(*n, mb.const_value(c)?);
         }
-        if r.emulated {
-            let u = mb.ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
-            let c = mb.spec(SpecKey::SamplerAnisotropy(r.slot), u, ConstBits(0))?;
-            d.degrees.insert(*n, mb.const_value(c)?);
-        }
     }
     for r in &plan.families.sampler.bicubic_routines {
         match r {
@@ -1413,7 +1394,6 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
                 fetch_levels: false,
                 anisotropy: false,
                 min_level: false,
-                emulated: false,
                 reads: false,
             });
     }

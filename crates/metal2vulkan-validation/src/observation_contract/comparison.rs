@@ -368,8 +368,6 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::CubeGradientFootprint
         | N::SrgbTexelDecode
         | N::QuadsCountedBeforeDiscard
-        | N::AnisotropicFilter
-        | N::DeviceAnisotropicFilter
         | N::ClippedCoverageSplit
         | N::HalfOutputFastMathBlend
         | N::DeviceSampling

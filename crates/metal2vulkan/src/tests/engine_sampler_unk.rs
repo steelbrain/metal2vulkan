@@ -309,18 +309,10 @@ fn explicit_cube_gradients_take_metals_footprint() {
     assert!(compiled >= 4, "{compiled}");
 }
 
-/// The textures `unk_cube_grad_lod` samples, a cube and a cube array, twice each: Metal's level and
-/// taps of a cube's explicit gradients, emulated, is one sampling routine per texture
-/// (`routine::Filter`), which each of its samples calls.
-const CUBE_GRAD_TEXTURES: usize = 2;
-
 /// An anisotropic constexpr sampler (`max_anisotropy(2)`, bits 20-23 of the state's first word) on
 /// a cube's explicit gradients takes Metal's footprint on every profile that compiles the isotropic
-/// fixture. Without `samplerAnisotropy`, whose Vulkan sampler is isotropic, the shader takes
-/// Metal's level and taps: each texture's routine, which its samples call, queries the level count
-/// and loops over its taps, `AnisotropicFilter` is recorded and `CubeGradientFootprint` is not;
-/// with the feature, and through the isotropic sampler on every profile, the device's sample at
-/// Metal's footprint: no loop, no level query, `CubeGradientFootprint` recorded. Neither module
+/// fixture, each with `samplerAnisotropy`: the device's sample at Metal's footprint, as through the
+/// isotropic sampler: no loop, no level query, `CubeGradientFootprint` recorded. Neither module
 /// has a `Length`.
 #[test]
 fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
@@ -349,7 +341,7 @@ fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
         let Some(i) = artifact(&iso, "unk_cube_grad_lod", &stem, &p) else {
             continue;
         };
-        let shader = !p.fields().images.sampler_anisotropy;
+        assert!(p.fields().images.sampler_anisotropy, "{stem}");
         assert_eq!(glsl(&i, GLSL_LENGTH), 0, "{stem}");
         let samples = uses(&i, "sampler.sample_cube_grad") as usize;
         assert!(samples > 0, "{stem}");
@@ -357,10 +349,6 @@ fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
         assert_eq!(count(&i, OP_LOOP_MERGE), 0, "{stem}");
         assert!(
             i.precision.contains(&PrecisionNote::CubeGradientFootprint),
-            "{stem}"
-        );
-        assert!(
-            !i.precision.contains(&PrecisionNote::AnisotropicFilter),
             "{stem}"
         );
         let a = artifact(&aniso, "unk_cube_grad_lod", &stem, &p)
@@ -372,20 +360,10 @@ fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
             "{stem}"
         );
         assert_eq!(glsl(&a, GLSL_LENGTH), 0, "{stem}");
-        assert_eq!(
-            count(&a, OP_LOOP_MERGE),
-            if shader { CUBE_GRAD_TEXTURES } else { 0 },
-            "{stem}"
-        );
-        assert_eq!(
-            a.precision.contains(&PrecisionNote::AnisotropicFilter),
-            shader,
-            "{stem}: {:?}",
-            a.precision
-        );
-        assert_eq!(
+        assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 0, "{stem}");
+        assert_eq!(count(&a, OP_LOOP_MERGE), 0, "{stem}");
+        assert!(
             a.precision.contains(&PrecisionNote::CubeGradientFootprint),
-            !shader,
             "{stem}: {:?}",
             a.precision
         );
@@ -395,8 +373,7 @@ fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
 
 /// Vulkan's cube-gradient rule: `moltenvk-m3` takes the device's own reading of the form handed
 /// to it: `unk_cube_grad_lod` through its isotropic sampler and through an anisotropic constexpr
-/// one queries no level count, loops over no taps and records `CubeGradientFootprint`, not
-/// `AnisotropicFilter`.
+/// one queries no level count, loops over no taps and records `CubeGradientFootprint`.
 #[test]
 fn a_cube_gradient_route_takes_the_devices_reading() {
     let path = engine_dir().join("unk_cube_grad_lod.ll");
@@ -431,11 +408,6 @@ fn a_cube_gradient_route_takes_the_devices_reading() {
         assert!(samples > 0, "{what}");
         assert_eq!(count(&u, OP_IMAGE_QUERY_LEVELS), 0, "{what}");
         assert_eq!(count(&u, OP_LOOP_MERGE), 0, "{what}");
-        assert!(
-            !u.precision.contains(&PrecisionNote::AnisotropicFilter),
-            "{what}: {:?}",
-            u.precision
-        );
         assert!(
             u.precision.contains(&PrecisionNote::CubeGradientFootprint),
             "{what}: {:?}",

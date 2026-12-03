@@ -51,7 +51,7 @@ feature	GatherExtended	rare	gathers with dynamic offsets or components
 feature	StorageImageMultisample	rare	writable multisampled textures
 feature	StorageTextureInVertexStage	rare	writable textures in vertex functions
 feature	CubeArray	rare	cube arrays on a device without imageCubeArray
-feature	SamplerAnisotropy	app	anisotropic samplers an argument buffer lists, on a device without samplerAnisotropy
+feature	SamplerAnisotropy	app	anisotropic samplers on a device without samplerAnisotropy
 feature	SamplerBorderColor	app	border colors a device cannot express
 feature	SamplerLodBias	app	constexpr samplers with an LOD bias
 feature	SamplerCompare	app	compare samplers a device cannot apply to the image

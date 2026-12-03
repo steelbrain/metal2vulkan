@@ -4523,8 +4523,8 @@ cache is answered compile-required on both.
     `a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces`;
   - a texture argument sampled through a sampler the identity sampling does not take ("a texture
     argument sampled through a sampler the identity sampling does not take"), and a sampler
-    argument whose minimum level or emulated filter the function specializes ("a sampler argument
-    whose minimum level or emulated filter the function specializes"): no test yet. A clamped LOD
+    argument whose minimum level the function specializes ("a sampler argument whose minimum level
+    the function specializes"): no test yet. A clamped LOD
     query outside a fragment function through a sampler argument is lowered, its level read from
     the word of the sampler's resource ID (docs/API.md, Accepted differences): the translator test
     `under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word`;

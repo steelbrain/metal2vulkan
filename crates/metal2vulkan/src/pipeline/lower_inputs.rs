@@ -629,15 +629,6 @@ pub struct LoweringInputs {
     /// that writes no such texel, compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub texture_write_rounding: metal::TextureWriteRoundingMode,
-    /// The runtime sampler slots bound to a sampler whose word states anisotropy
-    /// (`VariantKey::anisotropic_samplers`): a sample through
-    /// such a slot that Metal's anisotropic filter, emulated, reaches
-    /// (`lower::sampler::anisotropic`) takes it where the slot's word states anisotropy and the
-    /// plain sample elsewhere. A slot the function samples through without being named here takes
-    /// the plain sample, with no emulation in the module: the binder names every slot whose bound
-    /// word states anisotropy. Empty for any other function.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub anisotropic_samplers: BTreeSet<SlotRef>,
     /// With [`open_cl_mode`](Self::open_cl_mode), the kernel's texture slots of a 1D image
     /// (`RuntimeFact::OpenClLineTexture`) bound to a 1D or 1D array texture
     /// (`VariantKey::open_cl_lines`), where Apple's OpenCL binds a 2D texture of height 1: the

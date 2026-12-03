@@ -393,12 +393,12 @@ mod tests {
             (d.min_filter, d.mag_filter),
             (vk::Filter::NEAREST, vk::Filter::NEAREST)
         );
-        // Anisotropy maps on every device: its Vulkan sampler is isotropic without the feature.
+        // Anisotropy maps where the device has `samplerAnisotropy`, which the runtime's floor
+        // requires; a device without it makes no anisotropic sampler (`check_sampler`).
         let mut s = state(FIXTURE_WORDS[0]);
         s.max_anisotropy = 8;
         let d = constexpr_desc(state_words(&s), SamplerUse::default(), &p).expect("maps");
-        let aniso_ok = p.fields().images.sampler_anisotropy;
-        assert_eq!(d.max_anisotropy.is_some(), aniso_ok, "{d:?}");
+        assert!(d.max_anisotropy.is_some(), "{d:?}");
         // A bias beyond every device's limit.
         let mut s = state(FIXTURE_WORDS[0]);
         s.lod_bias = Half(0x7bff); // 65504

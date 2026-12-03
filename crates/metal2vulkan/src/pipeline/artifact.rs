@@ -690,10 +690,6 @@ pub enum PrecisionNote {
     /// select another level or filter than Metal's. A runtime or argument buffer's sampler takes
     /// the form its word's anisotropy states.
     ///
-    /// Not recorded where the module takes Metal's footprint itself through an anisotropic
-    /// constexpr sampler on a device without `samplerAnisotropy` (`lower::sampler::anisotropic`):
-    /// Metal's level and taps (`PrecisionNote::AnisotropicFilter`).
-    ///
     /// Also recorded for every cube access whose level comes from the fragment's derivatives (an
     /// implicit-level sample, one whose gradients a switch-at-use hoisted, or an LOD query): its
     /// level is the device's, of the direction handed to it, and Metal's rule there is not
@@ -1052,58 +1048,6 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review, deferred until an exact path exists.
     HalfOutputPrecision,
-    /// The module samples a texture through an anisotropic sampler with Metal's anisotropic
-    /// filter emulated by the device's samples at explicit levels (`lower::sampler::anisotropic`),
-    /// on a device without `samplerAnisotropy`, every Vulkan sampler being isotropic there, each
-    /// tap the device's isotropic filter: a sample without comparison of a 2D texture or 2D array
-    /// at the fragment's implicit level or with explicit gradients, or of a cube or cube array with
-    /// explicit gradients, through a constexpr sampler of `maxAnisotropy` above 1, or through a
-    /// runtime sampler slot whose word states anisotropy (under that word alone). A device with
-    /// the feature samples with its own anisotropic filter. Metal's footprint (its gradient lengths,
-    /// level rule, tap count thresholds, tap weights and direction) is reproduced as measured on
-    /// an Apple M4 (the M3 Max answering identically), in the device's arithmetic: its `Log2` and
-    /// `Exp2` where Metal takes a piecewise-linear `log2` and its chords, the level and the
-    /// spacing unrounded where Metal rounds them to 256ths and 4096ths, and under a linear mip
-    /// filter the device's own blend of the two levels at the fractional level where Metal blends
-    /// them by 256ths. The residue:
-    /// - the level may differ from Metal's by its rounding (Metal's `log2` is within about
-    ///   `0.006` of a level of the true one), and a tap count at a threshold may differ by one
-    ///   count;
-    /// - the tap spacing is a fitted approximation for three or more taps below the cap (up to
-    ///   about 18/256 of a texel at the outer tap of 10 or more taps), and otherwise the device's
-    ///   unrounded value;
-    /// - the blend of two levels is the device's linear mip filter at the fractional level, within
-    ///   its `mipmapPrecisionBits`;
-    /// - each tap is the device's own filter at the level the shader hands it, so its footprint
-    ///   and sum are the device's (Metal's own on MoltenVK; elsewhere
-    ///   [`PrecisionNote::DeviceSampling`]);
-    /// - a cube's taps step across the direction's face by Metal's face gradients (Metal under
-    ///   macOS 27 samples a cube as the face's 2D plane, measured on the Apple M3 Max), the
-    ///   direction moved and projected onto the face again by the device, and a tap past the
-    ///   face's edge reads the next face as the device projects it, where Metal's is not measured.
-    ///
-    /// Measured against the M4's answers on `rgba8Unorm`
-    /// at `maxAnisotropy` 2 to 16, with Metal's logarithm and blend (the device's are not yet
-    /// measured there). With a linear filter, every channel is within a code: at most
-    /// 0.53 (mean up to 0.071) on lavapipe, 0.41 (0.027) on ANV (Iris Xe), 0.91 (0.043) on RADV
-    /// (Radeon 780M; its bilinear filter's own residue) and 0.68 (0.075) on an RTX 3090. An RTX
-    /// 3090's own anisotropic filter misses by up to 62 codes (mean 6.8). With a nearest filter,
-    /// the same on every device: up to 24.5 codes where a tap lies within the spacing's residue of
-    /// a texel edge and reads the neighbouring texel. That is 4 of 5,072 channels (mean up to
-    /// 0.024) at `maxAnisotropy` 8 or less, and 37 to 47 (mean up to 0.066) at 16. The 3090's own
-    /// nearest anisotropic filter misses by up to 194 (mean 16). Validation derives no tolerance
-    /// from it.
-    AnisotropicFilter,
-    /// The module samples a texture through a sampler whose anisotropy is known where Metal's
-    /// anisotropic filter is not emulated ([`PrecisionNote::AnisotropicFilter`]'s reach), on a
-    /// device without `samplerAnisotropy`, which filters it isotropically: a cube, a 3D texture, a
-    /// comparison, a sample whose residency the function observes, or a texture of another class
-    /// than its declared one, at an implicit level or with explicit gradients, through a constexpr
-    /// sampler of `maxAnisotropy` above 1 or a runtime sampler slot whose word states anisotropy
-    /// (under that word alone). An argument buffer's anisotropic sampler, whose anisotropy the
-    /// function does not know, is refused there (`SamplerAnisotropy`). Validation derives no
-    /// tolerance from it.
-    DeviceAnisotropicFilter,
     /// A vertex function writes `[[point_size]]`, or a mesh function that outputs points
     /// `set_point_size` (a line or triangle mesh's size draws nothing, and records no note), on a
     /// device whose `pointSizeRange` ends below Metal's largest point, 511 pixels
@@ -2143,10 +2087,6 @@ impl PrecisionNote {
                 "metal2vulkan-degrade-argument-pixel-sampler-scaling"
             }
             PrecisionNote::HalfOutputPrecision => "metal2vulkan-degrade-half-output-precision",
-            PrecisionNote::AnisotropicFilter => "metal2vulkan-degrade-anisotropic-filter",
-            PrecisionNote::DeviceAnisotropicFilter => {
-                "metal2vulkan-degrade-device-anisotropic-filter"
-            }
             PrecisionNote::DevicePointSize => "metal2vulkan-degrade-device-point-size",
             PrecisionNote::ClippedCoverageSplit => "metal2vulkan-degrade-clipped-coverage-split",
             PrecisionNote::LoopedSampleOutputs => "metal2vulkan-degrade-looped-sample-outputs",

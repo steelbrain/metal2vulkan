@@ -403,12 +403,6 @@ pub fn function_key(
     if inputs.texture_write_rounding != crate::metal::TextureWriteRoundingMode::TowardZero {
         h.bytes(b"texture-write-rounding-nearest-even");
     }
-    // Appended only when set, as `signed_color_attachments`: a function bound to no anisotropic
-    // sampler keeps every key.
-    if !inputs.anisotropic_samplers.is_empty() {
-        h.bytes(b"anisotropic-samplers")
-            .bytes(format!("{:?}", inputs.anisotropic_samplers).as_bytes());
-    }
     // Appended only when set, as `signed_color_attachments`: a kernel whose 1D images are bound as Apple's
     // OpenCL binds them keeps its key.
     if !inputs.open_cl_lines.is_empty() {

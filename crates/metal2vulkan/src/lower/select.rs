@@ -1891,8 +1891,8 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
             BICUBIC_LINE_FORM,
         ),
         (
-            (sampled.slots.values()).any(|r| r.min_level || r.emulated),
-            "a sampler argument whose minimum level or emulated filter the function specializes",
+            (sampled.slots.values()).any(|r| r.min_level),
+            "a sampler argument whose minimum level the function specializes",
         ),
     ];
     if let Some((_, form)) = refused.iter().find(|(refused, _)| *refused) {

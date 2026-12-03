@@ -285,14 +285,12 @@ pub(crate) fn query_min_level(desc: &SamplerDescriptor) -> u32 {
 /// never disagree.
 ///
 /// Refusals, in this order: `MirrorClampToEdge` without `samplerMirrorClampToEdge`; comparison on
-/// a portability-subset device without `mutableComparisonSamplers`. NaN or inverted LOD clamps are
-/// invalid descriptors. A min or max reduction is no refusal: the sampler reads the weighted
-/// average ([`vk_sampler`]). Nor is anisotropy above 1 without `samplerAnisotropy`: the Vulkan
-/// sampler is isotropic there, and a function samples through it with Metal's anisotropic filter
-/// emulated where the emulation reaches the sample (`PrecisionNote::AnisotropicFilter`) and the
-/// device's isotropic filter, recorded, elsewhere (`PrecisionNote::DeviceAnisotropicFilter`). An
-/// argument buffer's anisotropic sampler, whose anisotropy the function does not know, is refused
-/// there where the binding plan checks it (`Unsupported`, `SamplerAnisotropy`).
+/// a portability-subset device without `mutableComparisonSamplers`; `maxAnisotropy` above 1 for a
+/// use that filters (any but an integer texture's) without `samplerAnisotropy`
+/// (`Feature::SamplerAnisotropy`), every Vulkan sampler being isotropic there: a constexpr
+/// sampler's where the function that samples through it is compiled, a runtime or argument
+/// buffer's sampler's where it is made. NaN or inverted LOD clamps are invalid descriptors. A min
+/// or max reduction is no refusal: the sampler reads the weighted average ([`vk_sampler`]).
 pub fn check_sampler(
     shape: &SamplerShape,
     use_: SamplerUse,
@@ -312,6 +310,13 @@ pub fn check_sampler(
         return Err(
             Unsupported::needs(Feature::SamplerCompare, Capability::Feature(mutable)).into(),
         );
+    }
+    if shape.anisotropic && !use_.integer_texture && !images.sampler_anisotropy {
+        return Err(Unsupported::needs(
+            Feature::SamplerAnisotropy,
+            Capability::Feature(VkFeature::SamplerAnisotropy),
+        )
+        .into());
     }
     if !shape.valid_lod_clamps {
         return Err(Error::InvalidDescriptor(DescriptorError::SamplerLodClamp));
@@ -457,9 +462,9 @@ pub fn vk_sampler(
 /// Anisotropy is a quality bound in both APIs; Vulkan requires it within the limit. It is a
 /// filter, so an integer texture has none. A sampler with a nearest min or mag filter is handed
 /// its degree too: Vulkan leaves the anisotropic scheme to the implementation (ANV's filters a
-/// nearest one linearly). A sampler on a device without `samplerAnisotropy` is handed none, where
-/// the emulation's taps read the isotropic sampler
-/// (`VUID-VkSamplerCreateInfo-anisotropyEnable-01070`: "If the samplerAnisotropy feature is not
+/// nearest one linearly). A device without `samplerAnisotropy` makes no sampler of `maxAnisotropy`
+/// above 1 for a use that filters ([`check_sampler`];
+/// `VUID-VkSamplerCreateInfo-anisotropyEnable-01070`: "If the samplerAnisotropy feature is not
 /// enabled, anisotropyEnable must be VK_FALSE").
 pub(crate) fn device_anisotropy(
     desc: &SamplerDescriptor,
@@ -467,29 +472,6 @@ pub(crate) fn device_anisotropy(
     profile: &DeviceProfile,
 ) -> bool {
     desc.max_anisotropy > 1 && profile.fields().images.sampler_anisotropy && !use_.integer_texture
-}
-
-/// [`device_anisotropy`] of an anisotropic sampler under `use_` on `profile`, by the filters a
-/// sampler word states (`SamplerWord::MIN_LINEAR`, `SamplerWord::MAG_LINEAR`): `(linear, nearest)`,
-/// its value where both filters are linear and where one is nearest. A word with a cubic filter
-/// (`SamplerWord::CUBIC`) states neither: its other filter may be nearest or not.
-pub(crate) fn device_anisotropy_by_filters(
-    use_: SamplerUse,
-    profile: &DeviceProfile,
-) -> (bool, bool) {
-    let of = |min_filter, mag_filter| {
-        let desc = SamplerDescriptor {
-            min_filter,
-            mag_filter,
-            max_anisotropy: 2,
-            ..SamplerDescriptor::new()
-        };
-        device_anisotropy(&desc, use_, profile)
-    };
-    (
-        of(SamplerMinMagFilter::Linear, SamplerMinMagFilter::Linear),
-        of(SamplerMinMagFilter::Nearest, SamplerMinMagFilter::Linear),
-    )
 }
 
 /// The one border color a sampler replaces texels with, if any axis clamps to a border: the
@@ -2346,74 +2328,5 @@ mod tests {
                 assert!(centre(&d, false), "{mode:?} {border:?}");
             }
         }
-    }
-
-    /// The anisotropic emulation hands its level for level 0 by the device's sampler's anisotropy
-    /// (`lower::sampler::anisotropic`'s `minified_level`): a runtime sampler's by the filters its
-    /// word states (`device_anisotropy_by_filters`), which must be `vk_sampler`'s own flag
-    /// (`anisotropyEnable`, `max_anisotropy` set) for every sampler a word of those filters
-    /// states, on every committed profile, for the use the emulation reaches (no comparison, no
-    /// integer texture), whatever the sampler's other fields.
-    #[test]
-    fn the_word_filters_state_the_device_samplers_anisotropy() {
-        use SamplerMinMagFilter as F;
-        let mut checked = 0;
-        for (stem, desc) in committed_descriptions() {
-            let mut desc = desc;
-            desc.features.insert(VkFeature::SamplerAnisotropy);
-            desc.limits.max_sampler_anisotropy_bits = 16f32.to_bits();
-            let dev = Device::from_queries(desc).unwrap();
-            {
-                let use_ = SamplerUse::new(false, false);
-                let (linear, nearest) = device_anisotropy_by_filters(use_, dev.profile());
-                for (min, mag) in [
-                    (F::Nearest, F::Nearest),
-                    (F::Nearest, F::Linear),
-                    (F::Linear, F::Nearest),
-                    (F::Linear, F::Linear),
-                ] {
-                    for mip in [
-                        SamplerMipFilter::NotMipmapped,
-                        SamplerMipFilter::Nearest,
-                        SamplerMipFilter::Linear,
-                    ] {
-                        for (degree, (lo, hi)) in [2, 3, 8, 16].into_iter().zip([
-                            (0.0, f32::MAX),
-                            (0.25, 4.0),
-                            (1.0, 2.5),
-                            (0.0, 0.0),
-                        ]) {
-                            let d = SamplerDescriptor {
-                                min_filter: min,
-                                mag_filter: mag,
-                                mip_filter: mip,
-                                max_anisotropy: degree,
-                                lod_min_clamp: lo,
-                                lod_max_clamp: hi,
-                                s_address_mode: SamplerAddressMode::Repeat,
-                                ..metal_default()
-                            };
-                            let Ok(made) = vk_sampler(&d, use_, dev.profile()) else {
-                                continue;
-                            };
-                            let word = SamplerWord::of(&d).0;
-                            let both = SamplerWord::MIN_LINEAR | SamplerWord::MAG_LINEAR;
-                            let stated = match word & both == both {
-                                true => linear,
-                                false => nearest,
-                            };
-                            assert_eq!(
-                                stated,
-                                made.max_anisotropy.is_some(),
-                                "{stem}: {d:?} under {use_:?}"
-                            );
-                            assert_eq!(stated, device_anisotropy(&d, use_, dev.profile()));
-                            checked += 1;
-                        }
-                    }
-                }
-            }
-        }
-        assert!(checked > 0);
     }
 }

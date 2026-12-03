@@ -691,7 +691,8 @@ pub enum Feature {
     StorageTextureInVertexStage,
     /// Cube arrays.
     CubeArray,
-    /// Sampler anisotropy an argument buffer lists, on a device without `samplerAnisotropy`.
+    /// A sampler of `maxAnisotropy` above 1 for a use that filters, on a device without
+    /// `samplerAnisotropy` (`metal::sampler::check_sampler`).
     SamplerAnisotropy,
     /// Sampler border colors Vulkan cannot express.
     SamplerBorderColor,
@@ -1109,8 +1110,7 @@ pub enum IdentityCause {
     /// function.
     ObjectOrMeshStage,
     /// A sample through a sampler the identity sampling does not take: a sampler argument whose
-    /// minimum level or emulated filter the function specializes, a bicubic filter of a 1D
-    /// texture, or an anisotropic sampler slot whose filter the function emulates.
+    /// minimum level the function specializes, or a bicubic filter of a 1D texture.
     SamplerState,
     /// A storage texture access the device takes only with a declared format, whose bound format
     /// no input names under the identity domains.

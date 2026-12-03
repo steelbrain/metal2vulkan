@@ -108,10 +108,6 @@ pub enum Degradation {
     ArgumentPixelSamplerScaling,
     /// [`PrecisionNote::HalfOutputPrecision`].
     HalfOutputPrecision,
-    /// [`PrecisionNote::AnisotropicFilter`].
-    AnisotropicFilter,
-    /// [`PrecisionNote::DeviceAnisotropicFilter`].
-    DeviceAnisotropicFilter,
     /// [`PrecisionNote::DevicePointSize`].
     DevicePointSize,
     /// [`PrecisionNote::ClippedCoverageSplit`].
@@ -233,8 +229,6 @@ impl Degradation {
         Degradation::LinkedSamplerNumbering,
         Degradation::ArgumentPixelSamplerScaling,
         Degradation::HalfOutputPrecision,
-        Degradation::AnisotropicFilter,
-        Degradation::DeviceAnisotropicFilter,
         Degradation::DevicePointSize,
         Degradation::ClippedCoverageSplit,
         Degradation::LoopedSampleOutputs,
@@ -330,8 +324,6 @@ impl Degradation {
             Degradation::LinkedSamplerNumbering => PrecisionNote::LinkedSamplerNumbering,
             Degradation::ArgumentPixelSamplerScaling => PrecisionNote::ArgumentPixelSamplerScaling,
             Degradation::HalfOutputPrecision => PrecisionNote::HalfOutputPrecision,
-            Degradation::AnisotropicFilter => PrecisionNote::AnisotropicFilter,
-            Degradation::DeviceAnisotropicFilter => PrecisionNote::DeviceAnisotropicFilter,
             Degradation::DevicePointSize => PrecisionNote::DevicePointSize,
             Degradation::ClippedCoverageSplit => PrecisionNote::ClippedCoverageSplit,
             Degradation::LoopedSampleOutputs => PrecisionNote::LoopedSampleOutputs,
@@ -413,8 +405,6 @@ impl Degradation {
             PrecisionNote::LinkedSamplerNumbering => Degradation::LinkedSamplerNumbering,
             PrecisionNote::ArgumentPixelSamplerScaling => Degradation::ArgumentPixelSamplerScaling,
             PrecisionNote::HalfOutputPrecision => Degradation::HalfOutputPrecision,
-            PrecisionNote::AnisotropicFilter => Degradation::AnisotropicFilter,
-            PrecisionNote::DeviceAnisotropicFilter => Degradation::DeviceAnisotropicFilter,
             PrecisionNote::DevicePointSize => Degradation::DevicePointSize,
             PrecisionNote::ClippedCoverageSplit => Degradation::ClippedCoverageSplit,
             PrecisionNote::LoopedSampleOutputs => Degradation::LoopedSampleOutputs,

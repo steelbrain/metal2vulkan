@@ -60,7 +60,7 @@ mod tests;
 /// unchanged version, and its bless records the version. Independent of the crate's version and of
 /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
 /// history.
-pub const SEMANTICS_VERSION: u32 = 2362;
+pub const SEMANTICS_VERSION: u32 = 2363;
 
 /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
 /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another
@@ -281,11 +281,6 @@ pub struct VariantKey {
     /// a list's base vertex cannot carry (`RuntimeFact::PrivateList`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub private_list: bool,
-    /// The runtime sampler slots that the shape binds to a sampler whose word states anisotropy (`SamplerWord::ANISOTROPIC`,
-    /// `LoweringInputs::anisotropic_samplers`): the variant whose function takes Metal's
-    /// anisotropic filter, emulated, at each one's samples.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub anisotropic_samplers: BTreeSet<SlotRef>,
     /// The texture slots of a kernel of OpenCL mode whose `RuntimeFact::OpenClLineTexture` (a 1D
     /// image it reads as the 2D texture of height 1 Apple's OpenCL binds) the shape binds a 1D or
     /// 1D array texture at (`LoweringInputs::open_cl_lines`): the variant's kernel declares each
@@ -329,13 +324,12 @@ impl VariantKey {
             && self.primitive_id_indices.is_none()
             && !self.quad_primitive_ids
             && !self.private_list
-            && self.anisotropic_samplers.is_empty()
             && self.open_cl_lines.is_empty()
             && !self.region_viewports
     }
 
     /// The lowering inputs of the function of `stage` under this key: its storage-image choices,
-    /// device-address slots, kept storage views, raw sRGB slots, anisotropic samplers,
+    /// device-address slots, kept storage views, raw sRGB slots,
     /// for the kernel the emulated simdgroups, the flat grid, the folded groups, the partial
     /// threadgroups and the replay's bindings, for the vertex and fragment functions the draws of one amplification each, for
     /// the fragment function the colors it writes zero to and those it drops, its depth's clamp
@@ -383,12 +377,6 @@ impl VariantKey {
             .filter(|_| stage != crate::pipeline::sym::Stage::Kernel);
         out.region_viewports =
             self.region_viewports && stage == crate::pipeline::sym::Stage::Vertex;
-        out.anisotropic_samplers = self
-            .anisotropic_samplers
-            .iter()
-            .filter(|s| s.stage == stage)
-            .copied()
-            .collect();
         out.open_cl_lines = self
             .open_cl_lines
             .iter()

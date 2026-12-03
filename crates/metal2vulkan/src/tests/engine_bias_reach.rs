@@ -441,10 +441,6 @@ fn an_anisotropic_sampler_takes_the_axis_gradients() {
             assert_eq!(s.glsl_count(GLSL_LENGTH), 2, "{what}");
             s.reads_metals_bias(1, &what);
             assert!(a.precision.contains(&PrecisionNote::GradFromBias), "{what}");
-            assert!(
-                !a.precision.contains(&PrecisionNote::AnisotropicFilter),
-                "{what}"
-            );
         }
     }
 }

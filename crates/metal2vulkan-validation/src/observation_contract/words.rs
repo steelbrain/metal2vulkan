@@ -279,8 +279,6 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::SrgbTexelDecode
         | N::ViewBaseTexelOffset
         | N::LinkedSamplerNumbering
-        | N::AnisotropicFilter
-        | N::DeviceAnisotropicFilter
         | N::DeviceSampling
         | N::DeviceTexelConversion
         | N::DeviceSampleLevel

@@ -432,11 +432,6 @@ pub enum SpecKey {
     /// size, the parent's, is not a power of two. A slot bound to any other texture, or to none,
     /// takes 0.
     OffsetBaseAxes(SlotRef),
-    /// The degree the runtime sampler bound to the slot filters with (`u32`, default 0): `log2`
-    /// of its `maxAnisotropy` as Metal samples it (rounded up to a power of two; 32 for 17 to 31),
-    /// which an emulated anisotropic sample reads. A slot bound to an isotropic sampler, or to
-    /// none, takes 0.
-    SamplerAnisotropy(SlotRef),
     /// Boolean: the runtime sampler bound to the slot is a nearest pixel sampler of one level
     /// (default false): it reads pixel coordinates (`normalizedCoordinates` false) through nearest
     /// minification and magnification filters, without a mip filter and isotropically (its word

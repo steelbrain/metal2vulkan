@@ -16,7 +16,6 @@ use crate::lower::texture::{
     TexelForm, TextureStrategy,
 };
 use crate::memory::handles::Candidate;
-use crate::metal::sampler::SamplerUse;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ImageAccess, SamplerRef, SlotClass, SlotRef, Stage};
 
@@ -1968,28 +1967,14 @@ fn select_one(
         }
         _ => false,
     };
-    // Metal's anisotropic filter emulated by the device's samples at explicit levels, where it
-    // reaches the sample; the device's anisotropic filter, recorded, where it does not.
-    let anisotropic = super::anisotropic::select(
-        cx,
-        &op,
-        (stat.map(|(r, _)| r), image, shape),
-        (integer, observed, swizzle),
-        SamplerUse::new(compare, integer),
-    )?;
     // A cube's explicit gradients handed to the device in a form other than Metal's own: the
-    // footprint's note, but where a constexpr sampler's emulation answers every word of the
-    // sample (a runtime sampler's answers only the words its variant names).
+    // footprint's note.
     if let SampleOp::Sample {
         lod: Lod::CubeGrad(..),
         ..
     } = &op
     {
-        let emulated =
-            anisotropic.is_some_and(|a| matches!(a.degree, super::anisotropic::Degree::Const(_)));
-        if !emulated {
-            cx.precision.insert(PrecisionNote::CubeGradientFootprint);
-        }
+        cx.precision.insert(PrecisionNote::CubeGradientFootprint);
     }
     let result = cx.lowered_repr(Value::Inst(at), inst.ty)?;
     let value = id(cx, Value::Inst(at))?;
@@ -2014,7 +1999,6 @@ fn select_one(
         cube,
         swizzle,
         offset_base,
-        anisotropic,
         clamp_reference,
     };
     Ok(sampling)
