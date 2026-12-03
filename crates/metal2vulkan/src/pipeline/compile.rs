@@ -2753,7 +2753,9 @@ fn ordered_entry(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Sp
 /// The specialized entry `specialized` ordered for `key` ([`lockstep::order`]), its work weighing
 /// [`weights::LOCKSTEP`]. Under a key that orders nothing (`OrderKey::orders_nothing`: the identity
 /// domains), a block's last store that begins a run of four word stores in the successor its
-/// branch takes then moves to both successors (`lower::access::quad::sink`). Under a key that
+/// branch takes then moves to both successors (`lower::access::quad::sink`), its work weighing
+/// [`weights::REST`] whoever asks: a partition check's order and a compile's charge it alike, so a
+/// compile that finds the check's order kept is charged what its own would cost. Under a key that
 /// orders, it stays: lockstep pairs only accesses that reach each other on one path, so the store
 /// moved into each way of a branch whose lanes diverge would lose its pairs with the other way's
 /// accesses, and the order the program's store had with them.
@@ -2770,7 +2772,7 @@ fn order_specialized(
     } = specialized;
     let spec = m.weighted(weights::LOCKSTEP, |m| lockstep::order(spec, key, m))?;
     let spec = match key.orders_nothing() {
-        true => crate::lower::access::quad::sink(spec, m)?,
+        true => m.weighted(weights::REST, |m| crate::lower::access::quad::sink(spec, m))?,
         false => spec,
     };
     Ok(Specialized {
