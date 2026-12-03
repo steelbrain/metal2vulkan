@@ -3253,12 +3253,14 @@ pub struct Metrics {
     /// difference of two reads does not apply to it.
     pub commit_lock_wait_max_nanos: u64,
     /// Copies a draw that reads an attachment of its own pass through a texture makes into the
-    /// image's shadow first, on a device without the attachment feedback loop, which Metal does
-    /// not make: one for each area of a level, a range of its layers and a rectangle, at the
-    /// pass's first draw that reads the image and at a draw after a memory barrier after draws,
-    /// of what the draw reads, and at another draw, of what it reads that the shadow does not
-    /// hold yet. What the pass's first draw reads of the level and layer the pass cleared,
-    /// inside Metal's render area, is no copy: the shadow's is cleared to the pass's clear colour.
+    /// image's shadow first, which Metal does not make: on a device without the attachment feedback
+    /// loop, and on every device for a surface plane or a texture in place over a buffer whose
+    /// linear image took no feedback usage ([`Gauges::shadows`]). One for each area of a level, a
+    /// range of its layers and a rectangle, at the pass's first draw that reads the image and at a
+    /// draw after a memory barrier after draws, of what the draw reads, and at another draw, of
+    /// what it reads that the shadow does not hold yet. What the pass's first draw reads of the
+    /// level and layer the pass cleared, inside Metal's render area, is no copy: the shadow's is
+    /// cleared to the pass's clear colour.
     pub attachment_read_copies: u64,
     /// The bytes of those copies, which count in [`bytes_copied`](Self::bytes_copied) too.
     pub attachment_read_copy_bytes: u64,
@@ -4073,9 +4075,10 @@ pub struct Gauges {
     /// it when the reaper last looked, once creation was quiet: at most 128 MiB at a look, past
     /// which the reaper replaces the cache with a fresh one, and this falls to the fresh one's.
     pub pipeline_cache_bytes: u64,
-    /// Shadows, on a device without the attachment feedback loop: one image for each image a
-    /// draw read as an attachment of its own pass through a texture, made at the first such draw
-    /// and freed with the image.
+    /// Shadows, on a device without the attachment feedback loop, and on every device for a
+    /// surface plane or a texture in place over a buffer whose linear image took no feedback
+    /// usage: one image for each image a draw read as an attachment of its own pass through a
+    /// texture, made at the first such draw and freed with the image.
     pub shadows: u64,
     /// The bytes of the shadows' memory.
     pub shadow_bytes: u64,
