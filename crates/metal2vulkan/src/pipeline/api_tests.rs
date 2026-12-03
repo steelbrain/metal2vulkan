@@ -45,7 +45,6 @@ fn stage_module_bytes_are_little_endian_words() {
         constant_blob: None,
         rounded_colors: Vec::new(),
         own_pixel_textures: Vec::new(),
-        level_reads: Vec::new(),
         private_bytes: 0,
         specialized_notes: Vec::new(),
         stats: ModuleStats::default(),
@@ -95,7 +94,6 @@ fn a_stage_s_notes_under_a_specialization_are_its_held_clauses() {
         constant_blob: None,
         rounded_colors: Vec::new(),
         own_pixel_textures: Vec::new(),
-        level_reads: Vec::new(),
         private_bytes: 0,
         specialized_notes: vec![
             SpecializedNote {

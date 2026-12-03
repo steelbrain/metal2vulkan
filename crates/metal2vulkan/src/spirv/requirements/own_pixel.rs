@@ -250,7 +250,7 @@ fn placed(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>, Error> {
 }
 
 /// How an instruction uses a value that holds a slot's image.
-pub(super) enum Use<'n> {
+enum Use<'n> {
     /// It carries the image on, or queries its size, levels or samples: it reads no texel.
     NoTexel,
     /// `OpImageFetch` of it at `coord` with `ops`.
@@ -264,7 +264,7 @@ pub(super) enum Use<'n> {
 }
 
 /// How `n` uses `v`, which holds a slot's image.
-pub(super) fn use_of(n: &InstNode, v: Value) -> Use<'_> {
+fn use_of(n: &InstNode, v: Value) -> Use<'_> {
     match &n.inst {
         // What carries the image on: its result is the image, or one sampled.
         inst if carried_on(inst) == Some(v) && n.result.is_some() => Use::NoTexel,
@@ -282,7 +282,7 @@ pub(super) fn use_of(n: &InstNode, v: Value) -> Use<'_> {
 
 /// The value an instruction that carries an image on takes it from: a load, `OpSampledImage`,
 /// `OpImage`, or a copy; `None` for any other instruction.
-pub(super) fn carried_on(inst: &Inst) -> Option<Value> {
+fn carried_on(inst: &Inst) -> Option<Value> {
     match inst {
         Inst::Load { ptr: from, .. }
         | Inst::SampledImage { image: from, .. }
@@ -296,7 +296,7 @@ pub(super) fn carried_on(inst: &Inst) -> Option<Value> {
 }
 
 /// Whether `v` is an image, a sampled image, or a pointer to one.
-pub(super) fn holds_image(m: &TypedModule, v: Value) -> BResult<bool> {
+fn holds_image(m: &TypedModule, v: Value) -> BResult<bool> {
     let ty = match m.types().get(m.value(v)?.ty)? {
         Type::Pointer { pointee, .. } => m.types().get(*pointee)?,
         ty => ty,

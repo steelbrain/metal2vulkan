@@ -372,16 +372,13 @@ surface! {
         enum BufferKind N;
         struct BufferSlot N;
         struct CommandWrites E;
-        struct LevelReads N;
         enum NumberedSampler N;
         enum PatchDomain N;
         struct PipelineInterface N;
         struct PlacedField N;
         enum PushLoc N;
         struct PushPlacement N;
-        struct SampledLevels N;
         struct SamplerArray N;
-        struct SamplerLevels N;
         struct SamplerSlot N;
         enum SlotInterface N;
         struct TextureAccess N;

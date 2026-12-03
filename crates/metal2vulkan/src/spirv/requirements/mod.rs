@@ -88,11 +88,9 @@ fn independence_needed(widths: &BTreeSet<u8>) -> Independence {
     }
 }
 
-mod level_reads;
 mod own_pixel;
 mod writes;
 
-pub use level_reads::level_reads;
 pub use own_pixel::own_pixel_textures;
 pub use writes::writes_memory;
 

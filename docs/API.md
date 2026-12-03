@@ -1416,17 +1416,6 @@ exception: on a device without maximal reconvergence its precision notes may add
 return before the body and SPIR-V reconverges only over all invocations (section 2.2.5; the
 note's entry in the precision-note catalogue).
 
-### Levels a slot reads
-
-Each texture slot of a stage states the levels of its bound view its reads reach, counted from the
-view's first level (`StageModule::level_reads`, one `LevelReads` a slot): whether some read may
-reach any level (`any`: a level the function computes, a level-count query used beyond the
-containment of a constant level, a level-of-detail query, a sample through no sampler or with a
-minimum level of detail, a storage access, or a use the analysis does not follow), the highest
-constant level a fetch, size query or gather names (`named`) and the lowest whose texels a fetch
-or gather reads (`lowest_read`), and its samples by the sampler each reads through (`sampled`, with the highest
-and the lowest constant level of detail). A sample's level is its sampler's to bound.
-
 ### Indirect command buffers
 
 An indirect command buffer's commands are records in ordinary buffer storage

@@ -3101,8 +3101,6 @@ fn lower_bounded<K>(
     }
     // A fragment function's texture slots read only at the fragment's own pixel.
     let own_pixel_textures = crate::spirv::requirements::own_pixel_textures(&module, m)?;
-    // The levels of its bound view each texture slot's reads reach.
-    let level_reads = crate::spirv::requirements::level_reads(&module, m)?;
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();
@@ -3211,7 +3209,7 @@ fn lower_bounded<K>(
         &function_tables,
         (reaches_command_buffers, command_writes),
         (writes_textures, numbered_samplers),
-        (own_pixel_textures, level_reads),
+        own_pixel_textures,
         unbound,
     );
     let mut requirements = module.requirements.clone();
@@ -3386,7 +3384,7 @@ fn stage_interface(
     function_tables: &std::collections::BTreeSet<u32>,
     (reaches_command_buffers, command_writes): (bool, crate::pipeline::interface::CommandWrites),
     (writes_textures, numbered_samplers): (bool, Vec<crate::pipeline::interface::NumberedSampler>),
-    (own_pixel_textures, level_reads): (Vec<u32>, Vec<crate::pipeline::interface::LevelReads>),
+    own_pixel_textures: Vec<u32>,
     unbound: unbound::Unbound,
 ) -> StageInterface {
     use crate::pipeline::interface::{BufferKind, BufferSlot};
@@ -3452,7 +3450,6 @@ fn stage_interface(
         unbound_storage_textures: unbound.storage_textures,
         numbered_samplers,
         own_pixel_textures,
-        level_reads,
         private_bytes: plan.private_bytes,
         sampler_arrays: crate::lower::sampler::sampler_arrays(plan),
     }

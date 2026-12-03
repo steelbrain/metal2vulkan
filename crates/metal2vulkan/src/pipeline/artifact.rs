@@ -11,7 +11,7 @@ use crate::cache::{Hash256, PipelineKey, SpecializationKey};
 use crate::device::requirements::Requirements;
 use crate::pipeline::facts::{Mechanism, RuntimeFact};
 use crate::pipeline::graphics::GraphicsState;
-use crate::pipeline::interface::{LevelReads, PipelineInterface, SampledLevels};
+use crate::pipeline::interface::PipelineInterface;
 use crate::pipeline::layout::PipelineLayout;
 use crate::pipeline::sym::SpecKey;
 use crate::pipeline::vertex::VertexInputState;
@@ -96,10 +96,6 @@ fn stage_footprint(stage: &StageModule) -> u64 {
         + vector_bytes::<SpecializedNote>(stage.specialized_notes.capacity())
         + clauses
         + vector_bytes::<u32>(stage.rounded_colors.capacity() + stage.own_pixel_textures.capacity())
-        + vector_bytes::<LevelReads>(stage.level_reads.capacity())
-        + (stage.level_reads.iter())
-            .map(|reads| vector_bytes::<SampledLevels>(reads.sampled.capacity()))
-            .sum::<u64>()
 }
 
 /// A compiled compute pipeline.
@@ -179,9 +175,6 @@ pub struct StageModule {
     /// rectangle bounding its scissors, a pixel wider each way for its helper invocations, on a
     /// framebuffer below `2^24` pixels a side. Empty for every other stage.
     pub own_pixel_textures: Vec<u32>,
-    /// The levels of its bound view each texture slot's reads reach, one entry a slot, sorted by
-    /// slot (`StageInterface::level_reads`). Empty for a kernel and a stage the link makes.
-    pub level_reads: Vec<LevelReads>,
     /// The private memory a thread of the stage keeps, in bytes
     /// (`StageInterface::private_bytes`): what `PrecisionNote::FunctionStorageAssumed`'s
     /// announcement names. 0 for a stage the link makes itself.
