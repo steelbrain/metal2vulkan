@@ -1654,6 +1654,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   memory where the card has no other device-local type, and the kernels that read a Managed
   buffer's device copy placed there read it across the host link:
   `Gauges::managed_spilled_bytes` counts those buffers' bytes while they live.
+- On a device that keeps a device copy of a Managed buffer, each commit that takes a copy-in
+  records its copies into a command buffer of the runtime's own, beside the committing command
+  buffer's: one more command buffer in the submission that takes it
+  (`Metrics::runtime_command_buffers`), and the barrier after its copies, a pair where textures
+  over the ranges in images of their own take copies in (`Metrics::upload_barriers`). A commit
+  takes the ranges of the buffers its own encoders name, and the first bytes of the buffers made
+  since the last commit, so a program that names ranges of several buffers and commits command
+  buffers that each name some of them pays that command buffer and its barrier at each of those
+  commits, where one copy-in for all the ranges would take the same bytes.
 - A new buffer's zeros are the runtime's on every device: a Shared buffer's are written through
   the mapping inside `Device::new_buffer`, which pulls the first touch of every page into the
   call, where Metal pays it at the program's first write. On the Iris Xe a new Shared buffer of
