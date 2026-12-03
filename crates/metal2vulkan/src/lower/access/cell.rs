@@ -262,7 +262,8 @@ fn slot(
 }
 
 /// A constant pointer stored into a cell: the null or an undefined pointer (zeros, whatever the
-/// slot's encoding), a threadgroup global's address, or a blob-form constant global's address.
+/// slot's encoding), a threadgroup global's address, or a blob-form constant global's address or
+/// a constant `getelementptr` or cast of one (its blob offset, `blob::blob_ptr`).
 fn constant(cx: &SelectCx<'_>, v: Value) -> Result<(Encoding, CellValue), Error> {
     let Value::Const(c) = v else {
         return Err(cx.invariant("a cell constant that is not a constant"));
@@ -275,10 +276,12 @@ fn constant(cx: &SelectCx<'_>, v: Value) -> Result<(Encoding, CellValue), Error>
                 LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
             }
         }
-        Some(Const::GlobalAddr(_)) if blob::is_blob(cx, v)? => match blob::blob_ptr(cx, v)? {
-            LocalPtr::Offset(o) => Ok((Encoding::Word, CellValue::Offset(o))),
-            LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
-        },
+        Some(Const::GlobalAddr(_) | Const::Expr(_)) if blob::is_blob(cx, v)? => {
+            match blob::blob_ptr(cx, v)? {
+                LocalPtr::Offset(o) => Ok((Encoding::Word, CellValue::Offset(o))),
+                LocalPtr::Value(_) => Err(refuse(AccessCause::ConstantOperand)),
+            }
+        }
         _ => Err(refuse(AccessCause::ConstantOperand)),
     }
 }
