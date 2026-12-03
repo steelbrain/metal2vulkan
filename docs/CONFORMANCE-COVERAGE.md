@@ -39,8 +39,8 @@ Its limits, measured rather than asserted:
 | share of the reachable exercised | 87% |
 | of those exercised, no case reaching it loosens anything | 341 |
 | of those exercised, a case reaching it loosens some site | 221 |
-| case modules | 191 |
-| committed recordings | 1342 |
+| case modules | 192 |
+| committed recordings | 1347 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
 | ledger rows (a case whose gap is recorded) | 7909 |
@@ -507,29 +507,29 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 191 |
-| committed recordings | 1342 |
+| case modules | 192 |
+| committed recordings | 1347 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 898 |
+| cases running a committed shader fixture | 903 |
 | cases whose Metal answer is `metal_run` | 1258 |
-| cases whose Metal answer is `carried` | 80 |
+| cases whose Metal answer is `carried` | 85 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 18 |
 | tolerances in all | 22 |
 | modules declaring a notice (loosening no value) | 46 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `Degradation`, `AcceptedDifference`, `WithoutCompression` |
-| modules forbidding a re-record | 8 |
-| `Side` methods (the suite's whole device vocabulary) | 135 |
+| modules forbidding a re-record | 9 |
+| `Side` methods (the suite's whole device vocabulary) | 136 |
 | `Side` methods the Metal leg reaches an SDK item through | 128 |
 | SDK items a case's Metal leg reaches, median | 52 |
 | the same, least and most | 0 and 214 |
 | Metal call sites in the leg | 1814 |
 | distinct selectors the leg sends | 663 |
 | of those, resolved to an item of the coverage map | 656 |
-| oracles the recordings name | `apple-m3-max` ×1342 |
+| oracles the recordings name | `apple-m3-max` ×1347 |
 
 ## By family
 
@@ -620,6 +620,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `layered_targets` | 5 | 5 | every field | 135 |
 | `level_sizes` | 2 | 2 | every field | 39 |
 | `library_facts` | 9 | 9 | every field | 38 |
+| `managed_naming` | 5 | 0 | every field | 0 |
 | `math_routines` | 2 | 2 | every field | 25 |
 | `mesh_barriers` | 2 | 2 | every field | 50 |
 | `mesh_commands` | 2 | 2 | every field | 56 |
