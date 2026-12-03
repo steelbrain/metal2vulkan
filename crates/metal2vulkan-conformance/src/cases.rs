@@ -118,6 +118,7 @@ pub mod int_attributes;
 pub mod layered_targets;
 pub mod level_sizes;
 pub mod library_facts;
+pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
 pub mod mesh_commands;
@@ -590,6 +591,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(sparse_mappings::all());
     cases.extend(command_buffer_facts::all());
     cases.extend(empty_command_buffers::all());
+    cases.extend(managed_naming::all());
     cases.extend(fresh_contents::all());
     cases.extend(sample_positions::all());
     cases.extend(

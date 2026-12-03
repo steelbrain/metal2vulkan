@@ -2166,6 +2166,22 @@ pub trait Side {
         Err(Failure::unavailable("empty_command_buffers"))
     }
 
+    /// The sequence of [`crate::managed_naming`] with `way`'s reader, made of `libraries`: a
+    /// Managed buffer's contents synced, named and passed by a commit that does not name the
+    /// buffer, then written again after the reader is encoded, and the reader's command buffer
+    /// committed. Answers the bytes the reader wrote ([`crate::managed_naming::Way::reads`]). A
+    /// side whose device keeps one copy of a Managed buffer answers a reader that reaches the
+    /// buffer through its address alone with the venue's gap: the row asks what the device's
+    /// second copy holds.
+    fn managed_naming(
+        &mut self,
+        way: crate::managed_naming::Way,
+        libraries: crate::managed_naming::Libraries,
+    ) -> Answer<Vec<u8>> {
+        let _ = (way, libraries);
+        Err(Failure::unavailable("managed_naming"))
+    }
+
     /// A command queue's limit on uncompleted command buffers, by the probe both sides run
     /// ([`crate::queue_slots`]): the queue is made with `max` as its
     /// `maxCommandBufferCount` (`newCommandQueue` where `max` is `None`), and at most `cap` command

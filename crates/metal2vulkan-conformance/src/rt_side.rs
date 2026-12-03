@@ -50,6 +50,7 @@ mod fences;
 pub(crate) mod fields;
 mod functions;
 mod heap_sizes;
+mod managed_naming;
 mod render;
 mod state_facts;
 mod states;
@@ -1871,6 +1872,14 @@ impl Side for RtSide<'_> {
             .new_texture(&descriptor, index, offset, bytes_per_row))
         .map_err(|error| self.on.failure(&error))?;
         Ok(keep(&mut self.textures, texture))
+    }
+
+    fn managed_naming(
+        &mut self,
+        way: crate::managed_naming::Way,
+        libraries: crate::managed_naming::Libraries,
+    ) -> Answer<Vec<u8>> {
+        self.managed_naming_run(way, libraries)
     }
 
     fn empty_command_buffers(&mut self) -> Answer<EmptyCommandBuffers> {
