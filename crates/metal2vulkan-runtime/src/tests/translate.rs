@@ -4603,19 +4603,18 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         });
     }
 
-    /// The forms of a kernel's `[[stage_in]]` the runtime does not build are each refused as
-    /// `Gap::StageIn` of its own kind: a thread-position layout of `MTLBufferLayoutStrideDynamic`
-    /// (`DynamicStride`) at the state's creation, and
-    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
-    /// (`IndirectRegion`) at its call. A constant step of a dynamic layout reads no stride, and an
-    /// attribute the kernel does not read (a fifth, at buffer 3, of a dynamic layout) is fetched by
-    /// nothing: both states are made.
+    /// The form of a kernel's `[[stage_in]]` the runtime does not build is refused as
+    /// `Gap::StageIn` of its own kind: `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
+    /// (`IndirectRegion`) at its call. A thread-position layout of `MTLBufferLayoutStrideDynamic`,
+    /// whose stride the encoder pushes from the bind, a constant step of such a layout, which reads
+    /// no stride, and an attribute the kernel does not read (a fifth, at buffer 3, of a dynamic
+    /// layout), which nothing fetches, each make their state. Before the encoder pushed a bound
+    /// stride, the first was `Gap::StageIn` of `DynamicStride` at the state's creation.
     #[test]
     fn every_device_refuses_each_unbuilt_stage_in_form_by_its_kind() {
         let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
             return;
         };
-        let refused = |made: Result<ComputePipelineState, Error>, kind: StageInKind| matches!(made, Err(Error::Unsupported(Gap::StageIn { kind: found })) if found == kind);
         let dynamic = stage_in_fetch(&plain, None, StepFunction::ThreadPositionInGridX, 1);
         let constant = stage_in_fetch(&plain, None, StepFunction::Constant, 0);
         let mut unread = stage_in_fetch(&plain, Some(40), StepFunction::ThreadPositionInGridX, 1);
@@ -4630,13 +4629,8 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let made = |descriptor: &ComputePipelineDescriptor| {
                 device.new_compute_pipeline_state(descriptor, crate::tests::no_constexpr_samplers)
             };
-            let kind = StageInKind::DynamicStride;
-            let answer = made(&dynamic);
-            assert!(
-                refused(answer, kind),
-                "{name}: not Gap::StageIn of {kind:?}"
-            );
             for (descriptor, what) in [
+                (&dynamic, "a thread-position step of a dynamic layout"),
                 (&constant, "a constant step of a dynamic layout"),
                 (&unread, "an unread attribute of a dynamic layout"),
             ] {
