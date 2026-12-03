@@ -97,16 +97,18 @@ order, and a lower one never overrides a higher one.
    is Load, a counted copy in at its begin; those copies and that image's memory are recorded as a
    known gap), texture buffer formats (ruled 12-02; for each format, does the device serve it
    natively for every access a texture buffer makes, as a uniform texel buffer, as a storage texel
-   buffer, and as a storage write without a format? A device that does makes a texture buffer of
-   it the format's own view; where any of the three is missing, that format's texture buffer is
-   held as words, an `R32_UINT` view whose texels shaders convert, one answer per format per
-   device; on a device that holds any format so, a stage that reaches a texture buffer declares a
-   stage constant, false by default, under which every word arm is dead code at pipeline creation,
-   and each of its `VkPipeline`s has a words twin specialized with it true, made in the same make,
-   which a draw or dispatch runs where a texture buffer held as words is bound at a slot its stage
-   reaches or, for a stage that reaches one through a handle, while one lives on the device; the
-   twins' second compile and memory, and the words' cost, 7.3 times the own view's GPU time for an
-   `R8Unorm` texture buffer written on an RTX 3090, are recorded as a known gap), and Shared
+   buffer, and as a storage write without a format, and, for a texture buffer made with both
+   shader read and shader write usage, as a storage read without a format? A device that does
+   makes a texture buffer of it the format's own view; where any of those is missing, that
+   format's texture buffer of that usage is held as words, an `R32_UINT` view whose texels shaders
+   convert, one answer per format and usage per device; on a device that holds any format so, a
+   stage that reaches a texture buffer declares a stage constant, false by default, under which
+   every word arm is dead code at pipeline creation, and each of its `VkPipeline`s has a words twin
+   specialized with it true, made in the same make, which a draw or dispatch runs where a texture
+   buffer held as words is bound at a slot its stage reaches or, for a stage that reaches one
+   through a handle, while one lives on the device; the twins' second compile and memory, and the
+   words' cost, 7.3 times the own view's GPU time for an `R8Unorm` texture buffer written on an
+   RTX 3090, are recorded as a known gap), and Shared
    memory's host coherence (decided by the host-coherent flag of the memory type
    Shared takes, the first host-visible, host-cached type a buffer can use, a host-coherent one
    first: a device whose type has it makes no flush or invalidate call; on a device whose type is

@@ -3213,9 +3213,11 @@ impl Backend for NewRuntime {
             Object::Texture(texture) => {
                 let descriptor = texture.descriptor();
                 let word = match descriptor.texture_type {
-                    rt::TextureType::TextureBuffer => {
-                        TextureWord::of_texture_buffer(descriptor.pixel_format, descriptor.width)
-                    }
+                    rt::TextureType::TextureBuffer => TextureWord::of_texture_buffer(
+                        descriptor.pixel_format,
+                        descriptor.width,
+                        descriptor.usage,
+                    ),
                     _ => TextureWord::of(descriptor.pixel_format, descriptor.swizzle),
                 };
                 word.map(|word| word.0)

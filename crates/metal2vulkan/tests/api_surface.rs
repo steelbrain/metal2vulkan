@@ -600,6 +600,7 @@ surface! {
         fn required_storage_texel_buffer;
         fn texel_buffer_words;
         fn texel_buffer_form;
+        fn texel_buffer_read_write;
         const WORD_FORMATS;
         fn texel_words;
         fn word_format;

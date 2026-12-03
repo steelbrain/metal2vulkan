@@ -1,6 +1,6 @@
 # gpuResourceID high words (docs/RESOURCE-ID.md): one Metal descriptor per line, raw Metal values.
 # texture	pixelFormat	swizzleRed	swizzleGreen	swizzleBlue	swizzleAlpha	word
-# texturebuffer	pixelFormat	width	word
+# texturebuffer	pixelFormat	width	usage	word
 # sampler	minFilter	magFilter	mipFilter	sAddressMode	tAddressMode	rAddressMode	borderColor	normalizedCoordinates	lodMinClamp	lodMaxClamp	lodAverage	maxAnisotropy	compareFunction	reductionMode	word
 # lodMinClamp and lodMaxClamp are a float's IEEE-754 bits; booleans are 0 or 1; words are hex.
 texture	1	2	3	4	5	0x00010800
@@ -334,257 +334,890 @@ texture	252	2	3	4	1	0x00fc1f24
 texture	252	2	3	4	2	0x00fc1924
 texture	252	2	3	4	3	0x00fc1924
 texture	252	2	3	4	4	0x00fc1924
-texturebuffer	1	1	0x00012207
-texturebuffer	1	2	0x00012206
-texturebuffer	1	3	0x00012205
-texturebuffer	1	4	0x00012204
-texturebuffer	10	1	0x000a320b
-texturebuffer	10	2	0x000a320a
-texturebuffer	10	3	0x000a3209
-texturebuffer	10	4	0x000a3208
-texturebuffer	11	1	0x000b320f
-texturebuffer	11	2	0x000b320e
-texturebuffer	11	3	0x000b320d
-texturebuffer	11	4	0x000b320c
-texturebuffer	12	1	0x000c3213
-texturebuffer	12	2	0x000c3212
-texturebuffer	12	3	0x000c3211
-texturebuffer	12	4	0x000c3210
-texturebuffer	13	1	0x000d3217
-texturebuffer	13	2	0x000d3216
-texturebuffer	13	3	0x000d3215
-texturebuffer	13	4	0x000d3214
-texturebuffer	14	1	0x000e321b
-texturebuffer	14	2	0x000e321a
-texturebuffer	14	3	0x000e3219
-texturebuffer	14	4	0x000e3218
-texturebuffer	20	1	0x0014311d
-texturebuffer	20	2	0x0014311c
-texturebuffer	20	3	0x0014311d
-texturebuffer	20	4	0x0014311c
-texturebuffer	22	1	0x00163121
-texturebuffer	22	2	0x00163120
-texturebuffer	22	3	0x00163121
-texturebuffer	22	4	0x00163120
-texturebuffer	23	1	0x00173125
-texturebuffer	23	2	0x00173124
-texturebuffer	23	3	0x00173125
-texturebuffer	23	4	0x00173124
-texturebuffer	24	1	0x00183129
-texturebuffer	24	2	0x00183128
-texturebuffer	24	3	0x00183129
-texturebuffer	24	4	0x00183128
-texturebuffer	25	1	0x0019312d
-texturebuffer	25	2	0x0019312c
-texturebuffer	25	3	0x0019312d
-texturebuffer	25	4	0x0019312c
-texturebuffer	30	1	0x001e3131
-texturebuffer	30	2	0x001e3130
-texturebuffer	30	3	0x001e3131
-texturebuffer	30	4	0x001e3130
-texturebuffer	31	1	0x001f3135
-texturebuffer	31	2	0x001f3134
-texturebuffer	31	3	0x001f3135
-texturebuffer	31	4	0x001f3134
-texturebuffer	32	1	0x00203139
-texturebuffer	32	2	0x00203138
-texturebuffer	32	3	0x00203139
-texturebuffer	32	4	0x00203138
-texturebuffer	33	1	0x0021313d
-texturebuffer	33	2	0x0021313c
-texturebuffer	33	3	0x0021313d
-texturebuffer	33	4	0x0021313c
-texturebuffer	34	1	0x00223141
-texturebuffer	34	2	0x00223140
-texturebuffer	34	3	0x00223141
-texturebuffer	34	4	0x00223140
-texturebuffer	40	1	0x00283145
-texturebuffer	40	2	0x00283144
-texturebuffer	40	3	0x00283145
-texturebuffer	40	4	0x00283144
-texturebuffer	41	1	0x00292149
-texturebuffer	41	2	0x00292148
-texturebuffer	41	3	0x00292149
-texturebuffer	41	4	0x00292148
-texturebuffer	42	1	0x002a214d
-texturebuffer	42	2	0x002a214c
-texturebuffer	42	3	0x002a214d
-texturebuffer	42	4	0x002a214c
-texturebuffer	43	1	0x002b2151
-texturebuffer	43	2	0x002b2150
-texturebuffer	43	3	0x002b2151
-texturebuffer	43	4	0x002b2150
-texturebuffer	53	1	0x00351e04
-texturebuffer	54	1	0x00361e04
-texturebuffer	55	1	0x00371e04
-texturebuffer	60	1	0x003c3054
-texturebuffer	62	1	0x003e3058
-texturebuffer	63	1	0x003f305c
-texturebuffer	64	1	0x00403060
-texturebuffer	65	1	0x00413064
-texturebuffer	70	1	0x00460d24
-texturebuffer	71	1	0x00472068
-texturebuffer	72	1	0x00480d24
-texturebuffer	73	1	0x00490d24
-texturebuffer	74	1	0x004a0d24
-texturebuffer	80	1	0x0050206c
-texturebuffer	81	1	0x00512070
-texturebuffer	90	1	0x005a2074
-texturebuffer	91	1	0x005b2078
-texturebuffer	92	1	0x005c3080
-texturebuffer	93	1	0x005d3084
-texturebuffer	94	1	0x005e207c
-texturebuffer	554	1	0x022a3090
-texturebuffer	555	1	0x022b3094
-texturebuffer	103	1	0x00671e24
-texturebuffer	104	1	0x00681e24
-texturebuffer	105	1	0x00691e24
-texturebuffer	110	1	0x006e2488
-texturebuffer	112	1	0x0070248c
-texturebuffer	113	1	0x00710d24
-texturebuffer	114	1	0x00720d24
-texturebuffer	115	1	0x00730d24
-texturebuffer	552	1	0x02282498
-texturebuffer	553	1	0x0229249c
-texturebuffer	123	1	0x007b0d24
-texturebuffer	124	1	0x007c0d24
-texturebuffer	125	1	0x007d0d24
-texturebuffer	130	1	0x00820d24
-texturebuffer	131	1	0x00830d24
-texturebuffer	132	1	0x00840d24
-texturebuffer	133	1	0x00850d24
-texturebuffer	134	1	0x00860d24
-texturebuffer	135	1	0x00870d24
-texturebuffer	140	1	0x008c1e04
-texturebuffer	141	1	0x008d1e04
-texturebuffer	142	1	0x008e1e24
-texturebuffer	143	1	0x008f1e24
-texturebuffer	150	1	0x00961f24
-texturebuffer	151	1	0x00971f24
-texturebuffer	152	1	0x00980d24
-texturebuffer	153	1	0x00990d24
-texturebuffer	160	1	0x00a01f24
-texturebuffer	161	1	0x00a11f24
-texturebuffer	162	1	0x00a21f24
-texturebuffer	163	1	0x00a31f24
-texturebuffer	164	1	0x00a40d24
-texturebuffer	165	1	0x00a50d24
-texturebuffer	166	1	0x00a60d24
-texturebuffer	167	1	0x00a70d24
-texturebuffer	170	1	0x00aa1e04
-texturebuffer	172	1	0x00ac1e04
-texturebuffer	174	1	0x00ae1e24
-texturebuffer	176	1	0x00b01e24
-texturebuffer	178	1	0x00b20d24
-texturebuffer	179	1	0x00b30d24
-texturebuffer	180	1	0x00b41f24
-texturebuffer	181	1	0x00b51f24
-texturebuffer	182	1	0x00b60d24
-texturebuffer	183	1	0x00b70d24
-texturebuffer	186	1	0x00ba0d24
-texturebuffer	187	1	0x00bb0d24
-texturebuffer	188	1	0x00bc0d24
-texturebuffer	189	1	0x00bd0d24
-texturebuffer	190	1	0x00be0d24
-texturebuffer	192	1	0x00c00d24
-texturebuffer	193	1	0x00c10d24
-texturebuffer	194	1	0x00c20d24
-texturebuffer	195	1	0x00c30d24
-texturebuffer	196	1	0x00c40d24
-texturebuffer	197	1	0x00c50d24
-texturebuffer	198	1	0x00c60d24
-texturebuffer	199	1	0x00c70d24
-texturebuffer	200	1	0x00c80d24
-texturebuffer	204	1	0x00cc0d24
-texturebuffer	205	1	0x00cd0d24
-texturebuffer	206	1	0x00ce0d24
-texturebuffer	207	1	0x00cf0d24
-texturebuffer	208	1	0x00d00d24
-texturebuffer	210	1	0x00d20d24
-texturebuffer	211	1	0x00d30d24
-texturebuffer	212	1	0x00d40d24
-texturebuffer	213	1	0x00d50d24
-texturebuffer	214	1	0x00d60d24
-texturebuffer	215	1	0x00d70d24
-texturebuffer	216	1	0x00d80d24
-texturebuffer	217	1	0x00d90d24
-texturebuffer	218	1	0x00da0d24
-texturebuffer	222	1	0x00de0d24
-texturebuffer	223	1	0x00df0d24
-texturebuffer	224	1	0x00e00d24
-texturebuffer	225	1	0x00e10d24
-texturebuffer	226	1	0x00e20d24
-texturebuffer	228	1	0x00e40d24
-texturebuffer	229	1	0x00e50d24
-texturebuffer	230	1	0x00e60d24
-texturebuffer	231	1	0x00e70d24
-texturebuffer	232	1	0x00e80d24
-texturebuffer	233	1	0x00e90d24
-texturebuffer	234	1	0x00ea0d24
-texturebuffer	235	1	0x00eb0d24
-texturebuffer	236	1	0x00ec0d24
-texturebuffer	240	1	0x00f01f24
-texturebuffer	241	1	0x00f11f24
-texturebuffer	250	1	0x00fa1f24
-texturebuffer	252	1	0x00fc1f24
-texturebuffer	253	1	0x00fd1f24
-texturebuffer	255	1	0x00ff1f24
-texturebuffer	260	1	0x01041f24
-texturebuffer	261	1	0x01051f24
-texturebuffer	262	1	0x01061f24
-texturebuffer	84	1	0x005409a4
-texturebuffer	550	1	0x02260d24
-texturebuffer	551	1	0x02270d24
-texturebuffer	500	1	0x01f41f24
-texturebuffer	502	1	0x01f61f24
-texturebuffer	503	1	0x01f71f24
-texturebuffer	505	1	0x01f91f24
-texturebuffer	506	1	0x01fa1f24
-texturebuffer	507	1	0x01fb1f24
-texturebuffer	508	1	0x01fc1f24
-texturebuffer	509	1	0x01fd1f24
-texturebuffer	510	1	0x01fe1f24
-texturebuffer	520	1	0x02081f24
-texturebuffer	522	1	0x020a1f24
-texturebuffer	523	1	0x020b1f24
-texturebuffer	525	1	0x020d1f24
-texturebuffer	526	1	0x020e1f24
-texturebuffer	527	1	0x020f1f24
-texturebuffer	528	1	0x02101f24
-texturebuffer	529	1	0x02111f24
-texturebuffer	530	1	0x02121f24
-texturebuffer	540	1	0x021c1f24
-texturebuffer	541	1	0x021d1f24
-texturebuffer	542	1	0x021e1f24
-texturebuffer	543	1	0x021f1f24
-texturebuffer	544	1	0x02201f24
-texturebuffer	545	1	0x02211f24
-texturebuffer	185	1	0x00b90d24
-texturebuffer	191	1	0x00bf0d24
-texturebuffer	203	1	0x00cb0d24
-texturebuffer	209	1	0x00d10d24
-texturebuffer	221	1	0x00dd0d24
-texturebuffer	227	1	0x00e30d24
-texturebuffer	26	1	0x001a1e04
-texturebuffer	44	1	0x002c0d24
-texturebuffer	66	1	0x00421e24
-texturebuffer	116	1	0x00740d24
-texturebuffer	300	1	0x012c1f24
-texturebuffer	301	1	0x012d1f24
-texturebuffer	302	1	0x012e1f24
-texturebuffer	303	1	0x012f1f24
-texturebuffer	304	1	0x01301f24
-texturebuffer	313	1	0x01391f24
-texturebuffer	314	1	0x013a1f24
-texturebuffer	315	1	0x013b1f24
-texturebuffer	323	1	0x01431f24
-texturebuffer	324	1	0x01441f24
-texturebuffer	325	1	0x01451f24
-texturebuffer	576	1	0x02401e04
-texturebuffer	577	1	0x02411e04
-texturebuffer	578	1	0x02421e24
-texturebuffer	579	1	0x02431e24
-texturebuffer	586	1	0x024a0d24
+texturebuffer	1	1	1	0x00012207
+texturebuffer	1	2	1	0x00012206
+texturebuffer	1	3	1	0x00012205
+texturebuffer	1	4	1	0x00012204
+texturebuffer	1	1	3	0x00012a07
+texturebuffer	1	2	3	0x00012a06
+texturebuffer	1	3	3	0x00012a05
+texturebuffer	1	4	3	0x00012a04
+texturebuffer	1	1	2	0x00012207
+texturebuffer	1	1	0	0x00012a07
+texturebuffer	10	1	1	0x000a320b
+texturebuffer	10	2	1	0x000a320a
+texturebuffer	10	3	1	0x000a3209
+texturebuffer	10	4	1	0x000a3208
+texturebuffer	10	1	3	0x000a3a0b
+texturebuffer	10	2	3	0x000a3a0a
+texturebuffer	10	3	3	0x000a3a09
+texturebuffer	10	4	3	0x000a3a08
+texturebuffer	10	1	2	0x000a320b
+texturebuffer	10	1	0	0x000a3a0b
+texturebuffer	11	1	1	0x000b320f
+texturebuffer	11	2	1	0x000b320e
+texturebuffer	11	3	1	0x000b320d
+texturebuffer	11	4	1	0x000b320c
+texturebuffer	11	1	3	0x000b3a0f
+texturebuffer	11	2	3	0x000b3a0e
+texturebuffer	11	3	3	0x000b3a0d
+texturebuffer	11	4	3	0x000b3a0c
+texturebuffer	11	1	2	0x000b320f
+texturebuffer	11	1	0	0x000b3a0f
+texturebuffer	12	1	1	0x000c3213
+texturebuffer	12	2	1	0x000c3212
+texturebuffer	12	3	1	0x000c3211
+texturebuffer	12	4	1	0x000c3210
+texturebuffer	12	1	3	0x000c3a13
+texturebuffer	12	2	3	0x000c3a12
+texturebuffer	12	3	3	0x000c3a11
+texturebuffer	12	4	3	0x000c3a10
+texturebuffer	12	1	2	0x000c3213
+texturebuffer	12	1	0	0x000c3a13
+texturebuffer	13	1	1	0x000d3217
+texturebuffer	13	2	1	0x000d3216
+texturebuffer	13	3	1	0x000d3215
+texturebuffer	13	4	1	0x000d3214
+texturebuffer	13	1	3	0x000d3a17
+texturebuffer	13	2	3	0x000d3a16
+texturebuffer	13	3	3	0x000d3a15
+texturebuffer	13	4	3	0x000d3a14
+texturebuffer	13	1	2	0x000d3217
+texturebuffer	13	1	0	0x000d3a17
+texturebuffer	14	1	1	0x000e321b
+texturebuffer	14	2	1	0x000e321a
+texturebuffer	14	3	1	0x000e3219
+texturebuffer	14	4	1	0x000e3218
+texturebuffer	14	1	3	0x000e3a1b
+texturebuffer	14	2	3	0x000e3a1a
+texturebuffer	14	3	3	0x000e3a19
+texturebuffer	14	4	3	0x000e3a18
+texturebuffer	14	1	2	0x000e321b
+texturebuffer	14	1	0	0x000e3a1b
+texturebuffer	20	1	1	0x0014311d
+texturebuffer	20	2	1	0x0014311c
+texturebuffer	20	3	1	0x0014311d
+texturebuffer	20	4	1	0x0014311c
+texturebuffer	20	1	3	0x0014391d
+texturebuffer	20	2	3	0x0014391c
+texturebuffer	20	3	3	0x0014391d
+texturebuffer	20	4	3	0x0014391c
+texturebuffer	20	1	2	0x0014311d
+texturebuffer	20	1	0	0x0014391d
+texturebuffer	22	1	1	0x00163121
+texturebuffer	22	2	1	0x00163120
+texturebuffer	22	3	1	0x00163121
+texturebuffer	22	4	1	0x00163120
+texturebuffer	22	1	3	0x00163921
+texturebuffer	22	2	3	0x00163920
+texturebuffer	22	3	3	0x00163921
+texturebuffer	22	4	3	0x00163920
+texturebuffer	22	1	2	0x00163121
+texturebuffer	22	1	0	0x00163921
+texturebuffer	23	1	1	0x00173125
+texturebuffer	23	2	1	0x00173124
+texturebuffer	23	3	1	0x00173125
+texturebuffer	23	4	1	0x00173124
+texturebuffer	23	1	3	0x00173925
+texturebuffer	23	2	3	0x00173924
+texturebuffer	23	3	3	0x00173925
+texturebuffer	23	4	3	0x00173924
+texturebuffer	23	1	2	0x00173125
+texturebuffer	23	1	0	0x00173925
+texturebuffer	24	1	1	0x00183129
+texturebuffer	24	2	1	0x00183128
+texturebuffer	24	3	1	0x00183129
+texturebuffer	24	4	1	0x00183128
+texturebuffer	24	1	3	0x00183929
+texturebuffer	24	2	3	0x00183928
+texturebuffer	24	3	3	0x00183929
+texturebuffer	24	4	3	0x00183928
+texturebuffer	24	1	2	0x00183129
+texturebuffer	24	1	0	0x00183929
+texturebuffer	25	1	1	0x0019312d
+texturebuffer	25	2	1	0x0019312c
+texturebuffer	25	3	1	0x0019312d
+texturebuffer	25	4	1	0x0019312c
+texturebuffer	25	1	3	0x0019392d
+texturebuffer	25	2	3	0x0019392c
+texturebuffer	25	3	3	0x0019392d
+texturebuffer	25	4	3	0x0019392c
+texturebuffer	25	1	2	0x0019312d
+texturebuffer	25	1	0	0x0019392d
+texturebuffer	30	1	1	0x001e3131
+texturebuffer	30	2	1	0x001e3130
+texturebuffer	30	3	1	0x001e3131
+texturebuffer	30	4	1	0x001e3130
+texturebuffer	30	1	3	0x001e3931
+texturebuffer	30	2	3	0x001e3930
+texturebuffer	30	3	3	0x001e3931
+texturebuffer	30	4	3	0x001e3930
+texturebuffer	30	1	2	0x001e3131
+texturebuffer	30	1	0	0x001e3931
+texturebuffer	31	1	1	0x001f3135
+texturebuffer	31	2	1	0x001f3134
+texturebuffer	31	3	1	0x001f3135
+texturebuffer	31	4	1	0x001f3134
+texturebuffer	31	1	3	0x001f3935
+texturebuffer	31	2	3	0x001f3934
+texturebuffer	31	3	3	0x001f3935
+texturebuffer	31	4	3	0x001f3934
+texturebuffer	31	1	2	0x001f3135
+texturebuffer	31	1	0	0x001f3935
+texturebuffer	32	1	1	0x00203139
+texturebuffer	32	2	1	0x00203138
+texturebuffer	32	3	1	0x00203139
+texturebuffer	32	4	1	0x00203138
+texturebuffer	32	1	3	0x00203939
+texturebuffer	32	2	3	0x00203938
+texturebuffer	32	3	3	0x00203939
+texturebuffer	32	4	3	0x00203938
+texturebuffer	32	1	2	0x00203139
+texturebuffer	32	1	0	0x00203939
+texturebuffer	33	1	1	0x0021313d
+texturebuffer	33	2	1	0x0021313c
+texturebuffer	33	3	1	0x0021313d
+texturebuffer	33	4	1	0x0021313c
+texturebuffer	33	1	3	0x0021393d
+texturebuffer	33	2	3	0x0021393c
+texturebuffer	33	3	3	0x0021393d
+texturebuffer	33	4	3	0x0021393c
+texturebuffer	33	1	2	0x0021313d
+texturebuffer	33	1	0	0x0021393d
+texturebuffer	34	1	1	0x00223141
+texturebuffer	34	2	1	0x00223140
+texturebuffer	34	3	1	0x00223141
+texturebuffer	34	4	1	0x00223140
+texturebuffer	34	1	3	0x00223941
+texturebuffer	34	2	3	0x00223940
+texturebuffer	34	3	3	0x00223941
+texturebuffer	34	4	3	0x00223940
+texturebuffer	34	1	2	0x00223141
+texturebuffer	34	1	0	0x00223941
+texturebuffer	40	1	1	0x00283145
+texturebuffer	40	2	1	0x00283144
+texturebuffer	40	3	1	0x00283145
+texturebuffer	40	4	1	0x00283144
+texturebuffer	40	1	3	0x00283945
+texturebuffer	40	2	3	0x00283944
+texturebuffer	40	3	3	0x00283945
+texturebuffer	40	4	3	0x00283944
+texturebuffer	40	1	2	0x00283145
+texturebuffer	40	1	0	0x00283945
+texturebuffer	41	1	1	0x00292149
+texturebuffer	41	2	1	0x00292148
+texturebuffer	41	3	1	0x00292149
+texturebuffer	41	4	1	0x00292148
+texturebuffer	41	1	3	0x00292949
+texturebuffer	41	2	3	0x00292948
+texturebuffer	41	3	3	0x00292949
+texturebuffer	41	4	3	0x00292948
+texturebuffer	41	1	2	0x00292149
+texturebuffer	41	1	0	0x00292949
+texturebuffer	42	1	1	0x002a214d
+texturebuffer	42	2	1	0x002a214c
+texturebuffer	42	3	1	0x002a214d
+texturebuffer	42	4	1	0x002a214c
+texturebuffer	42	1	3	0x002a294d
+texturebuffer	42	2	3	0x002a294c
+texturebuffer	42	3	3	0x002a294d
+texturebuffer	42	4	3	0x002a294c
+texturebuffer	42	1	2	0x002a214d
+texturebuffer	42	1	0	0x002a294d
+texturebuffer	43	1	1	0x002b2151
+texturebuffer	43	2	1	0x002b2150
+texturebuffer	43	3	1	0x002b2151
+texturebuffer	43	4	1	0x002b2150
+texturebuffer	43	1	3	0x002b2951
+texturebuffer	43	2	3	0x002b2950
+texturebuffer	43	3	3	0x002b2951
+texturebuffer	43	4	3	0x002b2950
+texturebuffer	43	1	2	0x002b2151
+texturebuffer	43	1	0	0x002b2951
+texturebuffer	53	1	1	0x00351e04
+texturebuffer	53	1	3	0x00351e04
+texturebuffer	53	1	2	0x00351e04
+texturebuffer	53	1	0	0x00351e04
+texturebuffer	54	1	1	0x00361e04
+texturebuffer	54	1	3	0x00361e04
+texturebuffer	54	1	2	0x00361e04
+texturebuffer	54	1	0	0x00361e04
+texturebuffer	55	1	1	0x00371e04
+texturebuffer	55	1	3	0x00371e04
+texturebuffer	55	1	2	0x00371e04
+texturebuffer	55	1	0	0x00371e04
+texturebuffer	60	1	1	0x003c3054
+texturebuffer	60	1	3	0x003c3854
+texturebuffer	60	1	2	0x003c3054
+texturebuffer	60	1	0	0x003c3854
+texturebuffer	62	1	1	0x003e3058
+texturebuffer	62	1	3	0x003e3858
+texturebuffer	62	1	2	0x003e3058
+texturebuffer	62	1	0	0x003e3858
+texturebuffer	63	1	1	0x003f305c
+texturebuffer	63	1	3	0x003f385c
+texturebuffer	63	1	2	0x003f305c
+texturebuffer	63	1	0	0x003f385c
+texturebuffer	64	1	1	0x00403060
+texturebuffer	64	1	3	0x00403860
+texturebuffer	64	1	2	0x00403060
+texturebuffer	64	1	0	0x00403860
+texturebuffer	65	1	1	0x00413064
+texturebuffer	65	1	3	0x00413864
+texturebuffer	65	1	2	0x00413064
+texturebuffer	65	1	0	0x00413864
+texturebuffer	70	1	1	0x00460d24
+texturebuffer	70	1	3	0x00460d24
+texturebuffer	70	1	2	0x00460d24
+texturebuffer	70	1	0	0x00460d24
+texturebuffer	71	1	1	0x00472068
+texturebuffer	71	1	3	0x00472868
+texturebuffer	71	1	2	0x00472068
+texturebuffer	71	1	0	0x00472868
+texturebuffer	72	1	1	0x00480d24
+texturebuffer	72	1	3	0x00480d24
+texturebuffer	72	1	2	0x00480d24
+texturebuffer	72	1	0	0x00480d24
+texturebuffer	73	1	1	0x00490d24
+texturebuffer	73	1	3	0x00490d24
+texturebuffer	73	1	2	0x00490d24
+texturebuffer	73	1	0	0x00490d24
+texturebuffer	74	1	1	0x004a0d24
+texturebuffer	74	1	3	0x004a0d24
+texturebuffer	74	1	2	0x004a0d24
+texturebuffer	74	1	0	0x004a0d24
+texturebuffer	80	1	1	0x0050206c
+texturebuffer	80	1	3	0x0050286c
+texturebuffer	80	1	2	0x0050206c
+texturebuffer	80	1	0	0x0050286c
+texturebuffer	81	1	1	0x00512070
+texturebuffer	81	1	3	0x00512870
+texturebuffer	81	1	2	0x00512070
+texturebuffer	81	1	0	0x00512870
+texturebuffer	90	1	1	0x005a2074
+texturebuffer	90	1	3	0x005a2874
+texturebuffer	90	1	2	0x005a2074
+texturebuffer	90	1	0	0x005a2874
+texturebuffer	91	1	1	0x005b2078
+texturebuffer	91	1	3	0x005b2878
+texturebuffer	91	1	2	0x005b2078
+texturebuffer	91	1	0	0x005b2878
+texturebuffer	92	1	1	0x005c3080
+texturebuffer	92	1	3	0x005c3880
+texturebuffer	92	1	2	0x005c3080
+texturebuffer	92	1	0	0x005c3880
+texturebuffer	93	1	1	0x005d3084
+texturebuffer	93	1	3	0x005d3884
+texturebuffer	93	1	2	0x005d3084
+texturebuffer	93	1	0	0x005d3884
+texturebuffer	94	1	1	0x005e207c
+texturebuffer	94	1	3	0x005e287c
+texturebuffer	94	1	2	0x005e207c
+texturebuffer	94	1	0	0x005e287c
+texturebuffer	554	1	1	0x022a3090
+texturebuffer	554	1	3	0x022a3890
+texturebuffer	554	1	2	0x022a3090
+texturebuffer	554	1	0	0x022a3890
+texturebuffer	555	1	1	0x022b3094
+texturebuffer	555	1	3	0x022b3894
+texturebuffer	555	1	2	0x022b3094
+texturebuffer	555	1	0	0x022b3894
+texturebuffer	103	1	1	0x00671e24
+texturebuffer	103	1	3	0x00671e24
+texturebuffer	103	1	2	0x00671e24
+texturebuffer	103	1	0	0x00671e24
+texturebuffer	104	1	1	0x00681e24
+texturebuffer	104	1	3	0x00681e24
+texturebuffer	104	1	2	0x00681e24
+texturebuffer	104	1	0	0x00681e24
+texturebuffer	105	1	1	0x00691e24
+texturebuffer	105	1	3	0x00691e24
+texturebuffer	105	1	2	0x00691e24
+texturebuffer	105	1	0	0x00691e24
+texturebuffer	110	1	1	0x006e2488
+texturebuffer	110	1	3	0x006e2c88
+texturebuffer	110	1	2	0x006e2488
+texturebuffer	110	1	0	0x006e2c88
+texturebuffer	112	1	1	0x0070248c
+texturebuffer	112	1	3	0x00702c8c
+texturebuffer	112	1	2	0x0070248c
+texturebuffer	112	1	0	0x00702c8c
+texturebuffer	113	1	1	0x00710d24
+texturebuffer	113	1	3	0x00710d24
+texturebuffer	113	1	2	0x00710d24
+texturebuffer	113	1	0	0x00710d24
+texturebuffer	114	1	1	0x00720d24
+texturebuffer	114	1	3	0x00720d24
+texturebuffer	114	1	2	0x00720d24
+texturebuffer	114	1	0	0x00720d24
+texturebuffer	115	1	1	0x00730d24
+texturebuffer	115	1	3	0x00730d24
+texturebuffer	115	1	2	0x00730d24
+texturebuffer	115	1	0	0x00730d24
+texturebuffer	552	1	1	0x02282498
+texturebuffer	552	1	3	0x02282c98
+texturebuffer	552	1	2	0x02282498
+texturebuffer	552	1	0	0x02282c98
+texturebuffer	553	1	1	0x0229249c
+texturebuffer	553	1	3	0x02292c9c
+texturebuffer	553	1	2	0x0229249c
+texturebuffer	553	1	0	0x02292c9c
+texturebuffer	123	1	1	0x007b0d24
+texturebuffer	123	1	3	0x007b0d24
+texturebuffer	123	1	2	0x007b0d24
+texturebuffer	123	1	0	0x007b0d24
+texturebuffer	124	1	1	0x007c0d24
+texturebuffer	124	1	3	0x007c0d24
+texturebuffer	124	1	2	0x007c0d24
+texturebuffer	124	1	0	0x007c0d24
+texturebuffer	125	1	1	0x007d0d24
+texturebuffer	125	1	3	0x007d0d24
+texturebuffer	125	1	2	0x007d0d24
+texturebuffer	125	1	0	0x007d0d24
+texturebuffer	130	1	1	0x00820d24
+texturebuffer	130	1	3	0x00820d24
+texturebuffer	130	1	2	0x00820d24
+texturebuffer	130	1	0	0x00820d24
+texturebuffer	131	1	1	0x00830d24
+texturebuffer	131	1	3	0x00830d24
+texturebuffer	131	1	2	0x00830d24
+texturebuffer	131	1	0	0x00830d24
+texturebuffer	132	1	1	0x00840d24
+texturebuffer	132	1	3	0x00840d24
+texturebuffer	132	1	2	0x00840d24
+texturebuffer	132	1	0	0x00840d24
+texturebuffer	133	1	1	0x00850d24
+texturebuffer	133	1	3	0x00850d24
+texturebuffer	133	1	2	0x00850d24
+texturebuffer	133	1	0	0x00850d24
+texturebuffer	134	1	1	0x00860d24
+texturebuffer	134	1	3	0x00860d24
+texturebuffer	134	1	2	0x00860d24
+texturebuffer	134	1	0	0x00860d24
+texturebuffer	135	1	1	0x00870d24
+texturebuffer	135	1	3	0x00870d24
+texturebuffer	135	1	2	0x00870d24
+texturebuffer	135	1	0	0x00870d24
+texturebuffer	140	1	1	0x008c1e04
+texturebuffer	140	1	3	0x008c1e04
+texturebuffer	140	1	2	0x008c1e04
+texturebuffer	140	1	0	0x008c1e04
+texturebuffer	141	1	1	0x008d1e04
+texturebuffer	141	1	3	0x008d1e04
+texturebuffer	141	1	2	0x008d1e04
+texturebuffer	141	1	0	0x008d1e04
+texturebuffer	142	1	1	0x008e1e24
+texturebuffer	142	1	3	0x008e1e24
+texturebuffer	142	1	2	0x008e1e24
+texturebuffer	142	1	0	0x008e1e24
+texturebuffer	143	1	1	0x008f1e24
+texturebuffer	143	1	3	0x008f1e24
+texturebuffer	143	1	2	0x008f1e24
+texturebuffer	143	1	0	0x008f1e24
+texturebuffer	150	1	1	0x00961f24
+texturebuffer	150	1	3	0x00961f24
+texturebuffer	150	1	2	0x00961f24
+texturebuffer	150	1	0	0x00961f24
+texturebuffer	151	1	1	0x00971f24
+texturebuffer	151	1	3	0x00971f24
+texturebuffer	151	1	2	0x00971f24
+texturebuffer	151	1	0	0x00971f24
+texturebuffer	152	1	1	0x00980d24
+texturebuffer	152	1	3	0x00980d24
+texturebuffer	152	1	2	0x00980d24
+texturebuffer	152	1	0	0x00980d24
+texturebuffer	153	1	1	0x00990d24
+texturebuffer	153	1	3	0x00990d24
+texturebuffer	153	1	2	0x00990d24
+texturebuffer	153	1	0	0x00990d24
+texturebuffer	160	1	1	0x00a01f24
+texturebuffer	160	1	3	0x00a01f24
+texturebuffer	160	1	2	0x00a01f24
+texturebuffer	160	1	0	0x00a01f24
+texturebuffer	161	1	1	0x00a11f24
+texturebuffer	161	1	3	0x00a11f24
+texturebuffer	161	1	2	0x00a11f24
+texturebuffer	161	1	0	0x00a11f24
+texturebuffer	162	1	1	0x00a21f24
+texturebuffer	162	1	3	0x00a21f24
+texturebuffer	162	1	2	0x00a21f24
+texturebuffer	162	1	0	0x00a21f24
+texturebuffer	163	1	1	0x00a31f24
+texturebuffer	163	1	3	0x00a31f24
+texturebuffer	163	1	2	0x00a31f24
+texturebuffer	163	1	0	0x00a31f24
+texturebuffer	164	1	1	0x00a40d24
+texturebuffer	164	1	3	0x00a40d24
+texturebuffer	164	1	2	0x00a40d24
+texturebuffer	164	1	0	0x00a40d24
+texturebuffer	165	1	1	0x00a50d24
+texturebuffer	165	1	3	0x00a50d24
+texturebuffer	165	1	2	0x00a50d24
+texturebuffer	165	1	0	0x00a50d24
+texturebuffer	166	1	1	0x00a60d24
+texturebuffer	166	1	3	0x00a60d24
+texturebuffer	166	1	2	0x00a60d24
+texturebuffer	166	1	0	0x00a60d24
+texturebuffer	167	1	1	0x00a70d24
+texturebuffer	167	1	3	0x00a70d24
+texturebuffer	167	1	2	0x00a70d24
+texturebuffer	167	1	0	0x00a70d24
+texturebuffer	170	1	1	0x00aa1e04
+texturebuffer	170	1	3	0x00aa1e04
+texturebuffer	170	1	2	0x00aa1e04
+texturebuffer	170	1	0	0x00aa1e04
+texturebuffer	172	1	1	0x00ac1e04
+texturebuffer	172	1	3	0x00ac1e04
+texturebuffer	172	1	2	0x00ac1e04
+texturebuffer	172	1	0	0x00ac1e04
+texturebuffer	174	1	1	0x00ae1e24
+texturebuffer	174	1	3	0x00ae1e24
+texturebuffer	174	1	2	0x00ae1e24
+texturebuffer	174	1	0	0x00ae1e24
+texturebuffer	176	1	1	0x00b01e24
+texturebuffer	176	1	3	0x00b01e24
+texturebuffer	176	1	2	0x00b01e24
+texturebuffer	176	1	0	0x00b01e24
+texturebuffer	178	1	1	0x00b20d24
+texturebuffer	178	1	3	0x00b20d24
+texturebuffer	178	1	2	0x00b20d24
+texturebuffer	178	1	0	0x00b20d24
+texturebuffer	179	1	1	0x00b30d24
+texturebuffer	179	1	3	0x00b30d24
+texturebuffer	179	1	2	0x00b30d24
+texturebuffer	179	1	0	0x00b30d24
+texturebuffer	180	1	1	0x00b41f24
+texturebuffer	180	1	3	0x00b41f24
+texturebuffer	180	1	2	0x00b41f24
+texturebuffer	180	1	0	0x00b41f24
+texturebuffer	181	1	1	0x00b51f24
+texturebuffer	181	1	3	0x00b51f24
+texturebuffer	181	1	2	0x00b51f24
+texturebuffer	181	1	0	0x00b51f24
+texturebuffer	182	1	1	0x00b60d24
+texturebuffer	182	1	3	0x00b60d24
+texturebuffer	182	1	2	0x00b60d24
+texturebuffer	182	1	0	0x00b60d24
+texturebuffer	183	1	1	0x00b70d24
+texturebuffer	183	1	3	0x00b70d24
+texturebuffer	183	1	2	0x00b70d24
+texturebuffer	183	1	0	0x00b70d24
+texturebuffer	186	1	1	0x00ba0d24
+texturebuffer	186	1	3	0x00ba0d24
+texturebuffer	186	1	2	0x00ba0d24
+texturebuffer	186	1	0	0x00ba0d24
+texturebuffer	187	1	1	0x00bb0d24
+texturebuffer	187	1	3	0x00bb0d24
+texturebuffer	187	1	2	0x00bb0d24
+texturebuffer	187	1	0	0x00bb0d24
+texturebuffer	188	1	1	0x00bc0d24
+texturebuffer	188	1	3	0x00bc0d24
+texturebuffer	188	1	2	0x00bc0d24
+texturebuffer	188	1	0	0x00bc0d24
+texturebuffer	189	1	1	0x00bd0d24
+texturebuffer	189	1	3	0x00bd0d24
+texturebuffer	189	1	2	0x00bd0d24
+texturebuffer	189	1	0	0x00bd0d24
+texturebuffer	190	1	1	0x00be0d24
+texturebuffer	190	1	3	0x00be0d24
+texturebuffer	190	1	2	0x00be0d24
+texturebuffer	190	1	0	0x00be0d24
+texturebuffer	192	1	1	0x00c00d24
+texturebuffer	192	1	3	0x00c00d24
+texturebuffer	192	1	2	0x00c00d24
+texturebuffer	192	1	0	0x00c00d24
+texturebuffer	193	1	1	0x00c10d24
+texturebuffer	193	1	3	0x00c10d24
+texturebuffer	193	1	2	0x00c10d24
+texturebuffer	193	1	0	0x00c10d24
+texturebuffer	194	1	1	0x00c20d24
+texturebuffer	194	1	3	0x00c20d24
+texturebuffer	194	1	2	0x00c20d24
+texturebuffer	194	1	0	0x00c20d24
+texturebuffer	195	1	1	0x00c30d24
+texturebuffer	195	1	3	0x00c30d24
+texturebuffer	195	1	2	0x00c30d24
+texturebuffer	195	1	0	0x00c30d24
+texturebuffer	196	1	1	0x00c40d24
+texturebuffer	196	1	3	0x00c40d24
+texturebuffer	196	1	2	0x00c40d24
+texturebuffer	196	1	0	0x00c40d24
+texturebuffer	197	1	1	0x00c50d24
+texturebuffer	197	1	3	0x00c50d24
+texturebuffer	197	1	2	0x00c50d24
+texturebuffer	197	1	0	0x00c50d24
+texturebuffer	198	1	1	0x00c60d24
+texturebuffer	198	1	3	0x00c60d24
+texturebuffer	198	1	2	0x00c60d24
+texturebuffer	198	1	0	0x00c60d24
+texturebuffer	199	1	1	0x00c70d24
+texturebuffer	199	1	3	0x00c70d24
+texturebuffer	199	1	2	0x00c70d24
+texturebuffer	199	1	0	0x00c70d24
+texturebuffer	200	1	1	0x00c80d24
+texturebuffer	200	1	3	0x00c80d24
+texturebuffer	200	1	2	0x00c80d24
+texturebuffer	200	1	0	0x00c80d24
+texturebuffer	204	1	1	0x00cc0d24
+texturebuffer	204	1	3	0x00cc0d24
+texturebuffer	204	1	2	0x00cc0d24
+texturebuffer	204	1	0	0x00cc0d24
+texturebuffer	205	1	1	0x00cd0d24
+texturebuffer	205	1	3	0x00cd0d24
+texturebuffer	205	1	2	0x00cd0d24
+texturebuffer	205	1	0	0x00cd0d24
+texturebuffer	206	1	1	0x00ce0d24
+texturebuffer	206	1	3	0x00ce0d24
+texturebuffer	206	1	2	0x00ce0d24
+texturebuffer	206	1	0	0x00ce0d24
+texturebuffer	207	1	1	0x00cf0d24
+texturebuffer	207	1	3	0x00cf0d24
+texturebuffer	207	1	2	0x00cf0d24
+texturebuffer	207	1	0	0x00cf0d24
+texturebuffer	208	1	1	0x00d00d24
+texturebuffer	208	1	3	0x00d00d24
+texturebuffer	208	1	2	0x00d00d24
+texturebuffer	208	1	0	0x00d00d24
+texturebuffer	210	1	1	0x00d20d24
+texturebuffer	210	1	3	0x00d20d24
+texturebuffer	210	1	2	0x00d20d24
+texturebuffer	210	1	0	0x00d20d24
+texturebuffer	211	1	1	0x00d30d24
+texturebuffer	211	1	3	0x00d30d24
+texturebuffer	211	1	2	0x00d30d24
+texturebuffer	211	1	0	0x00d30d24
+texturebuffer	212	1	1	0x00d40d24
+texturebuffer	212	1	3	0x00d40d24
+texturebuffer	212	1	2	0x00d40d24
+texturebuffer	212	1	0	0x00d40d24
+texturebuffer	213	1	1	0x00d50d24
+texturebuffer	213	1	3	0x00d50d24
+texturebuffer	213	1	2	0x00d50d24
+texturebuffer	213	1	0	0x00d50d24
+texturebuffer	214	1	1	0x00d60d24
+texturebuffer	214	1	3	0x00d60d24
+texturebuffer	214	1	2	0x00d60d24
+texturebuffer	214	1	0	0x00d60d24
+texturebuffer	215	1	1	0x00d70d24
+texturebuffer	215	1	3	0x00d70d24
+texturebuffer	215	1	2	0x00d70d24
+texturebuffer	215	1	0	0x00d70d24
+texturebuffer	216	1	1	0x00d80d24
+texturebuffer	216	1	3	0x00d80d24
+texturebuffer	216	1	2	0x00d80d24
+texturebuffer	216	1	0	0x00d80d24
+texturebuffer	217	1	1	0x00d90d24
+texturebuffer	217	1	3	0x00d90d24
+texturebuffer	217	1	2	0x00d90d24
+texturebuffer	217	1	0	0x00d90d24
+texturebuffer	218	1	1	0x00da0d24
+texturebuffer	218	1	3	0x00da0d24
+texturebuffer	218	1	2	0x00da0d24
+texturebuffer	218	1	0	0x00da0d24
+texturebuffer	222	1	1	0x00de0d24
+texturebuffer	222	1	3	0x00de0d24
+texturebuffer	222	1	2	0x00de0d24
+texturebuffer	222	1	0	0x00de0d24
+texturebuffer	223	1	1	0x00df0d24
+texturebuffer	223	1	3	0x00df0d24
+texturebuffer	223	1	2	0x00df0d24
+texturebuffer	223	1	0	0x00df0d24
+texturebuffer	224	1	1	0x00e00d24
+texturebuffer	224	1	3	0x00e00d24
+texturebuffer	224	1	2	0x00e00d24
+texturebuffer	224	1	0	0x00e00d24
+texturebuffer	225	1	1	0x00e10d24
+texturebuffer	225	1	3	0x00e10d24
+texturebuffer	225	1	2	0x00e10d24
+texturebuffer	225	1	0	0x00e10d24
+texturebuffer	226	1	1	0x00e20d24
+texturebuffer	226	1	3	0x00e20d24
+texturebuffer	226	1	2	0x00e20d24
+texturebuffer	226	1	0	0x00e20d24
+texturebuffer	228	1	1	0x00e40d24
+texturebuffer	228	1	3	0x00e40d24
+texturebuffer	228	1	2	0x00e40d24
+texturebuffer	228	1	0	0x00e40d24
+texturebuffer	229	1	1	0x00e50d24
+texturebuffer	229	1	3	0x00e50d24
+texturebuffer	229	1	2	0x00e50d24
+texturebuffer	229	1	0	0x00e50d24
+texturebuffer	230	1	1	0x00e60d24
+texturebuffer	230	1	3	0x00e60d24
+texturebuffer	230	1	2	0x00e60d24
+texturebuffer	230	1	0	0x00e60d24
+texturebuffer	231	1	1	0x00e70d24
+texturebuffer	231	1	3	0x00e70d24
+texturebuffer	231	1	2	0x00e70d24
+texturebuffer	231	1	0	0x00e70d24
+texturebuffer	232	1	1	0x00e80d24
+texturebuffer	232	1	3	0x00e80d24
+texturebuffer	232	1	2	0x00e80d24
+texturebuffer	232	1	0	0x00e80d24
+texturebuffer	233	1	1	0x00e90d24
+texturebuffer	233	1	3	0x00e90d24
+texturebuffer	233	1	2	0x00e90d24
+texturebuffer	233	1	0	0x00e90d24
+texturebuffer	234	1	1	0x00ea0d24
+texturebuffer	234	1	3	0x00ea0d24
+texturebuffer	234	1	2	0x00ea0d24
+texturebuffer	234	1	0	0x00ea0d24
+texturebuffer	235	1	1	0x00eb0d24
+texturebuffer	235	1	3	0x00eb0d24
+texturebuffer	235	1	2	0x00eb0d24
+texturebuffer	235	1	0	0x00eb0d24
+texturebuffer	236	1	1	0x00ec0d24
+texturebuffer	236	1	3	0x00ec0d24
+texturebuffer	236	1	2	0x00ec0d24
+texturebuffer	236	1	0	0x00ec0d24
+texturebuffer	240	1	1	0x00f01f24
+texturebuffer	240	1	3	0x00f01f24
+texturebuffer	240	1	2	0x00f01f24
+texturebuffer	240	1	0	0x00f01f24
+texturebuffer	241	1	1	0x00f11f24
+texturebuffer	241	1	3	0x00f11f24
+texturebuffer	241	1	2	0x00f11f24
+texturebuffer	241	1	0	0x00f11f24
+texturebuffer	250	1	1	0x00fa1f24
+texturebuffer	250	1	3	0x00fa1f24
+texturebuffer	250	1	2	0x00fa1f24
+texturebuffer	250	1	0	0x00fa1f24
+texturebuffer	252	1	1	0x00fc1f24
+texturebuffer	252	1	3	0x00fc1f24
+texturebuffer	252	1	2	0x00fc1f24
+texturebuffer	252	1	0	0x00fc1f24
+texturebuffer	253	1	1	0x00fd1f24
+texturebuffer	253	1	3	0x00fd1f24
+texturebuffer	253	1	2	0x00fd1f24
+texturebuffer	253	1	0	0x00fd1f24
+texturebuffer	255	1	1	0x00ff1f24
+texturebuffer	255	1	3	0x00ff1f24
+texturebuffer	255	1	2	0x00ff1f24
+texturebuffer	255	1	0	0x00ff1f24
+texturebuffer	260	1	1	0x01041f24
+texturebuffer	260	1	3	0x01041f24
+texturebuffer	260	1	2	0x01041f24
+texturebuffer	260	1	0	0x01041f24
+texturebuffer	261	1	1	0x01051f24
+texturebuffer	261	1	3	0x01051f24
+texturebuffer	261	1	2	0x01051f24
+texturebuffer	261	1	0	0x01051f24
+texturebuffer	262	1	1	0x01061f24
+texturebuffer	262	1	3	0x01061f24
+texturebuffer	262	1	2	0x01061f24
+texturebuffer	262	1	0	0x01061f24
+texturebuffer	84	1	1	0x005409a4
+texturebuffer	84	1	3	0x005409a4
+texturebuffer	84	1	2	0x005409a4
+texturebuffer	84	1	0	0x005409a4
+texturebuffer	550	1	1	0x02260d24
+texturebuffer	550	1	3	0x02260d24
+texturebuffer	550	1	2	0x02260d24
+texturebuffer	550	1	0	0x02260d24
+texturebuffer	551	1	1	0x02270d24
+texturebuffer	551	1	3	0x02270d24
+texturebuffer	551	1	2	0x02270d24
+texturebuffer	551	1	0	0x02270d24
+texturebuffer	500	1	1	0x01f41f24
+texturebuffer	500	1	3	0x01f41f24
+texturebuffer	500	1	2	0x01f41f24
+texturebuffer	500	1	0	0x01f41f24
+texturebuffer	502	1	1	0x01f61f24
+texturebuffer	502	1	3	0x01f61f24
+texturebuffer	502	1	2	0x01f61f24
+texturebuffer	502	1	0	0x01f61f24
+texturebuffer	503	1	1	0x01f71f24
+texturebuffer	503	1	3	0x01f71f24
+texturebuffer	503	1	2	0x01f71f24
+texturebuffer	503	1	0	0x01f71f24
+texturebuffer	505	1	1	0x01f91f24
+texturebuffer	505	1	3	0x01f91f24
+texturebuffer	505	1	2	0x01f91f24
+texturebuffer	505	1	0	0x01f91f24
+texturebuffer	506	1	1	0x01fa1f24
+texturebuffer	506	1	3	0x01fa1f24
+texturebuffer	506	1	2	0x01fa1f24
+texturebuffer	506	1	0	0x01fa1f24
+texturebuffer	507	1	1	0x01fb1f24
+texturebuffer	507	1	3	0x01fb1f24
+texturebuffer	507	1	2	0x01fb1f24
+texturebuffer	507	1	0	0x01fb1f24
+texturebuffer	508	1	1	0x01fc1f24
+texturebuffer	508	1	3	0x01fc1f24
+texturebuffer	508	1	2	0x01fc1f24
+texturebuffer	508	1	0	0x01fc1f24
+texturebuffer	509	1	1	0x01fd1f24
+texturebuffer	509	1	3	0x01fd1f24
+texturebuffer	509	1	2	0x01fd1f24
+texturebuffer	509	1	0	0x01fd1f24
+texturebuffer	510	1	1	0x01fe1f24
+texturebuffer	510	1	3	0x01fe1f24
+texturebuffer	510	1	2	0x01fe1f24
+texturebuffer	510	1	0	0x01fe1f24
+texturebuffer	520	1	1	0x02081f24
+texturebuffer	520	1	3	0x02081f24
+texturebuffer	520	1	2	0x02081f24
+texturebuffer	520	1	0	0x02081f24
+texturebuffer	522	1	1	0x020a1f24
+texturebuffer	522	1	3	0x020a1f24
+texturebuffer	522	1	2	0x020a1f24
+texturebuffer	522	1	0	0x020a1f24
+texturebuffer	523	1	1	0x020b1f24
+texturebuffer	523	1	3	0x020b1f24
+texturebuffer	523	1	2	0x020b1f24
+texturebuffer	523	1	0	0x020b1f24
+texturebuffer	525	1	1	0x020d1f24
+texturebuffer	525	1	3	0x020d1f24
+texturebuffer	525	1	2	0x020d1f24
+texturebuffer	525	1	0	0x020d1f24
+texturebuffer	526	1	1	0x020e1f24
+texturebuffer	526	1	3	0x020e1f24
+texturebuffer	526	1	2	0x020e1f24
+texturebuffer	526	1	0	0x020e1f24
+texturebuffer	527	1	1	0x020f1f24
+texturebuffer	527	1	3	0x020f1f24
+texturebuffer	527	1	2	0x020f1f24
+texturebuffer	527	1	0	0x020f1f24
+texturebuffer	528	1	1	0x02101f24
+texturebuffer	528	1	3	0x02101f24
+texturebuffer	528	1	2	0x02101f24
+texturebuffer	528	1	0	0x02101f24
+texturebuffer	529	1	1	0x02111f24
+texturebuffer	529	1	3	0x02111f24
+texturebuffer	529	1	2	0x02111f24
+texturebuffer	529	1	0	0x02111f24
+texturebuffer	530	1	1	0x02121f24
+texturebuffer	530	1	3	0x02121f24
+texturebuffer	530	1	2	0x02121f24
+texturebuffer	530	1	0	0x02121f24
+texturebuffer	540	1	1	0x021c1f24
+texturebuffer	540	1	3	0x021c1f24
+texturebuffer	540	1	2	0x021c1f24
+texturebuffer	540	1	0	0x021c1f24
+texturebuffer	541	1	1	0x021d1f24
+texturebuffer	541	1	3	0x021d1f24
+texturebuffer	541	1	2	0x021d1f24
+texturebuffer	541	1	0	0x021d1f24
+texturebuffer	542	1	1	0x021e1f24
+texturebuffer	542	1	3	0x021e1f24
+texturebuffer	542	1	2	0x021e1f24
+texturebuffer	542	1	0	0x021e1f24
+texturebuffer	543	1	1	0x021f1f24
+texturebuffer	543	1	3	0x021f1f24
+texturebuffer	543	1	2	0x021f1f24
+texturebuffer	543	1	0	0x021f1f24
+texturebuffer	544	1	1	0x02201f24
+texturebuffer	544	1	3	0x02201f24
+texturebuffer	544	1	2	0x02201f24
+texturebuffer	544	1	0	0x02201f24
+texturebuffer	545	1	1	0x02211f24
+texturebuffer	545	1	3	0x02211f24
+texturebuffer	545	1	2	0x02211f24
+texturebuffer	545	1	0	0x02211f24
+texturebuffer	185	1	1	0x00b90d24
+texturebuffer	185	1	3	0x00b90d24
+texturebuffer	185	1	2	0x00b90d24
+texturebuffer	185	1	0	0x00b90d24
+texturebuffer	191	1	1	0x00bf0d24
+texturebuffer	191	1	3	0x00bf0d24
+texturebuffer	191	1	2	0x00bf0d24
+texturebuffer	191	1	0	0x00bf0d24
+texturebuffer	203	1	1	0x00cb0d24
+texturebuffer	203	1	3	0x00cb0d24
+texturebuffer	203	1	2	0x00cb0d24
+texturebuffer	203	1	0	0x00cb0d24
+texturebuffer	209	1	1	0x00d10d24
+texturebuffer	209	1	3	0x00d10d24
+texturebuffer	209	1	2	0x00d10d24
+texturebuffer	209	1	0	0x00d10d24
+texturebuffer	221	1	1	0x00dd0d24
+texturebuffer	221	1	3	0x00dd0d24
+texturebuffer	221	1	2	0x00dd0d24
+texturebuffer	221	1	0	0x00dd0d24
+texturebuffer	227	1	1	0x00e30d24
+texturebuffer	227	1	3	0x00e30d24
+texturebuffer	227	1	2	0x00e30d24
+texturebuffer	227	1	0	0x00e30d24
+texturebuffer	26	1	1	0x001a1e04
+texturebuffer	26	1	3	0x001a1e04
+texturebuffer	26	1	2	0x001a1e04
+texturebuffer	26	1	0	0x001a1e04
+texturebuffer	44	1	1	0x002c0d24
+texturebuffer	44	1	3	0x002c0d24
+texturebuffer	44	1	2	0x002c0d24
+texturebuffer	44	1	0	0x002c0d24
+texturebuffer	66	1	1	0x00421e24
+texturebuffer	66	1	3	0x00421e24
+texturebuffer	66	1	2	0x00421e24
+texturebuffer	66	1	0	0x00421e24
+texturebuffer	116	1	1	0x00740d24
+texturebuffer	116	1	3	0x00740d24
+texturebuffer	116	1	2	0x00740d24
+texturebuffer	116	1	0	0x00740d24
+texturebuffer	300	1	1	0x012c1f24
+texturebuffer	300	1	3	0x012c1f24
+texturebuffer	300	1	2	0x012c1f24
+texturebuffer	300	1	0	0x012c1f24
+texturebuffer	301	1	1	0x012d1f24
+texturebuffer	301	1	3	0x012d1f24
+texturebuffer	301	1	2	0x012d1f24
+texturebuffer	301	1	0	0x012d1f24
+texturebuffer	302	1	1	0x012e1f24
+texturebuffer	302	1	3	0x012e1f24
+texturebuffer	302	1	2	0x012e1f24
+texturebuffer	302	1	0	0x012e1f24
+texturebuffer	303	1	1	0x012f1f24
+texturebuffer	303	1	3	0x012f1f24
+texturebuffer	303	1	2	0x012f1f24
+texturebuffer	303	1	0	0x012f1f24
+texturebuffer	304	1	1	0x01301f24
+texturebuffer	304	1	3	0x01301f24
+texturebuffer	304	1	2	0x01301f24
+texturebuffer	304	1	0	0x01301f24
+texturebuffer	313	1	1	0x01391f24
+texturebuffer	313	1	3	0x01391f24
+texturebuffer	313	1	2	0x01391f24
+texturebuffer	313	1	0	0x01391f24
+texturebuffer	314	1	1	0x013a1f24
+texturebuffer	314	1	3	0x013a1f24
+texturebuffer	314	1	2	0x013a1f24
+texturebuffer	314	1	0	0x013a1f24
+texturebuffer	315	1	1	0x013b1f24
+texturebuffer	315	1	3	0x013b1f24
+texturebuffer	315	1	2	0x013b1f24
+texturebuffer	315	1	0	0x013b1f24
+texturebuffer	323	1	1	0x01431f24
+texturebuffer	323	1	3	0x01431f24
+texturebuffer	323	1	2	0x01431f24
+texturebuffer	323	1	0	0x01431f24
+texturebuffer	324	1	1	0x01441f24
+texturebuffer	324	1	3	0x01441f24
+texturebuffer	324	1	2	0x01441f24
+texturebuffer	324	1	0	0x01441f24
+texturebuffer	325	1	1	0x01451f24
+texturebuffer	325	1	3	0x01451f24
+texturebuffer	325	1	2	0x01451f24
+texturebuffer	325	1	0	0x01451f24
+texturebuffer	576	1	1	0x02401e04
+texturebuffer	576	1	3	0x02401e04
+texturebuffer	576	1	2	0x02401e04
+texturebuffer	576	1	0	0x02401e04
+texturebuffer	577	1	1	0x02411e04
+texturebuffer	577	1	3	0x02411e04
+texturebuffer	577	1	2	0x02411e04
+texturebuffer	577	1	0	0x02411e04
+texturebuffer	578	1	1	0x02421e24
+texturebuffer	578	1	3	0x02421e24
+texturebuffer	578	1	2	0x02421e24
+texturebuffer	578	1	0	0x02421e24
+texturebuffer	579	1	1	0x02431e24
+texturebuffer	579	1	3	0x02431e24
+texturebuffer	579	1	2	0x02431e24
+texturebuffer	579	1	0	0x02431e24
+texturebuffer	586	1	1	0x024a0d24
+texturebuffer	586	1	3	0x024a0d24
+texturebuffer	586	1	2	0x024a0d24
+texturebuffer	586	1	0	0x024a0d24
 sampler	0	0	0	0	0	0	0	1	0x00000000	0x7f7fffff	0	1	0	0	0x00000000
 sampler	1	0	0	0	0	0	0	1	0x00000000	0x7f7fffff	0	1	0	0	0x00000002
 sampler	0	1	0	0	0	0	0	1	0x00000000	0x7f7fffff	0	1	0	0	0x00000004

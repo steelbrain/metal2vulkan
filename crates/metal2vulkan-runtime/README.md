@@ -2033,17 +2033,21 @@ made, with no lock, and never rewritten for layouts.
   its bytes, as Metal's heap does (the heap paragraph above). `offset` is a multiple of
   `Device::minimum_texture_buffer_alignment(pixel_format)`, `minimumTextureBufferAlignmentForPixelFormat:`
   (`Refusal::TextureBufferAlignment` otherwise): the device's texel-buffer offset alignment for
-  the format's texel, the larger of the uniform and the storage texel buffer's (Vulkan 1.3's
-  `…TexelBufferOffsetAlignmentBytes`, or the texel's bytes where the device's
-  `…TexelBufferOffsetSingleTexelAlignment` says one texel suffices), at most 256, so it divides
-  the multiple of 256 every buffer starts at. Metal documents the alignment for the row's bytes
+  the element of the format's view, the larger of the uniform and the storage texel buffer's
+  (Vulkan 1.3's `…TexelBufferOffsetAlignmentBytes`, or the element's bytes where the device's
+  `…TexelBufferOffsetSingleTexelAlignment` says one element suffices), at most 256, so it divides
+  the multiple of 256 every buffer starts at. Metal's query names no usage: where a texture
+  buffer of the format made both to be read and to be written is held as words and one made
+  otherwise is its own view (below), it answers the larger of the two views' alignments. Metal documents the alignment for the row's bytes
   too; a texture buffer's one row reads no other, so any `bytes_per_row` that covers the row is
   taken (`Refusal::BufferTextureLayout` below it, or for texels past the buffer). The view is of a
-  buffer of both usages, so its format takes both. One answer per format per device decides its
-  form (`metal::format::texel_buffer_form`): where the device holds the format directly, of one
-  colour texel an element, as a uniform texel buffer, a storage texel buffer and a storage texel
-  buffer written without a format, the view is of the format's own Vulkan format. Where it lacks
-  any of the three and the format has a word layout, 39 formats (docs/RESOURCE-ID.md, the texture
+  buffer of both usages, so its format takes both. One answer per format and usage per device
+  decides its form (`metal::format::texel_buffer_form`): where the device holds the format
+  directly, of one colour texel an element, as a uniform texel buffer, a storage texel buffer and
+  a storage texel buffer written without a format, and, for a texture buffer made both to be read
+  and to be written (`MTLTextureUsageShaderRead` with `MTLTextureUsageShaderWrite`, or
+  `MTLTextureUsageUnknown`), as a storage texel buffer read without a format, the view is of the
+  format's own Vulkan format. Where it lacks any of those and the format has a word layout, 39 formats (docs/RESOURCE-ID.md, the texture
   buffer word), the texture buffer is held as words: the view is of `R32_UINT` over the same
   bytes, its last word ending inside the buffer's block past the last texel, and shaders convert
   each texel themselves; a texel of one or two bytes shares its word with its neighbours, and a
@@ -2060,7 +2064,9 @@ made, with no lock, and never rewritten for layouts.
   or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
   buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
   otherwise. The resource ID's word is the same on every device either way: it carries the
-  format's code wherever the format has a word layout, and the shader holds the device's answer.
+  format's code wherever the format has a word layout, and whether the texture buffer was made
+  both to be read and to be written (bit 11), and the shader holds the device's answers, testing
+  that bit only where they differ for some format.
   A width whose view's elements pass `maxTexelBufferElements` is `Limit::TextureSize`. Its view is
   the element of the uniform texel-buffer array at its index
   where shaders read it, and of the storage one where they write it (the known gaps say where a
@@ -2326,10 +2332,10 @@ made, with no lock, and never rewritten for layouts.
   two device-scope atomics on its word. An `R8Unorm` texture buffer of 2^24 texels written one
   texel a thread took 7.3 times the GPU time of the format's own view on an RTX 3090 (p50 658 us
   against 90.3 us; harness row `texel_buffer_r8_write`, job m3-max-80580). A device holds a format
-  so only where it lacks the format's own view for one of a texture buffer's accesses;
-  `metal::format::texel_buffer_form` says which formats a device's profile holds so. On such a
-  device each pipeline of a function that reaches a texture buffer is made twice, its words twin
-  beside it, in the same make: a second driver compile and a second `VkPipeline` held while the
+  so only where it lacks the format's own view for one of the accesses a texture buffer of its
+  usage makes; `metal::format::texel_buffer_form` says, for each format and usage, which a
+  device's profile holds so. On such a device each pipeline of a function that reaches a texture
+  buffer is made twice, its words twin beside it, in the same make: a second driver compile and a second `VkPipeline` held while the
   first is. The twin compiles longer than the plain pipeline, whose word arms the driver folds
   away: a program that binds a texture buffer pays it at each such state's make. On lavapipe
   (llvmpipe, job m3-max-80997) a kernel state of the fixture `tb_word_formats` spent 16.9 to
@@ -2449,28 +2455,31 @@ made, with no lock, and never rewritten for layouts.
   of a format without one (those Vulkan requires as a storage texel buffer) that a function writes
   or reads through `access::read_write` is refused at that draw or dispatch, but at a slot a
   texture atomic updates, and one it reads through `access::read` runs. On any device whose
-  buffer features lack `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for a format held as
-  its own view, a read of a texture buffer of that format through `access::read_write` at a slot
-  is refused at the draw or dispatch alike, a format with a word layout held so (which takes the
-  write bit) among them. No further form is built for these; that changes on a second device
+  buffer features lack `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for a format without
+  a word layout, a read of a texture buffer of that format through `access::read_write` at a slot
+  is refused at the draw or dispatch alike. A format with a word layout whose own view lacks that
+  bit is held as words for a texture buffer made both to be read and to be written (below), so
+  its read through `access::read_write` runs; one made to be read or written alone, which Metal
+  does not let a function reach through `access::read_write`, keeps its own view and that refusal.
+  No further form is built for these; that changes on a second device
   above the floor whose formats lack those buffer features, or on a guest's walk that meets the
   refusal on any device.
-- ANV on an Intel Iris Xe Graphics (RPL-P) holds `BGRA8Unorm`, `B5G6R5Unorm`, `BGR5A1Unorm` and
-  `BGR10A2Unorm` as their own views: their Vulkan formats' buffer features take a uniform texel
-  buffer, a storage texel buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, the
-  three uses `metal::format::texel_buffer_form` asks. They lack
-  `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the read without a format on the format's
-  own view, so there a draw or dispatch whose function reads a texture buffer of one of them through
-  `access::read_write` at a slot is `Gap::StorageElement` (case `ReadWithoutFormat`; jobs
-  m3-max-81883 and m3-max-82116). Its committed profile (`intel-irisxe-rplp-anv`) answers the same
-  for `RG11B10Float`, `RGB10A2Unorm` and `RGB10A2Uint`, and so do `intel-irisxe-anv` and
-  `intel-uhd770-rpls-anv` for all seven (job m3-max-82025). Holding those formats as words would
-  serve that read and slows every other: on that Iris Xe (ANV, Mesa 26.2.6) the harness rows
-  `texel_buffer_bgra8_read` and `texel_buffer_b5g6r5_read` take a GPU p50 of 11857.1 us and 12133.8
-  us as words against 9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median
-  of 8 rounds of 500 runs each, the two forms' builds alternating, the own views' build against
-  itself within 0.1%; job m3-max-82136). No further form is built for this; that changes on a
-  guest's run or stream that meets this refusal.
+- ANV on an Intel Iris Xe Graphics (RPL-P) serves `BGRA8Unorm`, `B5G6R5Unorm`, `BGR5A1Unorm` and
+  `BGR10A2Unorm` in their own views' buffer features as a uniform texel buffer, a storage texel
+  buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, but lacks
+  `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for them (jobs m3-max-81883 and
+  m3-max-82116), and its committed profile (`intel-irisxe-rplp-anv`) answers the same for
+  `RG11B10Float`, `RGB10A2Unorm` and `RGB10A2Uint`, as do `intel-irisxe-anv` and
+  `intel-uhd770-rpls-anv` for all seven (job m3-max-82025). There a texture buffer of one of the
+  seven made both to be read and to be written (or with unknown usage) is held as words, which a
+  function reads through `access::read_write` at a slot with no format's bit, and one made to be
+  read or written alone keeps its own view (`metal::format::texel_buffer_form` of its format and
+  usage). A texture buffer made to be read and written pays the words' cost on every access, read
+  and write alike: on that Iris Xe (ANV, Mesa 26.2.6) the harness rows `texel_buffer_bgra8_read`
+  and `texel_buffer_b5g6r5_read` take a GPU p50 of 11857.1 us and 12133.8 us as words against
+  9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median of 8 rounds of 500
+  runs each, the two forms' builds alternating, the own views' build against itself within 0.1%;
+  job m3-max-82136).
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`

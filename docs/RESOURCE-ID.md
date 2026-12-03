@@ -93,7 +93,8 @@ arrays with the low word, answers `is_null_texture` by whether the index is 0, a
 where it checks a `read` itself (a device without `robustImageAccess2`), takes an out-of-bounds
 alpha of 1 from bit 12 of the word. A texture buffer whose word names a format the device holds
 as words takes its format, its texels per word, whether a texel is two words and its padding from
-bits 0-10 of its word. A slot's `read` through a sampler (MSL 4.1) takes the border
+bits 0-10 of its word, and the shader learns that the device holds it as words from its code and,
+where the device's answer for its format differs with the usage, bit 11. A slot's `read` through a sampler (MSL 4.1) takes the border
 texel an index outside the level reads on a border axis from bits 0-11 of the word, for the
 sampler's border color; a texture buffer's whose word has bit 13 set, from the border texels of
 the format its code names, as an argument buffer's texture buffer held as words does from the code
@@ -152,8 +153,8 @@ no word.
 
 ## The texture buffer word
 
-`metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer(pixelFormat, width)`: the
-texture word of its format under each channel's own swizzle. Where the format has a word layout,
+`metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer(pixelFormat, width, usage)`:
+the texture word of its format under each channel's own swizzle. Where the format has a word layout,
 bit 13 is set and bits 0-11 hold the layout's fields in place of the border texels; a read
 through a sampler of such a texture buffer takes its format's border texels from its code. Every
 other texture buffer's word is its texture word, border texels included:
@@ -164,7 +165,7 @@ other texture buffer's word is its texture word, border texels included:
 | 2-7 | its code, 1 to 39 (below) | the border texels |
 | 8-9 | the base-2 logarithm of the texels one word holds, 0, 1 or 2 | the border texels |
 | 10 | a texel is two words, the low word first | the border texels |
-| 11 | 0 | the border texels |
+| 11 | it was made both to be read and to be written: `usage` holds `MTLTextureUsageShaderRead` and `MTLTextureUsageShaderWrite`, or is `MTLTextureUsageUnknown` (`metal::format::texel_buffer_read_write`) | the border texels |
 | 12 | the format has no alpha | the format has no alpha |
 | 13 | 1 | 0 |
 | 14-15 | 0 | 0 |
@@ -175,9 +176,12 @@ require as a storage texel buffer (its mandatory format tables), or that has no 
 its own, and the word carries its fields on every device (`metal::format::texel_buffer_words`),
 so the word is the same on every device. A device holds a texture buffer of such a format as words
 where it lacks the format's own Vulkan format, held directly, as a uniform texel buffer, a storage
-texel buffer or a storage texel buffer written without a format (`metal::format::texel_buffer_form`);
-a module holds that answer for the profile it is compiled for, and tests a word's bit 13 and
-code only where its stage's `SpecKey::TexelBufferWords` is set (the runtime's words twin). The view is then of `R32_UINT`, its
+texel buffer or a storage texel buffer written without a format, and, for a texture buffer made
+both to be read and to be written (bit 11), as a storage texel buffer read without a format
+(`metal::format::texel_buffer_form`): one answer per format and usage. A module holds those answers
+for the profile it is compiled for, and tests a word's bit 13 and code, and its bit 11 where the two
+answers differ for some format, only where its stage's `SpecKey::TexelBufferWords` is set (the
+runtime's words twin). The view is then of `R32_UINT`, its
 texels packed in the buffer's bytes as Metal lays them out: a texel of `b` bytes, `w` texels wide,
 views `⌈w · b / 4⌉` words, and its width is the words times its texels per word, halved where a
 texel is two words, less its padding. Elsewhere the view is of the format's own Vulkan format,
@@ -222,7 +226,7 @@ Vulkan sampler applies them.
 [`crates/metal2vulkan/tests/resource_words.tsv`](../crates/metal2vulkan/tests/resource_words.tsv)
 holds one descriptor per line with its word, in tab-separated raw Metal values; its header names
 the columns. A texture line is a pixel format and its four swizzle sources; a texture buffer line a
-pixel format and a width; a sampler line is every
+pixel format, a width and a usage (`MTLTextureUsage`'s raw value); a sampler line is every
 `MTLSamplerDescriptor` field above, with `lodMinClamp` and `lodMaxClamp` as the float's IEEE-754
 bits. Words are hexadecimal.
 

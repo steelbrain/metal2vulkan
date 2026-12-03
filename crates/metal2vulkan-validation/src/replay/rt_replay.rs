@@ -145,18 +145,18 @@
 //!   (`external_acquires`, `external_releases`) are what the runtime's documented contract gives
 //!   for the frame's records; where the device exports no such handle, the refusal is counted.
 //! - Texture buffers over a Shared buffer (`newTextureWithDescriptor:offset:bytesPerRow:` of a
-//!   texture buffer's descriptor) of five formats, each read, written, and read then written by the
-//!   owned fixture `tb_word_formats`, play with the IDs the stream recorded (each its index and
-//!   `TextureWord::of_texture_buffer`, which is the same on every device), no `id` line, and the
-//!   texels and values the CPU decodes, whichever form the device holds each format in
-//!   (`metal::format::texel_buffer_form`: its own view or words), which the test prints. Words
-//!   decode to the CPU's values bit for bit; an own view's values are the device's own conversion
-//!   of each code, `PrecisionNote::DeviceTexelConversion`, which the fixture's state records, within
-//!   that note's recorded bound of the CPU's (lavapipe multiplies by the reciprocal: one ulp).
-//!   Where the device holds a format as its own view and that view reads none without a format
-//!   (the Iris Xe's `BGRA8Unorm` and `B5G6R5Unorm`), the play ends at the dispatch in the runtime's
-//!   refusal of the read-written one by name (`Gap::StorageElement`, `ReadWithoutFormat`, the
-//!   runtime README's known gap), with no `id` line before it.
+//!   texture buffer's descriptor) of five formats, one made to be read, one to be written and one
+//!   to be both, each read, written, and read then written by the owned fixture `tb_word_formats`,
+//!   play with the IDs the stream recorded (each its index and `TextureWord::of_texture_buffer` of
+//!   its format, width and usage, which is the same on every device), no `id` line, and the texels
+//!   and values the CPU decodes, whichever form the device holds each in
+//!   (`metal::format::texel_buffer_form` of its format and usage: its own view or words), which the
+//!   test prints. Words decode to the CPU's values bit for bit; an own view's values are the
+//!   device's own conversion of each code, `PrecisionNote::DeviceTexelConversion`, which the
+//!   fixture's state records, within that note's recorded bound of the CPU's (lavapipe multiplies
+//!   by the reciprocal: one ulp). The texture buffer made to be read and written is words wherever
+//!   its format's own view reads none without a format (the Iris Xe's `BGRA8Unorm` and
+//!   `B5G6R5Unorm`), so each format plays on every device.
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
@@ -174,9 +174,9 @@ use crate::replay::{
     StreamReader, StreamWriter, Value, HELD, WAIT_COMPLETED,
 };
 use crate::ScratchDir;
-use metal2vulkan::device::FormatUsage;
 use metal2vulkan::metal::format::{texel_buffer_form, TexelBufferForm};
 use metal2vulkan::metal::resource_word::TextureWord;
+use metal2vulkan::metal::TextureUsage;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
@@ -2385,6 +2385,14 @@ const TB_THREADS: usize = 8;
 const TB_SENTINEL: u8 = 0x5a;
 /// Where the read, the written and the read-written texture buffers lie in the data buffer.
 const TB_PLACES: [usize; 3] = [1024, 2048, 3072];
+/// The read-written texture buffer's usage: both, fixed at its making.
+const TB_READ_WRITE: TextureUsage = TextureUsage::SHADER_READ.union(TextureUsage::SHADER_WRITE);
+/// The usages the read, the written and the read-written texture buffers are made with.
+const TB_USAGES: [TextureUsage; 3] = [
+    TextureUsage::SHADER_READ,
+    TextureUsage::SHADER_WRITE,
+    TB_READ_WRITE,
+];
 
 /// The five texels of `case`'s source: byte `i` of the texels is `37 i + 11`.
 fn tb_texels(case: &TexelBufferCase) -> Vec<u8> {
@@ -2444,14 +2452,14 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
             let args = [Value::Bytes(data), Value::Uint(len), Value::Uint(0)];
             w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
         }
-        for (i, (at, usage)) in TB_PLACES.into_iter().zip([1, 2, 3]).enumerate() {
+        for (i, (at, usage)) in TB_PLACES.into_iter().zip(TB_USAGES).enumerate() {
             let id = 20 + i as u64;
             let descriptor = uints(&[
                 ("textureType", 9),
                 ("pixelFormat", u64::from(case.format.as_raw())),
                 ("width", TB_WIDTH as u64),
                 ("height", 1),
-                ("usage", usage),
+                ("usage", u64::from(usage.as_raw())),
                 ("storageMode", 0),
             ]);
             let made = 40 + i as u64;
@@ -2468,7 +2476,7 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
                 &args,
                 &[],
             )?;
-            let word = TextureWord::of_texture_buffer(case.format, TB_WIDTH as u32)
+            let word = TextureWord::of_texture_buffer(case.format, TB_WIDTH as u32, usage)
                 .expect("a texture buffer's word")
                 .0;
             let index = 1 + i as u64;
@@ -2545,61 +2553,18 @@ fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
         let cache = ScratchCache::new().unwrap();
         let device = rt_device(&cache);
         let profile = device.translator().profile();
-        let form = match texel_buffer_form(case.format, profile) {
+        // The read-only and write-only textures hold the format in one form, the read-written
+        // one (made with both usages) in its own: words wherever its own view reads none without
+        // a format (`texel_buffer_form`).
+        let form_of = |usage| match texel_buffer_form(case.format, usage, profile) {
             Some(TexelBufferForm::Words(_)) => "words",
             Some(TexelBufferForm::View(_)) => "own view",
             None => "refused",
         };
+        let read_form = form_of(TextureUsage::SHADER_READ);
+        let rw_form = form_of(TB_READ_WRITE);
+        let form = format!("{read_form}, read_write {rw_form}");
         let test = format!("texture-buffers-{:?}", case.format);
-        // Where the device's own view of the format reads none without a format, the runtime
-        // refuses the read-written one (`access::read_write`) at the dispatch, by name
-        // (`Gap::StorageElement`, `StorageElementCase::ReadWithoutFormat`): the runtime README's
-        // known gap. The textures before it play with their recorded IDs all the same.
-        let reads_none = match texel_buffer_form(case.format, profile) {
-            Some(TexelBufferForm::View(view)) => {
-                !profile.supports_format(view, FormatUsage::StorageTexelBufferReadWithoutFormat)
-            }
-            _ => false,
-        };
-        if reads_none {
-            let mut backend = NewRuntime::new(device, gpu::TEST_DEVICE).unwrap();
-            let mut reader = StreamReader::open(std::slice::from_ref(&path), None).unwrap();
-            let (report, ended) = Player::new(&mut backend).play(&mut reader);
-            let ids: Vec<String> = (report.lines().iter())
-                .filter(|l| l.starts_with("id "))
-                .cloned()
-                .collect();
-            let refusal = format!(
-                "texture slot 2, which a function writes or reads as storage, bound to a {:?} \
-                 texture with no storage element on this device, or one it cannot read without a \
-                 format",
-                case.format
-            );
-            match ended {
-                Err(PlayError::Runtime { selector, error })
-                    if ids.is_empty()
-                        && selector == "dispatchThreads:threadsPerThreadgroup:"
-                        && error.starts_with(&refusal) =>
-                {
-                    eprintln!(
-                        "TEXTURE-BUFFERS {:?} ({form}): recorded IDs; the read-written one refused \
-                         (Gap::StorageElement, ReadWithoutFormat): its own view reads none without \
-                         a format",
-                        case.format
-                    );
-                }
-                other => {
-                    eprintln!(
-                        "TEXTURE-BUFFERS {:?} ({form}): not the read-written one's refusal: IDs \
-                         {ids:?}, {other:?}",
-                        case.format
-                    );
-                    failed.push(case.format);
-                }
-            }
-            drop(cache);
-            continue;
-        }
         let (report, lines, read) = play_on(device, &test, &path, |backend| {
             [10, 12, 13, 14].map(|object| backend.read(object).unwrap())
         });
@@ -2618,7 +2583,7 @@ fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
         }
         // Words decode bit for bit; an own view is the device's conversion of each code
         // (`PrecisionNote::DeviceTexelConversion`), within its recorded bound.
-        let agree = |got: [f32; 4], want: [f32; 4]| {
+        let agree = |form: &str, got: [f32; 4], want: [f32; 4]| {
             (got.iter().zip(want)).all(|(&g, w)| match form {
                 "words" => g.to_bits() == w.to_bits(),
                 _ => within_texel_conversion(g, w, case.bits),
@@ -2632,14 +2597,14 @@ fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
         };
         for t in 0..TB_WIDTH {
             let read = (case.value)(tb_texel(&case, &texels, t));
-            if !agree(floats(&reads, t), read) {
+            if !agree(read_form, floats(&reads, t), read) {
                 wrong.push(format!(
                     "read {t}: {:?}, the CPU's {read:?}",
                     floats(&reads, t)
                 ));
             }
             let first = (case.value)(tb_texel(&case, &texels, TB_WIDTH - 1 - t));
-            if !agree(floats(&rw_reads, t), first) {
+            if !agree(rw_form, floats(&rw_reads, t), first) {
                 wrong.push(format!(
                     "read_write {t}: {:?}, the CPU's {first:?}",
                     floats(&rw_reads, t)

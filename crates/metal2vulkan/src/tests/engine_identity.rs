@@ -585,7 +585,7 @@ fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
     let mut holding = 0;
     for stem in PROFILES {
         let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
-        let held = crate::metal::format::texel_buffer_word_codes(&p) != 0;
+        let held = crate::metal::format::texel_buffer_word_codes(&p).any() != 0;
         holding += usize::from(held);
         for entry in ["rt_buffer", "rt_buffer_ow", "rt_arg_buffer"] {
             let (a, plan, _) =

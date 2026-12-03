@@ -3,7 +3,7 @@
 //! no round trip. `docs/RESOURCE-ID.md` is the specification; a sampler's word is
 //! [`SamplerWord`](crate::metal::sampler::SamplerWord).
 
-use crate::metal::{PixelFormat, TextureSwizzleChannels};
+use crate::metal::{PixelFormat, TextureSwizzleChannels, TextureUsage};
 
 /// The high word of a texture's `gpuResourceID`, from its pixel format and swizzle alone. The
 /// bits:
@@ -21,9 +21,10 @@ use crate::metal::{PixelFormat, TextureSwizzleChannels};
 /// ([`TEXEL_BUFFER_LAYOUT`](Self::TEXEL_BUFFER_LAYOUT)) and its bits 0-10 its padding
 /// ([`TEXEL_BUFFER_PADDING`](Self::TEXEL_BUFFER_PADDING), bits 0-1), its word format's code
 /// ([`TEXEL_BUFFER_WORDS`](Self::TEXEL_BUFFER_WORDS), bits 2-7), its texels per word
-/// ([`TEXEL_BUFFER_PACKING`](Self::TEXEL_BUFFER_PACKING), bits 8-9) and whether a texel is two
-/// words ([`TEXEL_BUFFER_WIDE`](Self::TEXEL_BUFFER_WIDE), bit 10) in place of the border texels,
-/// which a read through a sampler then takes from the code.
+/// ([`TEXEL_BUFFER_PACKING`](Self::TEXEL_BUFFER_PACKING), bits 8-9), whether a texel is two
+/// words ([`TEXEL_BUFFER_WIDE`](Self::TEXEL_BUFFER_WIDE), bit 10) and whether it was made both to
+/// be read and to be written ([`TEXEL_BUFFER_READ_WRITE`](Self::TEXEL_BUFFER_READ_WRITE), bit 11)
+/// in place of the border texels, which a read through a sampler then takes from the code.
 /// Bit `3c + b` of the border texels is set where channel `c` (0 red to 3 alpha) of the texel a
 /// Metal 4.1 read through a sampler hands back outside the level on a border axis, for border
 /// color `b` (`MTLSamplerBorderColor`'s raw value: transparent black, opaque black, opaque
@@ -62,12 +63,18 @@ impl TextureWord {
     pub const TEXEL_BUFFER_PACKING_SHIFT: u32 = 8;
     /// A texture buffer held as words whose texel is two words of its view, the low word first.
     pub const TEXEL_BUFFER_WIDE: u32 = 1 << 10;
+    /// A texture buffer of a format with a word layout made both to be read and to be written
+    /// (`metal::format::texel_buffer_read_write`): a device holds its format as words for it
+    /// where its own view lacks the read without a format (`metal::format::texel_buffer_form`), so
+    /// a shader tests this bit beside the code. Clear for one made to be read or written alone.
+    pub const TEXEL_BUFFER_READ_WRITE: u32 = 1 << 11;
     /// The bits a texture buffer of a format with a word layout carries in place of its border
     /// texels, beside [`TEXEL_BUFFER_LAYOUT`](Self::TEXEL_BUFFER_LAYOUT).
     pub const TEXEL_BUFFER_FIELDS: u32 = Self::TEXEL_BUFFER_PADDING
         | Self::TEXEL_BUFFER_WORDS
         | Self::TEXEL_BUFFER_PACKING
-        | Self::TEXEL_BUFFER_WIDE;
+        | Self::TEXEL_BUFFER_WIDE
+        | Self::TEXEL_BUFFER_READ_WRITE;
     /// The lowest bit of the pixel format.
     pub const PIXEL_FORMAT_SHIFT: u32 = 16;
     /// The pixel format's bits.
@@ -87,14 +94,19 @@ impl TextureWord {
     }
 
     /// The word of a texture buffer (`MTLTextureTypeTextureBuffer`) of `pixel_format`, `width`
-    /// texels wide: [`of`](Self::of)'s with each channel's own swizzle, and where its format has a
-    /// word layout (`metal::format::texel_buffer_words`), on every device whether or not the
-    /// device holds it as words, [`TEXEL_BUFFER_LAYOUT`](Self::TEXEL_BUFFER_LAYOUT) and
-    /// [`TEXEL_BUFFER_FIELDS`](Self::TEXEL_BUFFER_FIELDS) in place of its border texels: its
-    /// format's code, its texels per word, whether a texel is two words, and its padding. `None`
-    /// for a format without a word, and for a texture buffer of a word layout whose words
-    /// overflow a `u32`.
-    pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32) -> Option<TextureWord> {
+    /// texels wide, made with `usage`: [`of`](Self::of)'s with each channel's own swizzle, and
+    /// where its format has a word layout (`metal::format::texel_buffer_words`), on every device
+    /// whether or not the device holds it as words, [`TEXEL_BUFFER_LAYOUT`](Self::TEXEL_BUFFER_LAYOUT)
+    /// and [`TEXEL_BUFFER_FIELDS`](Self::TEXEL_BUFFER_FIELDS) in place of its border texels: its
+    /// format's code, its texels per word, whether a texel is two words, its padding, and whether
+    /// `usage` makes it both to be read and to be written
+    /// (`metal::format::texel_buffer_read_write`). `None` for a format without a word, and for a
+    /// texture buffer of a word layout whose words overflow a `u32`.
+    pub fn of_texture_buffer(
+        pixel_format: PixelFormat,
+        width: u32,
+        usage: TextureUsage,
+    ) -> Option<TextureWord> {
         let TextureWord(w) = TextureWord::of(pixel_format, TextureSwizzleChannels::DEFAULT)?;
         let Some(words) = crate::metal::format::texel_buffer_words(pixel_format) else {
             return Some(TextureWord(w));
@@ -107,7 +119,11 @@ impl TextureWord {
             true => Self::TEXEL_BUFFER_WIDE,
             false => 0,
         };
-        let fields = Self::TEXEL_BUFFER_LAYOUT | code | packing | wide | padding;
+        let read_write = match crate::metal::format::texel_buffer_read_write(usage) {
+            true => Self::TEXEL_BUFFER_READ_WRITE,
+            false => 0,
+        };
+        let fields = Self::TEXEL_BUFFER_LAYOUT | code | packing | wide | read_write | padding;
         Some(TextureWord(kept | fields))
     }
 }
@@ -143,26 +159,39 @@ mod tests {
     }
 
     /// A texture buffer of a format with a word layout carries bit 13, its code, packing and
-    /// padding in place of the border texels; one of a format without a word layout has the
-    /// texture's word, its border texels included.
+    /// padding in place of the border texels, and bit 11 where it is made both to be read and to
+    /// be written (or with Metal's unknown usage); one of a format without a word layout has the
+    /// texture's word, its border texels included, whatever its usage.
     #[test]
     fn a_texture_buffer_held_as_words_carries_its_padding() {
-        let a8 = TextureWord::of_texture_buffer(PixelFormat::A8Unorm, 5);
+        let read = TextureUsage::SHADER_READ;
+        let both = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        let a8 = TextureWord::of_texture_buffer(PixelFormat::A8Unorm, 5, read);
         assert_eq!(
             a8,
             Some(TextureWord(1 << 16 | 1 << 13 | 2 << 8 | 1 << 2 | 3))
         );
-        let r16 = TextureWord::of_texture_buffer(PixelFormat::R16Unorm, 6);
+        let r16 = TextureWord::of_texture_buffer(PixelFormat::R16Unorm, 6, read);
         let r16_word = 20 << 16 | 1 << 13 | 1 << 12 | 1 << 8 | 7 << 2;
         assert_eq!(r16, Some(TextureWord(r16_word)));
-        let wide = TextureWord::of_texture_buffer(PixelFormat::RGBA16Unorm, 5);
+        let written = TextureWord::of_texture_buffer(PixelFormat::R16Unorm, 6, both);
+        assert_eq!(written, Some(TextureWord(r16_word | 1 << 11)));
+        let unknown =
+            TextureWord::of_texture_buffer(PixelFormat::R16Unorm, 6, TextureUsage::UNKNOWN);
+        assert_eq!(unknown, written);
+        let alone =
+            TextureWord::of_texture_buffer(PixelFormat::R16Unorm, 6, TextureUsage::SHADER_WRITE);
+        assert_eq!(alone, r16);
+        let wide = TextureWord::of_texture_buffer(PixelFormat::RGBA16Unorm, 5, read);
         assert_eq!(
             wide,
             Some(TextureWord(110 << 16 | 1 << 13 | 1 << 10 | 34 << 2))
         );
-        let rgba = TextureWord::of_texture_buffer(PixelFormat::RGBA8Unorm, 5);
         let plain = TextureWord::of(PixelFormat::RGBA8Unorm, TextureSwizzleChannels::DEFAULT);
-        assert_eq!(rgba, plain);
-        assert_eq!(rgba, Some(TextureWord(70 << 16 | 0b110_100_100_100)));
+        for usage in [read, both] {
+            let rgba = TextureWord::of_texture_buffer(PixelFormat::RGBA8Unorm, 5, usage);
+            assert_eq!(rgba, plain);
+            assert_eq!(rgba, Some(TextureWord(70 << 16 | 0b110_100_100_100)));
+        }
     }
 }

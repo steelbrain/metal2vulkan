@@ -512,12 +512,13 @@ mod on_device {
         (!agree).then(|| format!("read {got:?}, the CPU's {want:?}"))
     }
 
-    /// How `case`'s texels decode on `device`: where it holds the format's texture buffers as the
-    /// format's own view, a normalized format's fields are the device's conversion
-    /// ([`Decode::Device`]); else, words decoding as the CPU does, the case's own.
-    fn decode_on(device: &Device, case: &Case) -> Decode {
+    /// How `case`'s texels decode on `device` through a texture buffer made with `usage`: where
+    /// it holds such a texture buffer as the format's own view, a normalized format's fields are
+    /// the device's conversion ([`Decode::Device`]); else, words decoding as the CPU does, the
+    /// case's own.
+    fn decode_on(device: &Device, case: &Case, usage: TextureUsage) -> Decode {
         let own = matches!(
-            formats::texel_buffer_form(case.format, device.translator().profile()),
+            formats::texel_buffer_form(case.format, usage, device.translator().profile()),
             Some(formats::TexelBufferForm::View(_))
         );
         let layout = formats::texel_words(case.format).map(|w| w.layout);
@@ -534,14 +535,27 @@ mod on_device {
         }
     }
 
-    /// Whether `device` holds `format`'s texture buffers as the format's own view and that view's
-    /// format lacks a storage texel buffer read without a format
-    /// (`VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`), which a read-written texture
+    /// The usage of a texture buffer made both to be read and to be written.
+    const BOTH: TextureUsage = TextureUsage::SHADER_READ.union(TextureUsage::SHADER_WRITE);
+
+    /// Whether `device` holds a texture buffer of `format` made with `usage` as words.
+    fn held_as_words(device: &Device, format: PixelFormat, usage: TextureUsage) -> bool {
+        let profile = device.translator().profile();
+        matches!(
+            formats::texel_buffer_form(format, usage, profile),
+            Some(formats::TexelBufferForm::Words(_))
+        )
+    }
+
+    /// Whether `device` holds `format`'s texture buffers made both to be read and to be written as
+    /// the format's own view and that view's format lacks a storage texel buffer read without a
+    /// format (`VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`), which a read-written texture
     /// buffer (`access::read_write`) reads through: the runtime refuses that access
-    /// ([`read_write_gap`]), the runtime README's known gap.
+    /// ([`read_write_gap`]), the runtime README's known gap. Never for a format with a word
+    /// layout, which such a device holds as words for that usage.
     fn reads_none_without_format(device: &Device, format: PixelFormat) -> bool {
         let profile = device.translator().profile();
-        match formats::texel_buffer_form(format, profile) {
+        match formats::texel_buffer_form(format, BOTH, profile) {
             Some(formats::TexelBufferForm::View(view)) => {
                 !profile.supports_format(view, FormatUsage::StorageTexelBufferReadWithoutFormat)
             }
@@ -620,10 +634,10 @@ mod on_device {
         };
         let counters = &device.core().counters;
         let twins = counters.twin_runs();
-        let held = matches!(
-            formats::texel_buffer_form(case.format, device.translator().profile()),
-            Some(formats::TexelBufferForm::Words(_))
-        );
+        // Read alone at slot 0, written alone at slot 1, read and written at slot 2.
+        let held = held_as_words(device, case.format, TextureUsage::SHADER_READ)
+            || held_as_words(device, case.format, TextureUsage::SHADER_WRITE)
+            || held_as_words(device, case.format, BOTH);
         let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
         // The read-written one (slot 2) is refused where the device's own view of the format reads
         // none without a format (the runtime README's known gap); the handles' kernel below reads
@@ -645,8 +659,8 @@ mod on_device {
             Ok(()) => {}
         }
         if !refused {
-            // The words twin runs where the device holds the format as words, the plain pipeline
-            // elsewhere.
+            // The words twin runs where the device holds a bound texture buffer as words, the
+            // plain pipeline elsewhere.
             let ran = counters.twin_runs() - twins;
             if ran != u64::from(held) {
                 wrong.push(format!(
@@ -662,15 +676,15 @@ mod on_device {
                     ),
                     false => (out_of_bounds, out_of_bounds),
                 };
-                let decode = if t < WIDTH {
-                    decode_on(device, case)
-                } else {
-                    Decode::Exact
+                let decode = |usage| match t < WIDTH {
+                    true => decode_on(device, case, usage),
+                    false => Decode::Exact,
                 };
-                if let Some(d) = differs(&reads[4 * t..4 * t + 4], want, decode) {
+                let read = decode(TextureUsage::SHADER_READ);
+                if let Some(d) = differs(&reads[4 * t..4 * t + 4], want, read) {
                     wrong.push(format!("texel {t} of the read one: {d}"));
                 }
-                if let Some(d) = differs(&rw_reads[4 * t..4 * t + 4], rw_want, decode) {
+                if let Some(d) = differs(&rw_reads[4 * t..4 * t + 4], rw_want, decode(BOTH)) {
                     wrong.push(format!("texel {t} of the read-written one: {d}"));
                 }
             }
@@ -749,7 +763,7 @@ mod on_device {
             let (want, decode) = match t < WIDTH {
                 true => (
                     (case.value)(&texel(&case.texels, t)),
-                    decode_on(device, case),
+                    decode_on(device, case, TextureUsage::SHADER_READ),
                 ),
                 false => (out_of_bounds, Decode::Exact),
             };
@@ -797,10 +811,16 @@ mod on_device {
             let mut failed = Vec::new();
             let profile = device.translator().profile();
             for case in cases() {
-                let form = match formats::texel_buffer_form(case.format, profile) {
+                let form_of = |usage| match formats::texel_buffer_form(case.format, usage, profile)
+                {
                     Some(formats::TexelBufferForm::Words(_)) => "words",
                     Some(formats::TexelBufferForm::View(_)) => "own view",
                     None => "refused",
+                };
+                let (alone, both) = (form_of(TextureUsage::SHADER_READ), form_of(BOTH));
+                let form = match alone == both {
+                    true => alone.to_owned(),
+                    false => format!("{alone}; made to be read and written, {both}"),
                 };
                 let wrong = run(&device, &library, &case);
                 let refused = reads_none_without_format(&device, case.format);
@@ -875,11 +895,10 @@ mod on_device {
             let made = data.new_texture(&d, Some(index), at, 256);
             made.map(|t| (t, counters.gauges().word_texture_buffers > before))
         };
-        let both = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
         let made = (
-            make(PLACES[0], 1, both),
-            make(PLACES[1], 2, both),
-            make(PLACES[2], 3, both),
+            make(PLACES[0], 1, BOTH),
+            make(PLACES[1], 2, BOTH),
+            make(PLACES[2], 3, BOTH),
         );
         let ((src, src_words), (dst, dst_words), (rw, rw_words)) = match made {
             (Ok(src), Ok(dst), Ok(rw)) => (src, dst, rw),
@@ -888,6 +907,12 @@ mod on_device {
                 return vec![format!("not made: {why:?}")];
             }
         };
+        // Each is held as the form the device answers for its format and usage.
+        let held = held_as_words(device, case.format, BOTH);
+        if [src_words, dst_words, rw_words] != [held; 3] {
+            let made = [src_words, dst_words, rw_words];
+            wrong.push(format!("held as words {made:?}, the form's answer {held}"));
+        }
         let function = library.function("tb_word_formats").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
@@ -897,8 +922,8 @@ mod on_device {
             Err(error) => return vec![format!("no state: {error}")],
         };
         let out_of_bounds = [0.0, 0.0, 0.0, if case.alpha { 0.0 } else { 1.0 }];
-        let decode = |t: usize| match t < WIDTH {
-            true => decode_on(device, case),
+        let decode = |t: usize, usage| match t < WIDTH {
+            true => decode_on(device, case, usage),
             false => Decode::Exact,
         };
         // Read at slot 0, written at slot 1, read and written at slot 2, each made to be both.
@@ -923,10 +948,10 @@ mod on_device {
                 ),
                 false => (out_of_bounds, out_of_bounds),
             };
-            if let Some(d) = differs(&got[4 * t..4 * t + 4], want, decode(t)) {
+            if let Some(d) = differs(&got[4 * t..4 * t + 4], want, decode(t, BOTH)) {
                 wrong.push(format!("texel {t} read at slot 0: {d}"));
             }
-            if let Some(d) = differs(&rw_got[4 * t..4 * t + 4], rw_want, decode(t)) {
+            if let Some(d) = differs(&rw_got[4 * t..4 * t + 4], rw_want, decode(t, BOTH)) {
                 wrong.push(format!("texel {t} read at slot 2: {d}"));
             }
         }
@@ -956,6 +981,16 @@ mod on_device {
                 return wrong;
             }
         };
+        let answers = [
+            held_as_words(device, case.format, TextureUsage::SHADER_READ),
+            held_as_words(device, case.format, TextureUsage::SHADER_WRITE),
+        ];
+        if [read_words, write_words] != answers {
+            let made = [read_words, write_words];
+            wrong.push(format!(
+                "alone held as words {made:?}, the form's answers {answers:?}"
+            ));
+        }
         set_bytes(&reads, 0, &[0; 256]);
         set_bytes(&rw_reads, 0, &[0; 256]);
         let twins = counters.twin_runs();
@@ -977,10 +1012,11 @@ mod on_device {
                 true => (case.value)(&texel(&case.texels, t)),
                 false => out_of_bounds,
             };
-            if let Some(d) = differs(&got[4 * t..4 * t + 4], want, decode(t)) {
+            let read = decode(t, TextureUsage::SHADER_READ);
+            if let Some(d) = differs(&got[4 * t..4 * t + 4], want, read) {
                 wrong.push(format!("texel {t} read by one made to be read alone: {d}"));
             }
-            if let Some(d) = differs(&rw_got[4 * t..4 * t + 4], want, decode(t)) {
+            if let Some(d) = differs(&rw_got[4 * t..4 * t + 4], want, decode(t, BOTH)) {
                 wrong.push(format!("texel {t} read again at slot 2: {d}"));
             }
         }
@@ -1188,7 +1224,7 @@ mod on_device {
                     .enumerate()
                     .map(|(k, format)| {
                         let words = matches!(
-                            formats::texel_buffer_form(format, profile),
+                            formats::texel_buffer_form(format, TextureUsage::SHADER_READ, profile),
                             Some(formats::TexelBufferForm::Words(_))
                         );
                         let form = if words { "words" } else { "own view" };
@@ -1331,10 +1367,7 @@ mod on_device {
             let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
             let colors = buffers.of(&device, &floats(&[0.0; 12]));
             for (index, (format, texels)) in (1..).zip(&cases) {
-                let held = matches!(
-                    formats::texel_buffer_form(*format, device.translator().profile()),
-                    Some(formats::TexelBufferForm::Words(_))
-                );
+                let held = held_as_words(&device, *format, TextureUsage::SHADER_READ);
                 let data = buffers.of(&device, texels);
                 let mut td = TextureDescriptor::new(TextureType::TextureBuffer, *format, 5, 1);
                 td.usage = TextureUsage::SHADER_READ;

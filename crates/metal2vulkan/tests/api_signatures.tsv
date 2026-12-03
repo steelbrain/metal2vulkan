@@ -90,6 +90,7 @@ assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_LAYOUT
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING	pub const TEXEL_BUFFER_PACKING: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING_SHIFT	pub const TEXEL_BUFFER_PACKING_SHIFT: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDING	pub const TEXEL_BUFFER_PADDING: u32
+assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE	pub const TEXEL_BUFFER_READ_WRITE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	pub const TEXEL_BUFFER_WIDE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	pub const TEXEL_BUFFER_WORDS: u32
 assoc-const	metal2vulkan::metal::sampler::AddressModeMap::IDENTITY	pub const IDENTITY: AddressModeMap
@@ -244,11 +245,12 @@ assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	0xffff <<Self::PIXEL_FORMAT_SHIFT
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT_SHIFT	16
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_CODE_SHIFT	2
-assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_FIELDS	Self::TEXEL_BUFFER_PADDING | Self::TEXEL_BUFFER_WORDS | Self::TEXEL_BUFFER_PACKING | Self::TEXEL_BUFFER_WIDE
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_FIELDS	Self::TEXEL_BUFFER_PADDING | Self::TEXEL_BUFFER_WORDS | Self::TEXEL_BUFFER_PACKING | Self::TEXEL_BUFFER_WIDE | Self::TEXEL_BUFFER_READ_WRITE
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_LAYOUT	1 <<13
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING	0b11 <<Self::TEXEL_BUFFER_PACKING_SHIFT
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PACKING_SHIFT	8
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_PADDING	0b11
+assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE	1 <<11
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WIDE	1 <<10
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::TEXEL_BUFFER_WORDS	0b11_1111 <<Self::TEXEL_BUFFER_CODE_SHIFT
 assoc-const-value	metal2vulkan::metal::sampler::AddressModeMap::IDENTITY	AddressModeMap
@@ -2911,7 +2913,8 @@ fn	metal2vulkan::metal::format::srgb_raw_twin	pub fn srgb_raw_twin(pf: PixelForm
 fn	metal2vulkan::metal::format::srgb_sibling	pub fn srgb_sibling(pf: PixelFormat) -> Option<PixelFormat>
 fn	metal2vulkan::metal::format::storage_image_choice	pub fn storage_image_choice(pf: PixelFormat, profile: &DeviceProfile) -> Result<StorageImageChoice, Error>
 fn	metal2vulkan::metal::format::storage_view_formats	pub fn storage_view_formats(pf: PixelFormat, profile: &DeviceProfile) -> Vec<vk::Format>
-fn	metal2vulkan::metal::format::texel_buffer_form	pub fn texel_buffer_form(pf: PixelFormat, profile: &DeviceProfile) -> Option<TexelBufferForm>
+fn	metal2vulkan::metal::format::texel_buffer_form	pub fn texel_buffer_form(pf: PixelFormat, usage: TextureUsage, profile: &DeviceProfile) -> Option<TexelBufferForm>
+fn	metal2vulkan::metal::format::texel_buffer_read_write	pub const fn texel_buffer_read_write(usage: TextureUsage) -> bool
 fn	metal2vulkan::metal::format::texel_buffer_words	pub fn texel_buffer_words(pf: PixelFormat) -> Option<TexelWords>
 fn	metal2vulkan::metal::format::texel_words	pub fn texel_words(pf: PixelFormat) -> Option<TexelWords>
 fn	metal2vulkan::metal::format::texture_usages	pub fn texture_usages(pf: PixelFormat, usage: TextureUsage) -> BTreeSet<FormatUsage>
@@ -6551,7 +6554,7 @@ method	metal2vulkan::metal::format::WordAttachment::output_word	pub fn output_wo
 method	metal2vulkan::metal::format::WordAttachment::pack	pub fn pack(self, codes: [u32; 4]) -> u32
 method	metal2vulkan::metal::format::WordAttachment::word_format	pub fn word_format(self) -> vk::Format
 method	metal2vulkan::metal::resource_word::TextureWord::of	pub fn of(pixel_format: PixelFormat, swizzle: TextureSwizzleChannels) -> Option<TextureWord>
-method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32) -> Option<TextureWord>
+method	metal2vulkan::metal::resource_word::TextureWord::of_texture_buffer	pub fn of_texture_buffer(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> Option<TextureWord>
 method	metal2vulkan::metal::sampler::AddressModeMap::constexpr_mode	pub fn constexpr_mode(&self, from: SamplerAddressMode) -> Option<SamplerAddressMode>
 method	metal2vulkan::metal::sampler::AddressModeMap::is_identity	pub fn is_identity(&self) -> bool
 method	metal2vulkan::metal::sampler::AddressModeMap::mode	pub fn mode(&self, from: SamplerAddressMode) -> SamplerAddressMode

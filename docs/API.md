@@ -270,8 +270,8 @@ and so do the command line, the compile worker and every validation tool. It hol
   [RESOURCE-ID.md](RESOURCE-ID.md)), reads, writes and updates atomically its texture buffers, slots and
   argument buffers' members alike (a uniform texel buffer where it reads one, a storage texel
   buffer where it writes one, the element of set 1's texel-buffer array at its ID's index; where
-  the ID's word names a format the profile holds as words, `metal::format::texel_buffer_form`,
-  that element is a view of `R32_UINT` and the function converts its texels itself, under the
+  the ID's word names a format the profile holds as words for the usage its bit 11 tells,
+  `metal::format::texel_buffer_form`, that element is a view of `R32_UINT` and the function converts its texels itself, under the
   stage's `SpecKey::TexelBufferWords`, which a binder sets true where such a texture buffer may
   be reached and under which, false, each access is the element's own view's:
   RESOURCE-ID.md, the texture buffer word), and
@@ -2091,8 +2091,8 @@ category, and says what makes an operation carry the note and what may differ. E
   device's filter of them) by the MSL transfer through the device's `Pow`, at every such access on
   every device. A `float` read of a texture buffer held as words decodes an 8-bit sRGB colour code
   the same way, and records the note where the profile holds an 8-bit sRGB format's texture
-  buffers as words (`metal::format::texel_buffer_form`): its routine reads every format the
-  profile holds so.
+  buffers of some usage as words (`metal::format::texel_buffer_form`): its routine reads every
+  format the profile holds so for some usage.
 - `metal2vulkan-degrade-function-storage-assumed` (precision).
   `PrecisionNote::FunctionStorageAssumed`: A vertex or fragment function keeps more private memory
   (its `alloca`s, a call stack among them, or constants held as `Private` variables) than the floor,

@@ -4493,7 +4493,7 @@ impl Transfer {
 
 impl TextureInner {
     /// Whether it is a texture buffer held as words
-    /// (`metal2vulkan::metal::format::texel_buffer_form`), for which a draw or dispatch that binds
+    /// (`metal2vulkan::metal::format::texel_buffer_form` of its format and usage), for which a draw or dispatch that binds
     /// it where a function reaches it runs its words twin.
     pub(crate) fn held_as_words(&self) -> bool {
         matches!(&self.body, Body::Texels(texels) if texels.words)
@@ -7240,23 +7240,25 @@ struct TexelForm {
     reads: bool,
 }
 
-/// What a texture buffer of `pf` holds on the device of `core`, as
-/// `metal::format::texel_buffer_form` decides for the device: the format's own view, of one color
-/// texel an element, which the device holds directly as a uniform texel buffer, a storage texel
-/// buffer and a storage texel buffer written without a format, as its one view is of a buffer of
-/// both usages and its format takes both (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`);
-/// else words, a view of `R32_UINT`, which Vulkan requires as both texel buffers, whose texels
-/// shaders convert, and whose storage element is declared with that format, so neither its writes
-/// nor its reads ask a format's bits for a storage texel buffer without a format; else, for a
-/// format with no word layout, its own view of the two texel buffers alone, whose write without a
-/// format a dispatch then refuses ([`TexelForm`]'s `writes`).
+/// What a texture buffer of `pf` made with `usage` holds on the device of `core`, as
+/// `metal::format::texel_buffer_form` decides for the device, one answer per format and usage: the
+/// format's own view, of one color texel an element, which the device holds directly as a uniform
+/// texel buffer, a storage texel buffer and a storage texel buffer written without a format, and,
+/// made both to be read and to be written (`metal::format::texel_buffer_read_write`), read
+/// without a format, as its one view is of a buffer of both usages and its format takes both
+/// (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`); else words, a view of `R32_UINT`, which
+/// Vulkan requires as both texel buffers, whose texels shaders convert, and whose storage element
+/// is declared with that format, so neither its writes nor its reads ask a format's bits for a
+/// storage texel buffer without a format; else, for a format with no word layout, its own view of
+/// the two texel buffers alone, whose write or read without a format a dispatch then refuses
+/// where the format lacks it ([`TexelForm`]'s `writes` and `reads`).
 ///
 /// Err: [`Gap::TextureFormat`] for any other format.
-fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
+fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<TexelForm, Error> {
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
     TextureWord::of(pf, TextureSwizzleChannels::DEFAULT).ok_or_else(gap)?;
     let profile = core.translator.profile();
-    match formats::texel_buffer_form(pf, profile).ok_or_else(gap)? {
+    match formats::texel_buffer_form(pf, usage, profile).ok_or_else(gap)? {
         formats::TexelBufferForm::Words(words) => Ok(TexelForm {
             format: words.element_format().into(),
             bytes: words.bytes,
@@ -7357,10 +7359,13 @@ fn texel_width(core: &Core, d: &TextureDescriptor, form: &TexelForm) -> Result<u
 impl Device {
     /// `minimumTextureBufferAlignmentForPixelFormat:`: what a texture buffer's offset in its
     /// buffer is a multiple of ([`Buffer::new_texture`]), the device's texel-buffer offset
-    /// alignment for the format's texel: for each of the uniform and the storage texel buffer,
-    /// Vulkan 1.3's `…TexelBufferOffsetAlignmentBytes`, or the texel's bytes where those are
-    /// less and the device's `…TexelBufferOffsetSingleTexelAlignment` says one texel suffices; the
-    /// larger of the two. The answer differs by device, as Metal's does by GPU, and is never more
+    /// alignment for the element of the format's view: for each of the uniform and the storage
+    /// texel buffer, Vulkan 1.3's `…TexelBufferOffsetAlignmentBytes`, or the element's bytes where
+    /// those are less and the device's `…TexelBufferOffsetSingleTexelAlignment` says one element
+    /// suffices; the larger of the two. Metal's query names no usage, and a texture buffer of the
+    /// format made both to be read and to be written may be held as words, a 4-byte element,
+    /// where one made otherwise is the format's own view (`metal::format::texel_buffer_form`), so
+    /// the answer is the larger of those two views' alignments. The answer differs by device, as Metal's does by GPU, and is never more
     /// than 256, Vulkan's bound on both, so it divides the multiple of 256 every buffer the
     /// consumer places by [`Device::heap_buffer_size_and_align`]'s rule starts at. No Vulkan call
     /// is made. Metal documents the alignment for the offset and the row's bytes; the runtime
@@ -7374,8 +7379,19 @@ impl Device {
         pixel_format: PixelFormat,
     ) -> Result<u64, Error> {
         let core = self.core();
-        let form = texel_form(core, pixel_format)?;
-        Ok(core.texels.alignment(u64::from(form.element)))
+        // The larger of the format's two forms' alignments: a texture buffer made both to be read
+        // and to be written may be words where one made to be read or written alone is the
+        // format's own view.
+        let usages = [
+            TextureUsage::SHADER_READ,
+            TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+        ];
+        let mut alignment = 0;
+        for usage in usages {
+            let form = texel_form(core, pixel_format, usage)?;
+            alignment = alignment.max(core.texels.alignment(u64::from(form.element)));
+        }
+        Ok(alignment)
     }
 
     /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
@@ -7388,7 +7404,7 @@ impl Device {
     fn heap_texels_fit(&self, d: &TextureDescriptor) -> Result<SizeAndAlign, Error> {
         let core = self.core();
         texel_shape(d)?;
-        let form = texel_form(core, d.pixel_format)?;
+        let form = texel_form(core, d.pixel_format, d.usage)?;
         texel_width(core, d, &form)?;
         let texel = u64::from(form.bytes);
         Ok(SizeAndAlign {
@@ -7460,7 +7476,7 @@ impl Device {
             Reach::Index(index) => index,
             Reach::Views => None,
         };
-        let form = texel_form(core, d.pixel_format)?;
+        let form = texel_form(core, d.pixel_format, d.usage)?;
         let alignment = core.texels.alignment(u64::from(form.element));
         if !offset.is_multiple_of(alignment) {
             return refused(Refusal::TextureBufferAlignment {
@@ -7571,7 +7587,7 @@ impl Device {
                 block: [1, 1],
             }),
             index,
-            word: TextureWord::of_texture_buffer(d.pixel_format, d.width)
+            word: TextureWord::of_texture_buffer(d.pixel_format, d.width, d.usage)
                 .ok_or(Error::Unsupported(Gap::TextureFormat {
                     pixel_format: d.pixel_format,
                 }))?
