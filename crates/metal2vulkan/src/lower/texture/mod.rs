@@ -972,7 +972,9 @@ impl TextureStrategy {
             TextureStrategy::ExtendedSample(e) => e.words(),
             // The zero, a constant.
             TextureStrategy::AbsentArgument(_) => 0,
-            TextureStrategy::Words(w) => w.native.base_words() + words::SITE_WORDS,
+            TextureStrategy::Words(w) => {
+                w.native.base_words() + words::SITE_WORDS + w.through_words()
+            }
         }
     }
 }

@@ -21,14 +21,16 @@
 //! 1 for a format without alpha, bit 12 of the word), a write outside it is dropped, as Metal
 //! drops it, the padding of the last word included.
 //!
-//! A read through a sampler, a read that observes its residency, a read or write in another
-//! numeric class than the bound texture's, a read of an sRGB texture's codes and a write of fewer
-//! than four lanes are not built for the words: such an access takes the texture's own view alone,
-//! as on a profile that holds no format as words, and the stage records
-//! `RuntimeFact::TexelBufferOwnView` for its slot or its handles, where the runtime refuses a
-//! texture buffer held as words. A texture buffer of a word layout carries its fields in its word's
-//! border texels; a slot's read through a sampler of one takes its format's from its code
-//! ([`border_texels`]).
+//! A read through a sampler (MSL 4.1) is addressed by its sampler's state against the words'
+//! width, as the own view's read is against its size (`emit::through::buffer_index`), and where it
+//! reads the border it hands back its format's border texel, from its code ([`border_texels`]):
+//! a texture buffer of a word layout carries its fields in its word's border texels, so a slot's
+//! read through a sampler of its own view takes its format's from its code too. A read that
+//! observes its residency, a read or write in another numeric class than the bound texture's, a
+//! read of an sRGB texture's codes and a write of fewer than four lanes are not built for the
+//! words: such an access takes the texture's own view alone, as on a profile that holds no format
+//! as words, and the stage records `RuntimeFact::TexelBufferOwnView` for its slot or its handles,
+//! where the runtime refuses a texture buffer held as words.
 //!
 //! A read converts each channel as Metal reads it: a normalized code `c` of `n` bits to
 //! `c / (2^n - 1)` correctly rounded ([`unorm_values`]: the code's repeating binary expansion,
@@ -81,6 +83,7 @@ use crate::spirv::ir::{
     ImageUsage, MemAccess, Scope, Semantics, Type as SType, UnOp,
 };
 
+use super::emit::through;
 use super::{ImageDecl, ImageRef, QueryKind, TexelClass, TexelConv, TextureStrategy};
 
 /// The census name of the routines' words, once per module and routine.
@@ -93,6 +96,10 @@ pub const ROUTINE_WORDS: u64 = 256 + WORD_FORMATS.len() as u64 * 160;
 /// The words a site adds to its access's own: the code's test, the branch and its merge, the
 /// call, and a read's held conversion or a width's arithmetic.
 pub const SITE_WORDS: u32 = 64;
+
+/// The words a read through a sampler adds to its site past its sampler's state and addressing,
+/// which the site takes again: the view's size, the width, and the border texels by code.
+pub const THROUGH_WORDS: u32 = 128;
 
 /// A routine of the module's texture buffers held as words. `nonuniform`: its element index may
 /// differ between invocations (an argument buffer's texture), so it indexes the array
@@ -187,6 +194,15 @@ pub struct Words {
 }
 
 impl Words {
+    /// The words a read through a sampler adds to its site ([`THROUGH_WORDS`] and the sampler's
+    /// own addressing again).
+    pub(super) fn through_words(&self) -> u32 {
+        match &self.native {
+            TextureStrategy::Read(r) => r.through.map_or(0, |t| t.words() + THROUGH_WORDS),
+            _ => 0,
+        }
+    }
+
     /// The census name.
     pub(super) fn name(&self) -> &'static str {
         match self.native {
@@ -221,7 +237,7 @@ pub(super) fn wrap(
     let class = class.filter(|c| *c != TexelClass::Uint64);
     let routine = match (&s, class) {
         (TextureStrategy::Read(r), Some(class)) => {
-            if r.declared.is_some() || r.residency || r.through.is_some() || r.raw {
+            if r.declared.is_some() || r.residency || r.raw {
                 return Ok(own_view(cx, image, s));
             }
             Some(Routine::Read {
@@ -447,9 +463,28 @@ pub(super) fn emit(
         let v = super::emit::value(cx, fb, native, None)?;
         Ok(ArmEnd::FallThrough(v.into_iter().collect()))
     });
+    let array = match w.storage {
+        true => cx.decl.families.texture.words.storage,
+        false => cx.decl.families.texture.words.uniform,
+    };
+    let nonuniform = w.image.heap();
     let words: ArmFn<'_, EmitCx<'_>> = match (native, routine) {
         (TextureStrategy::Read(r), Some(f)) => Box::new(move |fb, cx| {
-            let x = cx.operand(fb, r.at.plane)?;
+            // A read through a sampler: its index addressed by the sampler's state against the
+            // words' width, and the border texel its format's, from its code.
+            let (x, border) = match r.through {
+                None => (cx.operand(fb, r.at.plane)?, None),
+                Some(t) => {
+                    let Some(array) = array else {
+                        return Err(cx.fail("a texture buffer's word array is not declared"));
+                    };
+                    let state = through::state(cx, fb, t.sampler)?;
+                    let size = view_size(fb, (array, nonuniform), element)?;
+                    let width = width(fb, word, size)?;
+                    let (x, out) = through::buffer_index(cx, fb, r, &state, width)?;
+                    (x, out.map(|out| (state, out)))
+                }
+            };
             let Some(v) = fb.call(f, &[element, word, x])? else {
                 return Err(cx.fail("a word read without a texel"));
             };
@@ -462,6 +497,14 @@ pub(super) fn emit(
                 _ => TexelClass::Uint,
             };
             let v = super::emit::held_texel(fb, held, r.texel, v)?;
+            let v = match border {
+                Some((state, out)) => {
+                    let bits = border_texels(fb, word)?;
+                    let border = through::border_texel(cx, fb, bits, &state, v)?;
+                    fb.select(out, border, v)?
+                }
+                None => v,
+            };
             let v = super::emit::with_word(cx, fb, &r.result, v, None)?;
             Ok(ArmEnd::FallThrough(vec![v]))
         }),
@@ -485,22 +528,11 @@ pub(super) fn emit(
             Ok(ArmEnd::FallThrough(Vec::new()))
         }),
         (TextureStrategy::Query(_), None) => {
-            let array = match w.storage {
-                true => cx.decl.families.texture.words.storage,
-                false => cx.decl.families.texture.words.uniform,
-            };
             let Some(array) = array else {
                 return Err(cx.fail("a texture buffer's word array is not declared"));
             };
-            let nonuniform = w.image.heap();
             Box::new(move |fb, _| {
-                let base = fb.module().global_value(array)?;
-                let p = match nonuniform {
-                    true => fb.access_chain_non_uniform(base, element)?,
-                    false => fb.access_chain(base, &[element])?,
-                };
-                let img = fb.load(p, MemAccess::default())?;
-                let size = fb.query(ImageQuery::Size, img)?;
+                let size = view_size(fb, (array, nonuniform), element)?;
                 let v = width(fb, word, size)?;
                 Ok(ArmEnd::FallThrough(vec![v]))
             })
@@ -509,6 +541,22 @@ pub(super) fn emit(
     };
     let Merged(m) = fb.if_(cx, held, words, Some(other))?;
     Ok(m.first().copied())
+}
+
+/// The words of element `element` of texel-buffer array `array` (indexed `NonUniform` where
+/// `nonuniform`): its view's size.
+fn view_size(
+    fb: &mut FunctionBuilder<'_>,
+    (array, nonuniform): (GlobalId, bool),
+    element: SValue,
+) -> BResult<SValue> {
+    let base = fb.module().global_value(array)?;
+    let p = match nonuniform {
+        true => fb.access_chain_non_uniform(base, element)?,
+        false => fb.access_chain(base, &[element])?,
+    };
+    let img = fb.load(p, MemAccess::default())?;
+    fb.query(ImageQuery::Size, img)
 }
 
 /// The stage's `SpecKey::TexelBufferWords`, a `bool` fixed at pipeline creation (false by

@@ -2290,10 +2290,11 @@ made, with no lock, and never rewritten for layouts.
   against 163.8 us, harness row `texel_buffer_b5g6r5_read`, job m3-max-81336) and 2.1% more on an
   RX 7900 XTX (93.1 us against 91.2 us, job m3-max-81364); they write it within 0.4% of those
   words on both.
-- A texture buffer held as words is read, written and asked its width through the words alone: a
-  function that reaches one by any other access, a read through a sampler (MSL 4.1's
-  `read(sampler, coord)`) among them, reads the texture's own view, which such a texture buffer
-  lacks. Such an access compiles as on a device that holds every format directly
+- A texture buffer held as words is read (through a sampler too), written and asked its width
+  through the words alone: a function that reaches one by any other access (a read that observes
+  residency, a read or write in another numeric class than the texture's, a read of an sRGB
+  texture's codes, a write of fewer than four lanes) reads the texture's own view, which such a
+  texture buffer lacks. Such an access compiles as on a device that holds every format directly
   (`RuntimeFact::TexelBufferOwnView`), and a draw or dispatch that binds a texture buffer held as
   words where it reaches one is refused (`Gap::TexelBufferOwnView`); through an argument
   buffer's texture, any such draw or dispatch while a texture buffer held as words is live on the

@@ -620,9 +620,9 @@ pub enum RuntimeFact {
     /// Under the identity domains, on a profile that holds some colour format's texture buffers as
     /// words (`metal::format::texel_buffer_form`), the function reaches a texture buffer by an
     /// access the words do not build (`lower::texture::words`), which takes the texture's own view
-    /// alone: a read through a sampler, a read that observes its residency, a read or write in
-    /// another numeric class than the bound texture's, a read of an sRGB texture's codes, or a
-    /// write of fewer than four lanes. A texture buffer held as words has no such view. `texture`:
+    /// alone: a read that observes its residency, a read or write in another numeric class than
+    /// the bound texture's, a read of an sRGB texture's codes, or a write of fewer than four
+    /// lanes. A texture buffer held as words has no such view. `texture`:
     /// the slot `[[texture(n)]]` of the stage the access reaches, or `None` for a texture buffer it
     /// reaches through a handle (an argument buffer's texture). The binder refuses a draw or
     /// dispatch that binds a texture buffer held as words at the slot, or, for `None`, one while a

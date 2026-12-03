@@ -96,7 +96,8 @@ as words takes its format, its texels per word, whether a texel is two words and
 bits 0-10 of its word. A slot's `read` through a sampler (MSL 4.1) takes the border
 texel an index outside the level reads on a border axis from bits 0-11 of the word, for the
 sampler's border color; a texture buffer's whose word has bit 13 set, from the border texels of
-the format its code names. The runtime writes a slot's ID, so its index is an element;
+the format its code names, as an argument buffer's texture buffer held as words does from the code
+its handle carries. The runtime writes a slot's ID, so its index is an element;
 the program writes an argument buffer's, so the shader masks its index to its low 16 bits: a bad
 ID reads the element at `index & 0xFFFF`, never one outside the arrays.
 

@@ -572,13 +572,13 @@ fn a_texture_buffer_is_the_texel_buffer_element_its_resource_id_names() {
 }
 
 /// A read through a sampler of a texture buffer slot (`kernel_read_through`'s `rt_buffer`,
-/// `rt_buffer_ow` and `rt_arg_buffer`), which the words of a texture buffer held as words do not
-/// build, compiles under the identity domains on each profile and passes L3: it reads the slot's
-/// own view, and where the profile holds some format's texture buffers as words it records
-/// `RuntimeFact::TexelBufferOwnView` of the slot, where the runtime refuses one held as words; on a
-/// profile that holds none so it records nothing of it. One of the profiles holds some so.
+/// `rt_buffer_ow` and `rt_arg_buffer`) compiles under the identity domains on each profile, passes
+/// L3 and records no `RuntimeFact::TexelBufferOwnView`: where the profile holds some format's
+/// texture buffers as words it reads one through the words' read routine, its index addressed by
+/// its sampler's state against their width (`lower::texture::words`); on a profile that holds none
+/// so it plans no routine. One of the profiles holds some so.
 #[test]
-fn a_read_through_a_sampler_of_a_texture_buffer_takes_its_own_view() {
+fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
     let Some(bc) = assemble("kernel_read_through") else {
         return;
     };
@@ -591,15 +591,11 @@ fn a_read_through_a_sampler_of_a_texture_buffer_takes_its_own_view() {
             let (a, plan, _) =
                 compile_kept(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
-            let own: Vec<RuntimeFact> = (plan.facts.iter().copied())
-                .filter(|f| matches!(f, RuntimeFact::TexelBufferOwnView { .. }))
-                .collect();
-            let want = RuntimeFact::TexelBufferOwnView {
-                stage: Stage::Kernel,
-                texture: Some(0),
-            };
-            let want: Vec<RuntimeFact> = held.then_some(want).into_iter().collect();
-            assert_eq!(own, want, "{stem} {entry}");
+            let own =
+                (plan.facts.iter()).any(|f| matches!(f, RuntimeFact::TexelBufferOwnView { .. }));
+            assert!(!own, "{stem} {entry}: an own view's fact");
+            let routines = &plan.families.texture.words.routines;
+            assert_eq!(!routines.is_empty(), held, "{stem} {entry}: {routines:?}");
         }
     }
     assert!(holding > 0, "no profile holds a format as words");

@@ -42,7 +42,8 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, StageSource, Texture,
+        FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, SamplerAddressMode,
+        SamplerBorderColor, SamplerDescriptor, SamplerState, StageSource, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::FormatUsage;
@@ -454,6 +455,7 @@ mod on_device {
         state: &ComputePipelineState,
         textures: &[&Texture],
         buffers: &[&Buffer],
+        sampler: Option<&SamplerState>,
     ) -> Result<(), crate::Error> {
         let queue = device.new_command_queue(1).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -467,6 +469,11 @@ mod on_device {
         }
         for (slot, buffer) in (0..).zip(buffers) {
             encoder.set_buffer(Some(buffer), 0, slot).expect("a buffer");
+        }
+        if let Some(sampler) = sampler {
+            encoder
+                .set_sampler_state(Some(sampler), 0)
+                .expect("a sampler");
         }
         let threads = u32::try_from(THREADS).expect("threads");
         let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [threads, 1, 1]);
@@ -632,6 +639,7 @@ mod on_device {
             &state,
             &[&src, &dst, &rw],
             &[&values, &reads, &rw_reads, &widths],
+            None,
         ) {
             Err(error) if refused && read_write_gap(&error, case.format) => {}
             Err(error) => return vec![format!("not dispatched: {error}")],
@@ -729,6 +737,7 @@ mod on_device {
             &[],
             // Slot 2 is unused by the kernel.
             &[&values, &args_reads, &values, &args_widths, &args],
+            None,
         ) {
             wrong.push(format!("not dispatched through handles: {error}"));
             return wrong;
@@ -846,24 +855,32 @@ mod on_device {
         }
     }
 
-    /// `kernel_read_through`'s `rt_buffer_ow` reads a texture buffer slot through a sampler
-    /// (`clamp_to_border`, opaque white), which the words do not build: it compiles on every
-    /// device as where no format is held as words, and records `RuntimeFact::TexelBufferOwnView`
-    /// of its slot where some is. Over each of six formats of four channels or none missing but
-    /// alpha, by the form the device holds it in:
-    ///
-    /// - held directly, a dispatch reads each texel in bounds and Metal's border texel, white,
-    ///   past the width: of formats without a word layout (`RGBA32Float`, `RGBA16Float`,
-    ///   `RGBA8Unorm`), whose word holds their border texels, and of formats with one
-    ///   (`BGRA8Unorm`, `RGBA16Unorm`, `B5G6R5Unorm`), whose word holds the layout's fields in
-    ///   their place and whose border texels the function takes from the format's code;
-    /// - held as words, the dispatch that binds it is `Gap::TexelBufferOwnView` of slot 0 and the
-    ///   format, and the same state's next dispatch, of a format held directly, runs as above.
-    ///
-    /// Each line names the form; a device that holds none of the six as words prints that the
-    /// refusal was not reached.
+    /// What a read through a sampler of a texture buffer reads at an index outside it (MSL 4.1;
+    /// the `read-through-buffer` conformance case's Metal answers): the first texel, the nearest
+    /// texel (a runtime sampler whose `s` address mode is `clamp_to_edge`), or the border texel of
+    /// a border color (the `t` axis's mode `clamp_to_zero` or `clamp_to_border`), each lane `[r,
+    /// g, b, a]`, the alpha 1 of a format without alpha.
+    #[derive(Clone, Copy)]
+    enum Outside {
+        First,
+        Nearest,
+        Border([bool; 4]),
+    }
+
+    /// `kernel_read_through`'s texture buffer reads through a sampler: `rt_buffer`
+    /// (`mirrored_repeat`), `rt_buffer_ow` (`clamp_to_border`, opaque white) and `rt_arg_buffer`
+    /// through the runtime sampler at `[[sampler(0)]]`: `clamp_to_edge` on every axis, `repeat`
+    /// on `s` with `clamp_to_zero` on `t`, and with `clamp_to_border` (opaque black) on `t`. Over
+    /// each of six formats of four channels or none missing but alpha, in whichever form the
+    /// device holds it, a dispatch reads each texel in bounds and Metal's texel past the width
+    /// ([`Outside`]): of formats without a word layout (`RGBA32Float`, `RGBA16Float`,
+    /// `RGBA8Unorm`), whose word holds their border texels, and of formats with one (`BGRA8Unorm`,
+    /// `RGBA16Unorm`, `B5G6R5Unorm`), whose word holds the layout's fields in their place and whose
+    /// border texels the function takes from the format's code; held as words, through the words,
+    /// addressed by the sampler's state against their width. Each line names the read and the
+    /// form; a device that holds none of the six as words prints that the words were not reached.
     #[test]
-    fn a_read_through_a_sampler_refuses_a_texture_buffer_held_as_words() {
+    fn a_read_through_a_sampler_reads_a_texture_buffer_as_metal_in_either_form() {
         let name = "kernel_read_through.ll";
         let library = match llvm_assemble(&engine_dir().join(name)) {
             Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
@@ -881,22 +898,66 @@ mod on_device {
             PixelFormat::RGBA16Unorm,
             PixelFormat::B5G6R5Unorm,
         ];
+        use SamplerAddressMode as M;
+        let sampler = |s, t, border| {
+            let mut d = SamplerDescriptor::new();
+            (d.s_address_mode, d.t_address_mode, d.border_color) = (s, t, border);
+            Some(d)
+        };
+        let reads: [(&str, &str, Option<SamplerDescriptor>, Outside); 5] = [
+            ("rt_buffer", "mirrored_repeat", None, Outside::First),
+            (
+                "rt_buffer_ow",
+                "clamp_to_border opaque white",
+                None,
+                Outside::Border([true; 4]),
+            ),
+            (
+                "rt_arg_buffer",
+                "clamp_to_edge",
+                sampler(
+                    M::ClampToEdge,
+                    M::ClampToEdge,
+                    SamplerBorderColor::TransparentBlack,
+                ),
+                Outside::Nearest,
+            ),
+            (
+                "rt_arg_buffer",
+                "repeat, t clamp_to_zero",
+                sampler(
+                    M::Repeat,
+                    M::ClampToZero,
+                    SamplerBorderColor::TransparentBlack,
+                ),
+                Outside::Border([false; 4]),
+            ),
+            (
+                "rt_arg_buffer",
+                "repeat, t clamp_to_border opaque black",
+                sampler(
+                    M::Repeat,
+                    M::ClampToBorderColor,
+                    SamplerBorderColor::OpaqueBlack,
+                ),
+                Outside::Border([false, false, false, true]),
+            ),
+        ];
         // Thread `t` reads index `AT[t]` of a texture buffer of 4 texels: texel `t` is channel
-        // `c` 1 where bit `c` of `t + 1` is set, never all four; past the width, the border.
+        // `c` 1 where bit `c` of `t + 1` is set, never all four; past the width, `Outside`'s.
         const AT: [i32; THREADS] = [0, 1, 2, 3, 4, -1, 7, 1000];
         let texel_of = |t: usize| -> [bool; 4] { std::array::from_fn(|c| (t + 1) >> c & 1 == 1) };
         each_device(
             "texture buffer read through a sampler",
             |name, _, device| {
-                let _grant = (device.grant_indices(IndexClass::Texture, 1, FORMATS.len() as u32))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let function = library.function("rt_buffer_ow").expect("the kernel");
-                let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-                    FunctionDescriptor::new(function),
-                ));
-                let state = (device
-                    .new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()])))
-                .unwrap_or_else(|error| panic!("{name}: no state: {error}"));
+                let _grants = [
+                    (IndexClass::Texture, FORMATS.len() as u32),
+                    (IndexClass::Sampler, reads.len() as u32),
+                ]
+                .map(|(class, n)| {
+                    (device.grant_indices(class, 1, n))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                });
                 let block = (device.take_block(MemoryClass::Shared, 16 << 10)).expect("a block");
                 let place =
                     |(at, len)| (device.new_buffer(block.id, at, len, Some(0))).expect("a buffer");
@@ -908,89 +969,97 @@ mod on_device {
                     .collect();
                 set_bytes(&at, 0, &ats);
                 let profile = device.translator().profile();
+                let textures: Vec<(PixelFormat, &str, Texture)> = (FORMATS.into_iter())
+                    .enumerate()
+                    .map(|(k, format)| {
+                        let words = matches!(
+                            formats::texel_buffer_form(format, profile),
+                            Some(formats::TexelBufferForm::Words(_))
+                        );
+                        let form = if words { "words" } else { "own view" };
+                        let texels: Vec<u8> = (0..4)
+                            .flat_map(|t| ones_texel(format, texel_of(t)))
+                            .collect();
+                        let offset = 512 * k;
+                        set_bytes(&data, offset, &texels);
+                        let mut d =
+                            TextureDescriptor::new(TextureType::TextureBuffer, format, 4, 1);
+                        d.usage = TextureUsage::SHADER_READ;
+                        let index = 1 + u32::try_from(k).expect("an index");
+                        let texture = (data.new_texture(&d, Some(index), offset as u64, 256))
+                            .unwrap_or_else(|error| {
+                                panic!("{name}: {format:?} ({form}) not made: {error}")
+                            });
+                        (format, form, texture)
+                    })
+                    .collect();
                 let mut failed = Vec::new();
-                let mut refused = 0;
-                for (k, format) in FORMATS.into_iter().enumerate() {
-                    let words = matches!(
-                        formats::texel_buffer_form(format, profile),
-                        Some(formats::TexelBufferForm::Words(_))
-                    );
-                    let form = if words { "words" } else { "own view" };
-                    let texels: Vec<u8> = (0..4)
-                        .flat_map(|t| ones_texel(format, texel_of(t)))
-                        .collect();
-                    let offset = 512 * k;
-                    set_bytes(&data, offset, &texels);
-                    set_bytes(&out, 0, &[0; 256]);
-                    let mut d = TextureDescriptor::new(TextureType::TextureBuffer, format, 4, 1);
-                    d.usage = TextureUsage::SHADER_READ;
-                    let index = 1 + u32::try_from(k).expect("an index");
-                    let texture = (data.new_texture(&d, Some(index), offset as u64, 256))
-                        .unwrap_or_else(|error| {
-                            panic!("{name}: {format:?} ({form}) not made: {error}")
-                        });
-                    let dispatched = dispatch(&device, &state, &[&texture], &[&at, &out]);
-                    match (words, dispatched) {
-                        (
-                            true,
-                            Err(crate::Error::Unsupported(crate::Gap::TexelBufferOwnView {
-                                slot: Some(0),
-                                pixel_format: Some(f),
-                            })),
-                        ) if f == format => {
-                            refused += 1;
-                            println!(
-                                "{name}: {format:?} ({form}): refused, Gap::TexelBufferOwnView"
-                            );
+                for (r, (entry, mode, descriptor, outside)) in (1..).zip(&reads) {
+                    let (entry, mode, outside) = (*entry, *mode, *outside);
+                    let function = library.function(entry).expect("the kernel");
+                    let pipeline = ComputePipelineDescriptor::new(StageSource::Function(
+                        FunctionDescriptor::new(function),
+                    ));
+                    let state = (device
+                        .new_compute_pipeline_state(&pipeline, |s| Ok(vec![0; s.len()])))
+                    .unwrap_or_else(|error| panic!("{name}: {entry}: no state: {error}"));
+                    let sampler = descriptor.as_ref().map(|d| {
+                        (device.new_sampler_state(d, r))
+                            .unwrap_or_else(|error| panic!("{name}: {mode}: {error}"))
+                    });
+                    for (format, form, texture) in &textures {
+                        let read = format!("{entry} ({mode}), {format:?} ({form})");
+                        set_bytes(&out, 0, &[0; 256]);
+                        let buffers = [&at, &out];
+                        if let Err(error) =
+                            dispatch(&device, &state, &[texture], &buffers, sampler.as_ref())
+                        {
+                            println!("{name}: {read}: {error}");
+                            failed.push(read);
                             continue;
                         }
-                        (_, Err(error)) => {
-                            println!("{name}: {format:?} ({form}): {error}");
-                            failed.push(format);
-                            continue;
-                        }
-                        (true, Ok(())) => {
-                            println!("{name}: {format:?} ({form}): dispatched, not refused");
-                            failed.push(format);
-                            continue;
-                        }
-                        (false, Ok(())) => {}
-                    }
-                    let got = floats(&out);
-                    let mut wrong = Vec::new();
-                    for (t, &x) in AT.iter().enumerate() {
-                        let want: [bool; 4] = match usize::try_from(x) {
-                            Ok(i) if i < 4 => {
-                                let mut c = texel_of(i);
-                                c[3] |= format == PixelFormat::B5G6R5Unorm;
-                                c
-                            }
-                            _ => [true; 4],
+                        let alpha = *format == PixelFormat::B5G6R5Unorm;
+                        let texel = |i: usize| {
+                            let mut c = texel_of(i);
+                            c[3] |= alpha;
+                            c
                         };
-                        let want = want.map(|on| if on { 1.0f32 } else { 0.0 });
-                        if got[4 * t..4 * t + 4] != want {
-                            wrong.push(format!(
-                                "index {x}: {:?}, Metal {want:?}",
-                                &got[4 * t..4 * t + 4]
-                            ));
+                        let got = floats(&out);
+                        let mut wrong = Vec::new();
+                        for (t, &x) in AT.iter().enumerate() {
+                            let want: [bool; 4] = match (usize::try_from(x), outside) {
+                                (Ok(i), _) if i < 4 => texel(i),
+                                (_, Outside::First) => texel(0),
+                                (Ok(_), Outside::Nearest) => texel(3),
+                                (Err(_), Outside::Nearest) => texel(0),
+                                (_, Outside::Border(mut b)) => {
+                                    b[3] |= alpha;
+                                    b
+                                }
+                            };
+                            let want = want.map(|on| if on { 1.0f32 } else { 0.0 });
+                            if got[4 * t..4 * t + 4] != want {
+                                wrong.push(format!(
+                                    "index {x}: {:?}, Metal {want:?}",
+                                    &got[4 * t..4 * t + 4]
+                                ));
+                            }
                         }
-                    }
-                    match wrong.is_empty() {
-                        true => {
-                            println!("{name}: {format:?} ({form}): every texel and border Metal's")
-                        }
-                        false => {
-                            println!("{name}: {format:?} ({form}): {wrong:?}");
-                            failed.push(format);
+                        match wrong.is_empty() {
+                            true => println!("{name}: {read}: every texel and outside Metal's"),
+                            false => {
+                                println!("{name}: {read}: {wrong:?}");
+                                failed.push(read);
+                            }
                         }
                     }
                 }
-                if refused == 0 {
+                if textures.iter().all(|(_, form, _)| *form != "words") {
                     println!(
-                        "{name}: none of the formats is held as words: the refusal is not reached"
+                        "{name}: none of the formats is held as words: the words are not reached"
                     );
                 }
-                assert!(failed.is_empty(), "{name}: formats that differ: {failed:?}");
+                assert!(failed.is_empty(), "{name}: reads that differ: {failed:?}");
             },
         );
     }

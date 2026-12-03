@@ -24,7 +24,7 @@ use super::{
 use super::{NullArm, Prelude, Switch, TextureStrategy, Write};
 use crate::memory::handles::{HANDLE_ALPHA_ONE, NEUTRAL_ELEMENT, NULL_HANDLE};
 
-mod through;
+pub(super) mod through;
 
 /// Emit strategy `s` of instruction `at` into the open block.
 pub fn emit(
