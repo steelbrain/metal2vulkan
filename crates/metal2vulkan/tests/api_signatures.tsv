@@ -165,6 +165,7 @@ assoc-const	metal2vulkan::pipeline::LineBandState::PUSH_BYTES	pub const PUSH_BYT
 assoc-const	metal2vulkan::pipeline::SampleBytes::ADDRESS_AT	pub const ADDRESS_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::BIT_AT	pub const BIT_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::BYTES	pub const BYTES: u32
+assoc-const	metal2vulkan::pipeline::SampleBytes::HEIGHT_AT	pub const HEIGHT_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::LAYER_AT	pub const LAYER_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::ORIGIN_AT	pub const ORIGIN_AT: u32
 assoc-const	metal2vulkan::pipeline::SampleBytes::ROW_AT	pub const ROW_AT: u32
@@ -332,7 +333,8 @@ assoc-const-value	metal2vulkan::pipeline::LineBandState::FRONT_FACE	crate::pipel
 assoc-const-value	metal2vulkan::pipeline::LineBandState::PUSH_BYTES	crate::pipeline::link::band::LineBand::PUSH_BYTES
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::ADDRESS_AT	0
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::BIT_AT	32
-assoc-const-value	metal2vulkan::pipeline::SampleBytes::BYTES	40
+assoc-const-value	metal2vulkan::pipeline::SampleBytes::BYTES	48
+assoc-const-value	metal2vulkan::pipeline::SampleBytes::HEIGHT_AT	40
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::LAYER_AT	36
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::ORIGIN_AT	12
 assoc-const-value	metal2vulkan::pipeline::SampleBytes::ROW_AT	8

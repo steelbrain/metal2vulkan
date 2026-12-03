@@ -75,6 +75,7 @@ impl Samples {
         put(SampleBytes::TEXTURE_AT, &element.to_le_bytes());
         put(SampleBytes::BIT_AT, &bit.to_le_bytes());
         put(SampleBytes::LAYER_AT, &self.slice.to_le_bytes());
+        put(SampleBytes::HEIGHT_AT, &self.placed.size[1].to_le_bytes());
         block
     }
 }

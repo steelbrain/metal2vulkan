@@ -20,7 +20,9 @@
 //! - [`own_draw`]: the copy in, a vertex stage that draws one triangle over the viewport from
 //!   `VertexIndex` 0 to 2 (no vertex input) and a fragment stage that runs once per sample (it
 //!   reads `SampleId`), reads its unit at `address + (y - y0) * row + ((x - x0) * n + s) * unit`
-//!   for its pixel `(x, y)` and sample `s`, and writes it as [`SampleWrite`] says.
+//!   for its pixel `(x, y)` and sample `s`, and writes it as [`SampleWrite`] says. An invocation
+//!   outside the region, a helper of a quad the region's edge cuts, reads the region's first unit
+//!   instead, so no invocation reads outside the region's bytes.
 
 use super::k32;
 use crate::budget::{Budget, Meter};
@@ -109,8 +111,10 @@ impl SampleBytes {
     pub const BIT_AT: u32 = 32;
     /// The kernel's of an arrayed element: the slice it reads, in the element's view (`u32`).
     pub const LAYER_AT: u32 = 36;
+    /// The region's rows (`u32`).
+    pub const HEIGHT_AT: u32 = 40;
     /// The block's bytes.
-    pub const BYTES: u32 = 40;
+    pub const BYTES: u32 = 48;
     /// The invocations of one of the kernel's workgroups, along x.
     pub const WORKGROUP: u32 = 64;
 }
@@ -446,6 +450,8 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
     let x0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT)?;
     let y0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT + 4)?;
     let samples = word(&mut fb, &t, block, SampleBytes::SAMPLES_AT)?;
+    let width = word(&mut fb, &t, block, SampleBytes::WIDTH_AT)?;
+    let height = word(&mut fb, &t, block, SampleBytes::HEIGHT_AT)?;
     let coord = fb.module().global_value(frag_coord)?;
     let coord = fb.load(coord, MemAccess::default())?;
     // A sample's `FragCoord` lies in its pixel: its integer part is the pixel's.
@@ -464,6 +470,14 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
     let along = fb.binary(BinOp::IMul, along, unit_bytes)?;
     let line = fb.binary(BinOp::IMul, ry, row)?;
     let offset = fb.binary(BinOp::IAdd, line, along)?;
+    // A helper invocation of a quad the region's edge cuts lies outside it (`rx` or `ry` past the
+    // region, below its origin by wrapping): it reads the region's first unit, which it writes
+    // nowhere.
+    let across = fb.binary(BinOp::ULessThan, rx, width)?;
+    let down = fb.binary(BinOp::ULessThan, ry, height)?;
+    let inside = fb.binary(BinOp::LogicalAnd, across, down)?;
+    let zero = k32(&mut fb, 0)?;
+    let offset = fb.select(inside, offset, zero)?;
     let from = advance(&mut fb, &t, address, offset)?;
     let unit = match write.aspect() {
         SampleAspect::Stencil => {
@@ -504,7 +518,6 @@ fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
             let shifted = fb.binary(BinOp::ShiftRightLogical, unit, bit)?;
             let one = k32(&mut fb, 1)?;
             let held = fb.binary(BinOp::BitwiseAnd, shifted, one)?;
-            let zero = k32(&mut fb, 0)?;
             let clear = fb.binary(BinOp::IEqual, held, zero)?;
             let kill = fb.binary(BinOp::LogicalAnd, named, clear)?;
             // Demoted, the invocation writes no sample: its fragment is discarded.
