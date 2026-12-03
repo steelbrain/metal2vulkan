@@ -2495,14 +2495,21 @@ pub(crate) mod on_device {
         });
     }
 
-    /// An exported surface's buffer and its own plane in place are one memory's bytes
-    /// (`Surface::buffer`): a copy between the buffer's region a row on from the plane's rows and
-    /// the plane, into the plane and out of it, copies a row at a time, as one between a buffer
-    /// and a texture in place over it does. Each leaves every byte of the surface the source's
-    /// from before the copy, every other byte kept, at one submission and no byte copied of the
-    /// runtime's own, each row after the first costing one blit barrier more than a copy's two
-    /// (the surface's hand-overs in the submission are barriers of their own). A device that
-    /// exports no opaque handle, or lays the surface in a copy, prints so.
+    /// An exported surface's buffer and its own plane are one memory's bytes (`Surface::buffer`):
+    /// a copy between the buffer's region a row on from the plane's rows and the plane, into the
+    /// plane and out of it, leaves every byte of the surface the source's from before the copy,
+    /// every other byte kept, the answer an Apple M3 Max gives between an IOSurface's no-copy
+    /// buffer and its own plane's texture, a row on each way and 8 texels along, into the plane
+    /// and out of it, its validation layer passing each (probe `overlapping_alias_copies.m` in the
+    /// conformance crate, job m3-max-81486). In place, the copy goes a row at a time, as one
+    /// between a buffer and a texture in place over it does, at one submission and no byte copied
+    /// of the runtime's own, each row after the first costing one blit barrier more than a copy's
+    /// two (the surface's hand-overs in the submission are barriers of their own). In the copy
+    /// form, which a pitch multiple of 4096 asks of every device, the plane is a texture over the
+    /// buffer in an image of its own, and the copies the runtime counts carry the bytes between
+    /// the two (`Metrics::over_copies`, whatever cause the device's layout gives them). A device
+    /// that exports no opaque handle, or lays the surface in another form than the one asked,
+    /// prints so.
     #[test]
     fn every_device_copies_between_a_surface_s_buffer_and_its_own_plane_from_the_source_before_the_copy(
     ) {
@@ -2526,91 +2533,118 @@ pub(crate) mod on_device {
                 index: None,
                 rows_below: 0,
             }];
-            let spec = SurfaceSpec {
-                handle: OPAQUE,
-                pitch_multiple: 4,
-                start_multiple: 1,
-                planes: &planes,
-            };
-            let (surface, export) = (device.new_exported_surface(&spec))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            (surface.wait_until_ready()).unwrap_or_else(|error| panic!("{name}: ready: {error}"));
-            if export.form != SurfaceForm::InPlace {
-                println!("blit_surface_buffer: {name}: {:?}: not run", export.form);
-                return;
-            }
-            let buffer = (surface.buffer()).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let plane = &surface.planes()[0];
-            let (offset, pitch) = (export.planes[0].offset, export.planes[0].row_pitch);
-            let len = buffer.length();
-            let block = (device.take_block(MemoryClass::Shared, len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let staged = (device.new_buffer(block.id, 0, len, None))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let counters = device.counters();
-            let blit =
-                |what: &str, record: &dyn Fn(&mut BlitCommandEncoder) -> Result<(), Error>| {
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-                    record(&mut encoder).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-                    encoder.end_encoding();
-                    run(name, &command_buffer);
+            for (in_place, pitch_multiple) in [(true, 4), (false, 4096)] {
+                let spec = SurfaceSpec {
+                    handle: OPAQUE,
+                    pitch_multiple,
+                    start_multiple: 1,
+                    planes: &planes,
                 };
-            let rows = HEIGHT - 1;
-            let layout = BufferLayout {
-                offset: offset + pitch,
-                bytes_per_row: pitch,
-                bytes_per_image: 0,
-            };
-            let size = [WIDTH, rows, 1];
-            let at = TexturePlace::default();
-            let cases = [
-                ("into the plane from a row on", true),
-                ("out of the plane to a row on", false),
-            ];
-            for (seed, (case, into)) in (40..).zip(cases) {
-                let before = pattern(len as usize, seed);
-                write(&staged, &before);
-                blit("the surface's bytes in", &|e| {
-                    e.copy_from_buffer_to_buffer(&staged, 0, &buffer, 0, len)
-                });
-                settled(&device);
-                let metrics = counters.metrics();
-                blit(case, &|e| match into {
-                    true => e.copy_from_buffer(&buffer, layout, size, plane, at),
-                    false => e.copy_from_texture_to_buffer(plane, at, size, &buffer, layout),
-                });
-                let after = counters.metrics();
-                blit("the surface's bytes out", &|e| {
-                    e.copy_from_buffer_to_buffer(&buffer, 0, &staged, 0, len)
-                });
-                let lines = (0..u64::from(rows)).map(|row| {
-                    let (region, image) = (offset + (row + 1) * pitch, offset + row * pitch);
-                    match into {
-                        true => (region as usize, image as usize),
-                        false => (image as usize, region as usize),
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (surface.wait_until_ready())
+                    .unwrap_or_else(|error| panic!("{name}: ready: {error}"));
+                let form = export.form;
+                if (form == SurfaceForm::InPlace) != in_place {
+                    println!(
+                        "blit_surface_buffer: {name}: a pitch multiple of {pitch_multiple}: \
+                         {form:?}: not run"
+                    );
+                    continue;
+                }
+                let buffer = (surface.buffer()).unwrap_or_else(|error| panic!("{name}: {error}"));
+                let plane = &surface.planes()[0];
+                let (offset, pitch) = (export.planes[0].offset, export.planes[0].row_pitch);
+                let len = buffer.length();
+                let block = (device.take_block(MemoryClass::Shared, len))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let staged = (device.new_buffer(block.id, 0, len, None))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let queue = device.new_command_queue(4).expect("a queue");
+                let counters = device.counters();
+                let blit =
+                    |what: &str, record: &dyn Fn(&mut BlitCommandEncoder) -> Result<(), Error>| {
+                        let command_buffer = queue.command_buffer().expect("a command buffer");
+                        let mut encoder =
+                            command_buffer.blit_command_encoder().expect("an encoder");
+                        record(&mut encoder)
+                            .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                        encoder.end_encoding();
+                        run(name, &command_buffer);
+                    };
+                let rows = HEIGHT - 1;
+                let layout = BufferLayout {
+                    offset: offset + pitch,
+                    bytes_per_row: pitch,
+                    bytes_per_image: 0,
+                };
+                let size = [WIDTH, rows, 1];
+                let at = TexturePlace::default();
+                let cases = [
+                    ("into the plane from a row on", true),
+                    ("out of the plane to a row on", false),
+                ];
+                let mut carried = Vec::new();
+                for (seed, (case, into)) in (40..).zip(cases) {
+                    let before = pattern(len as usize, seed);
+                    write(&staged, &before);
+                    blit("the surface's bytes in", &|e| {
+                        e.copy_from_buffer_to_buffer(&staged, 0, &buffer, 0, len)
+                    });
+                    settled(&device);
+                    let metrics = counters.metrics();
+                    blit(case, &|e| match into {
+                        true => e.copy_from_buffer(&buffer, layout, size, plane, at),
+                        false => e.copy_from_texture_to_buffer(plane, at, size, &buffer, layout),
+                    });
+                    let after = counters.metrics();
+                    blit("the surface's bytes out", &|e| {
+                        e.copy_from_buffer_to_buffer(&buffer, 0, &staged, 0, len)
+                    });
+                    let lines = (0..u64::from(rows)).map(|row| {
+                        let (region, image) = (offset + (row + 1) * pitch, offset + row * pitch);
+                        match into {
+                            true => (region as usize, image as usize),
+                            false => (image as usize, region as usize),
+                        }
+                    });
+                    let want = moved(before.clone(), &before, lines, 4 * WIDTH as usize);
+                    assert_eq!(
+                        read(&staged),
+                        want,
+                        "{name}: {form:?}: {case}: the surface's bytes"
+                    );
+                    let refusals =
+                        after.overlapping_copies_refused - metrics.overlapping_copies_refused;
+                    let submissions = after.submissions - metrics.submissions;
+                    let over = after.over_copies - metrics.over_copies;
+                    match in_place {
+                        true => assert_eq!(
+                            (
+                                submissions,
+                                after.blit_barriers - metrics.blit_barriers,
+                                after.bytes_copied - metrics.bytes_copied,
+                                refusals,
+                            ),
+                            (1, 1 + u64::from(rows), 0, 0),
+                            "{name}: {case}: submissions, blit barriers, bytes copied, refusals"
+                        ),
+                        false => assert!(
+                            refusals == 0 && over > 0,
+                            "{name}: {form:?}: {case}: {submissions} submissions, {refusals} \
+                             refusals, {over} copies of the surface's texture"
+                        ),
                     }
-                });
-                let want = moved(before.clone(), &before, lines, 4 * WIDTH as usize);
-                assert_eq!(read(&staged), want, "{name}: {case}: the surface's bytes");
-                assert_eq!(
-                    (
-                        after.submissions - metrics.submissions,
-                        after.blit_barriers - metrics.blit_barriers,
-                        after.bytes_copied - metrics.bytes_copied,
-                        after.overlapping_copies_refused - metrics.overlapping_copies_refused,
-                    ),
-                    (1, 1 + u64::from(rows), 0, 0),
-                    "{name}: {case}: submissions, blit barriers, bytes copied, refusals"
+                    carried.push((submissions, over));
+                }
+                println!(
+                    "blit_surface_buffer: {name}: {OPAQUE:?}, {form:?}, the plane at {offset}, \
+                     rows {pitch} apart: into it and out of it from a row on, (submissions, \
+                     copies of the surface's texture) {carried:?}"
                 );
+                drop((staged, buffer, surface));
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             }
-            println!(
-                "blit_surface_buffer: {name}: {OPAQUE:?}, the plane at {offset}, rows {pitch} \
-                 apart: into it and out of it from a row on, a row at a time"
-            );
-            drop((staged, buffer, surface));
-            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });
     }
 
