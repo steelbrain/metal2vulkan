@@ -3,6 +3,7 @@
 
 use crate::alias::{Aliased, Marks, Placement};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
+use crate::capture;
 use crate::coherence::{self, Ranges};
 use crate::complete::Completion;
 use crate::counters::{Metric, Stage, Tally};
@@ -772,13 +773,22 @@ impl CommandBuffer {
         if work.closed() {
             return Err(Error::Quiesced);
         }
-        // With commands or none, it captures the Managed buffers' ranges named since the last
-        // capture, at its number in the commit order (`crate::capture`). A commit that fails
-        // after its capture leaves the copy-in at that number.
-        self.state().open()?;
-        let mut work = match work.lost() {
-            true => work,
-            false => core.work.capture(&core, work)?,
+        // With commands or none, it captures the ranges named and not yet taken of the Managed
+        // buffers its encoders name, at its number in the commit order (`crate::capture`). A
+        // commit that fails after its capture leaves the copy-in at that number.
+        let mut work = {
+            let mut state = self.state();
+            let kept = &state.open()?.gpu.kept;
+            match work.lost() {
+                true => work,
+                false => {
+                    let names = capture::Names {
+                        buffers: &kept.buffers,
+                        textures: &kept.textures,
+                    };
+                    core.work.capture(&core, work, &names)?
+                }
+            }
         };
         let mut state = self.state();
         state.open()?;

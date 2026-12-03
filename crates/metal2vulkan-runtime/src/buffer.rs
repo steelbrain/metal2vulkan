@@ -547,19 +547,33 @@ impl Buffer {
     }
 
     /// `didModifyRange:`: the consumer changed `length` bytes from `start` of the buffer's bytes.
-    /// Of a Managed buffer with a device copy, the range is named, and the next commit of a command
-    /// buffer, with commands or none, on any queue, takes every range named since, once each,
-    /// merged where they overlap or touch: GPU copies from the consumer's block into the device
-    /// copy, and into the images of its textures over the range in images of their own, go ahead
-    /// of that command buffer's commands in its submission. One with nothing for the GPU (no
-    /// commands, or only dispatches that record none) submits the copies alone and completes after
-    /// them. So a command buffer committed after this call reads the bytes the consumer wrote
-    /// before its commit, as Metal owes. Metal on a discrete Mac GPU (an AMD Radeon Pro 5300M)
-    /// takes a named range at the first commit whose encoder binds its buffer; this takes it at
-    /// the next commit of any command buffer, the same commit where that one binds the buffer, and
-    /// never a later one. The copy reads the consumer's bytes as it runs, so a write made after the
-    /// commit may reach it, where Metal leaves the range undefined for the GPU. Of any other
-    /// buffer it does nothing, as the GPU reads the consumer's bytes. It allocates nothing.
+    /// Of a Managed buffer with a device copy, the range is named, merged with the buffer's others
+    /// where they overlap or touch, and the first commit, on any queue, of a command buffer whose
+    /// encoders name the buffer takes them, once each. An encoder names it by binding it in a slot
+    /// of any stage, by [`use_resource`](crate::ComputeCommandEncoder::use_resource), in a blit, as
+    /// an index, indirect, tessellation factor or visibility result buffer, or through a texture
+    /// over it. GPU copies from the consumer's block into the device copy, and into the images of
+    /// its textures over the range in images of their own, go ahead of that command buffer's
+    /// commands in its submission. One with nothing for the GPU (no commands, or only dispatches
+    /// that record none) submits the copies alone and completes after them. A commit of a command
+    /// buffer that does not name the buffer takes nothing of it, so a shader that reaches the
+    /// buffer through its address alone reads the bytes the device copy last took: Metal's
+    /// contract has a resource reached through an address declared by `useResource:`.
+    ///
+    /// So a command buffer that names the buffer, committed after this call, reads the bytes the
+    /// consumer's block holds when the copy runs: those written before this call, as Metal owes,
+    /// and those written after it and before that commit, where Metal leaves the range undefined
+    /// for the GPU. That is Metal's answer on a discrete Mac GPU: an AMD Radeon Pro 5300M under
+    /// macOS 26.7.1, 8 rounds each, takes a named range at the first commit whose encoders bind
+    /// the buffer in a compute or a vertex slot (with a draw), declare it by `useResource:` or read
+    /// it in a blit's copy, with its bytes as of that commit; an unrelated commit takes nothing;
+    /// and a buffer no encoder names, reached through its address, keeps its last synced bytes
+    /// (jobs 81602 and 81644). The other ways of naming it hold to the same rule unaudited on
+    /// Metal, as does a named range narrower than a later write, which takes the range's bytes
+    /// alone. The copy reads the consumer's bytes as it runs, so a write made after the commit may
+    /// reach it, where Metal leaves the range undefined for the GPU. Of any other buffer it does
+    /// nothing, as the GPU reads the consumer's bytes, as it does on an Intel UHD Graphics 630,
+    /// whose Managed buffers are one copy (jobs 81603 and 81645). It allocates nothing.
     ///
     /// Err: [`Refusal::ModifiedRange`] for a range that leaves the buffer; for a copy,
     /// [`Error::Quiesced`].

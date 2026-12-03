@@ -55,10 +55,11 @@
 //! staging region ([`crate::staging`]), which the work lock guards with the uploads; they go
 //! without a wait once their copies' spans take half the region.
 //!
-//! A command buffer's commit takes the Managed buffers' ranges named since the last capture
-//! ([`crate::capture`]): its copy-in, GPU copies from the consumers' blocks into the device
-//! copies, waits at that commit's number, and the first submission of a command buffer numbered
-//! at or after it takes it, ahead of that command buffer's first segment and outside its waits.
+//! A command buffer's commit takes the ranges named and not yet taken of the Managed buffers its
+//! encoders name ([`crate::capture`]): its copy-in, GPU copies from the consumers' blocks into the
+//! device copies, waits at that commit's number, and the first submission of a command buffer
+//! numbered at or after it takes it, ahead of that command buffer's first segment and outside its
+//! waits.
 
 use crate::alias;
 use crate::buffer::{BufferInner, BufferObject, DeviceCopy};
@@ -1023,9 +1024,9 @@ impl Work {
 
     /// `didModifyRange:` of a Managed buffer with a device copy: the consumer's bytes
     /// `start..end` of `buffer` changed. The range is only named, merged with the buffer's others
-    /// where they overlap or touch, holding the buffer weakly; the next commit, of a command
-    /// buffer with commands or none, copies it in ([`capture`](Self::capture)) where the buffer
-    /// still lives. It allocates nothing.
+    /// where they overlap or touch, holding the buffer weakly; the first commit whose encoders name
+    /// the buffer copies it in ([`capture`](Self::capture)) where the buffer still lives. It
+    /// allocates nothing.
     ///
     /// Err: [`Error::Quiesced`].
     pub(crate) fn modify(
@@ -1043,22 +1044,24 @@ impl Work {
     }
 
     /// At every commit, with commands or none, on the committing thread, under the work lock
-    /// `state`, which it keeps: takes every Managed buffer's range named since the last
-    /// capture (`crate::capture`) into one copy-in, GPU copies from the consumers' blocks into the
-    /// device copies, recorded into a command buffer of its own ([`capture::copy_in`]); none
-    /// where every buffer named is gone. It waits at the committing command buffer's number, the
-    /// next in the commit order ([`WorkState::seq`]), for the first command buffer submitted that
-    /// is numbered at or after it ([`capture::Captured`]). A commit that fails after its capture
-    /// leaves it there, for the next.
+    /// `state`, which it keeps: takes the ranges named and not yet taken of each Managed buffer the
+    /// committing command buffer's encoders name (`names`, `crate::capture`) into one copy-in, GPU
+    /// copies from the consumers' blocks into the device copies, recorded into a command buffer of
+    /// its own ([`capture::copy_in`]); none where it names no such buffer. Every other buffer's
+    /// ranges stay named. It waits at the committing command buffer's number, the next in the
+    /// commit order ([`WorkState::seq`]), for the first command buffer submitted that is numbered
+    /// at or after it ([`capture::Captured`]). A commit that fails after its capture leaves it
+    /// there, for the next.
     ///
     /// Err: [`Error::Quiesced`]; what making the copy-in's command buffer returns. The ranges are
-    /// then named again for the next commit.
+    /// then named again, for the next commit that names their buffers.
     pub(crate) fn capture<'a>(
         &'a self,
         core: &Core,
         mut state: MutexGuard<'a, WorkState>,
+        names: &capture::Names<'_>,
     ) -> Result<MutexGuard<'a, WorkState>, Error> {
-        let named = state.changes.take();
+        let named = state.changes.take(names);
         if named.is_empty() {
             return Ok(state);
         }
@@ -1076,9 +1079,9 @@ impl Work {
         Ok(state)
     }
 
-    /// A capture that cannot finish: its ranges `named` are named again for the next commit (none
-    /// once the device is closed: its submit thread forgot the ranges at its end), and `error` is
-    /// the commit's.
+    /// A capture that cannot finish: its ranges `named` are named again, for the next commit that
+    /// names their buffers (none once the device is closed: its submit thread forgot the ranges at
+    /// its end), and `error` is the commit's.
     fn unwind(
         &self,
         mut state: MutexGuard<'_, WorkState>,

@@ -513,28 +513,34 @@ in its memory.
   named as `did_modify_range` names a range.
   `Buffer::did_modify_range(start, length)` names a range changed (`Refusal::ModifiedRange` past
   the buffer), merged with the buffer's others where they overlap or touch, and submits and
-  allocates nothing. The next commit of a command buffer, with commands or none, on any queue,
-  takes every range named since, once each: GPU copies from the consumer's block into the device
-  copy, recorded at the commit into a command buffer of their own. It goes in the submission of
-  the first command buffer committed at or after that commit that the device submits, whichever
-  queue and whichever waits held the committing one, as a part of its own ahead of that command
-  buffer's commands and outside its waits, after every earlier command on the device, which the
-  barrier ending each earlier command buffer orders; the copies record one barrier, after them.
-  A command buffer with nothing for the GPU (no commands, or only dispatches that record none: a
-  kernel that writes no memory, or a grid with no thread) that reaches the submit thread while
-  the copies wait for it takes a submission of them alone, and completes once they have run, its
-  GPU start and end one time as for any command buffer with nothing for the GPU. A command buffer
-  committed before it never takes it. The copy runs when that submission
-  reaches the GPU, so every command buffer committed after a range is named reads the bytes the
-  consumer wrote before the naming, as Metal's `didModifyRange:` asks; a write made after the
-  commit may reach it, and so may a command buffer committed before that runs after a later one,
-  where Metal leaves the range undefined for the GPU.
-  `Metrics::managed_bytes_captured` counts the bytes the copies take. A command buffer keeps each
-  device copy it uses, and the consumer's blocks its copies read, until it retires. A range named
-  and not yet taken keeps neither block: once the buffer's last handle is gone (a command buffer,
-  an encoder or a texture that could read the copy would hold the buffer), its ranges are
-  forgotten and its blocks go at once, an imported block's release among them, as Metal runs a
-  no-copy buffer's deallocator when it deallocates the buffer.
+  allocates nothing. The first commit, on any queue, of a command buffer whose encoders name the
+  buffer (a slot of any stage, `use_resource`, a blit, an index, indirect, tessellation factor or
+  visibility result buffer, a texture over it) takes its ranges named since, once each: GPU copies
+  from the consumer's block into the device copy, recorded at the commit into a command buffer of
+  their own, which goes in the submission of the first command buffer committed at or after that
+  commit that the device submits, whichever queue and whichever waits held the committing one, as
+  a part of its own ahead of that command buffer's commands and outside its waits, after every
+  earlier command on the device, which the barrier ending each earlier command buffer orders; the
+  copies record one barrier, after them. A commit that does not name the buffer takes nothing of
+  it, so a shader that reaches it through its address alone reads the bytes the device copy last
+  took, as Metal on an AMD Radeon Pro 5300M does (jobs 81602 and 81644); Metal's contract has such
+  a resource declared by `useResource:`. A command buffer with nothing for the GPU (no commands,
+  or only dispatches that record none: a kernel that writes no memory, or a grid with no thread)
+  that reaches the submit thread while the copies wait for it takes a submission of them alone,
+  and completes once they have run, its GPU start and end one time as for any command buffer with
+  nothing for the GPU. A command buffer committed before it never takes it. The copy runs when
+  that submission reaches the GPU, so every command buffer that names the buffer, committed after
+  a range is named, reads the bytes the consumer wrote before the naming, as Metal's
+  `didModifyRange:` asks, and those written after the naming and before its commit, as the 5300M
+  answers where Metal leaves the range undefined for the GPU; a write made after the commit may
+  reach it, and so may a command buffer committed before that runs after a later one, where Metal
+  leaves the range undefined for the GPU. `Metrics::managed_bytes_captured` counts the bytes the
+  copies take. A command buffer keeps each device copy it uses, and the consumer's blocks its
+  copies read, until it retires. A range named and not yet taken keeps neither block: once the
+  buffer's last handle is gone (a command buffer, an encoder or a texture that could read the copy
+  would hold the buffer), its ranges are forgotten and its blocks go at once, an imported block's
+  release among them, as Metal runs a no-copy buffer's deallocator when it deallocates the buffer.
+  A live buffer's ranges never overlap or touch, so they are bounded by the buffer.
 
 The consumer's ranges follow Metal's retention: it reuses a range only once the work that named
 the buffer there before has completed. A command buffer keeps each buffer it uses, and so its

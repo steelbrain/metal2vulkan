@@ -1,29 +1,36 @@
 //! Managed buffers: changed ranges merge where they overlap or touch; and, under a device cfg, on
 //! every device of the cfg's kind, in the form Vulkan's device type picks and, on a device that
 //! keeps one copy, in the two-copy form too, through the two-copy view
-//! (`command::on_device::each_device_in_both_forms`): with a device copy
-//! where the device is neither integrated nor a CPU, the copy holds the consumer's first bytes and
-//! zeros after them, a changed range reaches it at the next commit and a range not marked changed
+//! (`command::on_device::each_device_in_both_forms`): with a device copy where the device is
+//! neither integrated nor a CPU, the copy holds the consumer's first bytes and zeros after them, a
+//! changed range reaches it at the next commit that names the buffer and a range not marked changed
 //! does not, a change submits nothing, and the copy-in at a commit adds one barrier; without one,
 //! shaders read the consumer's bytes as they are. In both forms a command buffer reads the bytes
 //! the consumer wrote and named before its commit (Metal's `didModifyRange:` contract), though the
 //! consumer's buffer and block handles go before it runs; nothing writes under a pending command
 //! buffer, where Metal leaves the range undefined for the GPU. A range is taken at the first commit
 //! whose encoders name its buffer: a reader committed after a commit that does not name it reads
-//! the bytes written after the name, with no second name. A commit with nothing for the GPU (no
-//! commands, or one dispatch of a kernel without effects) takes the ranges named before it: with a
-//! device copy its one submission is the copy-in, it completes after it, and the next commit
-//! captures nothing. A range of three 16 MiB units named
-//! arrives whole at one commit, which takes no staging and allocates nothing. A Managed buffer over
-//! an imported dma-buf, a block the runtime does not map, has no `contents`, and a kernel reads the
-//! bytes the consumer wrote through its own mapping and named, in either form. Metal's two-copy
-//! rule holds where `Device::has_unified_memory` is false: a kernel's write stays in the device
-//! copy, and a range named with no host write puts the consumer's bytes back over it. A range past
-//! the buffer and a Managed buffer over a Private block are refused, and every gauge reads zero
-//! after teardown. The consumer places the device copy: at an odd offset of its Private block it
-//! holds the bytes there and nowhere else, the consumer's slack after it and the bytes before it
-//! as the consumer left them; a missing copy, a copy on a unified device, one in a Shared block,
-//! one in an exported block and one past its block are refused.
+//! the bytes written after the name, with no second name. Each way an encoder names a buffer takes
+//! it at its commit (a compute, vertex or fragment slot, `use_resource`, an index buffer, an
+//! indirect dispatch's or draw's arguments, the tessellation factor and visibility result buffers,
+//! a blit's copy source or destination, a fill, a copy into or out of a texture, a synchronize, and
+//! a command that names a texture over the buffer), and a reach by address alone takes nothing; a
+//! buffer no encoder names keeps the bytes taken last, and a range named narrower than a later
+//! write is taken with its own bytes alone. A commit with nothing for the GPU that names the buffer
+//! (a declaration alone, or one dispatch of a kernel without effects) takes the ranges named before
+//! it: with a device copy its one submission is the copy-in, it completes after it, and the next
+//! commit captures nothing; one with no commands takes nothing, and the next commit that names the
+//! buffer takes the ranges. A range of three 16 MiB units named arrives whole at one commit, which
+//! takes no staging and allocates nothing. A Managed buffer over an imported dma-buf, a block the
+//! runtime does not map, has no `contents`, and a kernel reads the bytes the consumer wrote through
+//! its own mapping and named, in either form. Metal's two-copy rule holds where
+//! `Device::has_unified_memory` is false: a kernel's write stays in the device copy, and a range
+//! named with no host write puts the consumer's bytes back over it. A range past the buffer and a
+//! Managed buffer over a Private block are refused, and every gauge reads zero after teardown. The
+//! consumer places the device copy: at an odd offset of its Private block it holds the bytes there
+//! and nowhere else, the consumer's slack after it and the bytes before it as the consumer left
+//! them; a missing copy, a copy on a unified device, one in a Shared block, one in an exported
+//! block and one past its block are refused.
 //!
 //! Managed textures, on every device: the image takes the named bytes of a region at its upload
 //! and nothing outside it, `get_bytes` reads the named bytes, `replace_region` writes them and
@@ -176,12 +183,16 @@ pub(crate) mod on_device {
         Arena,
     };
     use crate::tests::compute::on_device::{add, quiet_step, step, WORDS};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, pass, state as render_state, target, vertices, Buffers,
+    };
     use crate::texture::TextureObject;
     use crate::{
         Block, BlockId, Buffer, BufferLayout, BytesPlace, CommandBuffer, CommandBufferStatus,
-        ComputePipelineState, Device, DispatchType, Error, ExportHandle, IndexClass, MemoryClass,
-        PixelFormat, Refusal, Region, StorageMode, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        ComputePipelineState, Device, DispatchType, Error, ExportHandle, IndexBuffer, IndexClass,
+        IndexType, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region, Resource,
+        ResourceUsage, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use ash::vk;
     use std::time::Instant;
@@ -206,21 +217,39 @@ pub(crate) mod on_device {
     }
 
     /// The bytes shaders reach at `managed`'s address, `len` of them, copied by the GPU into
-    /// `into`, a Shared buffer as long.
+    /// `into`, a Shared buffer as long, by a command buffer whose commands name both.
     fn device_bytes(device: &Device, managed: &Buffer, into: &Buffer, len: u64) -> Vec<u8> {
+        copied_bytes(device, managed, into, len, &[managed, into])
+    }
+
+    /// As [`device_bytes`], by a command buffer whose commands name `into` alone: they reach
+    /// `managed` at its address, as a shader reaches a buffer whose address it loads, and name it
+    /// to no encoder. `managed` lives until the copy completes.
+    fn address_bytes(device: &Device, managed: &Buffer, into: &Buffer, len: u64) -> Vec<u8> {
+        copied_bytes(device, managed, into, len, &[into])
+    }
+
+    /// The copy of [`device_bytes`] and [`address_bytes`], its command buffer naming `named`.
+    fn copied_bytes(
+        device: &Device,
+        managed: &Buffer,
+        into: &Buffer,
+        len: u64,
+        named: &[&Buffer],
+    ) -> Vec<u8> {
         let queue = device.new_command_queue(1).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let (source, from) = managed.device_range();
         let (target, to) = into.device_range();
         command_buffer
-            .record_for_test(&[managed, into], |device, command| {
+            .record_for_test(named, |device, command| {
                 let region = vk::BufferCopy {
                     src_offset: from,
                     dst_offset: to,
                     size: len,
                 };
                 // SAFETY: the command buffer is recording; both ranges are the buffers', which it
-                // keeps.
+                // keeps or which live until it completes.
                 unsafe { device.cmd_copy_buffer(command, source, target, &[region]) };
             })
             .expect("a copy");
@@ -757,11 +786,496 @@ pub(crate) mod on_device {
         });
     }
 
+    /// What the tests below name: words an indirect dispatch takes as one threadgroup, an
+    /// indirect draw as one vertex from vertex 1 (no triangle), an indexed indirect draw as one
+    /// index from index 1, and 16-bit indices as indices 1 and 0; zeros after them, 256 bytes.
+    fn arguments() -> Vec<u8> {
+        let words = [1u32, 1, 1]
+            .into_iter()
+            .chain(std::iter::repeat(0))
+            .take(64);
+        words.flat_map(u32::to_le_bytes).collect()
+    }
+
+    /// A range named is taken at the first commit whose commands name its buffer as `encode` does
+    /// (`way`), and not before, in either form. A Managed buffer of 256 bytes, its zeros taken;
+    /// [`arguments`] written and named; a command buffer that reaches the buffer at its address
+    /// alone ([`address_bytes`]) captures nothing at its commit and reads the zeros where the
+    /// device keeps a copy, the arguments where it does not; `encode`'s command buffer captures
+    /// the range at its commit where the device keeps a copy, nothing where it does not, and
+    /// completes; the bytes shaders reach are then the arguments. Where `encode` writes the buffer
+    /// it writes the bytes [`arguments`] holds there.
+    fn takes_at_naming_commit(
+        name: &str,
+        device: &Device,
+        way: &str,
+        encode: impl FnOnce(&CommandBuffer, &Buffer),
+    ) {
+        let copied = !device.has_unified_memory();
+        let counters = device.counters();
+        let captured = |from: u64| counters.metrics().managed_bytes_captured - from;
+        let take = || {
+            (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"))
+        };
+        let (cpu, side) = (take(), take());
+        let into = (device.new_buffer(side.id, 0, 256, None))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let managed = (new_managed(device, cpu.id, 0, 256, 0))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let (zeros, words) = (vec![0; 256], arguments());
+        write(&managed, 0, &zeros);
+        (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(
+            device_bytes(device, &managed, &into, 256) == zeros,
+            "{name}: {way}: the zeros taken"
+        );
+        write(&managed, 0, &words);
+        (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let before = counters.metrics().managed_bytes_captured;
+        let reached = address_bytes(device, &managed, &into, 256);
+        assert_eq!(
+            captured(before),
+            0,
+            "{name}: {way}: a reach by address alone captures nothing"
+        );
+        let last: &[u8] = if copied { &zeros } else { &words };
+        assert!(
+            reached == last,
+            "{name}: {way}: a reach by address alone reads the bytes taken last (device copy: \
+             {copied})"
+        );
+
+        let queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        encode(&command_buffer, &managed);
+        let before = counters.metrics().managed_bytes_captured;
+        command_buffer.commit().expect("a commit");
+        assert_eq!(
+            captured(before),
+            256 * u64::from(copied),
+            "{name}: {way}: captured at its commit (device copy: {copied})"
+        );
+        finished(way, &command_buffer);
+        assert_eq!(command_buffer.error(), None, "{name}: {way}");
+        let before = counters.metrics().managed_bytes_captured;
+        assert!(
+            address_bytes(device, &managed, &into, 256) == words,
+            "{name}: {way}: the bytes shaders reach after its commit (device copy: {copied})"
+        );
+        assert_eq!(captured(before), 0, "{name}: {way}: taken once");
+        println!("managed named: {name}: {way}: device copy {copied}");
+        drop((command_buffer, queue, managed, into));
+        for block in [cpu, side] {
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+    }
+
+    /// [`takes_at_naming_commit`] for each way a compute encoder names a buffer: a slot a dispatch
+    /// reads, `use_resource` alone, and an indirect dispatch's arguments.
+    #[test]
+    fn every_device_takes_a_named_range_at_a_commit_whose_compute_encoder_names_its_buffer() {
+        each_device_in_both_forms("managed named by compute", |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (zero, out) = (arena.buffer(), arena.buffer());
+            let state = add(&device);
+            takes_at_naming_commit(name, &device, "a slot a dispatch reads", |cb, managed| {
+                kernel(cb, &state, [managed, &zero, &out]);
+            });
+            assert!(
+                read(&out, 256) == arguments(),
+                "{name}: the dispatch read the bytes taken at its commit"
+            );
+            takes_at_naming_commit(name, &device, "use_resource", |cb, managed| {
+                let mut encoder =
+                    (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                let read = ResourceUsage::READ;
+                (encoder.use_resource(Resource::Buffer(managed), read)).expect("a declaration");
+                encoder.end_encoding();
+            });
+            takes_at_naming_commit(name, &device, "an indirect dispatch", |cb, managed| {
+                let mut encoder =
+                    (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                encoder.set_compute_pipeline_state(&state).expect("a state");
+                for (slot, buffer) in [&zero, &zero, &out].into_iter().enumerate() {
+                    (encoder.set_buffer(Some(buffer), 0, slot as u32)).expect("a buffer");
+                }
+                (encoder.dispatch_threadgroups_with_indirect_buffer(managed, 0, [16, 1, 1]))
+                    .expect("a dispatch");
+                encoder.end_encoding();
+            });
+            drop((state, zero, out, arena));
+        });
+    }
+
+    /// The ways a render encoder names a buffer that the test below takes.
+    #[derive(Clone, Copy, Debug)]
+    enum RenderWay {
+        /// A vertex slot a draw reads.
+        VertexSlot,
+        /// A fragment slot, with a draw.
+        FragmentSlot,
+        /// `use_resource` alone.
+        UseResource,
+        /// An indexed draw's index buffer.
+        IndexBuffer,
+        /// An indirect draw's arguments.
+        IndirectDraw,
+        /// An indexed indirect draw's arguments.
+        IndexedIndirectDraw,
+        /// The tessellation factor buffer, set.
+        TessellationFactors,
+        /// The pass's visibility result buffer.
+        VisibilityResults,
+    }
+
+    /// 16-bit indices from the start of `buffer`.
+    fn u16_indices(buffer: &Buffer) -> IndexBuffer<'_> {
+        IndexBuffer {
+            buffer,
+            offset: 0,
+            index_type: IndexType::UInt16,
+        }
+    }
+
+    /// [`takes_at_naming_commit`] for each way a render encoder names a buffer ([`RenderWay`]).
+    #[test]
+    fn every_device_takes_a_named_range_at_a_commit_whose_render_encoder_names_its_buffer() {
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device_in_both_forms("managed named by a render encoder", |name, _, device| {
+            let state = render_state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let indices = buffers.of(&device, &[0, 0, 1, 0, 2, 0, 0, 0]);
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            use RenderWay as W;
+            let ways = [
+                W::VertexSlot,
+                W::FragmentSlot,
+                W::UseResource,
+                W::IndexBuffer,
+                W::IndirectDraw,
+                W::IndexedIndirectDraw,
+                W::TessellationFactors,
+                W::VisibilityResults,
+            ];
+            for way in ways {
+                let what = format!("{way:?}");
+                takes_at_naming_commit(name, &device, &what, |cb, managed| {
+                    let mut d = pass(&color, None);
+                    if let W::VisibilityResults = way {
+                        d.visibility_result_buffer = Some(managed.clone());
+                    }
+                    let mut encoder = (cb.render_command_encoder(&d))
+                        .unwrap_or_else(|error| panic!("{name}: {way:?}: {error}"));
+                    let ok = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|error| panic!("{name}: {way:?}: {error}"))
+                    };
+                    let triangle = PrimitiveType::Triangle;
+                    ok(encoder.set_render_pipeline_state(&state));
+                    ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    match way {
+                        W::VertexSlot => {
+                            ok(encoder.set_vertex_buffer(Some(managed), 0, 0));
+                            ok(encoder.draw_primitives(triangle, 0, 3, 1, 0));
+                        }
+                        W::FragmentSlot => {
+                            ok(encoder.set_fragment_buffer(Some(managed), 0, 0));
+                            ok(encoder.draw_primitives(triangle, 0, 3, 1, 0));
+                        }
+                        W::UseResource => {
+                            let read = ResourceUsage::READ;
+                            ok(encoder.use_resource(Resource::Buffer(managed), read));
+                        }
+                        W::IndexBuffer => {
+                            let indexed = u16_indices(managed);
+                            ok(encoder.draw_indexed_primitives(triangle, 3, indexed, 1, 0, 0));
+                        }
+                        W::IndirectDraw => {
+                            ok(encoder.draw_primitives_indirect(triangle, managed, 0));
+                        }
+                        W::IndexedIndirectDraw => {
+                            let indexed = u16_indices(&indices);
+                            let draw = encoder
+                                .draw_indexed_primitives_indirect(triangle, indexed, managed, 0);
+                            ok(draw);
+                        }
+                        W::TessellationFactors => {
+                            ok(encoder.set_tessellation_factor_buffer(Some(managed), 0, 0));
+                        }
+                        W::VisibilityResults => {}
+                    }
+                    encoder.end_encoding();
+                });
+            }
+            drop((state, positions, colors, indices, color, buffers));
+        });
+    }
+
+    /// The ways a blit encoder names a buffer that the test below takes.
+    #[derive(Clone, Copy, Debug)]
+    enum BlitWay {
+        /// A copy's source.
+        CopySource,
+        /// A copy's destination.
+        CopyDestination,
+        /// A fill.
+        Fill,
+        /// A copy into a texture's source.
+        TexelSource,
+        /// A copy out of a texture's destination.
+        TexelDestination,
+        /// `synchronize_resource`.
+        Synchronize,
+    }
+
+    /// [`takes_at_naming_commit`] for each way a blit encoder names a buffer ([`BlitWay`]).
+    #[test]
+    fn every_device_takes_a_named_range_at_a_commit_whose_blit_encoder_names_its_buffer() {
+        each_device_in_both_forms("managed named by a blit encoder", |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (source, out) = (arena.buffer(), arena.buffer());
+            write(&source, 0, &arguments());
+            // 8 by 8 texels of 4 bytes: the 256 bytes.
+            let texture = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let rows = BufferLayout {
+                offset: 0,
+                bytes_per_row: 32,
+                bytes_per_image: 0,
+            };
+            let (at, size) = (TexturePlace::default(), [8, 8, 1]);
+            use BlitWay as W;
+            let ways = [
+                W::CopySource,
+                W::CopyDestination,
+                W::Fill,
+                W::TexelSource,
+                W::TexelDestination,
+                W::Synchronize,
+            ];
+            for way in ways {
+                let what = format!("{way:?}");
+                takes_at_naming_commit(name, &device, &what, |cb, managed| {
+                    let mut blit = cb.blit_command_encoder().expect("an encoder");
+                    let ok = |result: Result<(), Error>| {
+                        result.unwrap_or_else(|error| panic!("{name}: {way:?}: {error}"))
+                    };
+                    match way {
+                        W::CopySource => {
+                            ok(blit.copy_from_buffer_to_buffer(managed, 0, &out, 0, 256));
+                        }
+                        W::CopyDestination => {
+                            ok(blit.copy_from_buffer_to_buffer(&source, 0, managed, 0, 256));
+                        }
+                        W::Fill => ok(blit.fill_buffer(managed, 16..256, 0)),
+                        W::TexelSource => {
+                            ok(blit.copy_from_buffer(managed, rows, size, &texture, at));
+                        }
+                        W::TexelDestination => {
+                            ok(blit.copy_from_buffer(&source, rows, size, &texture, at));
+                            ok(blit.copy_from_texture_to_buffer(&texture, at, size, managed, rows));
+                        }
+                        W::Synchronize => ok(blit.synchronize_resource(Resource::Buffer(managed))),
+                    }
+                    blit.end_encoding();
+                });
+            }
+            assert!(
+                read(&out, 256) == arguments(),
+                "{name}: the copy read the bytes taken at its commit"
+            );
+            drop((texture, source, out, arena));
+        });
+    }
+
+    /// A buffer no encoder names keeps the bytes taken last, in either form, as Metal on a
+    /// discrete Mac GPU (an AMD Radeon Pro 5300M) keeps them (`Buffer::did_modify_range`): zeros
+    /// taken, a table written and named, three commits whose kernels reach other buffers alone,
+    /// and a reach by address alone reads the zeros where the device keeps a copy, the table where
+    /// it does not; none of them captures anything. The range stays with the buffer, which goes
+    /// with it pending.
+    #[test]
+    fn every_device_keeps_the_bytes_taken_last_for_a_buffer_no_encoder_names() {
+        each_device_in_both_forms("managed never named", |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let (zero, other, out, into) = (
+                arena.buffer(),
+                arena.buffer(),
+                arena.buffer(),
+                arena.buffer(),
+            );
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let zeros = vec![0; 256];
+            write(&managed, 0, &zeros);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(
+                device_bytes(&device, &managed, &into, 256) == zeros,
+                "{name}: the zeros"
+            );
+            let table: Vec<u8> = (0..256u32).map(|i| (i * 7 + 3) as u8).collect();
+            write(&managed, 0, &table);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = counters.metrics().managed_bytes_captured;
+            for _ in 0..3 {
+                let elsewhere = queue.command_buffer().expect("a command buffer");
+                kernel(&elsewhere, &state, [&other, &zero, &out]);
+                elsewhere.commit().expect("a commit");
+                finished("a kernel over other buffers", &elsewhere);
+                assert_eq!(elsewhere.error(), None, "{name}");
+            }
+            let reached = address_bytes(&device, &managed, &into, 256);
+            let captured = counters.metrics().managed_bytes_captured - before;
+            assert_eq!(captured, 0, "{name}: nothing names the buffer");
+            let last: &[u8] = if copied { &zeros } else { &table };
+            assert!(
+                reached == last,
+                "{name}: a reach by address alone reads the bytes taken last (device copy: \
+                 {copied})"
+            );
+            drop(managed);
+            let after = queue.command_buffer().expect("a command buffer");
+            kernel(&after, &state, [&other, &zero, &out]);
+            after.commit().expect("a commit");
+            finished("a kernel after the buffer went", &after);
+            assert_eq!(after.error(), None, "{name}");
+            println!("managed never named: {name}: device copy {copied}");
+            drop((after, queue, state, zero, other, out, into, arena));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A range named narrower than a later write is taken with its own bytes as they are at the
+    /// first commit that names the buffer, and nothing past it (`Buffer::did_modify_range`; no
+    /// Metal run measures this case): zeros taken, `64..128` named, all 256 bytes then written
+    /// with no name, and a kernel that reads the buffer reads the new bytes in `64..128` and
+    /// zeros elsewhere where the device keeps a copy, the new bytes throughout where it does not.
+    #[test]
+    fn every_device_takes_a_narrow_named_range_and_nothing_past_it() {
+        each_device_in_both_forms("managed narrow name", |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let counters = device.counters();
+            let mut arena = Arena::new(&device);
+            let (zero, out, into) = (arena.buffer(), arena.buffer(), arena.buffer());
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = add(&device);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let zeros = vec![0; 256];
+            write(&managed, 0, &zeros);
+            (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(
+                device_bytes(&device, &managed, &into, 256) == zeros,
+                "{name}: the zeros"
+            );
+            (managed.did_modify_range(64, 64)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let table: Vec<u8> = (0..256u32).map(|i| (i * 7 + 3) as u8).collect();
+            write(&managed, 0, &table);
+            let before = counters.metrics().managed_bytes_captured;
+            let reader = queue.command_buffer().expect("a command buffer");
+            kernel(&reader, &state, [&managed, &zero, &out]);
+            reader.commit().expect("a commit");
+            let captured = counters.metrics().managed_bytes_captured - before;
+            finished("the reader", &reader);
+            assert_eq!(reader.error(), None, "{name}");
+            assert_eq!(
+                captured,
+                64 * u64::from(copied),
+                "{name}: the named range alone"
+            );
+            let mut expected = table.clone();
+            if copied {
+                expected[..64].fill(0);
+                expected[128..].fill(0);
+            }
+            assert!(
+                read(&out, 256) == expected,
+                "{name}: the reader reads the named range's new bytes{} (device copy: {copied})",
+                if copied { " and zeros past it" } else { "" }
+            );
+            println!("managed narrow name: {name}: device copy {copied}");
+            drop((reader, queue, state, managed, zero, out, into, arena));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A texture over a Managed buffer names the buffer wherever a command names the texture
+    /// (`Buffer::did_modify_range`), in either form: a row of the buffer written and named, a
+    /// command buffer of other buffers captures nothing at its commit, and one whose one command
+    /// copies the texture's texels captures the row at its commit where the device keeps a copy
+    /// and reads it.
+    #[test]
+    fn every_device_takes_a_named_range_at_a_commit_that_names_a_texture_over_its_buffer() {
+        each_device_in_both_forms("managed named through a texture", |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let counters = device.counters();
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (managed, mut bytes, texture, form) = over_texture(name, &device, cpu.id, true);
+            let mut arena = Arena::new(&device);
+            let (scratch, out) = (arena.buffer(), arena.buffer());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let row = OVER_PITCH as usize..(OVER_PITCH + OVER_ROW) as usize;
+            bytes[row.clone()].fill(0x6D);
+            write(&managed, OVER_PITCH, &bytes[row]);
+            (managed.did_modify_range(OVER_PITCH, OVER_ROW))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let before = counters.metrics().managed_bytes_captured;
+            let elsewhere = queue.command_buffer().expect("a command buffer");
+            fill(&elsewhere, &scratch, 1);
+            elsewhere.commit().expect("a commit");
+            finished("a fill of another buffer", &elsewhere);
+            let captured = counters.metrics().managed_bytes_captured - before;
+            assert_eq!(captured, 0, "{name}: {form}: another buffer's commit");
+            let reader = queue.command_buffer().expect("a command buffer");
+            read_over(&reader, &texture, &out);
+            let before = counters.metrics().managed_bytes_captured;
+            reader.commit().expect("a commit");
+            let captured = counters.metrics().managed_bytes_captured - before;
+            finished("the texture's reader", &reader);
+            assert_eq!(reader.error(), None, "{name}: {form}");
+            assert_eq!(
+                captured,
+                OVER_ROW * u64::from(copied),
+                "{name}: {form}: the reader's commit (device copy: {copied})"
+            );
+            assert!(
+                read(&out, 4 * OVER_ROW as usize) == over_rows(&bytes),
+                "{name}: {form}: the reader reads the row named"
+            );
+            println!("managed named through a texture: {name}: {form}");
+            drop((
+                elsewhere, reader, queue, texture, managed, scratch, out, arena,
+            ));
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
     /// The copy-in waits at its capture's number in the commit order, not on the command buffer
-    /// whose commit captured it (`crate::capture`): with that one held, waiting on an event of its
-    /// own or behind a held command buffer of its queue, a kernel committed after it on another
-    /// queue reads the bytes named before, at once, in either form. The capturing command buffer
-    /// is still held when the reader completes.
+    /// whose commit captured it (`crate::capture`): with that one, whose kernel reads the buffer,
+    /// held, waiting on an event of its own or behind a held command buffer of its queue, a kernel
+    /// committed after it on another queue reads the bytes named before, at once, in either form.
+    /// The capturing command buffer is still held when the reader completes.
     #[test]
     fn every_device_reads_bytes_named_before_its_commit_while_the_capturing_one_waits() {
         each_device_in_both_forms("managed capture held", |name, _, device| {
@@ -796,7 +1310,7 @@ pub(crate) mod on_device {
                 if !behind {
                     (capturing.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
                 }
-                fill(&capturing, &scratch, 2);
+                kernel(&capturing, &state, [&managed, &zero, &scratch]);
                 capturing.commit().expect("a commit");
 
                 let reader = other.command_buffer().expect("a command buffer");
@@ -879,18 +1393,19 @@ pub(crate) mod on_device {
         });
     }
 
-    /// A commit takes the ranges named since the last, with commands or none (`crate::capture`):
-    /// a Managed buffer written and named, then a command buffer that `encode` leaves with nothing
-    /// for the GPU, committed and waited for. With a device copy, its commit captured the range,
-    /// its one submission was the copy-in, and it completed after it, its GPU start and end one
-    /// time as for any command buffer with nothing for the GPU; the next commit captures nothing
-    /// and reads the bytes in the device copy. With one copy nothing is captured or submitted.
-    /// A discrete Mac GPU (an AMD Radeon Pro 5300M) takes a named range at the first commit whose
-    /// encoder binds its buffer: the same commit where the command buffer binds it and records
-    /// nothing, and a later one than here where it binds nothing.
+    /// A commit with nothing for the GPU takes the ranges named of the buffers its encoders name,
+    /// and nothing of any other (`crate::capture`): a Managed buffer written and named, then a
+    /// command buffer that `encode` leaves with nothing for the GPU, naming the buffer where
+    /// `names`, committed and waited for. With a device copy, where it names the buffer its commit
+    /// captured the range, its one submission was the copy-in, and it completed after it, its GPU
+    /// start and end one time as for any command buffer with nothing for the GPU, and the next
+    /// commit captures nothing; where it does not, its commit captured nothing and the next commit,
+    /// which names the buffer, captures the range. Either way that next commit reads the bytes in
+    /// the device copy. With one copy nothing is captured or submitted.
     fn empty_commit_takes_named_ranges(
         name: &str,
         device: &Device,
+        names: bool,
         encode: impl FnOnce(&CommandBuffer, &Buffer),
     ) {
         let copied = !device.has_unified_memory();
@@ -918,16 +1433,16 @@ pub(crate) mod on_device {
         finished("the empty one", &command_buffer);
         let after = counters.metrics();
         let captured = committed.managed_bytes_captured - before.managed_bytes_captured;
-        let one = u64::from(copied);
+        let (one, now) = (u64::from(copied), u64::from(copied && names));
         assert_eq!(
             (
                 captured,
                 after.submissions - before.submissions,
                 after.runtime_command_buffers - before.runtime_command_buffers,
             ),
-            (256 * one, one, one),
+            (256 * now, now, now),
             "{name}: captured at its commit, its submissions and the runtime's command buffers \
-             in them (device copy: {copied})"
+             in them (device copy: {copied}, names the buffer: {names})"
         );
         assert_eq!(
             (command_buffer.status(), command_buffer.error()),
@@ -944,7 +1459,11 @@ pub(crate) mod on_device {
         );
         let read = device_bytes(device, &managed, &into, 256);
         let next = counters.metrics().managed_bytes_captured - after.managed_bytes_captured;
-        assert_eq!(next, 0, "{name}: the next commit captures nothing");
+        assert_eq!(
+            next,
+            256 * (one - now),
+            "{name}: the next commit, which names the buffer, captures what this one did not"
+        );
         assert!(
             read == bytes,
             "{name}: the bytes shaders reach (device copy: {copied})"
@@ -957,9 +1476,24 @@ pub(crate) mod on_device {
     }
 
     #[test]
-    fn every_device_takes_named_ranges_at_a_commit_with_no_commands() {
+    fn every_device_takes_nothing_at_a_commit_with_no_commands() {
         each_device_in_both_forms("managed empty commit", |name, _, device| {
-            empty_commit_takes_named_ranges(name, &device, |_, _| {});
+            empty_commit_takes_named_ranges(name, &device, false, |_, _| {});
+        });
+    }
+
+    /// [`empty_commit_takes_named_ranges`] with a command buffer whose one compute encoder
+    /// declares the Managed buffer by `use_resource` and dispatches nothing.
+    #[test]
+    fn every_device_takes_named_ranges_at_a_commit_that_only_declares_the_buffer() {
+        each_device_in_both_forms("managed declared commit", |name, _, device| {
+            empty_commit_takes_named_ranges(name, &device, true, |command_buffer, managed| {
+                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                let read = ResourceUsage::READ;
+                (encoder.use_resource(Resource::Buffer(managed), read)).expect("a declaration");
+                encoder.end_encoding();
+            });
         });
     }
 
@@ -970,7 +1504,7 @@ pub(crate) mod on_device {
         each_device_in_both_forms("managed quiet commit", |name, _, device| {
             let quiet = quiet_step(&device);
             let before = device.counters().metrics().dispatches_without_effects;
-            empty_commit_takes_named_ranges(name, &device, |command_buffer, managed| {
+            empty_commit_takes_named_ranges(name, &device, true, |command_buffer, managed| {
                 let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
                     .expect("an encoder");
                 encoder.set_compute_pipeline_state(&quiet).expect("a state");
@@ -1420,6 +1954,8 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(1).expect("a queue");
             let capture = queue.command_buffer().expect("a command buffer");
+            // Its commands name the buffer, so its commit takes the range.
+            (capture.record_for_test(&[&buffer], |_, _| {})).expect("a command buffer's commands");
             capture.commit().expect("a commit");
             finished(name, &capture);
         }

@@ -3323,8 +3323,8 @@ pub struct Metrics {
     /// a class's reserve, which the idle rule does not free, is taken again past 250 ms.
     pub idle_reuses_by_age: [u64; 7],
     /// Bytes the commits' copy-ins copy on the GPU from Managed buffers' bytes into their device
-    /// copies: each range `didModifyRange:` named since the last capture, once, on a device whose
-    /// Managed buffers have device copies
+    /// copies: each range `didModifyRange:` named, once, at the first commit that names its buffer,
+    /// on a device whose Managed buffers have device copies
     /// ([`Buffer::did_modify_range`](crate::Buffer::did_modify_range)).
     pub managed_bytes_captured: u64,
     /// Releases of a texture or a block while an upload not yet submitted held it: a texture

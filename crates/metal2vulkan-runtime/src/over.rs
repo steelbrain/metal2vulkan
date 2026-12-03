@@ -581,18 +581,18 @@ impl Entry {
 /// A Managed buffer's textures over its device copy in an image of their own (`Entry`), each owing
 /// copies only at Metal's own Managed events, with no tracking of commands:
 ///
-/// - **In** after a didModifyRange over its range: the capture of the range at the next commit
-///   (`crate::capture`) makes it, after its copies into the device copy, in the same command
-///   buffer. And at its making, or where device work wrote the buffer (a binding whose compiled
-///   interface writes it, a blit or fill into it) or another texture over a range that meets its,
-///   from the submission after that work's: the upload that leads the first submission that uses
-///   the texture makes it, taken as that submission goes, as the device's one `VkQueue` runs
-///   submissions in the order they go, so a command buffer of another queue that passes a group
-///   held takes it ahead of the group. A capture over its range settles that copy only for the
-///   command buffers committed at or after the capture, which run behind its copy in; one
-///   committed before it may run first, and takes its own. Both copy from the device copy, never
-///   from the consumer's bytes a second time. Apple GPUs may alias Managed memory; the documented
-///   contract, not one GPU's answer, is the rule here.
+/// - **In** after a didModifyRange over its range: the capture of the range at the first commit
+///   that names the buffer (`crate::capture`) makes it, after its copies into the device copy, in
+///   the same command buffer. And at its making, or where device work wrote the buffer (a binding
+///   whose compiled interface writes it, a blit or fill into it) or another texture over a range
+///   that meets its, from the submission after that work's: the upload that leads the first
+///   submission that uses the texture makes it, taken as that submission goes, as the device's one
+///   `VkQueue` runs submissions in the order they go, so a command buffer of another queue that
+///   passes a group held takes it ahead of the group. A capture over its range settles that copy
+///   only for the command buffers committed at or after the capture, which run behind its copy in;
+///   one committed before it may run first, and takes its own. Both copy from the device copy,
+///   never from the consumer's bytes a second time. Apple GPUs may alias Managed memory; the
+///   documented contract, not one GPU's answer, is the rule here.
 /// - **Back** where device work wrote the texture since the last copy back: before the next
 ///   reader of the device copy (a binding whose interface reads the buffer, a blit from it, a copy
 ///   into another texture over a range that meets its, a synchronize, a capture of a range over

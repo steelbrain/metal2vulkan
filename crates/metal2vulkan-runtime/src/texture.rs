@@ -6681,6 +6681,12 @@ pub(crate) trait TextureObject {
         })
     }
 
+    /// The buffer it lies over, in any form: a texture made over a buffer, a view of one, a
+    /// texture buffer. An encoder that names it names that buffer (`crate::capture::Names`).
+    fn over_buffer(&self) -> Option<&Arc<BufferInner>> {
+        self.object().named.as_ref().map(|named| &named.buffer)
+    }
+
     /// Of a texture over a Managed buffer's device copy in an image of its own, which Metal's
     /// Managed events owe copies (`crate::over::ManagedOvers`): the buffer.
     fn managed_over(&self) -> Option<&Arc<BufferInner>> {
