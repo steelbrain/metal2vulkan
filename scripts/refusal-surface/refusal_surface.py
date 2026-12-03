@@ -840,9 +840,10 @@ def build(rt_enums):
                     basis_faults.append((section, name, complaint))
                     basis = ""
                 doc = prose
-            if section.startswith("rt:"):
+            if section.startswith("rt:") and (sites or indirect):
                 # A device's own limit refuses on devices whose limit the call passes; every other
-                # refusal of the runtime is a public call's check of its arguments.
+                # refusal of the runtime is a public call's check of its arguments. A variant
+                # nothing builds refuses nowhere.
                 if basis == "device":
                     conds = ["at the device's limit"]
                 else:
