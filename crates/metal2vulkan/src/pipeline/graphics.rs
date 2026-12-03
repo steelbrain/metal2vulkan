@@ -185,8 +185,9 @@ pub struct GraphicsState {
     /// A mesh render pipeline's `maxTotalThreadsPerObjectThreadgroup` by Metal's rule, before
     /// any device limit: the threads of the descriptor's required object threadgroup size where
     /// it states one, else its maximum where it states one, else the object function's
-    /// `[[max_total_threads_per_threadgroup(n)]]`, else 1024, each as an M3 Max answers a first
-    /// compile under macOS 27.0.1 (the conformance probe `mesh_pipeline_limits.m`). `None` for a
+    /// `[[max_total_threads_per_threadgroup(n)]]`, else 1024, each as an M3 recorded (an M3 Max,
+    /// macOS 27.0.1, a first compile, the conformance probe `mesh_pipeline_limits.m`; Metal's
+    /// headers state no default). `None` for a
     /// pipeline without an object function. A consumer answers the least of it and the task
     /// stage's `maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, and specializes the
     /// object stage's workgroup to that many threads (`SpecKey::ObjectLocalSize`).

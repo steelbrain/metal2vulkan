@@ -1192,8 +1192,9 @@ The pipeline states each stage's thread maximum by Metal's rule, before any devi
 (`GraphicsState::max_total_threads_per_object_threadgroup` and
 `max_total_threads_per_mesh_threadgroup`): the threads of the descriptor's required size where it
 states one, else its maximum where it states one, else the function's
-`[[max_total_threads_per_threadgroup(n)]]`, else 1024, each as an M3 Max answers a first compile
-(macOS 27.0.1, the conformance probe `mesh_pipeline_limits.m`); the object one is `None` without
+`[[max_total_threads_per_threadgroup(n)]]`, else 1024, each as an M3 recorded (an M3 Max, macOS
+27.0.1, a first compile, the conformance probe `mesh_pipeline_limits.m`; Metal's headers state no
+default); the object one is `None` without
 an object function. A consumer answers the least of it and the stage's device limits
 (`maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, or the mesh stage's), and
 specializes the stage's workgroup to that many threads in one row (`SpecKey::ObjectLocalSize` and

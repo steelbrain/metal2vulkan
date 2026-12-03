@@ -2914,8 +2914,8 @@ impl RenderPipelineState {
 
     /// `maxTotalThreadsPerObjectThreadgroup`: a mesh state's object stage's maximum by Metal's
     /// rule (the threads of the descriptor's required size, else its maximum, else the object
-    /// function's `[[max_total_threads_per_threadgroup(n)]]`, else 1024, as an M3 Max answers
-    /// them), capped by the device's `maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`
+    /// function's `[[max_total_threads_per_threadgroup(n)]]`, else 1024, as an M3 recorded them;
+    /// Metal's headers state no default), capped by the device's `maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`
     /// where those are below it, so a device of 128 task invocations answers 128 where Metal
     /// answers 1024. 0 for a mesh state without an object function, where an M3 Max answers 3
     /// (docs/API.md, accepted differences), and for a vertex function's state.
