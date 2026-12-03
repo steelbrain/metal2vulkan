@@ -4518,10 +4518,11 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// layout of a 40-byte element and the buffer at index 1 bound at an offset of 16, once per
     /// step function a kernel may use: each thread `x`
     /// of a grid of 8 reports the bits of element `origin + min(x / rate, size - 1)` of a
-    /// thread-position step, of element `index[min(x, size - 1)] + origin` of an indexed one (16-bit
-    /// indices at index 2), and of element 0 of a constant step, so threads past the region read
-    /// its last element. Before the runtime fetched stage inputs the state was
-    /// `Gap::KernelInput`.
+    /// thread-position step, of element `index[min(x / rate, size - 1)] + origin` of an indexed one
+    /// (16-bit indices at index 2; an M3 Max read that element at rates 2 and 3, job m3-max-68668),
+    /// and of element 0 of a constant step, so threads past the region read its last element.
+    /// Before the runtime fetched stage inputs the state was `Gap::KernelInput`, and before it
+    /// fetched an indexed step at a rate past 1 that state was `Gap::StageIn`.
     #[test]
     fn every_device_fetches_stage_in_by_each_step_function() {
         let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
@@ -4536,7 +4537,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         let element = |x: u32, step: StepFunction, rate: u32, origin: u32, size: u32| match step {
             StepFunction::Constant => 0,
             StepFunction::ThreadPositionInGridXIndexed => {
-                u32::from(INDICES[x.min(size - 1) as usize]) + origin
+                u32::from(INDICES[(x / rate).min(size - 1) as usize]) + origin
             }
             _ => origin + (x / rate).min(size - 1),
         };
@@ -4544,6 +4545,8 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             (StepFunction::ThreadPositionInGridX, 1, 1, 5),
             (StepFunction::ThreadPositionInGridX, 2, 0, 3),
             (StepFunction::ThreadPositionInGridXIndexed, 1, 2, 6),
+            (StepFunction::ThreadPositionInGridXIndexed, 2, 2, 3),
+            (StepFunction::ThreadPositionInGridXIndexed, 3, 1, 8),
             (StepFunction::Constant, 0, 3, 8),
         ];
         each_device("compute_stage_in_steps", |name, _, device| {
@@ -4606,8 +4609,8 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
 
     /// The forms of a kernel's `[[stage_in]]` the runtime does not build are each refused as
     /// `Gap::StageIn` of its own kind: a thread-position layout of `MTLBufferLayoutStrideDynamic`
-    /// (`DynamicStride`) and an indexed step at a step rate of 2 (`IndexedStepRate`) at the state's
-    /// creation, and `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
+    /// (`DynamicStride`) at the state's creation, and
+    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
     /// (`IndirectRegion`) at its call. A constant step of a dynamic layout reads no stride, and an
     /// attribute the kernel does not read (a fifth, at buffer 3, of a dynamic layout) is fetched by
     /// nothing: both states are made.
@@ -4618,12 +4621,6 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
         };
         let refused = |made: Result<ComputePipelineState, Error>, kind: StageInKind| matches!(made, Err(Error::Unsupported(Gap::StageIn { kind: found })) if found == kind);
         let dynamic = stage_in_fetch(&plain, None, StepFunction::ThreadPositionInGridX, 1);
-        let indexed = stage_in_fetch(
-            &plain,
-            Some(40),
-            StepFunction::ThreadPositionInGridXIndexed,
-            2,
-        );
         let constant = stage_in_fetch(&plain, None, StepFunction::Constant, 0);
         let mut unread = stage_in_fetch(&plain, Some(40), StepFunction::ThreadPositionInGridX, 1);
         if let Some(input) = &mut unread.stage_input {
@@ -4637,16 +4634,12 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let made = |descriptor: &ComputePipelineDescriptor| {
                 device.new_compute_pipeline_state(descriptor, crate::tests::no_constexpr_samplers)
             };
-            for (descriptor, kind) in [
-                (&dynamic, StageInKind::DynamicStride),
-                (&indexed, StageInKind::IndexedStepRate),
-            ] {
-                let answer = made(descriptor);
-                assert!(
-                    refused(answer, kind),
-                    "{name}: not Gap::StageIn of {kind:?}"
-                );
-            }
+            let kind = StageInKind::DynamicStride;
+            let answer = made(&dynamic);
+            assert!(
+                refused(answer, kind),
+                "{name}: not Gap::StageIn of {kind:?}"
+            );
             for (descriptor, what) in [
                 (&constant, "a constant step of a dynamic layout"),
                 (&unread, "an unread attribute of a dynamic layout"),

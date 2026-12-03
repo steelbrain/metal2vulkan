@@ -156,8 +156,8 @@ fn not_implemented(r: Result<ComputePipeline, Error>, feature: Feature) {
 
 /// A kernel reading a stage input needs the descriptor; one that lacks the attribute or its layout,
 /// or steps every 0th thread, is invalid, and so are a render-stage step and a constant step at a
-/// rate other than 0; an indexed step at a rate other than 1, and a format of the other numeric
-/// class, are not implemented.
+/// rate other than 0. An indexed step at a rate past 1 compiles, as Metal's does (an M3 Max read
+/// its element at rates 2 and 3, job m3-max-68668).
 #[test]
 fn descriptor_refusals_are_typed() {
     let Some(bc) = fixture() else { return };
@@ -223,10 +223,13 @@ fn descriptor_refusals_are_typed() {
         ))
     ));
 
-    not_implemented(
-        fetch(Some(&grid((StepFunction::ThreadPositionInGridXIndexed, 2)))),
-        Feature::KernelStageIn,
-    );
+    for rate in [2, 3] {
+        let indexed = grid((StepFunction::ThreadPositionInGridXIndexed, rate));
+        assert!(
+            fetch(Some(&indexed)).is_ok(),
+            "an indexed step at rate {rate}"
+        );
+    }
     // A vertex stage's step function stops Metal's compute pipeline creation at an assertion, the
     // default per-vertex step of a fresh layout among them.
     for step in [
@@ -388,6 +391,11 @@ fn every_step() -> Vec<StageInputDescriptor> {
             (S::ThreadPositionInGridXIndexed, 1),
             (S::ThreadPositionInGridYIndexed, 1),
             IndexType::UInt32,
+        ),
+        fetch_descriptor(
+            (S::ThreadPositionInGridXIndexed, 3),
+            (S::ThreadPositionInGridYIndexed, 2),
+            IndexType::UInt16,
         ),
         fetch_descriptor((S::Constant, 1), (S::Constant, 1), IndexType::UInt16),
     ]
@@ -575,6 +583,7 @@ fn a_step_by_thread_position_records_the_region() {
     for x in [
         (StepFunction::ThreadPositionInGridX, 2),
         (StepFunction::ThreadPositionInGridXIndexed, 1),
+        (StepFunction::ThreadPositionInGridXIndexed, 2),
         (StepFunction::ThreadPositionInGridX, 1),
     ] {
         let d = fetch_descriptor(x, (StepFunction::Constant, 0), IndexType::UInt16);
