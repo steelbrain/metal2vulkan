@@ -101,10 +101,16 @@ fn command_buffer_literals_participate_in_identity_and_validate_resources() {
     assert_engine_refuses(&case, ToolingRequirement::IndirectComputeCommands);
 }
 
-/// The engine candidate refuses `case` by `requirement` alone, before it maps the case.
+/// The engine candidate refuses `case` by `requirement` alone, before it maps the case: before
+/// it reads the entry's interface, so an interface of no parameters stands in for it.
 fn assert_engine_refuses(case: &AuthoredCase, requirement: ToolingRequirement) {
+    let stage = metal2vulkan_air::abi::Stage::Kernel {
+        max_total_threads: None,
+        work_group_size: None,
+    };
+    let interface = crate::check::interface::AirInterface::synthetic(stage, vec![], vec![], vec![]);
     assert_eq!(
-        crate::candidate::engine::compute_case(case).err(),
+        crate::candidate::engine::compute_case(case, &interface).err(),
         Some(crate::check::admission::NotSupported::Requirements(
             [requirement].into()
         ))

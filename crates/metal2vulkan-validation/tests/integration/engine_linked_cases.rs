@@ -120,7 +120,7 @@ fn a_case_with_visible_function_references_compiles_linked_through_the_worker() 
     )
     .unwrap_or_else(|error| panic!("admission: {error}"));
     let checked = admitted.checked();
-    let compute = compute_case(&checked.primary.case).unwrap();
+    let compute = compute_case(&checked.primary.case, &checked.primary.interface).unwrap();
     // Each module once, with the functions the Metal oracle links from it, in reference order.
     let linked = linked_modules(&checked.primary.linked_functions).unwrap();
     let names = |names: &[&str]| LinkedLibrary {
