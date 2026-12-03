@@ -44,8 +44,10 @@ use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
     call, made, Abort, Bindings, Case, Failure, Input, MetalSource, SamplerSpec, Side,
 };
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
+use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
 use crate::transcript::{ByteLayout, Digest, Element, FloatWidth, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
@@ -331,6 +333,13 @@ impl Case for DepthColourReads {
         // The samples are through a runtime sampler slot, which the runtime's pipelines note as
         // scaled (`crate::replay::pixel_sampler_scaling_notice` holds why).
         let mut allowances = vec![crate::replay::pixel_sampler_scaling_notice()];
+        // The comparing stage records that its texels hold no value outside [0, 1]
+        // (`restricted-depth-range`), and the upload into a 32-bit float depth carries its note
+        // (`restricted-depth-upload`). Every texel is 0.25 or 0.75, so neither moves a value:
+        // measured through the rt side on lavapipe, the notices site was the whole of their
+        // difference (job m3-max-84879).
+        allowances.push(notice_allowance(Degradation::RestrictedDepthRange.code()));
+        allowances.push(notice_allowance(Degradation::RestrictedDepthUpload.code()));
         let zero = Value::Float {
             bits: 0,
             width: FloatWidth::Single,

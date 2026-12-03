@@ -3038,7 +3038,7 @@ named states the rule in full.
   | Read | M3 Max | Radeon Pro 5300M | UHD Graphics 630 | Runtime |
   |---|---|---|---|---|
   | a sample | `(d, d, d, 1)` | `(d, d, d, d)` | `(d, 0, 0, 1)` | `(d, 0, 0, 1)` |
-  | a sample past the edge, opaque white border | `(1, 1, 1, 1)` | `(1, 1, 1, 1)` | `(1, 0, 0, 1)` | BORDER-PENDING |
+  | a sample past the edge, opaque white border | `(1, 1, 1, 1)` | `(1, 1, 1, 1)` | `(1, 0, 0, 1)` | `(1, 0, 0, 1)` |
   | a gather of green | `d` | `d` | `0` | `0` |
   | a gather of alpha | `1` | `d` | `1` | `1` |
 
