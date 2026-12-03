@@ -16,16 +16,26 @@
 //! bytes: the words repeat every `A` bytes, each with the facts of the stores that write it.
 //! Otherwise every word takes the union of every store's facts, and in a kernel
 //! [`Family::Unordered`]: another thread may write it.
+//!
+//! A fragment entry's render target is written by the colour it returns for that attachment
+//! ([`Stores::returned`]): each word of a texel takes the families of the lanes of that colour its
+//! channels hold, with those of the entry's other outputs that decide whether or how the write
+//! lands (a depth, a sample mask, a stencil reference, a second blend source) and, where a return
+//! or a discard depends on a branch, those of every branch condition. A target the entry writes no
+//! colour to (an imageblock's), and another stage's, take their lanes from the declared format and
+//! are fed by anything.
 
 use super::interface::{AirInterface, Param};
-use crate::case::{AuthoredCase, OutputSelection};
+use crate::case::{AuthoredCase, OutputSelection, TextureFormat};
 use crate::observation_contract::words::{Families, Family, OutputWords, WordFacts, WordShape};
 use crate::observation_contract::{FloatLane, ObservationLanes};
 use metal2vulkan::Budget;
-use metal2vulkan_air::abi::{Builtin, ParamRole, Stage as AbiStage};
+use metal2vulkan_air::abi::{Builtin, OutputRole, ParamRole, Stage as AbiStage};
 use metal2vulkan_air::budget::Meter;
 use metal2vulkan_air::graph::{Cfg, PostDomTree};
-use metal2vulkan_air::intrinsics::{AirIntrinsic, LlvmFloatOp, LlvmIntrinsic, MathFn, NumKind};
+use metal2vulkan_air::intrinsics::{
+    AirIntrinsic, Fragment, LlvmFloatOp, LlvmIntrinsic, MathFn, NumKind,
+};
 use metal2vulkan_air::ir::{
     AddrSpace, BinOp, Body, Callee, CastOp, Const, ConstId, FuncId, Idx, Inst, InstKind, Module,
     Type, TypeId, TypeLayouts, Value,
@@ -115,6 +125,12 @@ pub struct Stores {
     /// The entry writes device memory through a pointer no buffer argument roots: any buffer may
     /// be written.
     pub unrooted_device_write: bool,
+    /// A fragment entry's returned value, by field (`OutputBinding::field`: the value itself is
+    /// field 0 where it is no struct): the families of each lane of the field (one lane for a
+    /// scalar), joined over the entry's returns, each fed by every branch condition where a
+    /// return or a discard depends on one. Empty for any other entry, and where the scan does not
+    /// follow the returned value.
+    pub returned: BTreeMap<u32, Vec<Families>>,
 }
 
 /// Where a pointer points.
@@ -193,6 +209,9 @@ pub fn scan(module: &Module, entry: FuncId, params: &[Param], stage: AbiStage) -
     scan.writes(&mut stores);
     scan.fixed_point()?;
     scan.collect(&mut stores, &mut meter)?;
+    if matches!(stage, AbiStage::Fragment { .. }) {
+        stores.returned = scan.returned(&mut meter).unwrap_or_default();
+    }
     Some(stores)
 }
 
@@ -1050,6 +1069,81 @@ impl Scan<'_> {
         Some(())
     }
 
+    /// The families of each lane of each field of the value the entry returns
+    /// ([`Stores::returned`]), joined over its returns. `None` where a returned value is one the
+    /// scan has not reached, or two returns return values of different shapes.
+    fn returned(&self, meter: &mut Meter) -> Option<BTreeMap<u32, Vec<Families>>> {
+        let unconditional = self.unconditional_blocks(meter);
+        let mut value: Option<(Value, Vec<ByteFact>)> = None;
+        let mut conditional = false;
+        for (block, _) in self.body.blocks.iter() {
+            let gated = !unconditional.contains(&block);
+            for (_, inst) in self.body.block_insts(block) {
+                match &inst.kind {
+                    InstKind::Ret(Some(returned)) => {
+                        let bytes = self.value(*returned)?;
+                        conditional |= gated;
+                        value = Some(match value {
+                            Some((first, held)) if held.len() == bytes.len() => (
+                                first,
+                                held.iter().zip(&bytes).map(|(a, b)| a.join(*b)).collect(),
+                            ),
+                            Some(_) => return None,
+                            None => (*returned, bytes),
+                        });
+                    }
+                    InstKind::Call(call)
+                        if matches!(
+                            call.callee,
+                            Callee::Air {
+                                op: AirIntrinsic::Fragment(Fragment::Discard),
+                                ..
+                            }
+                        ) =>
+                    {
+                        conditional |= gated;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let Some((first, mut bytes)) = value else {
+            return Some(BTreeMap::new());
+        };
+        if conditional {
+            bytes = bytes
+                .into_iter()
+                .map(|byte| byte.feed(self.control))
+                .collect();
+        }
+        let ty = self.value_ty(first)?;
+        let fields = match self.types().get(ty)? {
+            Type::Struct { fields, .. } => u32::try_from(fields.len()).ok()?,
+            _ => {
+                return Some(BTreeMap::from([(0, self.lane_families(&bytes, ty)?)]));
+            }
+        };
+        (0..fields)
+            .map(|field| {
+                let (offset, member) = self.member(ty, &[field])?;
+                let size = self.kinds(member)?.len();
+                let lanes = self.lane_families(bytes.get(offset..offset + size)?, member)?;
+                Some((field, lanes))
+            })
+            .collect()
+    }
+
+    /// The families of each lane of `bytes`, a value of type `ty`.
+    fn lane_families(&self, bytes: &[ByteFact], ty: TypeId) -> Option<Vec<Families>> {
+        let (lanes, width) = self.lanes(ty)?;
+        let lanes = bytes
+            .chunks(width.max(1))
+            .map(Self::fed)
+            .take(lanes)
+            .collect::<Vec<_>>();
+        (!lanes.is_empty()).then_some(lanes)
+    }
+
     /// The blocks every path from the entry's first block to its exit passes through: a store
     /// there runs whatever a branch decides.
     fn unconditional_blocks(&self, meter: &mut Meter) -> BTreeSet<metal2vulkan_air::ir::BlockId> {
@@ -1305,7 +1399,8 @@ fn callee_families(callee: &Callee) -> Families {
             | AirIntrinsic::IsUniform(_)
             | AirIntrinsic::SimdgroupSize(_)
             | AirIntrinsic::SimdMatrix(_)
-            | AirIntrinsic::GlobalBuiltin(_) => one(F::Group),
+            | AirIntrinsic::GlobalBuiltin(_)
+            | AirIntrinsic::Fragment(Fragment::IsHelperThread) => one(F::Group),
             AirIntrinsic::Interpolate(_) => one(F::StageInput),
             AirIntrinsic::BoolReduce(_)
             | AirIntrinsic::FunctionConstant(_)
@@ -1386,10 +1481,13 @@ pub fn output_words_by_format(case: &AuthoredCase) -> OutputWords {
 }
 
 /// What `interface`'s entry shows of each word of `case`'s output (the module documentation). An
-/// output that is no buffer argument's range takes its lanes from its declared format
-/// ([`ObservationLanes::of`]) and is fed by anything.
+/// output that is neither a buffer argument's range nor a render target the entry returns a colour
+/// for takes its lanes from its declared format ([`ObservationLanes::of`]) and is fed by anything.
 pub fn output_words(case: &AuthoredCase, interface: &AirInterface) -> OutputWords {
     let typed = || output_words_by_format(case);
+    if let OutputSelection::RenderTarget { index, .. } = case.output {
+        return render_target_words(case, interface, index).unwrap_or_else(typed);
+    }
     let OutputSelection::Buffer {
         binding, offset, ..
     } = case.output
@@ -1445,6 +1543,105 @@ pub fn output_words(case: &AuthoredCase, interface: &AirInterface) -> OutputWord
         shape: joined.unwrap_or(WordShape::Opaque),
         fed_by: fed,
     })
+}
+
+/// The words of render target `index` of a fragment case (the module documentation): each channel
+/// of a texel is fed by the lane of the colour the entry returns for the target that it holds (by
+/// every lane where the colour has fewer lanes than the format channels), and by the entry's other
+/// outputs bar other targets' colours. `None` where the entry is no fragment function, returns no
+/// live colour for the target, writes an imageblock, or the scan does not follow its returned
+/// value; and for a format whose channels are not equal runs of bytes in order.
+fn render_target_words(
+    case: &AuthoredCase,
+    interface: &AirInterface,
+    index: u32,
+) -> Option<OutputWords> {
+    if !matches!(interface.stage, AbiStage::Fragment { .. }) {
+        return None;
+    }
+    let returned = &interface.stores.as_ref()?.returned;
+    let format = case
+        .render_targets
+        .iter()
+        .find(|target| target.index == index)?
+        .format;
+    let mut color = None;
+    let mut beside = Families::NONE;
+    for output in interface.outputs.iter().filter(|output| output.live) {
+        let lanes = returned.get(&output.binding.field)?;
+        match &output.binding.role {
+            OutputRole::RenderTarget {
+                attachment,
+                index: source,
+                ..
+            } if super::interface::constant_int(*attachment) == Some(index) => {
+                if *source == 0 {
+                    color = Some(lanes);
+                } else {
+                    beside = beside.union(union(lanes));
+                }
+            }
+            OutputRole::RenderTarget { attachment, .. } => {
+                super::interface::constant_int(*attachment)?;
+            }
+            OutputRole::ImageblockData(_) => return None,
+            _ => beside = beside.union(union(lanes)),
+        }
+    }
+    let color = color?;
+    let channels = color_channels(format)?;
+    let texel = format.bytes_per_pixel();
+    let width = texel / channels;
+    let channel = |at: usize| {
+        color
+            .get(at)
+            .copied()
+            .unwrap_or_else(|| union(color))
+            .union(beside)
+    };
+    // A word holds the bytes `4w .. 4w + 4` of the output, texels laid end to end: the facts
+    // repeat every texel, or every word where a texel is smaller than a word.
+    let period = texel.max(4) / 4;
+    let shape = output_words_by_format(case).word(0).shape;
+    let words = (0..period)
+        .map(|word| WordFacts {
+            shape,
+            fed_by: (4 * word..4 * word + 4)
+                .map(|byte| channel(byte % texel / width))
+                .fold(Families::NONE, Families::union),
+        })
+        .collect();
+    Some(OutputWords {
+        words,
+        written_words: None,
+    })
+}
+
+/// The union of `lanes`.
+fn union(lanes: &[Families]) -> Families {
+    lanes
+        .iter()
+        .fold(Families::NONE, |all, lane| all.union(*lane))
+}
+
+/// How many channels a texel of `format` holds, each an equal run of its bytes in channel order;
+/// `None` for a format a render target cannot have or whose channels are packed otherwise.
+fn color_channels(format: TextureFormat) -> Option<usize> {
+    use TextureFormat as F;
+    match format {
+        F::R8Unorm | F::R16Float | F::R16Uint | F::R32Uint | F::R32Sint | F::R32Float => Some(1),
+        F::Rg16Float | F::Rg32Float => Some(2),
+        F::Rgba8Unorm
+        | F::Rgba8Uint
+        | F::Rgba8Sint
+        | F::Rgba16Float
+        | F::Rgba16Uint
+        | F::Rgba16Sint
+        | F::Rgba32Uint
+        | F::Rgba32Sint
+        | F::Rgba32Float => Some(4),
+        _ => None,
+    }
 }
 
 /// The words of a kernel's output buffer whose every store is placed in its own thread's bytes

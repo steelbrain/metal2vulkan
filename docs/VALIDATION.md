@@ -618,10 +618,17 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   operation families whose results feed it (float arithmetic, division, fused multiply-add, `dot`,
   `mix`, minimum and maximum, other functions, packs, textures, group operations, stage inputs,
   `half` operations and conversions to or from `half`, and a store another thread of the kernel
-  may make there). A note of the module whose entry
-  writes the output reaches the words its operations feed; a note of any other module reaches
-  every word, and so does every note of a word the scan cannot follow (a load of memory the
-  function writes, a call outside the intrinsic families). A note with a bound (a lane table, the
+  may make there). A buffer's words are read from the
+  stores that write it. A fragment function's render target's words are read from the colour it
+  returns for that target: each channel of a texel takes the families of the colour's lane it
+  holds, with those of the function's other outputs that decide whether or how the write lands (a
+  depth, a sample mask, a stencil reference, a second blend source) and, where a return or a
+  discard depends on a branch, every branch condition's. A note of the module whose entry writes
+  the output reaches the words its operations feed; a note of any other module reaches every
+  word, and so does every note of a word the scan cannot follow (a load of memory the function
+  writes, a call outside the intrinsic families, an output the scan does not trace: a render
+  target another stage or an imageblock writes, a depth or stencil attachment, a texture). A note
+  with a bound (a lane table, the
   reassociation bound, the denormal boundary, two NaNs, a `half` texel's ulp) makes a word within
   it a match; a note with no bound makes it a noted word. A row whose differing words are all
   within bounds is a `Match`; one with a noted word and no unexcused word is a `NotedDifference`,

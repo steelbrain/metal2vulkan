@@ -44,8 +44,8 @@ pub enum Family {
     Pack,
     /// A texture's or a sampler's operation.
     Texture,
-    /// A simdgroup or quad operation, a derivative, a simdgroup matrix, and a thread's place in its
-    /// simdgroup or quad.
+    /// A simdgroup or quad operation, a derivative, a simdgroup matrix, a thread's place in its
+    /// simdgroup or quad, and whether it is a helper thread.
     Group,
     /// A fragment function's input: a varying, a fragment built-in, an interpolant's
     /// interpolation.

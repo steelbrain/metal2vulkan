@@ -139,3 +139,62 @@ fn an_output_no_store_describes_is_reached_by_every_note() {
         })
     );
 }
+
+/// `unclamped-and-clamped-lod-of-a-texture-selected-per-quad` returns a `float4` to its
+/// `rgba32_float` target: red and green the two level-of-detail queries of a texture its position
+/// selects, blue and alpha constants. Each texel's first two words are fed by the texture's
+/// operations and the position, its last two by nothing: a texture's note reaches the first two
+/// alone, and the dot product's note none.
+#[test]
+fn a_render_targets_words_take_the_returned_colours_operations() {
+    use crate::observation_contract::words::{reach, Reach};
+    use metal2vulkan::pipeline::PrecisionNote;
+    let Some(words) = public_words("unclamped-and-clamped-lod-of-a-texture-selected-per-quad")
+    else {
+        return;
+    };
+    let lod = WordFacts {
+        shape: WordShape::Float,
+        fed_by: fed(&[Family::FloatArithmetic, Family::Texture, Family::StageInput]),
+    };
+    let constant = WordFacts {
+        shape: WordShape::Float,
+        fed_by: Families::NONE,
+    };
+    assert_eq!(words.words, vec![lod, lod, constant, constant]);
+    assert_eq!(words.written_words, None);
+    let reaches = |note, word: usize| match reach(note) {
+        Reach::Every => true,
+        Reach::Families(families) => words.word(word).fed_by.meets(families),
+    };
+    let texture = PrecisionNote::DeviceSampleLevel;
+    let dot = PrecisionNote::NativeDot;
+    // Texel 5's words: 20 to 23.
+    assert!(reaches(texture, 20) && reaches(texture, 21));
+    assert!(!reaches(texture, 22) && !reaches(texture, 23));
+    assert!((20..24).all(|word| !reaches(dot, word)));
+}
+
+/// `helper-threads-in-a-fragment-function-over-full-quads` returns a `uint4` of helper queries
+/// and quad ballots: every word is fed by group operations alone. Its twin after a discard
+/// (`helper-threads-after-a-discard-over-full-quads`) discards where its position decides, so each
+/// word is also fed by the branch that decides it: the position and the arithmetic on it.
+#[test]
+fn a_helper_query_and_a_discard_feed_a_render_targets_words() {
+    let Some(whole) = public_words("helper-threads-in-a-fragment-function-over-full-quads") else {
+        return;
+    };
+    let group = WordFacts {
+        shape: WordShape::Opaque,
+        fed_by: fed(&[Family::Group]),
+    };
+    assert_eq!(whole.words, vec![group; 4]);
+    let Some(discarding) = public_words("helper-threads-after-a-discard-over-full-quads") else {
+        return;
+    };
+    let decided = WordFacts {
+        shape: WordShape::Opaque,
+        fed_by: fed(&[Family::FloatArithmetic, Family::Group, Family::StageInput]),
+    };
+    assert_eq!(discarding.words, vec![decided; 4]);
+}
