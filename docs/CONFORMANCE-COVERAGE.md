@@ -3438,6 +3438,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3451,13 +3453,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3477,34 +3477,34 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
+| `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3522,7 +3522,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3543,6 +3543,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
@@ -3550,15 +3552,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1366x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3573,6 +3573,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3585,15 +3588,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3612,34 +3612,37 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
+| `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3652,15 +3655,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3679,26 +3679,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3707,6 +3707,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3719,15 +3722,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3746,26 +3746,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3778,6 +3778,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3790,15 +3793,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3817,27 +3817,28 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
+| `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3845,13 +3846,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at the case's fractional coordinates (`frac`) the texture slot's runtime pixel sampler (`slot`) hands lavapipe's normalized… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), every source alike: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) hands lavapipe's n… |
@@ -3867,9 +3867,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: the downscale's linear filter is the device's. At `grid` and `ulp` the texture slot's runtime pixel sampl… |
@@ -3888,26 +3888,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike: at `grid` and `ulp` both sources answer Metal's digests. At `frac` the texture slot's runtime pixel sampl… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
-| `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
 | `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3971,15 +3971,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
@@ -4069,15 +4069,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
-| `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, on top of the device's filter: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the siz… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba8-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
