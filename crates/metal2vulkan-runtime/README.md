@@ -250,7 +250,11 @@ the pass ends (`plane_copies_in`, `plane_copy_in_bytes`, `plane_copies_out` and
 `plane_copy_out_bytes`, Known gaps of render encoders below); the dispatches by the form their kernel reaches its buffers in, through storage buffers of set 0
 (`bound_dispatches`) or at their device addresses (`address_dispatches`), with the sets written
 for the bound ones and those that kept the set written last (`buffer_sets_written`,
-`buffer_sets_held`, Bound kernel buffers below);
+`buffer_sets_held`, Bound kernel buffers below); the blit copies between a buffer and a
+multisample texture's samples, each the runtime's own draw or dispatch (`sample_copies`, Blit
+encoders below); the render pipeline states made whose fragment module interpolates an input at
+a sample (`sample_interpolating_states`), counted where a state's compiled content is made, once
+a content, from the translator's pipeline;
 `gauges()` are live counts per kind of resource, every one zero after teardown, and
 `handles_out`, 1 while a handle of the device is out (Teardown). They are relaxed atomics, always
 on. What an encoder's commands count arrives when the encoder ends.

@@ -3281,6 +3281,10 @@ impl Backend for NewRuntime {
             ("heap_moves", metrics.heap_moves),
             ("stencil_bit_draws", metrics.stencil_bit_draws),
             ("sample_copies", metrics.sample_copies),
+            (
+                "sample_interpolating_states",
+                metrics.sample_interpolating_states,
+            ),
             ("over_copies", metrics.over_copies),
             ("over_copy_bytes", metrics.over_copy_bytes),
             ("over_copies_imported", metrics.over_copies_imported),

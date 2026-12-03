@@ -361,6 +361,8 @@ pub(crate) enum Metric {
     StencilBitDraws,
     /// [`Metrics::sample_copies`].
     SampleCopies,
+    /// [`Metrics::sample_interpolating_states`].
+    SampleInterpolatingStates,
     /// [`Metrics::rendering_interrupts`].
     RenderingInterrupts,
 }
@@ -445,6 +447,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::HeapMoves,
     Metric::StencilBitDraws,
     Metric::SampleCopies,
+    Metric::SampleInterpolatingStates,
     Metric::RenderingInterrupts,
 ];
 
@@ -965,6 +968,7 @@ struct Atomics {
     heap_moves: AtomicU64,
     stencil_bit_draws: AtomicU64,
     sample_copies: AtomicU64,
+    sample_interpolating_states: AtomicU64,
     rendering_interrupts: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
@@ -1187,6 +1191,7 @@ impl Counters {
             Metric::HeapMoves => &a.heap_moves,
             Metric::StencilBitDraws => &a.stencil_bit_draws,
             Metric::SampleCopies => &a.sample_copies,
+            Metric::SampleInterpolatingStates => &a.sample_interpolating_states,
             Metric::RenderingInterrupts => &a.rendering_interrupts,
         }
     }
@@ -2393,6 +2398,7 @@ impl Counters {
             heap_moves: a.heap_moves.load(Relaxed),
             stencil_bit_draws: a.stencil_bit_draws.load(Relaxed),
             sample_copies: a.sample_copies.load(Relaxed),
+            sample_interpolating_states: a.sample_interpolating_states.load(Relaxed),
             rendering_interrupts: a.rendering_interrupts.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
@@ -3761,6 +3767,13 @@ pub struct Metrics {
     /// the runtime's own draw into the texture, or one dispatch of its own kernel into the buffer.
     /// No Metal counterpart: Metal's blit copies them.
     pub sample_copies: u64,
+    /// Render pipeline states made whose fragment module interpolates an input at a sample
+    /// (`metal2vulkan::pipeline::GraphicsState::interpolates_at_sample`: Metal's
+    /// `interpolate_at_sample`, or a `[[sample_id]]` read of a sample-qualified input), counted
+    /// where the state's compiled content is made, once a content: a state that takes an earlier
+    /// state's content counts nothing. Read from the translator's pipeline, no work run beside it.
+    /// No Metal counterpart.
+    pub sample_interpolating_states: u64,
     /// Renderings a render encoder ended and began again inside itself, loading what it stored,
     /// to record work between its draws (`crate::render_encoder`): a barrier (a memory barrier
     /// after a draw that wrote memory, or the one owed before a draw that reads an attachment),
