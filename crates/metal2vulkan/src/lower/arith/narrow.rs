@@ -13,8 +13,9 @@
 //! compiler may fold the pair (NVIDIA's does, even under those controls) or fuse the operation
 //! computing the value into the narrowing, so the module records
 //! `PrecisionNote::NativeHalfConversion` on every device, a static note of the rounding. Elsewhere, where the
-//! profile has `shaderFloat16`, it is the device's conversion to 16 bits and its widening
-//! ([`QuantizeForm::Converted`]), recording `PrecisionNote::NativeHalfConversion`; without it, the
+//! profile has `shaderFloat16`, it is the device's conversion to 16 bits and its widening, each
+//! decorated `NoContraction` too ([`QuantizeForm::Converted`]), recording
+//! `PrecisionNote::NativeHalfConversion`; without it, the
 //! device's `OpQuantizeToF16` alone ([`QuantizeForm::Device`]), whose result below the smallest
 //! normal half may be a zero, recording `PrecisionNote::NativeHalfQuantize` on every such profile
 //! ([`quantizes`]); a texel's `half` takes [`round`] and keeps the NaN the device decoded
@@ -169,14 +170,15 @@ pub fn native_rounding(form: QuantizeForm) -> Option<PrecisionNote> {
     }
 }
 
-/// `x` (`f32` lanes of form `wide`) rounded to `half` by the device's conversion to 16 bits,
-/// `OpFConvert`, and widened back ([`QuantizeForm::Converted`]), recorded as
-/// `PrecisionNote::NativeHalfConversion`. The device's compiler may fold the conversion into the
-/// instruction computing `x`: Metal's compiler then rounds toward zero (`a1_half_tanh_regimes`,
-/// case 27353187: 1,204 of its 16,384 halves one ulp toward zero on MoltenVK). NVIDIA's compiler
-/// (RTX 3090) drops the pair, and so does lavapipe's where measured, so there the value is not
-/// rounded at all (the note's stated bound), and the store's conversion to bits rounds it
-/// ([`converted_bits`]).
+/// `x` (`f32` lanes of form `wide`) rounded to `half` by the device's conversion to 16 bits and
+/// its widening, each an `OpFConvert` decorated `NoContraction` as [`controlled`]'s are and for
+/// the same reason ([`QuantizeForm::Converted`]), recorded as `PrecisionNote::NativeHalfConversion`:
+/// undecorated, Mesa's compiler folds the pair and hands `x` on unrounded (KosmicKrisp on an Apple
+/// M3 Max). The device's compiler may fold the conversion into the instruction computing `x`:
+/// Metal's compiler then rounds toward zero (`a1_half_tanh_regimes`, case 27353187: 1,204 of its
+/// 16,384 halves one ulp toward zero on MoltenVK). A driver whose compiler folds the decorated pair
+/// anyway leaves the value not rounded at all (the note's stated bound), and the store's conversion
+/// to bits rounds it ([`converted_bits`]).
 fn converted(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;
     let h = match wide.lanes {
@@ -184,8 +186,8 @@ fn converted(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Valu
         len => fb.module().ty(Type::Vector { elem: e, len })?,
     };
     let w = ty(fb, wide)?;
-    let n = fb.convert(ConvOp::FConvert, x, h)?;
-    fb.convert(ConvOp::FConvert, n, w)
+    let n = fb.convert_no_contraction(x, h)?;
+    fb.convert_no_contraction(n, w)
 }
 
 /// `x` (`f32` lanes of form `wide`) rounded to `half` by the device's conversion to 16 bits and
@@ -193,7 +195,13 @@ fn converted(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Valu
 /// in an entry that declares [`controlled_modes`]: Metal's `half(float)` on every `f32` by the
 /// Vulkan spec. `NoContraction` keeps the pair: on a float operation without it Vulkan assumes
 /// `AllowTransform`, under which Mesa's compiler folds the widening of a narrowing into nothing and
-/// hands `x` on unrounded.
+/// hands `x` on unrounded. This pair and [`converted`]'s rely on Vulkan's environment rule
+/// ("Precision and Operation of SPIR-V Instructions": an operation not decorated `NoContraction` is
+/// assumed `AllowContract`, `AllowReassoc`, `AllowRecip` and `AllowTransform`), which reaches a
+/// conversion, where the SPIR-V specification words `NoContraction` for an arithmetic instruction
+/// only. A driver whose compiler folds a decorated pair (NVIDIA's folds this one) leaves the
+/// device's own answer, within `PrecisionNote::NativeHalfConversion`'s bound, which a module that
+/// rounds through either pair records.
 fn controlled(fb: &mut FunctionBuilder<'_>, wide: Form, x: Value) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;
     let h = match wide.lanes {
@@ -905,9 +913,9 @@ fn encode(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
 /// preserved"), where Metal moves a `half` NaN with its bits, and a denormal, which the device may
 /// flush to the zero of its sign without `DenormPreserve` for 16 bits: kept under the float
 /// controls ([`QuantizeForm::Controlled`], [`controlled_modes`]), and elsewhere within `PrecisionNote::NativeHalfConversion`'s bound; the module records
-/// `PrecisionNote::NativeNanEncoding` ([`encodes_bits`]). A value that is no `half` value (under
-/// native half rounding the device's compiler may fold [`converted`]'s pair and hand `x` on
-/// unrounded, as NVIDIA's and lavapipe's do) takes the device's rounding, within
+/// `PrecisionNote::NativeNanEncoding` ([`encodes_bits`]). A value that is no `half` value (a
+/// driver's compiler may fold a decorated pair of [`converted`]'s or [`controlled`]'s and hand `x`
+/// on unrounded, as NVIDIA's does [`controlled`]'s) takes the device's rounding, within
 /// `PrecisionNote::NativeHalfConversion`'s bound, which that module records.
 fn converted_bits(fb: &mut FunctionBuilder<'_>, f: Form, x: Value) -> BResult<Value> {
     let e = fb.module().ty(Type::Float { width: 16 })?;

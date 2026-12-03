@@ -2402,7 +2402,12 @@ category, and says what makes an operation carry the note and what may differ. E
   Without the float controls that make that conversion Metal's `half(float)` (`RoundingModeRTE`,
   `DenormPreserve` and `SignedZeroInfNanPreserve` for 16 bits; on a device without 16-bit
   `DenormPreserve`, the other two, with `metal2vulkan-degrade-device-half-denormals`) the conversion
-  is the device's own.
+  is the device's own. The conversion and its widening are each decorated `NoContraction` with or
+  without those controls: Vulkan assumes `AllowTransform` on an operation without it ("Precision
+  and Operation of SPIR-V Instructions"), which reaches a conversion though the SPIR-V
+  specification words `NoContraction` for an arithmetic instruction, and Mesa's compiler folds an
+  undecorated pair into the value it started from. A driver that folds a decorated pair leaves the
+  device's own answer, within this note.
   Under them it is Metal's by the Vulkan spec, but a driver's compiler may fold the conversion's
   round trip into the value it started from (NVIDIA's does) or fuse the `float` addition,
   subtraction, multiply or fused multiply-add computing the value into the narrowing and round its

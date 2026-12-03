@@ -177,8 +177,8 @@ pub enum QuantizeForm {
     /// below the smallest normal half may be a zero.
     #[default]
     Device,
-    /// No quantize: `OpFConvert` to a 16-bit float and back, on a profile with `shaderFloat16`
-    /// whose float controls do not make the conversion Metal's.
+    /// No quantize: `OpFConvert` to a 16-bit float and back, each decorated `NoContraction`, on a
+    /// profile with `shaderFloat16` whose float controls do not make the conversion Metal's.
     Converted,
     /// No quantize: `OpFConvert` to a 16-bit float and back, each decorated `NoContraction`, in
     /// an entry that declares `RoundingModeRTE`, `DenormPreserve` and `SignedZeroInfNanPreserve`
