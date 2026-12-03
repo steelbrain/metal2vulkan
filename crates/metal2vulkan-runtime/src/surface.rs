@@ -29,7 +29,9 @@ use crate::buffer::Buffer;
 use crate::counters::Gauge;
 use crate::counters::{Metric, Part};
 use crate::device::{lock, Core, Device};
-use crate::error::{Error, Gap, Limit, Refusal};
+#[cfg(windows)]
+use crate::error::Gap;
+use crate::error::{Error, Limit, Refusal};
 use crate::export::{Export, ExportHandle};
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -895,7 +897,8 @@ impl Device {
     ///
     /// **Views.** A plane's image in place lists, for views of another format, the formats of the
     /// texture's own list that its tiling samples, and none where the device refuses that list:
-    /// a view of another format the image does not list is [`Gap::TextureView`] of
+    /// a view of another format the image does not list is
+    /// [`Gap::TextureView`](crate::Gap::TextureView) of
     /// [`TextureViewKind::SurfacePixelFormat`](crate::TextureViewKind::SurfacePixelFormat).
     ///
     /// Err: [`Refusal::SurfacePlanes`] for no plane, more than four, or a multiple of 0;
