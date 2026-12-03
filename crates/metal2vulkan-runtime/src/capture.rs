@@ -144,7 +144,7 @@ pub(crate) struct Changes {
 }
 
 /// The fewest entries [`Changes`] holds before it first sweeps the entries of buffers gone.
-const SWEEP_FLOOR: usize = 64;
+pub(crate) const SWEEP_FLOOR: usize = 64;
 
 impl Default for Changes {
     fn default() -> Changes {
@@ -160,6 +160,13 @@ impl Default for Changes {
 }
 
 impl Changes {
+    /// For the device tests: the entries of the ranges named, of their index by buffer, and of
+    /// the buffers made since the last commit.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn entries(&self) -> [usize; 3] {
+        [self.named.len(), self.at.len(), self.made.len()]
+    }
+
     /// Names `start..end` of `buffer`, a Managed buffer with a device copy.
     pub(crate) fn add(&mut self, buffer: &Arc<BufferInner>, start: u64, end: u64) {
         let key = Arc::as_ptr(buffer) as usize;

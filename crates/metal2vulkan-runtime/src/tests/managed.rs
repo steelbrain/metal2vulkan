@@ -750,6 +750,47 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The Managed buffers' ranges named and their bytes made, which wait for a commit, stay
+    /// bounded with no commit: each list drops the entries of buffers gone once it holds twice
+    /// what its last such pass left, from [`SWEEP_FLOOR`](crate::capture::SWEEP_FLOOR) entries
+    /// (`crate::capture::Changes`). Four times the floor of Managed buffers are made with their
+    /// bytes, named and dropped, and nothing is committed: with a device copy, each list, and the
+    /// index of the ranges named, fills to the floor and never holds more; with one copy, nothing
+    /// is listed.
+    #[test]
+    fn every_device_bounds_what_managed_buffers_gone_left_for_a_commit() {
+        use crate::capture::SWEEP_FLOOR;
+        each_device_in_both_forms("managed buffers gone", |name, _, device| {
+            let most = if device.core().unified_memory() {
+                0
+            } else {
+                SWEEP_FLOOR
+            };
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut peak = [0; 3];
+            for made in 1..=4 * SWEEP_FLOOR {
+                let managed = (new_managed(&device, cpu.id, 0, 256, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                (managed.did_modify_range(0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                drop(managed);
+                let entries = device.core().work.changes();
+                for (seen, n) in peak.iter_mut().zip(entries) {
+                    *seen = (*seen).max(n);
+                }
+                assert!(
+                    entries.iter().all(|&n| n <= most),
+                    "{name}: after {made} Managed buffers gone, [named, indexed, made] are \
+                     {entries:?}, past {most}"
+                );
+            }
+            println!("managed buffers gone: {name}: [named, indexed, made] at most {peak:?}");
+            assert_eq!(peak, [most; 3], "{name}: each list filled to the floor");
+            (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
     /// A range named takes the consumer's bytes at the first commit whose encoders name its
     /// buffer, not at an earlier commit that does not, in either form: zeros are written and the
     /// buffer named; a command buffer whose kernel reaches other buffers alone is committed and

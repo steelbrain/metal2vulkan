@@ -1394,6 +1394,13 @@ impl Work {
         (entries, staging + released, homes)
     }
 
+    /// For the device tests: the entries of the Managed buffers' ranges named and of their bytes
+    /// made, not yet taken by a commit ([`Changes::entries`]).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn changes(&self) -> [usize; 3] {
+        self.lock().changes.entries()
+    }
+
     /// For the device tests: the staging region's live spans, oldest first; none before the
     /// region is made.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
