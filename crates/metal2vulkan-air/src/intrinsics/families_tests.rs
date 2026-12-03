@@ -2343,9 +2343,15 @@ fn texture_immediates_bind() {
             ..
         }
     ));
-    // An access outside the qualifiers stays unknown; a non-constant flag does not bind.
-    let args = [v(0), v(1), v(2), no, v(4), no, v(6), v(7), c.i32(4)];
-    assert_eq!(bind(sample, &args, &c.table), Ok(Bound::Unknown));
+    // An access outside the qualifiers binds with no access (older or upgraded AIR carries
+    // other values there); a non-constant flag does not bind.
+    for access in [4, u64::from(u32::MAX)] {
+        let args = [v(0), v(1), v(2), no, v(4), no, v(6), v(7), c.i32(access)];
+        let Ok(Bound::Air(AirIntrinsic::Texture(t))) = bind(sample, &args, &c.table) else {
+            panic!("bind access={access}");
+        };
+        assert_eq!(t.access, None);
+    }
     let args = [v(0), v(1), v(2), v(3), v(4), no, v(6), v(7), zero];
     assert_eq!(
         bind(sample, &args, &c.table),
