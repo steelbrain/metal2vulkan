@@ -8367,13 +8367,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-positions-option-under-resolve` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The r… |
 | `sample-positions-option-under-store-and-resolve` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, storeActionOptions 0 wherever one is set). The r… |
-| `sample-positions-default-2x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-default-2x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-default-2x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
-| `sample-positions-default-4x` | A resolve of an 8-bit unorm channel, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device's: the st… |
+| `sample-positions-default-2x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
+| `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
+| `sample-positions-default-2x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
+| `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
+| `sample-positions-default-2x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
+| `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
+| `sample-positions-default-4x` | A tie, and only a tie: the pass covers half the samples (1 of 2, 2 of 4) with red 1/255 and alpha 1, so each channel's average lies exactly halfway between two … |
 | `sampler-cubic-filter` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sampler descriptor with a cubic filter). rt r… |
 | `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
 | `shared-creator-extended-range-samples` | refused: the consumer's own (label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, heapOffset, isAliasable). The case reads the eight here of … |
