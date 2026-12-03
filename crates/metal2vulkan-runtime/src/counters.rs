@@ -3511,8 +3511,8 @@ pub struct Metrics {
     /// command orders as from the source before the copy
     /// ([`Gap::OverlappingCopy`](crate::Gap::OverlappingCopy)): rows of a texture in place over
     /// a buffer that meet the other side's shifted both ways, or not shifted, along each axis,
-    /// and a texture placed in a heap whose memory meets the other side's. Copies the guest
-    /// asked for that did not run.
+    /// and a whole level into a whole level between two textures placed in a heap whose memory
+    /// meets. Copies the guest asked for that did not run.
     pub overlapping_copies_refused: u64,
     /// Heap textures' images moved from undefined to their home layout before a command that
     /// writes them (a dispatch's slot or declared write, a pass's attachment, a draw's write, a

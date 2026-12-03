@@ -10,7 +10,9 @@
 //! Regions whose bytes meet, of one level and slice or of two textures in place over one buffer,
 //! are the one exception to one command: slabs along one axis, or rows one at a time each cut
 //! across, one `vkCmdCopyImage` each, an execution barrier between two ([`Slabs`]). Memory a
-//! texture placed in a heap shares with the other side is in no order a copy command keeps
+//! texture placed in a heap shares with the other side is an alias of it, which Metal's
+//! validation copies between only for entire texture surfaces (`Refusal::AliasingCopy`), and a
+//! whole level into a whole level between two heap textures is in no order a copy command keeps
 //! (`Gap::OverlappingCopy`).
 //!
 //! A copy between a buffer and a texture is the same: `vkCmdCopyBufferToImage` or
@@ -198,9 +200,12 @@ impl BlitCommandEncoder {
     /// [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Gap::OverlappingCopy`], counted,
     /// for regions of two textures over one buffer whose rows meet where neither a cut along one
     /// axis nor rows one at a time order them (one destination row on a source row before its own
-    /// and another on one after its own), and for two textures whose memory meets where one is
-    /// placed in a heap
-    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)); with a texture buffer,
+    /// and another on one after its own), and for a whole level into a whole level between two
+    /// textures placed in a heap
+    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)) whose memory meets, which
+    /// Metal's validation takes as a copy of entire texture surfaces; [`Refusal::AliasingCopy`]
+    /// for any other copy between two textures whose memory meets where one is placed in a heap,
+    /// which Metal's validation stops; with a texture buffer,
     /// what those calls refuse ([`Refusal::BufferCopyOverlap`] for regions whose bytes meet);
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_texture(
@@ -466,7 +471,9 @@ impl BlitCommandEncoder {
     /// stops; [`Gap::BufferCopyAlignment`] for one no copy command in the floor addresses;
     /// [`Gap::TextureBytes`]; [`Gap::OverlappingCopy`], counted, for rows of a texture in place
     /// that meet the region's where neither a cut along one axis nor rows one at a time order
-    /// them, and for a texture placed in a heap whose memory meets the region's bytes;
+    /// them; [`Refusal::AliasingCopy`] for a texture placed in a heap whose memory meets the
+    /// region's bytes, as Metal's validation stops a copy between a buffer and a texture that
+    /// alias in a placement heap;
     /// [`Refusal::BufferCopyOverlap`] for a texture buffer whose bytes meet the region's;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_buffer(
@@ -1787,7 +1794,7 @@ impl BufferCopy {
 /// and a row stride of whole blocks ([`Gap::BufferCopyAlignment`]).
 ///
 /// Err: [`Gap::TextureBytes`]; [`Refusal::TextureRegion`];
-/// [`Refusal::BufferCopyLayout`]; [`Gap::BufferCopyAlignment`].
+/// [`Refusal::BufferCopyLayout`]; [`Gap::BufferCopyAlignment`]; [`Refusal::AliasingCopy`].
 pub(crate) fn buffer_copy(
     texture: &Side<'_>,
     at: TexturePlace,
@@ -1892,8 +1899,10 @@ pub(crate) fn buffer_copy(
     // with it. No command's source and destination share a byte
     // (`VUID-vkCmdCopyBufferToImage-pRegions-00173`, `VUID-vkCmdCopyImageToBuffer-pRegions-00184`):
     // rows of a texture in place cut into slabs as two textures over one buffer do (`meeting`),
-    // the region's rows `bytes_per_row` apart; bytes of an image the device lays out as it
-    // chooses, none.
+    // the region's rows `bytes_per_row` apart. Bytes of a texture placed in a heap, whose texels
+    // the device lays out as it chooses, are an alias of the region's, and Metal's validation
+    // stops a copy between a buffer and a texture that alias in a placement heap (probe
+    // `overlapping_alias_copies.m` in the conformance crate, job m3-max-81486).
     let region = Span {
         buffer,
         base: start,
@@ -1919,7 +1928,9 @@ pub(crate) fn buffer_copy(
             )
             .or_else(|| row_by_row(from, to, placed.size, bytes))
         }
-        (_, Some(bound)) if bound.meets(region) => None,
+        (_, Some(bound)) if bound.meets(region) => {
+            return Err(Error::Refused(Refusal::AliasingCopy { pixel_format }));
+        }
         _ => cut(None, [1; 3], placed.size),
     };
     let slabs = match slabs {
@@ -1940,7 +1951,8 @@ pub(crate) fn buffer_copy(
 /// they are one texture. `None` where it copies nothing; slabs of `None` where the two regions'
 /// bytes meet in no order a copy command keeps.
 ///
-/// Err: [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Refusal::TextureRegion`].
+/// Err: [`Refusal::TextureCopyMismatch`]; [`Gap::TextureCopy`]; [`Refusal::TextureRegion`];
+/// [`Refusal::AliasingCopy`].
 pub(crate) fn texture_copy(
     source: &Side<'_>,
     from: TexturePlace,
@@ -2052,8 +2064,22 @@ pub(crate) fn texture_copy(
                 .or_else(|| row_by_row(a, b, from.size, texel))
         }
         // Memory one of them shares with the other where the device lays its texels out as it
-        // chooses (a texture placed in a heap): no order.
+        // chooses (a texture placed in a heap), which the two then alias. Metal's validation takes
+        // a copy between aliases in a placement heap only between buffers, between linear
+        // textures of one row stride (rows in place, above), or of entire texture surfaces
+        // (probe `overlapping_alias_copies.m` in the conformance crate, jobs m3-max-81486 and
+        // m3-max-81493): anything else is refused as Metal refuses it. A whole level into a whole
+        // level between two heap textures, which is how `copyFromTexture:toTexture:` reaches the
+        // runtime: no order.
         _ if !same && (source.bound.zip(destination.bound)).is_some_and(|(a, b)| a.meets(b)) => {
+            let surface = |side: &Side<'_>, placed: &Placed| {
+                side.rows.is_none() && whole_level(side.descriptor, side.base[0], placed)
+            };
+            if !(surface(source, &from) && surface(destination, &to)) {
+                return Err(Error::Refused(Refusal::AliasingCopy {
+                    pixel_format: formats.0,
+                }));
+            }
             None
         }
         _ => cut(None, [1; 3], from.size),
@@ -2146,6 +2172,14 @@ fn row_by_row(from: Rows, to: Rows, size: [u32; 3], texel: u64) -> Option<Option
     };
     let thin = (0..size[1]).any(|k| rows.across(k, size[0]).is_some_and(|(t, _)| t == 0));
     (!(lower && higher) && !thin).then_some(Some(Slabs::Rows(rows)))
+}
+
+/// Whether `placed` is the whole of its level of a texture of `d` that starts at level `base` of
+/// its image (a view's first level): what Metal's copies of entire texture surfaces copy.
+fn whole_level(d: &TextureDescriptor, base: u32, placed: &Placed) -> bool {
+    let level = placed.level - base;
+    let extent = [d.width, d.height, d.depth].map(|e| (e >> level).max(1));
+    placed.origin == [0; 3] && placed.size == extent
 }
 
 /// Of a texture whose texels of `texel` bytes lie in `rows`, where the first texel of `placed`

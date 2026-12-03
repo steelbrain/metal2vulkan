@@ -1455,14 +1455,21 @@ pub enum Gap {
     /// in place and its buffer, that meet the other side's rows so that neither a cut into slabs along one axis
     /// nor the rows one at a time keep the order: rows of two pitches where one destination row
     /// lies on a source row before its own and another on a source row after its own; or a
-    /// texture placed in a heap ([`Device::new_heap_texture`](crate::Device::new_heap_texture)),
-    /// whose texels the device lays out as it chooses, whose memory meets the other side's.
-    /// Counted in
+    /// whole level into a whole level between two textures placed in a heap
+    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)), whose texels the device
+    /// lays out as it chooses, whose memory meets. Metal's validation takes that copy as one of
+    /// entire texture surfaces (`copyFromTexture:toTexture:`, which the consumer copies as whole
+    /// levels), and an Apple M3 Max gives the source's bytes from before the copy with the two
+    /// 0, 128 and 8320 bytes apart (probe `overlapping_alias_copies.m` in the conformance crate,
+    /// jobs m3-max-81486 and m3-max-81493); any other copy between a heap texture and memory it
+    /// aliases is [`Refusal::AliasingCopy`]. Counted in
     /// [`Metrics::overlapping_copies_refused`](crate::Metrics::overlapping_copies_refused).
     ///
     /// Basis: ours (no copy command reads bytes it writes, `VUID-vkCmdCopyImage-pRegions-00124`
-    /// and its twins; rows of two pitches that cross are built, in an order of rows from where
-    /// they cross, when a replay stream or a walk counts one).
+    /// and its twins, and the device's layout of two heap textures leaves no cut; rows of two
+    /// pitches that cross are built, in an order of rows from where they cross, when a replay
+    /// stream or a walk counts one; the whole level between two heap textures is built through
+    /// an image of the runtime's, counted, when a guest's run counts one).
     OverlappingCopy {
         /// The textures' pixel format.
         pixel_format: PixelFormat,

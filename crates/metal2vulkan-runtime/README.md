@@ -3328,11 +3328,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   two. Where one destination row lies on a source row before its own and another on one after
   its own (rows of two pitches that cross), no such order is taken, and the copy is
   `Gap::OverlappingCopy` (below).
-- Two textures whose memory meets where one is placed in a heap (`Device::new_heap_texture`),
-  which Metal leaves undefined as it does any aliased heap resources' contents: the device lays
-  that texture's texels out as it chooses, so no copy command is known to read no byte it writes,
-  and the copy is `Gap::OverlappingCopy`. Two slices or levels of one heap texture are one
-  image's, and copy as any texture's.
+- Two textures whose memory meets where one is placed in a heap (`Device::new_heap_texture`) are
+  aliases. Metal's validation layer takes a copy between aliases in a placement heap only of
+  entire texture surfaces (`copyFromTexture:toTexture:`, which the consumer copies as whole
+  levels), or between two linear textures of one row stride, which are the textures in place
+  above. So a copy between two heap textures that is not a whole level into a whole level, and
+  any copy between a heap texture and a texture in place over a buffer, is refused
+  (`Refusal::AliasingCopy`), as Metal's validation stops it: "blitting between aliasing resources
+  is defined on a placement heap only when using a blit method copying entire texture surfaces,
+  or when copying between buffers", and "... only when both textures are linear and have the same
+  bufferBytesPerRow value" (an Apple M3 Max, macOS 27.0.1, probe `overlapping_alias_copies.m` in
+  the conformance crate, jobs m3-max-81486 and m3-max-81493). A whole level into a whole level
+  between two heap textures is `Gap::OverlappingCopy` (below). Two slices or levels of one heap
+  texture are one image's, and copy as any texture's.
 - `copy_from_buffer` is `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:`
   `sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:` and
   `copy_from_texture_to_buffer` is `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:`
@@ -3366,11 +3374,17 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   execution barrier between two slabs. The region on the texture's own texels copies nothing.
   Where the rows meet in no order a cut along one axis keeps, they go one at a time, as between
   two textures over one buffer. An exported surface's buffer (`Surface::buffer`) and its own
-  plane in place are a buffer and a texture in place over it so. Where rows of two pitches cross,
-  and where the region's bytes meet the memory of a texture placed in a heap, the copy is
-  `Gap::OverlappingCopy` (below). Metal
-  leaves such a copy undefined; the answer between a buffer and its texture was not recorded on
-  a Mac, and is the one an Apple M3 Max gives between two textures over one buffer.
+  plane in place are a buffer and a texture in place over it so: an Apple M3 Max gives the
+  source's bytes from before the copy between an IOSurface's no-copy buffer and its own plane's
+  texture, a row on each way and 8 texels along, into the plane and out of it, its validation
+  layer passing each (probe `overlapping_alias_copies.m`, job m3-max-81486). Where rows of two
+  pitches cross, the copy is `Gap::OverlappingCopy` (below). Where the region's bytes meet the
+  memory of a texture placed in a heap, the two are aliases in a placement heap, and the copy is
+  refused (`Refusal::AliasingCopy`), as Metal's validation stops it, in the words quoted for two
+  textures above (job m3-max-81486); with the layer off an Apple M3 Max gives the source's bytes.
+  Metal leaves a copy between a buffer and a texture over its bytes undefined; the answer between
+  a buffer and its texture was not recorded on a Mac, and is the one an Apple M3 Max gives
+  between two textures over one buffer.
 - Refused (`Refusal::BufferCopyLayout`), as Metal's validation stops them: an offset or row stride
   of no whole number of a format's texels, rows or images closer than the region's, and a region
   past the buffer's end. Metal reads no row stride of a region one row high and no image stride of a
@@ -3437,10 +3451,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   time from one end order are refused: rows of two pitches that cross, one destination row on a
   source row before its own and another on one after its own. An order of rows from where they
   cross is built when a replay stream or a walk counts one.
-- A copy between a texture placed in a heap and a texture or a buffer whose memory meets its
-  range is refused alike (`Gap::OverlappingCopy`): the device lays the heap texture's texels out
-  as it chooses, and Metal leaves the contents of aliased heap resources undefined, so nothing is
-  emulated.
+- A copy of a whole level into a whole level between two textures placed in a heap whose memory
+  meets is refused alike (`Gap::OverlappingCopy`). Metal's validation takes it as a copy of entire
+  texture surfaces, and an Apple M3 Max gives the source's bytes from before the copy with the
+  two textures 0, 128 and 8320 bytes apart (jobs m3-max-81486 and m3-max-81493). No direct form
+  exists: the two images' memory overlaps and the device lays each one's texels out as it
+  chooses, so no copy command, nor any cut of the copy into several, is known to read no byte it
+  writes (`VUID-vkCmdCopyImage-pRegions-00124`). The form through an image of the runtime's,
+  copied in and then out, counted, is built once a guest's run counts this gap.
 - Measured on R8Unorm at 1920 x 1080 on a Radeon 780M under RADV (Mesa 26.2.6): a copy from a
   buffer into part of a one-sample colour texture (`copy_from_buffer`; `replace_region` of part
   of a texture records the same copy, not measured) can leave one aligned 4 x 2 cell of the
