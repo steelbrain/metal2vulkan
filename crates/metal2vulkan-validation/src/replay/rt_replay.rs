@@ -124,6 +124,12 @@
 //!   Private target, read back through a blit, green at every texel, and covering nothing.
 //! - A layered pass plays as the runtime builds it, not skipped: a draw renders the layer its
 //!   vertex function selects, the clear covers the other, and a blit and a dump read both slices.
+//! - Patch draws play as the runtime's: `drawPatches:` from an indirect buffer, and
+//!   `drawIndexedPatches:` directly and from an indirect buffer, each with no patch index buffer
+//!   and with one, nothing skipped. A post-tessellation vertex function writes each patch's
+//!   control points and patch index, which match Metal's: control points read through the
+//!   control-point index buffer at its offset, patch indices through the patch index buffer, and
+//!   factors at the patch's position.
 //! - The exported-surface snippet (`snippets::video_surfaces`) plays for each fd handle: where the
 //!   runtime makes the surface, each of its three frames reads back the picture the
 //!   stand-in for the other API wrote (its checks match our bytes), and each frame's hand-overs
@@ -786,6 +792,295 @@ fn a_layered_pass_plays_and_its_draw_renders_the_layer_it_selects() {
     let read = |name: &str| std::fs::read(dumps.path().join(name)).unwrap();
     assert_eq!(read("cb12-obj7.bin"), layered_slices());
     assert_eq!(read("cb12-obj7.cover"), b"-");
+}
+
+/// The patch draw [`patch_draws`] plays, twice: with no patch index buffer, then with one.
+#[derive(Clone, Copy, Debug)]
+enum PatchDraw {
+    /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`,
+    /// under no control-point index type.
+    Indirect,
+    /// `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:
+    /// controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:`, under
+    /// `UInt16`.
+    Indexed,
+    /// `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:
+    /// controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:`, under `UInt32`.
+    IndexedIndirect,
+}
+
+impl PatchDraw {
+    /// The state's `MTLTessellationControlPointIndexType` and the size of an index of it.
+    fn index_type(self) -> (u64, u64) {
+        match self {
+            PatchDraw::Indirect => (0, 0),
+            PatchDraw::Indexed => (1, 2),
+            PatchDraw::IndexedIndirect => (2, 4),
+        }
+    }
+}
+
+/// What a patch draw of [`patch_draws`] leaves in its 16 slots of four floats, as Metal draws it
+/// (the runtime's `every_device_reads_control_points_and_patch_indices_through_their_index_
+/// buffers` holds the Apple M3 Max's runs): three patches of two instances from patch 1 and base
+/// instance 3, whose positions 1 and 4 cull. Patch `p` is patch `6 - p` through the patch index
+/// buffer, `p` without one; its control point `j` is element `40 - (1 + pid * 3 + j)` of the
+/// layout through the control-point index buffer (`100 + ` that element), `pid * 3 + j` under no
+/// index type; and instance `iid` writes its three values and `iid` to slot
+/// `(iid % 2) * 8 + pid % 8`.
+fn patch_slots(draw: PatchDraw, indexed_patches: bool) -> Vec<u8> {
+    let mut slots = vec![0f32; 16 * 4];
+    for iid in 3..5u32 {
+        for p in [2u32, 3] {
+            let pid = if indexed_patches { 6 - p } else { p };
+            let value = |j: u32| match draw {
+                PatchDraw::Indirect => (100 + pid * 3 + j) as f32,
+                _ => (100 + 40 - (1 + pid * 3 + j)) as f32,
+            };
+            let slot = ((iid % 2) * 8 + pid % 8) as usize;
+            slots[slot * 4..slot * 4 + 4].copy_from_slice(&[
+                value(0),
+                value(1),
+                value(2),
+                iid as f32,
+            ]);
+        }
+    }
+    slots.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// A stream of `draw` of the owned fixture `engine/tess_indexed_patches.ll`'s post-tessellation
+/// vertex function (rasterization disabled; one `float` per control point from buffer 1 through
+/// a `PerPatchControlPoint` layout; factors per patch under the integer partition; the record's
+/// control-point index type `draw`'s), twice in one pass: with a nil patch index buffer into the
+/// buffer #12, then through the patch index buffer #9 at offset 4 into #13. Each draws three
+/// patches of two instances from patch 1 and base instance 3, directly or from the indirect
+/// buffer #11, and reads its control-point indices one index into #10. The stream checks both
+/// buffers against [`patch_slots`].
+fn patch_draws(dir: &ScratchDir, draw: PatchDraw) -> PathBuf {
+    written(dir, |w| {
+        let ll = metal2vulkan_devtools::engine_dir().join("tess_indexed_patches.ll");
+        let library = w.blob(&library_of(dir, &ll, &[("tess_indexed_patches", 0, 1)]))?;
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        let made = [Value::Blob(library)];
+        w.call("newLibraryWithData:error:", 1, 3, &made, &[])?;
+        let name = [Value::Str("tess_indexed_patches".into())];
+        w.call("newFunctionWithName:", 3, 4, &name, &[])?;
+        let (index_type, index_size) = draw.index_type();
+        // Buffer 1: one `MTLVertexFormatFloat` per `MTLVertexStepFunctionPerPatchControlPoint`.
+        let layouts = vec![uints(&[
+            ("bufferIndex", 1),
+            ("stride", 4),
+            ("stepFunction", 4),
+            ("stepRate", 1),
+        ])];
+        let attributes = vec![uints(&[
+            ("attributeIndex", 0),
+            ("format", 28),
+            ("offset", 0),
+            ("bufferIndex", 1),
+        ])];
+        let vertices = Value::Map(vec![
+            ("layouts".into(), Value::List(layouts)),
+            ("attributes".into(), Value::List(attributes)),
+        ]);
+        // `MTLTessellationPartitionModeInteger`, half factors per patch, clockwise.
+        let tessellation = uints(&[
+            ("partitionMode", 1),
+            ("maxFactor", 16),
+            ("factorFormat", 0),
+            ("controlPointIndexType", index_type),
+            ("factorStepFunction", 1),
+            ("outputWinding", 0),
+        ]);
+        let Value::Map(mut tessellation) = tessellation else {
+            unreachable!("a map");
+        };
+        tessellation.push(("factorScaleEnabled".into(), Value::Bool(false)));
+        let pipeline = Value::Map(vec![
+            ("vertex".into(), Value::Object(4)),
+            ("color0PixelFormat".into(), Value::Uint(70)),
+            ("vertexDescriptor".into(), vertices),
+            ("rasterizationEnabled".into(), Value::Bool(false)),
+            ("tessellation".into(), Value::Map(tessellation)),
+        ]);
+        let made = "newRenderPipelineStateWithDescriptor:error:";
+        w.call(made, 1, 5, &[pipeline], &[])?;
+        // RGBA8Unorm, 4 by 4, shader-read and render-target, Private.
+        let target = uints(&[
+            ("textureType", 2),
+            ("pixelFormat", 70),
+            ("width", 4),
+            ("height", 4),
+            ("usage", 5),
+            ("storageMode", 2),
+        ]);
+        w.call("newTextureWithDescriptor:", 1, 6, &[target], &[])?;
+        // Triangle factors in half precision, 1 at every edge and inside; an edge of 0 culls
+        // positions 1 and 4.
+        let one = 0x3c00u16;
+        let factors: Vec<u8> = (0..8u32)
+            .flat_map(|p| match p == 1 || p == 4 {
+                true => [0, one, one, one],
+                false => [one; 4],
+            })
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let points: Vec<u8> = (0..48)
+            .flat_map(|m| (100.0 + m as f32).to_le_bytes())
+            .collect();
+        let words =
+            |values: &[u32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
+        let patch_indices = words(&[99, 6, 5, 4, 3, 2, 1, 0]);
+        let indices: Vec<u32> = (0..41).map(|i| 40 - i).collect();
+        let control_points: Vec<u8> = match index_size {
+            2 => indices
+                .iter()
+                .flat_map(|&i| (i as u16).to_le_bytes())
+                .collect(),
+            _ => words(&indices),
+        };
+        // `MTLDrawPatchIndirectArguments`: three patches, two instances, from patch 1 and base
+        // instance 3.
+        let arguments = words(&[3, 2, 1, 3]);
+        let zeros = vec![0u8; 16 * 16];
+        let buffers = [
+            (7, factors),
+            (8, points),
+            (9, patch_indices),
+            (10, control_points),
+            (11, arguments),
+            (12, zeros.clone()),
+            (13, zeros),
+        ];
+        for (id, bytes) in buffers {
+            let length = bytes.len() as u64;
+            let args = [Value::Bytes(bytes), Value::Uint(length), Value::Uint(0)];
+            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
+        }
+        w.call("MTLRenderPassDescriptor.new", 0, 14, &[], &[])?;
+        let pass = uints(&[("renderTargetWidth", 4), ("renderTargetHeight", 4)]);
+        w.call("m2v.setPass", 14, 0, &[pass], &[])?;
+        let Value::Map(mut color) = uints(&[("level", 0), ("loadAction", 2), ("storeAction", 1)])
+        else {
+            unreachable!("a map");
+        };
+        color.push(("texture".into(), Value::Object(6)));
+        let args = [Value::Uint(0), Value::Map(color)];
+        w.call("m2v.setColorAttachment", 14, 0, &args, &[])?;
+        w.call("commandBuffer", 2, 15, &[], &[])?;
+        let pass = [Value::Object(14)];
+        w.call("renderCommandEncoderWithDescriptor:", 15, 16, &pass, &[])?;
+        w.call("setRenderPipelineState:", 16, 0, &[Value::Object(5)], &[])?;
+        let points = [Value::Object(8), Value::Uint(0), Value::Uint(1)];
+        w.call("setVertexBuffer:offset:atIndex:", 16, 0, &points, &[])?;
+        let factors = [Value::Object(7), Value::Uint(0), Value::Uint(0)];
+        let set = "setTessellationFactorBuffer:offset:instanceStride:";
+        w.call(set, 16, 0, &factors, &[])?;
+        for (out, patches) in [(12, None), (13, Some(9))] {
+            let bound = [Value::Object(out), Value::Uint(0), Value::Uint(0)];
+            w.call("setVertexBuffer:offset:atIndex:", 16, 0, &bound, &[])?;
+            let (patches, offset) = match patches {
+                Some(id) => (Value::Object(id), Value::Uint(4)),
+                None => (Value::Nil, Value::Uint(0)),
+            };
+            let control_points = [Value::Object(10), Value::Uint(index_size)];
+            let indirect = [Value::Object(11), Value::Uint(0)];
+            let (selector, args) = match draw {
+                PatchDraw::Indirect => (
+                    "drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:\
+                     indirectBufferOffset:",
+                    [[Value::Uint(3), patches, offset].as_slice(), &indirect].concat(),
+                ),
+                PatchDraw::Indexed => (
+                    "drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:\
+                     patchIndexBufferOffset:controlPointIndexBuffer:\
+                     controlPointIndexBufferOffset:instanceCount:baseInstance:",
+                    [
+                        [
+                            Value::Uint(3),
+                            Value::Uint(1),
+                            Value::Uint(3),
+                            patches,
+                            offset,
+                        ]
+                        .as_slice(),
+                        &control_points,
+                        &[Value::Uint(2), Value::Uint(3)],
+                    ]
+                    .concat(),
+                ),
+                PatchDraw::IndexedIndirect => (
+                    "drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:\
+                     controlPointIndexBuffer:controlPointIndexBufferOffset:indirectBuffer:\
+                     indirectBufferOffset:",
+                    [
+                        [Value::Uint(3), patches, offset].as_slice(),
+                        &control_points,
+                        &indirect,
+                    ]
+                    .concat(),
+                ),
+            };
+            w.call(selector, 16, 0, &args, &[])?;
+        }
+        w.call("endEncoding", 16, 0, &[], &[])?;
+        w.call("commit", 15, 0, &[], &[])?;
+        w.call(WAIT_COMPLETED, 15, 0, &[], &[])?;
+        for (out, indexed_patches) in [(12, false), (13, true)] {
+            let sum = Sha256::digest(patch_slots(draw, indexed_patches));
+            let sum = Value::List(vec![Value::Bytes(sum.to_vec())]);
+            w.call("m2v.check", 0, 0, &[Value::Object(out)], &[("sha256", sum)])?;
+        }
+        Ok(())
+    })
+}
+
+/// `draw`'s stream ([`patch_draws`]) played: both draws play, nothing skipped, and each reads its
+/// control points, patch index and factors as Metal does, so both checks match.
+fn patch_draws_play(test: &str, draw: PatchDraw) {
+    let dir = ScratchDir::new(&format!("rt-replay-{test}")).unwrap();
+    let path = patch_draws(&dir, draw);
+    let (report, _) = play(test, &path);
+    let executed = &report.total.executed;
+    for skipped in [
+        "skipped_encoders",
+        "skipped_render_states",
+        "skipped_draws",
+        "skipped_calls",
+        "skipped_objects",
+    ] {
+        assert_eq!(executed[skipped], 0, "{draw:?} {skipped}: {executed:?}");
+    }
+    assert_eq!(report.first_skip, None, "{draw:?}");
+    assert_eq!(report.checks.len(), 2, "{draw:?}");
+    for check in &report.checks {
+        assert_eq!(Some(check.sha256), check.recorded, "{draw:?}");
+    }
+}
+
+/// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`
+/// plays as the runtime's `draw_patches_indirect`, with and without a patch index buffer.
+#[test]
+fn an_indirect_patch_draw_plays_on_the_new_runtime() {
+    patch_draws_play("patches-indirect", PatchDraw::Indirect);
+}
+
+/// `drawIndexedPatches:patchStart:patchCount:...:instanceCount:baseInstance:` plays as the
+/// runtime's `draw_indexed_patches`, its 16-bit control-point indices at their offset, with and
+/// without a patch index buffer.
+#[test]
+fn an_indexed_patch_draw_plays_on_the_new_runtime() {
+    patch_draws_play("indexed-patches", PatchDraw::Indexed);
+}
+
+/// `drawIndexedPatches:...:indirectBuffer:indirectBufferOffset:` plays as the runtime's
+/// `draw_indexed_patches_indirect`, its 32-bit control-point indices at their offset, with and
+/// without a patch index buffer.
+#[test]
+fn an_indirect_indexed_patch_draw_plays_on_the_new_runtime() {
+    patch_draws_play("indexed-patches-indirect", PatchDraw::IndexedIndirect);
 }
 
 /// A play's report carries the runtime's stage sums among its executed counters, with the part
