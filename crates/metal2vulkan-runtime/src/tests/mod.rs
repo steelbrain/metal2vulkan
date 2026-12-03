@@ -52,6 +52,7 @@ mod float_depth;
 mod floor;
 mod function_tables;
 mod gpu_span;
+mod half_simd_reductions;
 mod hazard;
 mod heap;
 mod heap_alias;

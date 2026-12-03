@@ -26,8 +26,8 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
-    AssembleError, Scratch,
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    profile, typed_module, AssembleError, Scratch,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -719,6 +719,42 @@ fn float_sums_record_their_precision() {
     assert!(a.precision.contains(&PrecisionNote::ReductionOrder));
     let a = compile(&bc, "simd_xor_k", &p).expect("compile");
     assert!(!a.precision.contains(&PrecisionNote::ReductionOrder));
+}
+
+/// Metal's `half` simdgroup sums and products (`metal2vulkan_devtools::half_simd_reductions`,
+/// measured on an M3 Max) are a tree of rounded `half` operations, in a block every lane executes
+/// and over a mask of lanes, and each subgroup tier computes them: the `Direct` tier at 32 lanes and
+/// the `Cluster32` tier at 64, on the CPU interpreter.
+#[test]
+fn half_simd_sums_and_products_are_metals_trees() {
+    use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
+    let bc = match llvm_assemble_text(&h::module()) {
+        Ok(b) => b,
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            return;
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the half reductions: {why}"),
+    };
+    let cases: [(&str, u32, fn(u32) -> u32); 2] =
+        [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
+    for (p, lanes) in [
+        (moltenvk(), SubgroupSize::W32),
+        (wave64(), SubgroupSize::W64),
+    ] {
+        for (kernel, n, want) in cases {
+            let (plan, m) = typed_module(&bc, kernel, &p).expect("typed module");
+            let got = run_all(&plan, &m, [n, 1, 1], lanes);
+            for (t, w) in (0u32..).zip(&got) {
+                assert_eq!(
+                    *w,
+                    want(t),
+                    "{kernel} thread {t} at {lanes:?}: {w:#010x}, Metal {:#010x}",
+                    want(t)
+                );
+            }
+        }
+    }
 }
 
 /// `gsm2_vertex_quad_permutes`' quad broadcasts and shuffle-xors by a constant lane or mask in
