@@ -379,14 +379,24 @@ pub(crate) mod on_device {
 
     /// The bytes of the whole of Private block `block`, `len` of them, copied by the GPU into
     /// `into`, a Shared buffer as long; `through` is a buffer in the block for the command buffer
-    /// to keep.
-    fn block_bytes(device: &Device, through: &Buffer, into: &Buffer, len: u64) -> Vec<u8> {
+    /// to keep, and `named` the buffers it names besides, whose named ranges its commit takes.
+    fn block_bytes(
+        device: &Device,
+        through: &Buffer,
+        into: &Buffer,
+        len: u64,
+        named: &[&Buffer],
+    ) -> Vec<u8> {
         let queue = device.new_command_queue(1).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let (source, _) = through.device_range();
         let (target, to) = into.device_range();
+        let kept: Vec<&Buffer> = [through, into]
+            .into_iter()
+            .chain(named.iter().copied())
+            .collect();
         command_buffer
-            .record_for_test(&[through, into], |device, command| {
+            .record_for_test(&kept, |device, command| {
                 let region = vk::BufferCopy {
                     src_offset: 0,
                     dst_offset: to,
@@ -407,7 +417,8 @@ pub(crate) mod on_device {
     /// `gpu_address` is the block's address plus 4099; the copy's first 600 bytes take the
     /// consumer's bytes and the rest of its 1000 zeros, and nothing else of the block changes; a
     /// GPU write into the consumer's slack past the copy (at 5100 to 5200) stays through a later
-    /// copy-in of the whole buffer, which lands at 4099 to 5099 alone. Without one the buffer is
+    /// copy-in of the whole buffer, taken by a commit that names it, which lands at 4099 to 5099
+    /// alone. Without one the buffer is
     /// its bytes, at their block's address plus their offset. A missing copy, a copy on a unified
     /// device, a copy in a Shared block, a copy in an exported block and a copy past its block are
     /// refused.
@@ -494,17 +505,18 @@ pub(crate) mod on_device {
             want[(AT + COPIED) as usize..(AT + LENGTH) as usize].fill(0);
             want[5100..5200].fill(0x77);
             assert!(
-                block_bytes(&device, &whole, &into, BLOCK) == want,
+                block_bytes(&device, &whole, &into, BLOCK, &[]) == want,
                 "{name}: the block after the copy's creation and the slack write"
             );
 
-            // The whole buffer named: the copy-in lands on the copy alone.
+            // The whole buffer named, and taken by the next commit that names the buffer: the
+            // copy-in lands on the copy alone.
             let second: Vec<u8> = (0..LENGTH).map(|i| (i * 13 % 241 + 3) as u8).collect();
             write(&managed, 0, &second);
             (managed.did_modify_range(0, LENGTH)).unwrap_or_else(|error| panic!("{name}: {error}"));
             want[AT as usize..(AT + LENGTH) as usize].copy_from_slice(&second);
             assert!(
-                block_bytes(&device, &whole, &into, BLOCK) == want,
+                block_bytes(&device, &whole, &into, BLOCK, &[&managed]) == want,
                 "{name}: the block after a copy-in of the whole buffer"
             );
 
