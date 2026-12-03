@@ -903,6 +903,8 @@ struct Atomics {
     /// The first [`OVER_COPY_KINDS`] kinds copied, in that order ([`Counters::over_copy_kinds`]).
     over_kinds: Mutex<Vec<OverCopyKind>>,
     over_copies_unkept_kind: AtomicU64,
+    /// Each [`OverCause`]'s copies of a kind not kept, at its index.
+    over_unkept_by_cause: [AtomicU64; OVER_CAUSES],
     attachment_read_copies: AtomicU64,
     attachment_read_copy_bytes: AtomicU64,
     resolve_copies: AtomicU64,
@@ -2087,6 +2089,7 @@ impl Counters {
         let over = |cause: OverCause| {
             (a.over_by_cause[cause as usize].each_ref()).map(|n| n.load(Relaxed))
         };
+        let unkept = |cause: OverCause| a.over_unkept_by_cause[cause as usize].load(Relaxed);
         let stage = |stage: Stage| (a.stages[stage as usize].each_ref()).map(|n| n.load(Relaxed));
         let stage_nanos = |stage: Stage| a.stage_nanos[stage as usize].load(Relaxed);
         // A dispatch's barrier counts in one source, and each barrier in one cause; their sums
@@ -2307,6 +2310,20 @@ impl Counters {
             over_copies_image_memory: over(OverCause::ImageMemory)[0],
             over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
             over_copies_unkept_kind: a.over_copies_unkept_kind.load(Relaxed),
+            over_copies_unkept_kind_host_memory: unkept(OverCause::HostMemory),
+            over_copies_unkept_kind_host_memory_restore: unkept(OverCause::HostMemoryRestore),
+            over_copies_unkept_kind_dma_buf: unkept(OverCause::DmaBuf),
+            over_copies_unkept_kind_dma_bufs: unkept(OverCause::DmaBufs),
+            over_copies_unkept_kind_dedicated: unkept(OverCause::Dedicated),
+            over_copies_unkept_kind_surface: unkept(OverCause::Surface),
+            over_copies_unkept_kind_spilled: unkept(OverCause::Spilled),
+            over_copies_unkept_kind_linear: unkept(OverCause::Linear),
+            over_copies_unkept_kind_linear_features: unkept(OverCause::LinearFeatures),
+            over_copies_unkept_kind_view_storage: unkept(OverCause::ViewStorage),
+            over_copies_unkept_kind_pitch: unkept(OverCause::Pitch),
+            over_copies_unkept_kind_render_reach: unkept(OverCause::RenderReach),
+            over_copies_unkept_kind_alignment: unkept(OverCause::Alignment),
+            over_copies_unkept_kind_image_memory: unkept(OverCause::ImageMemory),
             attachment_read_copies: a.attachment_read_copies.load(Relaxed),
             attachment_read_copy_bytes: a.attachment_read_copy_bytes.load(Relaxed),
             resolve_copies: a.resolve_copies.load(Relaxed),
@@ -3400,8 +3417,51 @@ pub struct Metrics {
     pub over_copy_bytes_image_memory: u64,
     /// Of [`over_copies`](Self::over_copies), those of a kind
     /// [`Counters::over_copy_kinds`] does not name: first copied once it held its 256 kinds. Not
-    /// 0 says the kinds are full and the copies are not all named.
+    /// 0 says the kinds are full and the copies are not all named; the
+    /// `over_copies_unkept_kind_` fields say which causes those copies had, one field a cause.
     pub over_copies_unkept_kind: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::HostMemory`]: they count in [`over_copies_host_memory`](Self::over_copies_host_memory) too.
+    pub over_copies_unkept_kind_host_memory: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::HostMemoryRestore`]: they count in [`over_copies_host_memory_restore`](Self::over_copies_host_memory_restore) too.
+    pub over_copies_unkept_kind_host_memory_restore: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::DmaBuf`]: they count in [`over_copies_dma_buf`](Self::over_copies_dma_buf) too.
+    pub over_copies_unkept_kind_dma_buf: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::DmaBufs`]: they count in [`over_copies_dma_bufs`](Self::over_copies_dma_bufs) too.
+    pub over_copies_unkept_kind_dma_bufs: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Dedicated`]: they count in [`over_copies_dedicated`](Self::over_copies_dedicated) too.
+    pub over_copies_unkept_kind_dedicated: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Surface`]: they count in [`over_copies_surface`](Self::over_copies_surface) too.
+    pub over_copies_unkept_kind_surface: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Spilled`]: they count in [`over_copies_spilled`](Self::over_copies_spilled) too.
+    pub over_copies_unkept_kind_spilled: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Linear`]: they count in [`over_copies_linear`](Self::over_copies_linear) too.
+    pub over_copies_unkept_kind_linear: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::LinearFeatures`]: they count in [`over_copies_linear_features`](Self::over_copies_linear_features) too.
+    pub over_copies_unkept_kind_linear_features: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::ViewStorage`]: they count in [`over_copies_view_storage`](Self::over_copies_view_storage) too.
+    pub over_copies_unkept_kind_view_storage: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Pitch`]: they count in [`over_copies_pitch`](Self::over_copies_pitch) too.
+    pub over_copies_unkept_kind_pitch: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::RenderReach`]: they count in [`over_copies_render_reach`](Self::over_copies_render_reach) too.
+    pub over_copies_unkept_kind_render_reach: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::Alignment`]: they count in [`over_copies_alignment`](Self::over_copies_alignment) too.
+    pub over_copies_unkept_kind_alignment: u64,
+    /// Of [`over_copies_unkept_kind`](Self::over_copies_unkept_kind), those of
+    /// [`OverCause::ImageMemory`]: they count in [`over_copies_image_memory`](Self::over_copies_image_memory) too.
+    pub over_copies_unkept_kind_image_memory: u64,
     /// Idle allocations the block-maker thread freed: one at a time, each once it had been idle,
     /// holding no live block, for 250 ms, whatever the device's queues were doing.
     pub allocations_freed: u64,

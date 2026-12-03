@@ -65,6 +65,27 @@ fn pair(metrics: &Metrics, cause: OverCause) -> (u64, u64) {
     }
 }
 
+/// `cause`'s copies of a kind the counters did not keep, of `metrics`.
+fn unkept(metrics: &Metrics, cause: OverCause) -> u64 {
+    let m = metrics;
+    match cause {
+        OverCause::HostMemory => m.over_copies_unkept_kind_host_memory,
+        OverCause::HostMemoryRestore => m.over_copies_unkept_kind_host_memory_restore,
+        OverCause::DmaBuf => m.over_copies_unkept_kind_dma_buf,
+        OverCause::DmaBufs => m.over_copies_unkept_kind_dma_bufs,
+        OverCause::Dedicated => m.over_copies_unkept_kind_dedicated,
+        OverCause::Surface => m.over_copies_unkept_kind_surface,
+        OverCause::Spilled => m.over_copies_unkept_kind_spilled,
+        OverCause::Linear => m.over_copies_unkept_kind_linear,
+        OverCause::LinearFeatures => m.over_copies_unkept_kind_linear_features,
+        OverCause::ViewStorage => m.over_copies_unkept_kind_view_storage,
+        OverCause::Pitch => m.over_copies_unkept_kind_pitch,
+        OverCause::RenderReach => m.over_copies_unkept_kind_render_reach,
+        OverCause::Alignment => m.over_copies_unkept_kind_alignment,
+        OverCause::ImageMemory => m.over_copies_unkept_kind_image_memory,
+    }
+}
+
 /// Each cause's pair moved from `before` to `after`, in [`CAUSES`] order.
 fn moved(before: &Metrics, after: &Metrics) -> Vec<(OverCause, (u64, u64))> {
     CAUSES
@@ -140,7 +161,8 @@ fn each_memory_class_counts_its_copies_bytes_alone() {
 
 /// The counters name each kind once, at its first copy, in that order, up to 256 kinds; a read
 /// from a number answers the kinds from it on. Filled past the bound, a copy of a kind first
-/// copied after the 256th counts as unkept, each time, and a copy of a kept kind never does.
+/// copied after the 256th counts as unkept, each time, under its cause too, and a copy of a kept
+/// kind never does.
 #[test]
 fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
     let counters = Counters::new();
@@ -164,6 +186,20 @@ fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
     let m = counters.metrics();
     assert_eq!(m.over_copies_unkept_kind, 4);
     assert_eq!(m.over_copies, kinds.len() as u64 + 5);
+    // The three unkept kinds' causes, the first of them copied twice.
+    let causes: Vec<(OverCause, u64)> = (CAUSES.iter())
+        .map(|&cause| (cause, unkept(&m, cause)))
+        .filter(|&(_, copies)| copies > 0)
+        .collect();
+    let cause = |at: usize| kinds[at].cause;
+    let expected: [(OverCause, u64); 3] = [
+        (cause(OVER_COPY_KINDS), 2),
+        (cause(OVER_COPY_KINDS + 1), 1),
+        (cause(OVER_COPY_KINDS + 2), 1),
+    ];
+    assert_eq!(causes, expected);
+    let sum: u64 = CAUSES.iter().map(|&cause| unkept(&m, cause)).sum();
+    assert_eq!(sum, m.over_copies_unkept_kind);
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
