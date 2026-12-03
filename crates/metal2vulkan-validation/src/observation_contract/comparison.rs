@@ -227,15 +227,16 @@ impl UlpTable {
 /// - `QuadsCountedBeforeDiscard`: unbounded: a non-quad simdgroup operation before a discard, in a
 ///   shape whose placement by Metal's compiler is not known, takes, among its lanes, the quads the
 ///   discard drops, which moves a count, a ballot, or a reduction by whole lanes.
-/// - `DeviceInterpolation`: unbounded: the device's interpolation of a varying is measured up to
-///   about `3e-4` off Metal's on the probes (more where the varying's range is wider), and the
-///   interpolated value is ordinary data later words use, so no word's difference is bounded by
-///   it.
+/// - `DeviceInterpolation`: [`Allowance::Recorded`]. The device's interpolation of a varying is
+///   measured up to about `3e-4` off Metal's on the probes (more where the varying's range is
+///   wider), and the interpolated value is ordinary data later words use: a difference is a
+///   mismatch for review, never accepted or explained by the note.
 /// - `ExtrapolatedInterpolation`: unbounded: the device's read of a perspective input at a sample
 ///   or an offset is first-order, off by the input's curvature across the distance (up to about
 ///   1.0 on the pull-model lane's geometry), and the value is ordinary data later words use.
-/// - `QuadsSplitByClipping`: unbounded: a quad a clipping seam crosses runs once per piece, which
-///   moves a count, a ballot, or a reduction by whole lanes.
+/// - `QuadsSplitByClipping`: [`Allowance::Recorded`]. A quad a clipping seam crosses runs once per
+///   piece, which moves a count, a ballot, or a reduction by whole lanes: a difference is a
+///   mismatch for review, which C3 names as the answer gap of a case that meets it.
 /// - `FragmentSimdgroupGrouping`: unbounded: a fragment function's simdgroup holds the pixels the
 ///   device's rasterizer packs together, not Apple's, which moves a sum, a ballot, or a shuffle by
 ///   whole pixels; and a quad of a function that discards holds every covered pixel where Apple's
@@ -313,6 +314,7 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         N::DeviceColorConversion => Allowance::Recorded,
         N::LinkedSamplerNumbering => Allowance::Recorded,
         N::DeviceInterpolationOffset => Allowance::Recorded,
+        N::DeviceInterpolation | N::QuadsSplitByClipping => Allowance::Recorded,
         N::GradFromBias
         | N::DeviceTranscendentals
         | N::PixelSamplerScaling
@@ -337,9 +339,7 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::CubeGradientFootprint
         | N::SrgbTexelDecode
         | N::QuadsCountedBeforeDiscard
-        | N::DeviceInterpolation
         | N::ExtrapolatedInterpolation
-        | N::QuadsSplitByClipping
         | N::FragmentSimdgroupGrouping
         | N::BlendedWriteRounding
         | N::CoverageReadsRoundedAlpha

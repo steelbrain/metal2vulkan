@@ -390,3 +390,30 @@ fn a_lane_table_bounds_only_its_own_float_lanes() {
         Verdict::Mismatch
     );
 }
+
+/// `DeviceInterpolation` and `QuadsSplitByClipping` are only recorded: a word a varying or a group
+/// operation feeds that differs is a mismatch for review.
+#[test]
+fn a_recorded_note_excuses_no_word_it_reaches() {
+    let (metal, device) = (0x3f80_0000, 0x3f80_0001);
+    assert_eq!(
+        verdict(
+            &[N::DeviceInterpolation],
+            WordShape::Float,
+            &[Family::StageInput],
+            metal,
+            device
+        ),
+        Verdict::Mismatch
+    );
+    assert_eq!(
+        verdict(
+            &[N::QuadsSplitByClipping],
+            WordShape::Opaque,
+            &[Family::Group],
+            3,
+            4
+        ),
+        Verdict::Mismatch
+    );
+}

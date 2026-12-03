@@ -1118,8 +1118,7 @@ fn a_device_interpolation_row_stays_a_mismatch() {
             artifact: None,
             output_words: None,
         });
-        row.comparison = ComparisonClass::Unbounded([note].into());
-        row.status = noted_if_different(row.status);
+        row.comparison = ComparisonClass::Exact;
         assert!(row.class_holds());
         row
     };
