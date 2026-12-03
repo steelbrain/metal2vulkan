@@ -24,7 +24,8 @@
 // salt never used before):
 // - Made, answering (object threads, mesh threads, object width, mesh width, mesh grid):
 //   `plain` 1024, 1024, 32, 32, 1048576, and `maxTotalThreadsPerThreadgroup` 0 in every case;
-//   `no-object` 3, 1024, 32, 32, 1048576; `max-64-32` 64 and 32; `attribute-64` and
+//   `no-object` 3, 1024, 32, 32, 1048576; `max-64-32` 64 and 32; `max-1024-1024` as `plain`
+//   (plain only, a first compile, the same salt again and unsalted alike); `attribute-64` and
 //   `attribute-64-max-64` 64 for the object stage, `mesh-attribute-64` and
 //   `mesh-attribute-64-max-64` 64 for the mesh stage; `grid-8` 8, `grid-2097152` 2097152,
 //   `grid-8-no-object` 8; `grid-attribute-4` 1048576 (an object function's
@@ -117,6 +118,7 @@ static const Case CASES[] = {
     {"plain", "obj", "msh", 0, 0, 0, 0, 1, Z, Z},
     {"no-object", NULL, "alone", 0, 0, 0, 0, 1, Z, Z},
     {"max-64-32", "obj", "msh", 64, 32, 0, 0, 1, Z, Z},
+    {"max-1024-1024", "obj", "msh", 1024, 1024, 0, 0, 1, Z, Z},
     {"max-object-2048", "obj", "msh", 2048, 0, 0, 0, 1, Z, Z},
     {"max-mesh-2048", "obj", "msh", 0, 2048, 0, 0, 1, Z, Z},
     {"max-mesh-2048-no-object", NULL, "alone", 0, 2048, 0, 0, 1, Z, Z},
