@@ -30,7 +30,7 @@
 use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
-use crate::error::{Cause, Error, Feature, ImageblockCause, LowerFamily, Needs};
+use crate::error::{Cause, Error, Feature, ImageblockCause, Needs};
 use crate::lower::select::LowerInputs;
 use crate::lower::select::Plan;
 use crate::metal::format::storage_image_choice;
