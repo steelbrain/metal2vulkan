@@ -28,7 +28,7 @@ mod on_device {
         descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
     };
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, LoadAction,
+        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, Gap, LoadAction,
         MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal, RenderPassDescriptor,
         RenderPipelineState, StageSource, Texture, TextureUsage,
     };
@@ -410,8 +410,8 @@ mod on_device {
                     println!("mesh_draw: {case} {draw:?}: {} pixels drawn", want.len());
                 }
                 // Refused before anything is recorded: a threadgroup of no threads, one past
-                // Metal's maximum (1024 for a function that states none), and a mesh draw of a
-                // vertex function's state.
+                // Metal's maximum (1024 for a function that states none), an indirect draw of a
+                // state with an object function, and a mesh draw of a vertex function's state.
                 let colors = [0, 1].map(|_| {
                     target(
                         &device,
@@ -424,6 +424,15 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{case}: {error}"));
                 (encoder.set_render_pipeline_state(&mesh_state))
                     .unwrap_or_else(|error| panic!("{case}: {error}"));
+                if object.is_some() {
+                    let arguments = buffers.of(&device, &[1; 64]);
+                    let drawn =
+                        encoder.draw_mesh_threadgroups_indirect(&arguments, 0, [1; 3], [1; 3]);
+                    assert!(
+                        matches!(drawn, Err(Error::Unsupported(Gap::Draw { .. }))),
+                        "{case}: an indirect draw with an object function: {drawn:?}"
+                    );
+                }
                 for mesh_size in [[0, 1, 1], [1025, 1, 1], [32, 32, 2]] {
                     let drawn = encoder.draw_mesh_threadgroups([1; 3], [1; 3], mesh_size);
                     assert!(
