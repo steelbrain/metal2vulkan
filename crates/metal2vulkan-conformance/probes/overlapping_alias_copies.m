@@ -83,6 +83,13 @@
 //     are linear and have the same bufferBytesPerRow value.'"
 // - Under validation, the other cases run to the end with the same words: heap-*-t2t, tex-shift
 //   and tex-half (copyFromTexture:toTexture:), the -apart controls, and every surface-* case.
+// - Job m3-max-81544 (buf-*): with the API validation off, every case gave memmove's bytes in 8 of
+//   8 rounds, buf-one-up-4 too. With MTL_DEBUG_LAYER=1, buf-one-up-4 runs to the end with the same
+//   bytes, and every buf-alias-* case ends the process (status 134) inside the layer's own
+//   aliasing check, "-[MTLDebugBuffer width]: unrecognized selector sent to instance",
+//   from `validateResourceAliasing` under `-[MTLDebugBlitCommandEncoder
+//   copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:]`: the layer's fault, not a
+//   refusal; its assertion text above names copies between buffers among the defined ones.
 
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
