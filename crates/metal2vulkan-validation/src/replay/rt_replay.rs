@@ -151,7 +151,8 @@
 //!   texels and values the CPU decodes, whichever form the device holds each format in
 //!   (`metal::format::texel_buffer_form`: its own view or words), which the test prints. Words
 //!   decode to the CPU's values bit for bit; an own view's values are the device's own conversion
-//!   of each code (lavapipe multiplies by the reciprocal), within one `f32` ulp of the CPU's.
+//!   of each code, `PrecisionNote::DeviceTexelConversion`, which the fixture's state records, within
+//!   that note's recorded bound of the CPU's (lavapipe multiplies by the reciprocal: one ulp).
 //!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
@@ -2314,6 +2315,8 @@ fn a_kernel_reads_and_writes_the_textures_a_range_binds() {
 struct TexelBufferCase {
     format: metal2vulkan_runtime::PixelFormat,
     bytes: usize,
+    /// The narrowest channel's bits, which sets the bound of an own view's conversion.
+    bits: u32,
     value: fn(&[u8]) -> [f32; 4],
 }
 
@@ -2330,21 +2333,25 @@ fn texel_buffer_cases() -> Vec<TexelBufferCase> {
         TexelBufferCase {
             format: P::RGBA8Unorm,
             bytes: 4,
+            bits: 8,
             value: |b| [0, 1, 2, 3].map(|i| unorm(u32::from(b[i]), 8)),
         },
         TexelBufferCase {
             format: P::R8Unorm,
             bytes: 1,
+            bits: 8,
             value: |b| [unorm(u32::from(b[0]), 8), 0.0, 0.0, 1.0],
         },
         TexelBufferCase {
             format: P::BGRA8Unorm,
             bytes: 4,
+            bits: 8,
             value: |b| [2, 1, 0, 3].map(|i| unorm(u32::from(b[i]), 8)),
         },
         TexelBufferCase {
             format: P::B5G6R5Unorm,
             bytes: 2,
+            bits: 5,
             value: |b| {
                 let c = u32::from(u16::from_le_bytes([b[0], b[1]]));
                 [
@@ -2358,6 +2365,7 @@ fn texel_buffer_cases() -> Vec<TexelBufferCase> {
         TexelBufferCase {
             format: P::RGBA16Unorm,
             bytes: 8,
+            bits: 16,
             value: |b| {
                 let at = |i: usize| u32::from(u16::from_le_bytes([b[2 * i], b[2 * i + 1]]));
                 [0, 1, 2, 3].map(|i| unorm(at(i), 16))
@@ -2488,10 +2496,43 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
     })
 }
 
+/// Whether `got` is within `PrecisionNote::DeviceTexelConversion`'s recorded bound of the CPU's
+/// `want`, for a format whose narrowest channel has `bits` bits: an 8- or 16-bit normalized code
+/// within one `f32` ulp, and a 4-, 5- or 6-bit channel within one ulp or, where the device widens
+/// it by replicating its bits, within 0.18 of a code (docs/API.md, the precision-note catalogue).
+fn within_texel_conversion(got: f32, want: f32, bits: u32) -> bool {
+    let ulp = (i64::from(got.to_bits()) - i64::from(want.to_bits())).abs() <= 1;
+    let code = 1.0 / ((1u32 << bits) - 1) as f32;
+    ulp || (bits < 8 && (got - want).abs() <= 0.18 * code)
+}
+
 /// Texture buffers of five formats play with the IDs the stream recorded and the CPU's texels and
 /// values, in the form the device holds each (the module's docs).
 #[test]
 fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
+    // An own view's values are the device's conversion of each code, which the fixture's state
+    // records as `PrecisionNote::DeviceTexelConversion`; the test takes them within its bound.
+    {
+        let dir = ScratchDir::new("rt-replay-texture-buffer-notes").unwrap();
+        let ll = metal2vulkan_devtools::engine_dir().join("tb_word_formats.ll");
+        let bytes = library_of(&dir, &ll, &[("tb_word_formats", 2, 0)]);
+        let library = metal2vulkan_runtime::Library::from_metallib(&bytes).unwrap();
+        let cache = ScratchCache::new().unwrap();
+        let device = rt_device(&cache);
+        let function = library.function("tb_word_formats").unwrap();
+        let descriptor = metal2vulkan_runtime::ComputePipelineDescriptor::new(
+            metal2vulkan_runtime::StageSource::Function(
+                metal2vulkan_runtime::FunctionDescriptor::new(function),
+            ),
+        );
+        let state =
+            (device.new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()]))).unwrap();
+        let notes = state.precision_notes();
+        assert!(
+            notes.contains(&metal2vulkan_runtime::PrecisionNote::DeviceTexelConversion),
+            "tb_word_formats records no DeviceTexelConversion: {notes:?}"
+        );
+    }
     let mut failed = Vec::new();
     for case in texel_buffer_cases() {
         let dir = ScratchDir::new("rt-replay-texture-buffers").unwrap();
@@ -2520,11 +2561,13 @@ fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
         if report.first_skip.is_some() {
             wrong.push(format!("skipped: {lines:?}"));
         }
-        // Words decode bit for bit; an own view is the device's conversion, within one ulp.
-        let ulps = if form == "words" { 0 } else { 1 };
+        // Words decode bit for bit; an own view is the device's conversion of each code
+        // (`PrecisionNote::DeviceTexelConversion`), within its recorded bound.
         let agree = |got: [f32; 4], want: [f32; 4]| {
-            (got.iter().zip(want))
-                .all(|(g, w)| (i64::from(g.to_bits()) - i64::from(w.to_bits())).abs() <= ulps)
+            (got.iter().zip(want)).all(|(&g, w)| match form {
+                "words" => g.to_bits() == w.to_bits(),
+                _ => within_texel_conversion(g, w, case.bits),
+            })
         };
         let floats = |b: &[u8], t: usize| -> [f32; 4] {
             [0, 1, 2, 3].map(|c| {
