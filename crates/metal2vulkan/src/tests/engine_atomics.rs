@@ -589,10 +589,9 @@ declare i64 @air.atomic.global.max.u.i64(ptr addrspace(1), i64, i32, i32, i1)
 
 /// 64-bit buffer atomics (`air` and LLVM, a compare-and-swap-loop `nand` among them) go through the
 /// slot's device address as `u64` atomics (a typed atomic's slot is reached at its address on
-/// every device), the slot checked against its pushed bounds (`PushField::SlotBounds`, which a
-/// device-address access's census name does not carry), since a store reaches it at a run-time
-/// offset, and are exact under 64 contending invocations on every profile with
-/// `shaderBufferInt64Atomics` and device addresses.
+/// every device), the slot checked against its pushed bounds (`PushField::SlotBounds`, and named
+/// checked), since a store reaches it at a run-time offset, and are exact under 64 contending
+/// invocations on every profile with `shaderBufferInt64Atomics` and device addresses.
 #[test]
 fn int64_buffer_atomics_are_exact_through_device_addresses() {
     let Some(bc) = assemble("wide64", WIDE) else {
@@ -610,7 +609,7 @@ fn int64_buffer_atomics_are_exact_through_device_addresses() {
         let (plan, m) = typed_module(&bc, "wide64", &prof).expect("module");
         let cas = plan
             .census()
-            .get("access.atomic.buffer.cas.psb")
+            .get("access.atomic.buffer.cas.psb.checked")
             .map(|e| e.0);
         assert_eq!(cas, Some(1), "{stem}");
         let bounds = PushField::SlotBounds(SlotRef {

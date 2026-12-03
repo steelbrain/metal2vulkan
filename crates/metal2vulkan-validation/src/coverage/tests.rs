@@ -235,7 +235,8 @@ fn the_tier_table_derives_a_robustness_off_leg_from_each_profile() {
 /// through its declared format (`runtime-floor` without `shaderStorageImageWriteWithoutFormat`,
 /// below the runtime's floor) refuses the write, naming the format it lacks; and a kernel that
 /// turns an integer into a pointer (a dynamic root) reaches that memory by device address under
-/// names of its own, beside its own accesses at their device addresses.
+/// names of its own, beside its own accesses at their device addresses: the load at a constant
+/// offset unchecked, the store at the thread's index checked against its buffer's pushed length.
 #[test]
 fn a_compile_records_the_containment_it_compiled_under() {
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
@@ -339,9 +340,13 @@ fn a_compile_records_the_containment_it_compiled_under() {
             round_trip(leg_of),
             (
                 encoding(B::Unused, I::Unused),
-                ["access.dynamic.load", "access.load.psb", "access.store.psb"]
-                    .map(String::from)
-                    .into()
+                [
+                    "access.dynamic.load",
+                    "access.load.psb",
+                    "access.store.psb.checked"
+                ]
+                .map(String::from)
+                .into()
             ),
             "{leg_of:?}"
         );
