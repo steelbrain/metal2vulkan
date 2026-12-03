@@ -417,3 +417,61 @@ fn a_recorded_note_excuses_no_word_it_reaches() {
         Verdict::Mismatch
     );
 }
+
+/// For each only-recorded note, the judgement counts the unexcused words it reaches, once per
+/// word whatever module recorded it: a note of the writing module only the words its operations
+/// feed, a note of another module and a word the scan could not follow every one. A word equal to
+/// Metal's, and a bounded note that excuses nothing, are not counted.
+#[test]
+fn the_judgement_counts_the_unexcused_words_each_recorded_note_reaches() {
+    let shape = |fed_by: &[Family]| WordFacts {
+        shape: WordShape::Opaque,
+        fed_by: Families::of(fed_by),
+    };
+    let output = OutputWords {
+        words: vec![
+            shape(&[Family::Group]),
+            shape(&[Family::FloatArithmetic]),
+            shape(&[Family::Unknown]),
+            shape(&[Family::Group]),
+        ],
+        written_words: None,
+    };
+    let notes = [
+        RecordedNote {
+            note: N::FragmentSimdgroupGrouping,
+            writer: true,
+        },
+        RecordedNote {
+            note: N::FragmentSimdgroupGrouping,
+            writer: false,
+        },
+        RecordedNote {
+            note: N::UnorderedFetchWithinDraw,
+            writer: true,
+        },
+        RecordedNote {
+            note: N::DeviceDenormals,
+            writer: true,
+        },
+    ];
+    let metal = floats(&[1, 2, 3, 4]);
+    // The last word equals Metal's.
+    let device = floats(&[5, 6, 7, 4]);
+    let judgement = judge(&notes, None, &output, &metal, &device);
+    assert_eq!(judgement.unexcused, 3);
+    assert_eq!(judgement.verdict(), Verdict::Mismatch);
+    // The note another module recorded reaches every word.
+    assert_eq!(
+        judgement.recorded,
+        BTreeMap::from([
+            (N::FragmentSimdgroupGrouping, 3),
+            (N::UnorderedFetchWithinDraw, 3)
+        ])
+    );
+    let only_writer = judge(&notes[..1], None, &output, &metal, &device);
+    assert_eq!(
+        only_writer.recorded,
+        BTreeMap::from([(N::FragmentSimdgroupGrouping, 2)])
+    );
+}

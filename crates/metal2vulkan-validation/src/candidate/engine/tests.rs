@@ -7,6 +7,7 @@ use crate::check::admission::NotSupported;
 use crate::requirement::ToolingRequirement;
 use metal2vulkan::device::{Device, DeviceDescription, DevicePolicy};
 use metal2vulkan::metal::DataType;
+use metal2vulkan::pipeline::PrecisionNote;
 
 mod argument_buffer_members;
 
@@ -30,7 +31,7 @@ fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() 
     let status = |case: &AuthoredCase, verdict: Verdict| {
         let checked = crate::check::check_case(&root, case.clone())
             .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name));
-        difference_status(&checked, verdict, || Ok(list.clone())).unwrap()
+        difference_status(&checked, &judged(verdict, &[]), || Ok(list.clone())).unwrap()
     };
     let unexplained = (CandidateStatus::Mismatch, None);
     let mut public = 0;
@@ -60,6 +61,91 @@ fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() 
     let difference = (CandidateStatus::NotedDifference, None);
     assert_eq!(status(&unheld, Verdict::Noted), difference);
     assert_eq!(status(&unheld, Verdict::Mismatch), unexplained);
+}
+
+/// A judgement of one word with `verdict`, its unexcused word (for a mismatch) reached by the
+/// only-recorded notes `recorded`.
+fn judged(verdict: Verdict, recorded: &[PrecisionNote]) -> Judgement {
+    let mut judgement = Judgement {
+        words: 1,
+        ..Judgement::default()
+    };
+    match verdict {
+        Verdict::Match => judgement.exact = 1,
+        Verdict::Noted => {
+            judgement.noted.insert(PrecisionNote::DeviceArithmetic, 1);
+        }
+        Verdict::Mismatch => {
+            judgement.unexcused = 1;
+            judgement.recorded = recorded.iter().map(|note| (*note, 1)).collect();
+        }
+    }
+    judgement
+}
+
+/// A mismatch is held open by the answer gap a note of which reaches every word no note excuses,
+/// for any case and without the list: the helper-thread words by `FragmentSimdgroupGrouping` or
+/// `QuadsSplitByClipping`, the ordered fetch by `UnorderedFetchWithinDraw`. A word no such note
+/// reaches leaves the mismatch unheld, as do outputs of different lengths; a noted difference or a
+/// match is never held by words.
+#[test]
+fn a_mismatch_is_held_open_by_the_gap_whose_note_reaches_every_unexcused_word() {
+    let root = crate::source::corpus_root();
+    let store = CorpusStore::new(&root);
+    let case = store
+        .read_all_cases()
+        .unwrap()
+        .into_iter()
+        .find(|case| case.public_source.is_some())
+        .unwrap();
+    let checked = crate::check::check_case(&root, case.clone())
+        .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name));
+    let empty = ReviewedList::default();
+    let status = |judgement: &Judgement| {
+        difference_status(&checked, judgement, || Ok(empty.clone())).unwrap()
+    };
+    let held = |gap| (CandidateStatus::Mismatch, Some(gap));
+    let grouping = PrecisionNote::FragmentSimdgroupGrouping;
+    let fetch = PrecisionNote::UnorderedFetchWithinDraw;
+    assert_eq!(
+        status(&judged(Verdict::Mismatch, &[grouping])),
+        held(AnswerGap::HelperThreadWords)
+    );
+    assert_eq!(
+        status(&judged(
+            Verdict::Mismatch,
+            &[PrecisionNote::QuadsSplitByClipping]
+        )),
+        held(AnswerGap::HelperThreadWords)
+    );
+    assert_eq!(
+        status(&judged(Verdict::Mismatch, &[fetch])),
+        held(AnswerGap::OrderedFetchWithinDraw)
+    );
+    // Another only-recorded note holds nothing.
+    assert_eq!(
+        status(&judged(
+            Verdict::Mismatch,
+            &[PrecisionNote::DevicePointSize]
+        )),
+        (CandidateStatus::Mismatch, None)
+    );
+    // One of two unexcused words the note does not reach.
+    let mut partly = judged(Verdict::Mismatch, &[grouping]);
+    partly.words = 2;
+    partly.unexcused = 2;
+    assert_eq!(status(&partly), (CandidateStatus::Mismatch, None));
+    let mut lengths = judged(Verdict::Mismatch, &[grouping]);
+    lengths.lengths_differ = true;
+    assert_eq!(status(&lengths), (CandidateStatus::Mismatch, None));
+    assert_eq!(
+        status(&judged(Verdict::Noted, &[])),
+        (CandidateStatus::NotedDifference, None)
+    );
+    assert_eq!(
+        status(&judged(Verdict::Match, &[])),
+        (CandidateStatus::Match, None)
+    );
 }
 
 /// [`compute_case`] of a case whose entry declares no stage input: every case here but the

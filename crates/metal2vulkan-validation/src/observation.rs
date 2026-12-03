@@ -213,9 +213,11 @@ pub struct CandidateObservation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<CaseTiming>,
     pub status: CandidateStatus,
-    /// The C3 answer gap that keeps a difference its notes could explain a mismatch: the C3
-    /// reviewed list holds the case under it and the case's structure meets it
-    /// (`candidate::engine::difference_status`). `None` for every other row.
+    /// The C3 answer gap that holds a difference open as a mismatch: one its notes could explain,
+    /// where the C3 reviewed list holds the case under the gap and the case's structure meets it;
+    /// or one no note excuses, where the gap's note reaches every differing word no note excuses
+    /// (`c3::AnswerGap::held_by_words`). Decided by `candidate::engine::difference_status`.
+    /// `None` for every other row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_open_by: Option<crate::c3::AnswerGap>,
 }
@@ -407,8 +409,9 @@ impl CandidateObservation {
         let tolerated = self.census.as_ref().is_some_and(ExecutedCensus::bounds_any)
             || run.is_some_and(OutOfBoundsRun::tolerates_differences);
         // A noted difference is one that may be noted, and only such a difference is held open by
-        // an answer gap. A mismatch under notes without a gap is a row of an executor before the
-        // noted status, stale by its executor ABI.
+        // a gap the list holds; a gap a row's words decide holds differing bytes of a run that
+        // recorded its note. A mismatch under notes without a gap is a row of an executor before
+        // the noted status, stale by its executor ABI.
         let explains = self
             .census
             .as_ref()
@@ -418,7 +421,16 @@ impl CandidateObservation {
             CandidateStatus::Match => (!hashes_match && !tolerated) || self.held_open_by.is_some(),
             CandidateStatus::Mismatch => {
                 (hashes_match && !run.is_some_and(OutOfBoundsRun::escapes))
-                    || (self.held_open_by.is_some() && !noted)
+                    || self.held_open_by.is_some_and(|gap| {
+                        if gap.decided_by_words() {
+                            hashes_match
+                                || !self.census.as_ref().is_some_and(|census| {
+                                    census.all_notes().any(|note| gap.notes().contains(&note))
+                                })
+                        } else {
+                            !noted
+                        }
+                    })
             }
             CandidateStatus::NotedDifference => !noted || self.held_open_by.is_some(),
         };
@@ -498,17 +510,22 @@ impl CandidateObservation {
     /// Whether the recorded status is the verdict on `golden`, the Metal output, for an
     /// observation of `case`: each word judged by the recorded notes that reach it
     /// ([`ExecutedCensus::judge`]), for a case with out-of-bounds targets after their containment
-    /// property over the recorded census; a noted verdict an answer gap holds open is a mismatch.
+    /// property over the recorded census; a noted verdict an answer gap holds open is a mismatch,
+    /// and a mismatch names the gap its words decide, if any (`c3::AnswerGap::held_by_words`).
     pub fn status_holds(&self, case: &AuthoredCase, golden: &[u8]) -> bool {
         let Ok(output) = base64::engine::general_purpose::STANDARD.decode(&self.output_b64) else {
             return false;
         };
-        let verdict = self.judgement(case, golden, &output).verdict();
-        match (self.status, verdict) {
+        let judgement = self.judgement(case, golden, &output);
+        match (self.status, judgement.verdict()) {
             (CandidateStatus::Match, Verdict::Match) => true,
             (CandidateStatus::NotedDifference, Verdict::Noted) => self.held_open_by.is_none(),
-            (CandidateStatus::Mismatch, Verdict::Noted) => self.held_open_by.is_some(),
-            (CandidateStatus::Mismatch, Verdict::Mismatch) => true,
+            (CandidateStatus::Mismatch, Verdict::Noted) => {
+                self.held_open_by.is_some_and(|gap| !gap.decided_by_words())
+            }
+            (CandidateStatus::Mismatch, Verdict::Mismatch) => {
+                self.held_open_by == crate::c3::AnswerGap::held_by_words(&judgement)
+            }
             _ => false,
         }
     }
@@ -1226,6 +1243,20 @@ mod tests {
             CandidateStatus::Mismatch,
             gap
         ));
+
+        // A gap a row's words decide holds the differing bytes of a run that recorded one of its
+        // notes, a note no class is derived from; never equal bytes, nor a run without the note.
+        let mut grouped = census.clone();
+        grouped.modules[0].precision = [PrecisionNote::FragmentSimdgroupGrouping].into();
+        let held_by_words = |output: &[u8], census: &crate::coverage::ExecutedCensus| {
+            let mut row = row(output, census.comparison_class(), CandidateStatus::Mismatch);
+            row.held_open_by = Some(crate::c3::AnswerGap::HelperThreadWords);
+            row.census = Some(census.clone());
+            row.validate_content().is_ok()
+        };
+        assert!(held_by_words(&far, &grouped));
+        assert!(!held_by_words(&golden, &grouped));
+        assert!(!held_by_words(&far, &sampled));
     }
 
     /// A recorded timing reaches no digest, no fingerprint and no verdict.

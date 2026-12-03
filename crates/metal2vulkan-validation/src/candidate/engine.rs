@@ -54,7 +54,7 @@ use crate::observation::{
     CandidateDependencies, CandidateObservation, CandidateStatus, CaseTiming, MetalObservation,
     RUNTIME_CRATE_FINGERPRINT, TRANSLATOR_FINGERPRINT,
 };
-use crate::observation_contract::words::Verdict;
+use crate::observation_contract::words::{Judgement, Verdict};
 use crate::observation_contract::ComparisonClass;
 use crate::refusal::{Refusal, RefusalObservation};
 use crate::requirement::{Executor, ToolingRequirement};
@@ -1616,7 +1616,7 @@ pub fn execute_prepared(
         &run.output,
         run.census.out_of_bounds.as_ref(),
     );
-    let (status, held_open_by) = difference_status(&checked, judgement.verdict(), || {
+    let (status, held_open_by) = difference_status(&checked, &judgement, || {
         ReviewedList::load(&ReviewedList::committed_path())
     })?;
     let observation = CandidateObservation {
@@ -1655,20 +1655,26 @@ pub fn execute_prepared(
     Ok(observation)
 }
 
-/// The status of a run of `checked` whose words were judged `verdict`, and the answer gap that
-/// holds it open: a match, a mismatch, or a noted difference unless the C3 reviewed list (`list`,
-/// read only then) holds the case under an answer gap its structure meets
+/// The status of a run of `checked` whose words were judged `judgement`, and the answer gap that
+/// holds it open: a match; a mismatch, held open by the gap whose note reaches every word no note
+/// excuses ([`AnswerGap::held_by_words`]), if one does; or a noted difference unless the C3
+/// reviewed list (`list`, read only then) holds the case under an answer gap its structure meets
 /// ([`AnswerGap::met_by`]), which keeps it a mismatch (the user's decision of 2026-10-06). Which
 /// venues' devices have the gap is C3's to judge; here the case's difference is a mismatch on every
 /// device, which hides none.
 pub fn difference_status(
     checked: &CheckedCase,
-    verdict: Verdict,
+    judgement: &Judgement,
     list: impl FnOnce() -> Result<ReviewedList, String>,
 ) -> Result<(CandidateStatus, Option<AnswerGap>), String> {
-    match verdict {
+    match judgement.verdict() {
         Verdict::Match => return Ok((CandidateStatus::Match, None)),
-        Verdict::Mismatch => return Ok((CandidateStatus::Mismatch, None)),
+        Verdict::Mismatch => {
+            return Ok((
+                CandidateStatus::Mismatch,
+                AnswerGap::held_by_words(judgement),
+            ))
+        }
         Verdict::Noted => {}
     }
     let case_id = &checked.primary.case.case_id;

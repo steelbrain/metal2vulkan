@@ -627,7 +627,11 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   counted in its own `noted_difference` column; a word no reaching note excuses makes it a
   `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
   `Mismatch`, its row and batch line naming the gap (`held_open_by`): the user's decision of
-  2026-10-06 keeps answer gaps open until an exact emulation exists.
+  2026-10-06 keeps answer gaps open until an exact emulation exists. Two gaps are decided by a
+  row's words, never listed by case: a mismatch whose every unexcused word is reached by
+  `FragmentSimdgroupGrouping`, or every one by `QuadsSplitByClipping`, is held open as
+  `helper_thread_words`, and one whose every unexcused word is reached by
+  `UnorderedFetchWithinDraw` as `ordered_fetch_within_draw`. None of these notes excuses a word.
 - **Batches.** `--batch --out OUT` runs every selected case, one process per case, each killed
   whole after `--run-timeout`, resuming from `OUT/done.tsv`; `--batch-report` and
   `--batch-install STORE` read and install the results. A batch starts no GPU run while the

@@ -364,6 +364,10 @@ pub struct Judgement {
     pub noted: BTreeMap<PrecisionNote, usize>,
     /// The differing words no reaching note excuses.
     pub unexcused: usize,
+    /// For each note whose allowance is only recorded ([`Allowance::Recorded`]), the unexcused
+    /// words it reaches: it excuses none of them, but an answer gap of the note holds them open
+    /// (`c3::AnswerGap::held_by_words`).
+    pub recorded: BTreeMap<PrecisionNote, usize>,
     /// The differing words the scan could not follow ([`Family::Unknown`]): every note reaches
     /// them.
     pub fallback: usize,
@@ -465,16 +469,27 @@ pub fn judge(
             }
         }
         match (excused, noted, bounded) {
-            (false, ..) => {
+            // A word whose bytes differ has a differing lane, so a word no lane excuses is
+            // unexcused.
+            (false, ..) | (true, None, None) => {
                 judgement.unexcused += 1;
                 if judgement.first_unexcused.is_none() {
                     judgement.first_unexcused = Some((index, bits(metal), bits(device)));
                 }
+                let recorded = notes
+                    .iter()
+                    .filter(|recorded| {
+                        allowance(recorded.note) == Allowance::Recorded
+                            && reaches(**recorded, facts.fed_by)
+                    })
+                    .map(|recorded| recorded.note)
+                    .collect::<BTreeSet<_>>();
+                for note in recorded {
+                    *judgement.recorded.entry(note).or_default() += 1;
+                }
             }
             (true, Some(note), _) => *judgement.noted.entry(note).or_default() += 1,
             (true, None, Some(note)) => *judgement.bounded.entry(note).or_default() += 1,
-            // A word whose bytes differ has a differing lane.
-            (true, None, None) => judgement.unexcused += 1,
         }
     }
     judgement
