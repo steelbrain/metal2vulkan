@@ -1003,8 +1003,8 @@ rendering a linear colour attachment beside one), and a multisample attachment r
 plane. A plane whose tiling has the colour attachment feature itself is not marked, and renders in
 place in every pass.
 
-Storage joins an image's usage where its tiling offers it; a usage a plane's texture asks that its
-tiling lacks is `Gap::SurfaceUsage`. A plane given no index whose usage reaches shaders is reached
+Storage joins an image's usage where its tiling offers it; a plane whose texture asks a usage its
+tiling lacks takes the copy form (`SurfaceCopy::Usage`). A plane given no index whose usage reaches shaders is reached
 through its views alone, each with an index of its own, as `Device::new_texture_for_views` makes
 a texture: the textures a consumer makes over a plane are its views. A plane's image lists, for views of another format, the
 formats of the texture's own list that its tiling samples, and none where the device refuses that
@@ -1048,7 +1048,8 @@ submissions' GPU times waited behind work the runtime did not submit. `Block::wa
 counts in the same metrics.
 
 **The copy form** is taken where any of that fails, and the answer's `SurfaceForm::Copy` names
-why (`SurfaceCopy`): `NoModifier`, `Tiling`, `Dedicated`, `Pitch`, `Start` or `MemoryType`. The
+why (`SurfaceCopy`): `NoModifier`, `Tiling`, `Usage`, `Dedicated`, `Pitch`, `Start` or
+`MemoryType`. The
 surface is then an exported block (as above) laid by the same rule at the tightest pitch the
 multiples allow, and each plane's texture is a texture over a buffer in it, an image of its own
 that the submissions copy the bytes into and back (`Metrics::over_copies`): in, once after each
@@ -1293,7 +1294,7 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   guest session, all 998 of the consumer's host-pointer imports took the pages in place, none
   refused, and its 97 copies were the read-only ones.
 - An exported surface takes the copy form, its planes copied into their images after each change
-  of the block's bytes and back after each write of a plane, in four cases the build found. A
+  of the block's bytes and back after each write of a plane, in five cases the build found. A
   copy form's planes are textures over a buffer in the exported block, which is Private, so the
   CPU's `replace_region` and `get_bytes` on them are refused (`Refusal::TextureBytesPrivate`):
   - A dma-buf surface on a device without `VK_EXT_image_drm_format_modifier`, or whose
@@ -1315,6 +1316,15 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
     (Exported surfaces); the other formats measured have no such modifier there. The opaque fd surface of the same
     planes is in place where its pitch multiple divides the driver's pitch (above), its planes
     marked, and is the NVIDIA route a consumer takes.
+  - A plane whose texture asks a usage its image in place does not hold (`SurfaceCopy::Usage`):
+    storage, for a `ShaderWrite` plane, where the tiling's format features lack what the optimal
+    image has for it or the external image format query does not offer it with the handle. The
+    plane's texture over the block's buffer is then an optimal image of that usage, and a kernel's
+    writes through it reach the exported bytes by the copy back. No device measured takes it for
+    an R8 plane: storage is in the `LINEAR` features of R8 and R8_UINT, and in the
+    `DRM_FORMAT_MOD_LINEAR` modifier's where the device lists one, on the RTX 5080 Laptop GPU, the
+    RTX 2080, the Iris Xe, the Radeon 780M, the RTX 3090, the RX 550 and the RX 7900 XTX (jobs
+    m3-max-81308, 81309, 81310, 81314, 81318, 81322 and 81353).
   - A layout the device cannot meet (`SurfaceCopy::Pitch`, `SurfaceCopy::Start`): a pitch or
     start the consumer asks that the driver's linear images do not take. A pitch multiple of
     4,096 takes `SurfaceCopy::Pitch` on every device measured: the Radeon 780M, the RTX 3090,

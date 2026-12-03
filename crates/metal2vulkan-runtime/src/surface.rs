@@ -236,6 +236,13 @@ pub enum SurfaceCopy {
     },
     /// No memory type holds every plane's image.
     MemoryType,
+    /// The plane's format in the handle's tiling lacks a usage the plane's texture asks that the
+    /// optimal tiling holds (`ShaderWrite`'s storage, for one), or the image is not exportable
+    /// and importable as the handle with it (`vkGetPhysicalDeviceImageFormatProperties2`).
+    Usage {
+        /// The plane's index.
+        plane: usize,
+    },
 }
 
 /// No Metal counterpart: what [`Device::new_exported_surface`] gives the consumer to pass to the
@@ -498,14 +505,8 @@ impl Query<'_> {
         (TilingFeatures { linear, modifier }, optimal)
     }
 
-    /// The plane's image in place; `Err` with the copy form's reason, or the gap of a usage the
-    /// plan asks that the tiling lacks.
-    fn plane(
-        &self,
-        at: usize,
-        plan: &PlanePlan,
-        pixel_format: crate::PixelFormat,
-    ) -> Result<Result<PlaneImage, SurfaceCopy>, Error> {
+    /// The plane's image in place; `Err` with the copy form's reason.
+    fn plane(&self, at: usize, plan: &PlanePlan) -> Result<PlaneImage, SurfaceCopy> {
         let wanted = IN_PLACE_USAGE | vk::ImageUsageFlags::STORAGE | plan.usage;
         let (own, optimal) = self.features(plan.format);
         let held = held_usage(wanted, own, optimal, self.tiling(), self.linear_attachments);
@@ -513,15 +514,9 @@ impl Query<'_> {
             .filter(|&bit| self.external(plan.format, bit, &[]).is_some())
             .fold(vk::ImageUsageFlags::empty(), |all, bit| all | bit);
         if !offered.contains(IN_PLACE_USAGE) {
-            return Ok(Err(SurfaceCopy::Tiling { plane: at }));
+            return Err(SurfaceCopy::Tiling { plane: at });
         }
-        let missing = plan.usage & !offered;
-        if !missing.is_empty() {
-            return Err(Error::Unsupported(Gap::SurfaceUsage {
-                pixel_format,
-                missing: missing.as_raw(),
-            }));
-        }
+        usage_verdict(at, plan.usage, offered)?;
         let tiling = InPlaceTiling::of(self.handle);
         let mut list = view_list(&plan.view_formats, tiling, |format| self.tilings(format).0);
         let features = match self.external(plan.format, offered, &list) {
@@ -530,28 +525,26 @@ impl Query<'_> {
                 list.clear();
                 match self.external(plan.format, offered, &list) {
                     Some(features) => features,
-                    None => return Ok(Err(SurfaceCopy::Tiling { plane: at })),
+                    None => return Err(SurfaceCopy::Tiling { plane: at }),
                 }
             }
         };
-        if let Err(reason) = tiling_verdict(at, offered, features) {
-            return Ok(Err(reason));
-        }
+        tiling_verdict(at, offered, features)?;
         let alone = linear_alone(offered, own);
         let looped = offered | vk::ImageUsageFlags::ATTACHMENT_FEEDBACK_LOOP_EXT;
         let keeps = |features| tiling_verdict(at, looped, features).is_ok();
         if plan.looped && self.external(plan.format, looped, &list).is_some_and(keeps) {
-            return Ok(Ok(PlaneImage {
+            return Ok(PlaneImage {
                 usage: looped,
                 list,
                 linear: alone,
-            }));
+            });
         }
-        Ok(Ok(PlaneImage {
+        Ok(PlaneImage {
             usage: offered,
             list,
             linear: alone,
-        }))
+        })
     }
 }
 
@@ -596,6 +589,21 @@ pub(crate) fn view_list(
     match list.len() {
         0 | 1 => Vec::new(),
         _ => list,
+    }
+}
+
+/// Plane `at`'s verdict on its usage: in place where the usage its image in place holds and
+/// exports (`offered`) has each bit its texture asks (`asked`), else the copy form, whose texture
+/// over the block's buffer is an optimal image of that usage ([`SurfaceCopy::Usage`]).
+pub(crate) fn usage_verdict(
+    at: usize,
+    asked: vk::ImageUsageFlags,
+    offered: vk::ImageUsageFlags,
+) -> Result<(), SurfaceCopy> {
+    if offered.contains(asked) {
+        Ok(())
+    } else {
+        Err(SurfaceCopy::Usage { plane: at })
     }
 }
 
@@ -892,9 +900,8 @@ impl Device {
     ///
     /// Err: [`Refusal::SurfacePlanes`] for no plane, more than four, or a multiple of 0;
     /// [`Limit::NoExport`] and [`Limit::ExportType`] as for [`Device::new_exported_block`];
-    /// what [`Buffer::new_texture`] refuses of a plane's descriptor and layout; [`Gap::SurfaceUsage`]
-    /// for a usage a plane asks that its image in place lacks; [`Limit::BlockLen`] past the
-    /// device's longest allocation; [`Limit::MemoryAllocations`]; [`Error::Vulkan`];
+    /// what [`Buffer::new_texture`] refuses of a plane's descriptor and layout; [`Limit::BlockLen`]
+    /// past the device's longest allocation; [`Limit::MemoryAllocations`]; [`Error::Vulkan`];
     /// [`Error::Quiesced`].
     pub fn new_exported_surface(
         &self,
@@ -948,7 +955,10 @@ impl Device {
         // may: a draw then reads such a plane as an attachment of its own pass through its shadow.
         let laid = matches!(
             in_place_made,
-            Ok(_) | Err(SurfaceCopy::Tiling { .. } | SurfaceCopy::NoModifier)
+            Ok(_)
+                | Err(SurfaceCopy::Tiling { .. }
+                    | SurfaceCopy::Usage { .. }
+                    | SurfaceCopy::NoModifier)
         );
         if !laid && plans.iter().any(|plan| plan.looped) {
             let plain: Vec<PlanePlan> = (plans.iter())
@@ -1088,13 +1098,9 @@ impl Device {
                 usage,
                 list,
                 linear,
-            } = match query.plane(at, plan, plane.descriptor.pixel_format) {
-                Ok(Ok(found)) => found,
-                Ok(Err(reason)) => return copy(made, reason),
-                Err(error) => {
-                    destroy(device, made);
-                    return Err(error);
-                }
+            } = match query.plane(at, plan) {
+                Ok(found) => found,
+                Err(reason) => return copy(made, reason),
             };
             alone.push(linear);
             step!("queries");
@@ -1242,7 +1248,7 @@ impl Device {
                 usage,
                 list,
                 linear,
-            } = match query.plane(at, plan, plane.descriptor.pixel_format)? {
+            } = match query.plane(at, plan) {
                 Ok(found) => found,
                 Err(reason) => return Ok(Err(reason)),
             };

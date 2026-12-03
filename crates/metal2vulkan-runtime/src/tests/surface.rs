@@ -2301,10 +2301,11 @@ mod on_device {
     /// `ShaderWrite`, `RenderTarget` and `PixelFormatView` usage, reached through its views alone,
     /// then an `R8Uint` view of the luma, which `fpv_rgbx_write_uint` (the owned fixture
     /// `fpv_rgbx_textures`) writes, texel by texel, from a buffer of values. The luma's bytes read
-    /// back exactly through the surface's buffer, at the offset and pitch the export states. Only
-    /// in place may a device answer otherwise: `Gap::SurfaceUsage` at the make, where its linear
-    /// image takes no storage usage, or `Gap::TextureView` of `SurfacePixelFormat` at the view,
-    /// where its image does not list `R8Uint`. Printed: the form and the answer.
+    /// back exactly through the surface's buffer, at the offset and pitch the export states, in
+    /// place or through the copy form's copy (where the image in place lacks the storage usage,
+    /// `SurfaceCopy::Usage`). Only in place may a device answer otherwise: `Gap::TextureView` of
+    /// `SurfacePixelFormat` at the view, where its image does not list `R8Uint`. Printed: the form
+    /// and the answer.
     #[test]
     fn every_device_writes_a_surface_plane_through_a_shader_write_uint_view() {
         let ll = fixtures_dir().join("engine/fpv_rgbx_textures.ll");
@@ -2379,20 +2380,8 @@ mod on_device {
                     start_multiple: row.start_multiple,
                     planes: &specs,
                 };
-                let (surface, export) = match device.new_exported_surface(&spec) {
-                    Ok(made) => made,
-                    Err(Error::Unsupported(Gap::SurfaceUsage {
-                        pixel_format,
-                        missing,
-                    })) => {
-                        println!(
-                            "surface-storage: {label}: the surface refused: SurfaceUsage of \
-                             {pixel_format:?}, missing {missing:#x}"
-                        );
-                        continue;
-                    }
-                    Err(error) => panic!("{label}: {error}"),
-                };
+                let (surface, export) = (device.new_exported_surface(&spec))
+                    .unwrap_or_else(|error| panic!("{label}: {error}"));
                 let form = export.form;
                 let view = surface.planes()[0].new_texture_view(
                     PixelFormat::R8Uint,
@@ -2759,8 +2748,8 @@ mod on_device {
 /// ones no lab device produces (`Tiling`, `Dedicated`, `MemoryType`) among them.
 mod verdicts {
     use crate::surface::{
-        held_usage, linear_alone, opaque_pitch, opaque_starts, tiling_verdict, type_of, view_list,
-        InPlaceTiling, PlaneShape, TilingFeatures,
+        held_usage, linear_alone, opaque_pitch, opaque_starts, tiling_verdict, type_of,
+        usage_verdict, view_list, InPlaceTiling, PlaneShape, TilingFeatures,
     };
     use crate::SurfaceCopy;
     use ash::vk::{
@@ -2848,6 +2837,31 @@ mod verdicts {
             Err(SurfaceCopy::Dedicated { plane: 1 })
         );
         assert_eq!(tiling_verdict(1, IN_PLACE | U::STORAGE, both), Ok(()));
+    }
+
+    /// A plane whose texture asks a usage its image in place does not hold takes the copy form,
+    /// whose texture over the block's buffer is an optimal image of that usage: here
+    /// `ShaderWrite`'s storage, on a `LINEAR` tiling without `STORAGE_IMAGE` where the optimal
+    /// tiling has it. The same tiling holds a plane that asks no storage in place, and a tiling
+    /// with the feature holds both.
+    #[test]
+    fn a_plane_whose_tiling_lacks_an_asked_usage_takes_the_copy_form() {
+        let optimal = (NVIDIA_LINEAR & !FF::LINEAR_COLOR_ATTACHMENT_NV) | FF::COLOR_ATTACHMENT;
+        let wanted = IN_PLACE | U::STORAGE;
+        let unstored = NVIDIA_LINEAR & !FF::STORAGE_IMAGE;
+        let held = held_usage(wanted, unstored, optimal, Tiling::LINEAR, true);
+        assert!(
+            !held.contains(U::STORAGE),
+            "storage held without the feature"
+        );
+        let written = U::SAMPLED | U::STORAGE;
+        assert_eq!(
+            usage_verdict(0, written, held),
+            Err(SurfaceCopy::Usage { plane: 0 })
+        );
+        assert_eq!(usage_verdict(0, U::SAMPLED, held), Ok(()));
+        let stored = held_usage(wanted, NVIDIA_LINEAR, optimal, Tiling::LINEAR, true);
+        assert_eq!(usage_verdict(0, written, stored), Ok(()));
     }
 
     /// The RTX 3090's and the RTX 5080 Laptop GPU's linear tiling features (NVIDIA 620.70.06,

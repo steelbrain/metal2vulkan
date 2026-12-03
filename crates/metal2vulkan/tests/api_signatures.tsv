@@ -8821,6 +8821,7 @@ variant	metal2vulkan-runtime::SurfaceCopy::NoModifier	NoModifier
 variant	metal2vulkan-runtime::SurfaceCopy::Pitch	Pitch { plane: usize }
 variant	metal2vulkan-runtime::SurfaceCopy::Start	Start { plane: usize }
 variant	metal2vulkan-runtime::SurfaceCopy::Tiling	Tiling { plane: usize }
+variant	metal2vulkan-runtime::SurfaceCopy::Usage	Usage { plane: usize }
 variant	metal2vulkan-runtime::SurfaceForm::Copy	Copy(SurfaceCopy)
 variant	metal2vulkan-runtime::SurfaceForm::InPlace	InPlace
 variant	metal2vulkan-runtime::TextureBacking::Buffer	Buffer

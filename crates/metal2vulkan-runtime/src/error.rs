@@ -1452,17 +1452,14 @@ pub enum Gap {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
     },
-    /// A surface plane in place ([`Device::new_exported_surface`](crate::Device::new_exported_surface))
-    /// whose texture's uses ask an image usage its linear tiling lacks (storage, for one): the
-    /// device's linear image does not hold that usage, as the image format query of the tiling
-    /// does not offer it or the tiling's format features lack what the optimal image has for it.
-    /// A plane whose tiling lacks sampling, rendering or either copy takes the copy form instead.
     /// A plane of a Direct3D 11 texture's import (`Device::import_d3d11_surface`, on Windows)
     /// whose texture's uses ask an image usage the texture's bind flags do not give, or that the
     /// import does not offer: storage, for one, of a texture made without
-    /// `D3D11_BIND_UNORDERED_ACCESS`.
+    /// `D3D11_BIND_UNORDERED_ACCESS`. An exported surface's plane whose image in place lacks a
+    /// usage its texture asks takes the copy form instead
+    /// ([`SurfaceCopy::Usage`](crate::SurfaceCopy::Usage)).
     ///
-    /// Basis: device (the image format query and the format features of the plane's tiling).
+    /// Basis: device (the import's image format query and the texture's bind flags).
     SurfaceUsage {
         /// The plane's pixel format.
         pixel_format: PixelFormat,
