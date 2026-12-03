@@ -224,7 +224,8 @@ impl RtSide<'_> {
             ),
         };
         let mut descriptor = rt::IndirectCommandBufferDescriptor::new();
-        descriptor.command_types = rt::IndirectCommandType::DRAW_INDEXED;
+        descriptor.command_types =
+            rt::IndirectCommandType::from_bits(u64::from(run.command_types.as_raw()));
         descriptor.inherit_pipeline_state = true;
         descriptor.max_vertex_buffer_bind_count = run.bind_counts[0];
         descriptor.max_fragment_buffer_bind_count = run.bind_counts[1];

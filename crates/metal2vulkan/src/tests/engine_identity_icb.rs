@@ -1,11 +1,14 @@
-//! Indirect command buffers under the identity domains: GPU-encoded indexed triangle draws.
+//! Indirect command buffers under the identity domains: GPU-encoded plain and indexed triangle
+//! draws.
 //!
 //! - The owned fixture `engine/icb_merged_indexed.ll`'s kernels, which bind three vertex buffers
 //!   and a fragment buffer of each command and draw indexed triangles of 16-bit and of 32-bit
 //!   indices, and `engine/icb_indexed_extras.ll`'s `icb_extras_reset`, which resets render
 //!   commands, compile and
 //!   validate on every profile with device addresses.
-//! - A kernel's plain draw (`engine/icb_merged_draws.ll`'s `icb_merged_triangles`) is refused,
+//! - A kernel's plain triangle draws (`engine/icb_merged_draws.ll`'s `icb_merged_triangles`)
+//!   compile and validate on the same profiles; its plain draws of points and of lines
+//!   (`icb_merged_points`, `icb_merged_lines`) are refused,
 //!   `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`.
 //! - An access past an argument buffer whose first member is a command buffer, by a signed
 //!   run-time index that may reach the command buffer's field (`engine/icb_encoder_tail.ll`), is a
@@ -77,22 +80,39 @@ fn kernels_encode_indexed_triangle_draws_and_resets_under_the_identity_domains()
     }
 }
 
-/// A kernel's plain draw into an indirect command buffer is not built: the first cut draws
-/// indexed triangles alone.
+/// A kernel's plain triangle draws into an indirect command buffer, with each command's three
+/// vertex buffers, compile and validate under the identity domains on every profile.
 #[test]
-fn a_kernels_plain_draw_into_commands_is_refused_under_the_identity_domains() {
+fn a_kernels_plain_triangle_draws_into_commands_compile_under_the_identity_domains() {
     let Some(bc) = assemble("icb_merged_draws") else {
         return;
     };
     for stem in PROFILES {
         let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
-        match compile(&bc, "icb_merged_triangles", &p) {
-            Err(Error::Unsupported(u)) => assert_eq!(
-                (u.feature, u.needs),
-                (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
-                "{stem}"
-            ),
-            other => panic!("{stem}: {other:?}"),
+        let entry = "icb_merged_triangles";
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e:?}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+    }
+}
+
+/// A kernel's plain draw of points or of lines into an indirect command buffer is refused: an
+/// execution draws one topology, triangles.
+#[test]
+fn a_kernels_plain_draw_of_points_or_lines_into_commands_is_refused() {
+    let Some(bc) = assemble("icb_merged_draws") else {
+        return;
+    };
+    for stem in PROFILES {
+        let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
+        for entry in ["icb_merged_points", "icb_merged_lines"] {
+            match compile(&bc, entry, &p) {
+                Err(Error::Unsupported(u)) => assert_eq!(
+                    (u.feature, u.needs),
+                    (Feature::GpuEncodedIndirectCommands, Needs::NotImplemented),
+                    "{stem}: {entry}"
+                ),
+                other => panic!("{stem}: {entry}: {other:?}"),
+            }
         }
     }
 }

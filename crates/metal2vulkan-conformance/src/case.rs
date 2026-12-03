@@ -20,8 +20,8 @@ use crate::transcript::{Node, NodeName, Observed, Sites, Transcript, Value};
 use crate::verdict::device_gap_of;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
-    AttributeFormat, BindingAccess, CompareFunction, IndexType, PixelFormat, RenderStages,
-    SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
+    AttributeFormat, BindingAccess, CompareFunction, IndexType, IndirectCommandType, PixelFormat,
+    RenderStages, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
     SamplerReductionMode, StepFunction,
 };
 
@@ -3170,8 +3170,8 @@ pub struct FragmentFilled {
 }
 
 /// One execution of a kernel-encoded indirect command buffer over a range a buffer holds, which
-/// the GPU writes first: the one shape of indirect command buffer both sides build, indexed
-/// triangle draws that inherit the pipeline state and bind their own buffers, encoded by a
+/// the GPU writes first: the one shape of indirect command buffer both sides build, plain or
+/// indexed triangle draws that inherit the pipeline state and bind their own buffers, encoded by a
 /// kernel through the buffer's `gpuResourceID`.
 #[derive(Clone, Copy, Debug)]
 pub struct EncodedRange<'a> {
@@ -3185,6 +3185,8 @@ pub struct EncodedRange<'a> {
     pub buffers: &'a [Handle],
     /// The commands the indirect command buffer holds, which the kernel's threads encode.
     pub commands: u32,
+    /// The buffer's `commandTypes`: `DRAW_INDEXED` or `DRAW` alone, the kind the kernel encodes.
+    pub command_types: IndirectCommandType,
     /// `maxVertexBufferBindCount` and `maxFragmentBufferBindCount`.
     pub bind_counts: [u32; 2],
     /// The pipeline the commands inherit: these vertex and fragment functions over one color

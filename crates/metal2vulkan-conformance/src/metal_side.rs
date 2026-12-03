@@ -4631,7 +4631,9 @@ impl Side for MetalSide {
             }
         };
         let descriptor = MTLIndirectCommandBufferDescriptor::new();
-        descriptor.setCommandTypes(MTLIndirectCommandType::DrawIndexed);
+        descriptor.setCommandTypes(MTLIndirectCommandType::from_bits_retain(
+            run.command_types.as_raw() as usize,
+        ));
         descriptor.setInheritPipelineState(true);
         descriptor.setInheritBuffers(false);
         descriptor.setMaxVertexBufferBindCount(run.bind_counts[0] as usize);
