@@ -3280,8 +3280,9 @@ fn layouts_poison_on_overflow() {
     assert!(!sig.matches(&t, ty));
 }
 
-/// Every name below, one or more of each known AIR family, decodes here or its family is listed
-/// in [`UNDECODED`], never both; and every listed family has a name below.
+/// Every name below, one or more of each known AIR family and the listed `llvm.*` name, decodes
+/// here or its family is listed in [`UNDECODED`], never both; and every listed family has a name
+/// below.
 #[test]
 fn known_families_decode_or_are_listed() {
     let names = [
@@ -3423,6 +3424,8 @@ fn known_families_decode_or_are_listed() {
         "air.get_imageblock_num_colors",
         "air.get_color_coverage_mask",
         "air.store.implicit_imageblock.mask.v4f16",
+        // MSL's `__builtin_trap`: listed, not decoded (an `llvm.*` name never decodes as `air.*`).
+        "llvm.trap",
     ];
     for name in names {
         let listed = undecoded_family(name).is_some();

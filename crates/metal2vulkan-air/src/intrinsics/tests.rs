@@ -1114,6 +1114,15 @@ fn markers_are_dropped() {
     assert_eq!(bases.len(), 32);
 }
 
+/// `llvm.trap` (MSL's `__builtin_trap`, a call followed by `unreachable`) is outside the closed
+/// set and listed as not decoded: its calls stay `Callee::UnknownIntrinsic`, so a trap that
+/// survives canonicalization is refused as an unknown intrinsic, and the census counts it listed.
+#[test]
+fn trap_is_listed_not_decoded() {
+    assert_eq!(llvm("llvm.trap", Operand::Void, &[]), DeclClass::Unknown);
+    assert!(undecoded_family("llvm.trap").is_some());
+}
+
 #[test]
 fn handle_positions_are_typed_seeds() {
     let texture = HandleKind::Texture(ImageShape {
