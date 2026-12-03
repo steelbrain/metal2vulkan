@@ -2090,7 +2090,7 @@ impl Device {
                 Some(Laid::HostMemory { .. }) => Keep::Restore {
                     scratch: Mutex::new(None),
                     kind: OverCopyKind {
-                        cause: OverCause::HostMemory,
+                        cause: OverCause::HostMemoryRestore,
                         pixel_format: d.pixel_format,
                         width: d.width,
                         height: d.height,
@@ -6806,8 +6806,9 @@ impl Buffer {
     /// command buffer submitted after the making, from any queue, between a copy of the bytes
     /// under it into a block of the runtime's and a copy of them back, since Vulkan lets a move
     /// out of the undefined layout discard them: one pair of copies in the texture's life, counted
-    /// in [`Metrics::over_copies_host_memory`](crate::Metrics::over_copies_host_memory), and none
-    /// at its later uses. While that upload runs, a host write to those bytes may be lost and a
+    /// in
+    /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
+    /// ([`OverCause::HostMemoryRestore`]), and none at its later uses. While that upload runs, a host write to those bytes may be lost and a
     /// host read of them may see them undefined. Metal copies nothing here. A texture in place
     /// over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).

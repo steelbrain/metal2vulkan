@@ -645,11 +645,11 @@ contract (below) where the surface is made, and each check matches where the sta
   A texture over an imported buffer is in place where the runtime's linear image takes it, each
   frame's `textures_in_place_over_imports` counting those made, a host-memory import's (on an
   integrated or CPU device alone) with one save and write-back pair at its first submission in
-  `over_copies_host_memory`; else it is the runtime's counted copy. Each frame's `over_copies` and
+  `over_copies_host_memory_restore`; else it is the runtime's counted copy. Each frame's `over_copies` and
   `over_copy_bytes` count every copy of a texture over a buffer, and its `over_copies_imported` and
   `over_copy_bytes_imported` those over an imported one alone; the rest are over the runtime's own
   blocks, where the device's linear image does not take the texture. `over_copies_host_memory`,
-  `over_copies_pitch` and the ten like them, each beside its `over_copy_bytes_` sum, split them by
+  `over_copies_pitch` and the eleven like them, each beside its `over_copy_bytes_` sum, split them by
   the runtime's cause (`Metrics::over_copies_host_memory` and the rest), and its
   `over_copy_bytes_private` and `over_copy_bytes_shared` split their bytes by the memory class
   the buffer's bytes are in, the rest being over a Managed buffer's device copy. Each frame's
@@ -666,7 +666,8 @@ contract (below) where the surface is made, and each check matches where the sta
   each frame's first call (the last counts where any call of it played), as their mean and as
   the largest frame's (the first of a tie), each split into `bytes` (every copy's),
   `private` and `shared` (`over_copy_bytes_private` and `over_copy_bytes_shared`), and by
-  cause `pitch`, `dma_buf`, `host_memory` and `own_image` (every other cause's), then the
+  cause `pitch`, `dma_buf`, `host_memory` (host memory's import's, its restore pairs among them)
+  and `own_image` (every other cause's), then the
   number of those textures in an image of their own, each counted once and a view as its
   texture, that the largest frame's calls named: an encoder's call's arguments and a render
   pass's attachments. A texture an argument buffer or a heap holds is named by no call.

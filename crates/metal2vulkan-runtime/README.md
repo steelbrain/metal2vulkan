@@ -864,8 +864,9 @@ them) to the save, the save, the move in a barrier that waits for the save's rea
 and a barrier from it to every later command and the host. Nothing of the consumer's runs between
 the save and the write-back. The bytes the host wrote before the commit, and those the commands
 submitted before it wrote, are what the image holds after it (the save runs on the GPU after the
-submission, section 7.9). The two copies count in `Metrics::over_copies_host_memory`, each of the
-bytes bound under the image (and in `over_copies`, `over_copies_imported` and `bytes_copied`), the
+submission, section 7.9). The two copies count in `Metrics::over_copies_host_memory_restore`
+(`OverCause::HostMemoryRestore`, a cause of their own, so that `over_copies_host_memory` counts a
+copied texture's copies at its uses alone), each of the bytes bound under the image (and in `over_copies`, `over_copies_imported` and `bytes_copied`), the
 block goes back once the upload retires, and the texture counts in
 `Metrics::textures_in_place_over_imports` at its making. From then on the image stays in the general
 layout, a host-accessible alias of the buffer (section 12.11): a later use copies nothing, and the
@@ -1992,7 +1993,9 @@ made, with no lock, and never rewritten for layouts.
   linear tiling lacks (`_linear_features`), then the linear image as made: its row pitch or
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
   alignment (`_alignment`) and its other memory requirements (`_image_memory`), each with its
-  `over_copy_bytes_` field. `Counters::over_copy_kinds(from)` names each kind of copied texture
+  `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
+  pair in `over_copies_host_memory_restore` (Imported blocks), its kind under
+  `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
   once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height and
   usage), the first 256 kinds in that order; once it holds 256, a copy of a kind not among them
   counts in `Metrics::over_copies_unkept_kind`. When is decided by the buffer's storage:
