@@ -438,7 +438,7 @@ engine/bcu_edges.air.ll	bcu_edges	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_edges.ll	bcu_edges	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_formats.air.ll	bcu_formats	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_formats.ll	bcu_formats	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/bcu_forms.air.ll	bcu_forms	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}
+engine/bcu_forms.air.ll	bcu_forms	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_forms.ll	bcu_forms	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_fragment.air.ll	bcu_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_fragment.ll	bcu_fragment	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -448,7 +448,7 @@ engine/bcu_vertex.ll	bcu_vertex	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcu_vertex.ll	bcu_vertex_color	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_half_read.air.ll	bcx_half_read	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_half_read.ll	bcx_half_read	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
-engine/bcx_rules.air.ll	bcx_rules	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}	Unsupported{IdentityDomains; NotImplemented}
+engine/bcx_rules.air.ll	bcx_rules	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_rules.ll	bcx_rules	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_table.air.ll	bcx_table	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/bcx_table.ll	bcx_table	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
@@ -808,6 +808,16 @@ engine/dvp_rog_coherence.air.ll	fetch_coherent	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	
 engine/dvp_rog_coherence.ll	rog_texture_coherent	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{RasterOrderGroups; AnyOf[[Feature(FragmentShaderPixelInterlock)]]}
 engine/dvp_rog_coherence.ll	rog_texture_pointer	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	Unsupported{RasterOrderGroups; AnyOf[[Feature(FragmentShaderPixelInterlock)]]}
 engine/dvp_rog_coherence.ll	fetch_coherent	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.air.ll	dvw_sample	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.air.ll	dvw_gather_green	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.air.ll	dvw_gather_alpha	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.air.ll	dvw_depth	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.air.ll	dvw_compare	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.ll	dvw_sample	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.ll	dvw_gather_green	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.ll	dvw_gather_alpha	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.ll	dvw_depth	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
+engine/dvw_depth_views.ll	dvw_compare	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/exf2_fetch_unwritten.air.ll	exf2_fetch_unwritten	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/exf2_fetch_unwritten.ll	exf2_fetch_unwritten	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
 engine/exf2_skip_one.air.ll	exf2_skip_one	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok	ok
