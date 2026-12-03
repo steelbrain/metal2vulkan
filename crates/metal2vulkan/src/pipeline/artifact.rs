@@ -1073,11 +1073,11 @@ pub enum PrecisionNote {
     /// A fragment function runs a quad or simdgroup operation, recorded on every device: a device
     /// may shade a triangle it clips as several triangles, and then a quad a seam between the
     /// pieces crosses runs once per piece, each run with the other piece's pixels as helper
-    /// invocations, so the operation counts or combines fewer active lanes than Metal's, whose
-    /// quad holds all four. Metal permits a partly occupied quad, so the device's answer is one
-    /// Metal's API allows, not the reference's; no Vulkan query tells such a device apart, and no
-    /// Vulkan mechanism keeps the clipped triangle one primitive (a guard band emulated by scaling
-    /// the viewport is exact only within the viewport limits).
+    /// invocations, so a helper query in either run names the other piece's covered pixels as
+    /// helpers, where Metal's quad, shaded once, names none. Metal permits a partly occupied quad,
+    /// so the device's answer is one Metal's API allows, not the reference's; no Vulkan query
+    /// tells such a device apart, and no Vulkan mechanism keeps the clipped triangle one primitive
+    /// (a guard band emulated by scaling the viewport is exact only within the viewport limits).
     ///
     /// Validation derives no tolerance and no explanation from it: a difference stays a
     /// mismatch for review, which validation names as the answer gap of a case that meets it.
@@ -1104,13 +1104,16 @@ pub enum PrecisionNote {
     /// API allows. Elsewhere a quad is the same 2x2 pixels on every device, and a helper computes
     /// what its covered pixel would, so no other quad operation tells the runs apart.
     ///
-    /// A device whose fragment subgroup holds fewer than two quads runs it as a partly occupied
-    /// simdgroup (`Tier::PartialFragment`), which Metal permits: there the operation combines the
-    /// one quad's pixels alone, so a reduction ahead of a `discard_fragment` counts no quad the
-    /// discard drops, where an Apple GPU's 32-lane simdgroup counts the dropped quads of its 8x4
-    /// pixel block. Measured on arm64 lavapipe, whose fragment stage states one subgroup size,
-    /// 4 (`[minSubgroupSize, maxSubgroupSize]` is `[4, 4]`): thirteen discard shapes all answer the
-    /// survivors, where Metal's answer counts the
+    /// A device whose fragment subgroup holds fewer than 32 lanes runs it as a partly occupied
+    /// simdgroup (`Tier::PartialFragment`), which Metal permits, its upper lanes inactive: a fill
+    /// from past the subgroup reads an inactive lane, which Metal leaves undefined (MSL 4.1
+    /// section 6.10.2: a thread needs to only read data from another active thread in the
+    /// SIMD-group), and the device reads the calling lane in its place. Where the subgroup holds
+    /// fewer than two quads, the operation combines the one quad's pixels alone, so a reduction
+    /// ahead of a `discard_fragment` counts no quad the discard drops, where an Apple GPU's 32-lane
+    /// simdgroup counts the dropped quads of its 8x4 pixel block. Measured on arm64 lavapipe,
+    /// whose fragment stage states one subgroup size, 4 (`[minSubgroupSize, maxSubgroupSize]` is
+    /// `[4, 4]`): thirteen discard shapes all answer the survivors, where Metal's answer counts the
     /// dropped quads in four of them. No required subgroup size reaches 32 lanes there, and
     /// nothing in Vulkan relates the invocations of two fragment subgroups, so no exact form
     /// exists on such a device.

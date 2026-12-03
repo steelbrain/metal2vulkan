@@ -632,6 +632,25 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `FragmentSimdgroupGrouping`, or every one by `QuadsSplitByClipping`, is held open as
   `helper_thread_words`, and one whose every unexcused word is reached by
   `UnorderedFetchWithinDraw` as `ordered_fetch_within_draw`. None of these notes excuses a word.
+  In a case held as `helper_thread_words`, the words differ by four mechanisms, each giving a
+  Metal answer, not the reference's:
+  - *Apple's partial quads* (`FragmentSimdgroupGrouping`). Under a function that discards, the
+    M3 Max shades some quads as partial quads, each run naming the quad's other covered pixels as
+    helpers: 3 of the 16 quads of an 8x8 target, 2 to 4 of the 12 of a 7x5 one. lavapipe and the
+    Radeon 780M shade each quad whole and name none.
+  - *The clip seam* (`QuadsSplitByClipping`), lavapipe only. llvmpipe clips the full-screen
+    triangle to the viewport and draws two triangles that meet on the diagonal from (0, H) to
+    (W, 0). A quad that diagonal crosses runs once per piece, each run keeping all four lanes, so a
+    helper query in either run names the other piece's covered pixels as helpers: on an 8x8 target
+    the quad at pixel (6, 0) answers 0xe in one run and 0x1 in the other, where Metal answers 0x0.
+    The Radeon 780M does not split this triangle.
+  - *Lane order* (`FragmentSimdgroupGrouping`), the Radeon 780M. RADV's 32-lane fragment subgroup
+    holds the same 8x4 pixel block as Apple's simdgroup, but orders its quads by 4x4 tile (the
+    quads at (0, 0), (2, 0), (0, 2) and (2, 2), then the right-hand tile's) where Apple orders them
+    row by row, so a lane index, a shuffle or a scan reaches another pixel.
+  - *An 8-lane subgroup* (`FragmentSimdgroupGrouping`), lavapipe on x86. The fragment subgroup
+    holds 8 pixels, the pixels of Apple's lanes 0 to 7, so a fill from lanes 8 to 31 reads a lane
+    that holds no pixel, an inactive lane whose read Metal leaves undefined.
 - **Batches.** `--batch --out OUT` runs every selected case, one process per case, each killed
   whole after `--run-timeout`, resuming from `OUT/done.tsv`; `--batch-report` and
   `--batch-install STORE` read and install the results. A batch starts no GPU run while the

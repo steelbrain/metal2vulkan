@@ -275,8 +275,9 @@ pub enum AnswerGap {
     /// The device shades a triangle it clips as several triangles (lavapipe,
     /// `VK_DRIVER_ID_MESA_LLVMPIPE`, whose clipper emits the clipped polygon as a fan of
     /// triangles; measured at Mesa 26.0.8), so a quad a seam between the pieces crosses runs once
-    /// per piece, each run holding only its own piece's pixels as active lanes, where Metal's quad
-    /// holds all four. Metal permits a partly occupied quad, so the device's answer is a valid
+    /// per piece, each run keeping all four lanes with the other piece's covered pixels as
+    /// helpers, so a helper query in either run names them, where Metal's quad, shaded once, names
+    /// none. Metal permits a partly occupied quad, so the device's answer is a valid
     /// Metal answer, not the reference's; no Vulkan mechanism keeps the clipped triangle one
     /// primitive (a guard band emulated by scaling the viewport and the position is exact only
     /// within the viewport limits). No Vulkan query states the split, so the product's modules
@@ -291,8 +292,10 @@ pub enum AnswerGap {
     /// one whose quad or simdgroup operation reads its active lanes under a primitive the device
     /// may clip records `PrecisionNote::QuadsSplitByClipping`, on every device; the words it writes
     /// differ from Metal's where one of those notes reaches each differing word. Neither note
-    /// excuses a word. Why the device's words differ is not yet read, so every device has the gap.
-    /// A row's own words decide it ([`Self::held_by_words`]): the list holds no case under it.
+    /// excuses a word. The words differ by four mechanisms (docs/VALIDATION.md, "The verdict"),
+    /// the first of which, Apple's partial quads, sets every device's whole quad apart, so every
+    /// device has the gap. A row's own words decide it ([`Self::held_by_words`]): the list holds
+    /// no case under it.
     HelperThreadWords,
     /// Ordered fetch and blend inside one draw: a fragment function that reads a color attachment
     /// records `PrecisionNote::UnorderedFetchWithinDraw`, on every device, and the words it writes
