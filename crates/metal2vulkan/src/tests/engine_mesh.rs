@@ -258,6 +258,67 @@ fn without_any_one_mesh_feature_mesh_stages_are_refused_naming_it() {
     }
 }
 
+/// On every committed profile whose device lists `VK_EXT_mesh_shader`, a device without
+/// `drawIndirectCount` compiles every object function, every mesh function and every mesh render
+/// pipeline, with or without an object function: no mesh draw reads a GPU-written draw count (an
+/// indirect draw of an object function is the runtime's refusal, a mesh-only one is the launcher's
+/// one workgroup, and pieces take a host count).
+#[test]
+fn a_device_without_draw_indirect_count_takes_mesh_stages() {
+    use crate::budget::Budget;
+    use crate::library::Library;
+    use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
+    let (Some(order), Some(outputs), Some(draws)) = (
+        fixture("mesh_order"),
+        fixture("mesh_outputs"),
+        fixture("mesh_draws"),
+    ) else {
+        return;
+    };
+    let library = Library::from_air(&draws).expect("library");
+    let stage = |name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("function"),
+        ))
+    };
+    let stems: Vec<String> = threadgroup_profiles()
+        .expect("committed profiles")
+        .into_iter()
+        .map(|(stem, _)| stem)
+        .filter(|stem| lists_mesh_shader(stem))
+        .collect();
+    assert!(
+        !stems.is_empty(),
+        "no committed profile lists the extension"
+    );
+    for stem in &stems {
+        let dev = device_without(stem, VkFeature::DrawIndirectCount);
+        for (bc, entry) in [
+            (&order, "mesh_order_solo"),
+            (&order, "mesh_order_object"),
+            (&order, "mesh_order_mesh"),
+            (&outputs, "mesh_outputs_lines"),
+        ] {
+            let compiled = compile(bc, entry, dev.profile());
+            assert!(compiled.is_ok(), "{stem}: {entry}: {:?}", compiled.err());
+        }
+        for object in [None, Some("mesh_draws_object")] {
+            let mut d = MeshPipelineDescriptor::new(stage(match object {
+                Some(_) => "mesh_draws_mesh",
+                None => "mesh_draws_grid",
+            }));
+            d.object = object.map(stage);
+            d.rasterization_enabled = false;
+            let compiled = dev.compile_mesh_pipeline(&d, &Budget::standard());
+            assert!(
+                compiled.is_ok(),
+                "{stem}: pipeline, object {object:?}: {:?}",
+                compiled.err()
+            );
+        }
+    }
+}
+
 /// mesh_draws' mesh render pipeline on every committed profile whose device lists
 /// `VK_EXT_mesh_shader` with all of [`MESH_FEATURES`], with and without its object function,
 /// rasterizing into two `RGBA32Uint` colors: each profile's stem, the object function's name where
