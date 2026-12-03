@@ -43,7 +43,7 @@ use crate::copy_out;
 use crate::counters::Metric;
 use crate::device::Core;
 use crate::encoder::Resource;
-use crate::error::{Error, Gap, Refusal};
+use crate::error::{Error, Gap, Refusal, TextureBytesCause};
 use crate::fence::Fence;
 use crate::hazard::Access;
 use crate::indirect::{reset_regions, IndirectCommandBuffer};
@@ -59,6 +59,8 @@ use metal2vulkan::metal::{PixelFormat, TextureType};
 use metal2vulkan::pipeline::{PrecisionNote, SampledType};
 use std::ops::Range;
 use std::sync::Arc;
+
+mod samples;
 
 /// No Metal counterpart as a type: the slice, mipmap level and origin a blit names in one
 /// texture, which Metal's calls take as three arguments (`sourceSlice:sourceLevel:sourceOrigin:`).
@@ -497,9 +499,21 @@ impl BlitCommandEncoder {
     /// format of depth and stencil both, and of a format of the option's aspect alone. Into a
     /// 32-bit float depth it carries [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
+    /// Into a multisample texture's stencil or 16-bit depth, which no copy command takes, it is
+    /// the runtime's own draw into each sample of the region: unit `i` of a row (a stencil's byte,
+    /// a depth's two) is sample `i % n` of texel `i / n`, for `n` samples, rows `bytesPerRow`
+    /// apart, the layout Metal's copy was measured to take (Apple's documentation says nothing of
+    /// it); samples outside the region keep theirs. Into a 16-bit depth it carries
+    /// [`Texture::SAMPLE_DEPTH_COPY_NOTE`]. On a device without `VK_EXT_shader_stencil_export`
+    /// the stencil is drawn 9 times, counted in
+    /// [`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws); each such copy counts in
+    /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
+    ///
     /// Err: as [`copy_from_buffer`](Self::copy_from_buffer)'s; [`Gap::TextureBytes`] for a plane
     /// option of a format without its aspect, for `None` of a format of depth and stencil both,
-    /// and for a multisample texture.
+    /// and of a multisample texture for a colour format, a depth but a 16-bit unsigned normalized
+    /// one, and one made without `RenderTarget` usage (its [`TextureBytesCause`]);
+    /// [`Error::Translation`] or [`Error::Vulkan`] where the runtime's own draw cannot be made.
     pub fn copy_from_buffer_with_options(
         &mut self,
         source: &Buffer,
@@ -546,9 +560,18 @@ impl BlitCommandEncoder {
     /// `destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:`: as
     /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer), out of the aspect
     /// `option` names, one `vkCmdCopyImageToBuffer` region of that aspect alone, as
-    /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) takes it.
+    /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) takes it. Out of a
+    /// multisample texture's stencil or 16-bit depth it is one dispatch of the runtime's own
+    /// kernel, which reads each sample of the region through the texture's element of set 1's
+    /// sampled-image array and stores it in the layout
+    /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) reads, a depth as
+    /// the code nearest its value, counted in
+    /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///
-    /// Err: as [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options)'s.
+    /// Err: as [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options)'s, but of a
+    /// multisample texture [`Gap::TextureBytes`] for one made without `ShaderRead` usage, which
+    /// has no element, and for the stencil of a format of depth and stencil both, whose element
+    /// reads its depth, where a copy in refuses one made without `RenderTarget` usage.
     pub fn copy_from_texture_to_buffer_with_options(
         &mut self,
         source: &Texture,
@@ -696,6 +719,11 @@ impl BlitCommandEncoder {
         // A texture buffer's texels are its buffer's bytes: the copy is one between two buffers.
         if let Some(texels) = texture.texel_buffer() {
             return self.texel_copy(texture, texels, (at, size), buffer, layout, way);
+        }
+        // A multisample texture's samples are the runtime's own work's (`samples`).
+        if texture.descriptor().sample_count > 1 {
+            let way = (option, into_image);
+            return self.sample_copy(texture, (at, size), buffer, layout, way);
         }
         // A Managed buffer's GPU side is its device copy, where it has one.
         let (vk_buffer, base) = buffer.device_range();
@@ -1500,7 +1528,8 @@ impl<'a> Side<'a> {
     /// aspect it names, where the texture's pixel format has that aspect (Metal takes the option
     /// of a format of that aspect alone too, as `Depth16Unorm` and `Stencil8`).
     ///
-    /// Err: [`Gap::TextureBytes`] for a plane option of a format without its aspect.
+    /// Err: [`Gap::TextureBytes`] for a plane option of a format without its aspect, and for
+    /// the depth of a single-sample format held in a 24-bit depth.
     pub(crate) fn with_option(self, option: BlitOption) -> Result<Self, Error> {
         let aspect = match option {
             BlitOption::None => return Ok(self),
@@ -1508,12 +1537,21 @@ impl<'a> Side<'a> {
             BlitOption::StencilFromDepthStencil => vk::ImageAspectFlags::STENCIL,
         };
         let pixel_format = self.descriptor.pixel_format;
+        let refused = |cause| {
+            Error::Unsupported(Gap::TextureBytes {
+                pixel_format,
+                cause,
+            })
+        };
         let aspects = formats::aspects(pixel_format).map(vk::ImageAspectFlags::from);
         if !aspects.is_some_and(|aspects| aspects.contains(aspect)) {
-            return Err(Error::Unsupported(Gap::TextureBytes { pixel_format }));
+            return Err(refused(TextureBytesCause::NoSuchAspect));
         }
         let samples = self.descriptor.sample_count;
         let unit = copy_unit(pixel_format, self.format, aspect, 0, samples);
+        if unit.is_none() && samples == 1 {
+            return Err(refused(TextureBytesCause::PackedDepth));
+        }
         Ok(Side { unit, ..self })
     }
 }
@@ -1870,7 +1908,11 @@ pub(crate) fn buffer_copy(
     let d = texture.descriptor;
     let pixel_format = d.pixel_format;
     let Some(unit) = texture.unit else {
-        return Err(Error::Unsupported(Gap::TextureBytes { pixel_format }));
+        let cause = TextureBytesCause::of_unit(d);
+        return Err(Error::Unsupported(Gap::TextureBytes {
+            pixel_format,
+            cause,
+        }));
     };
     let mut size = size;
     if size[1] == 0

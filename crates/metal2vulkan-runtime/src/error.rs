@@ -1434,18 +1434,20 @@ pub enum Gap {
     /// cubic filter is not Metal's).
     CubicSampler,
     /// [`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes) or a blit copy between a buffer and a
-    /// texture
-    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)) of a
-    /// texture whose image is no plain copy of Metal's bytes in one aspect: a format of depth and
-    /// stencil both but in a copy of a plane option
-    /// ([`BlitOption`](crate::BlitOption)), or a multisample texture. Also a plane option of a
-    /// format without the aspect it names.
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes), a Managed texture's places or a blit
+    /// copy between a buffer and a texture
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)) of
+    /// bytes the runtime does not move, `cause` naming why: a format of depth and stencil both but
+    /// in a copy of a plane option ([`BlitOption`](crate::BlitOption)), a plane option of a format
+    /// without the aspect it names, a 24-bit depth, and the multisample textures
+    /// [`TextureBytesCause`] lists.
     ///
     /// Basis: ours (no copy between such an image and bytes is built).
     TextureBytes {
         /// The texture's pixel format.
         pixel_format: PixelFormat,
+        /// Why its bytes are not moved.
+        cause: TextureBytesCause,
     },
     /// [`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)
     /// that the floor's `vkCmdCopyImage` does not make: a multisample texture; one pixel format
@@ -1762,6 +1764,55 @@ pub enum StageGap {
     /// A render pipeline's vertex or fragment stage past the render stages' bound, 99,109: no
     /// helper compiles render stages.
     RenderStage,
+}
+
+/// Why the runtime does not move a texture's bytes ([`Gap::TextureBytes`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureBytesCause {
+    /// A format of depth and stencil both, in a copy of both: by
+    /// [`Texture::replace_region`](crate::Texture::replace_region) or
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes), as a Managed texture's places, or by a
+    /// blit copy of [`BlitOption::None`](crate::BlitOption::None). A copy of one plane option
+    /// moves each aspect.
+    BothAspects,
+    /// A plane option ([`BlitOption`](crate::BlitOption)) of a format without the aspect it names.
+    NoSuchAspect,
+    /// The depth of `Depth24Unorm_Stencil8` where the device holds it in a 24-bit depth, whose
+    /// bytes no copy is built for.
+    PackedDepth,
+    /// A multisample texture by [`Texture::replace_region`](crate::Texture::replace_region),
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes) or as a Managed texture's places, or by a
+    /// blit copy of a colour format: Vulkan's copies between bytes and an image are single-sample,
+    /// and the runtime's own copies move a multisample texture's stencil and 16-bit depth alone.
+    Multisample,
+    /// A blit copy of the depth of a multisample texture of a 32-bit float depth
+    /// (`Depth32Float`, `Depth32Float_Stencil8`): the runtime's own draw writes a depth through
+    /// `FragDepth`, which takes no value outside `[0, 1]` and may not keep a `-0.0`, a NaN or a
+    /// denormal, which Metal's copy into such a texture has not been read to keep or not.
+    MultisampleFloatDepth,
+    /// A blit copy into a multisample texture whose image takes no depth and stencil attachment
+    /// usage, one made without `RenderTarget` usage: the runtime's own draw writes the samples
+    /// through that attachment.
+    MultisampleUnrendered,
+    /// A blit copy out of a multisample texture with no element of set 1's sampled-image array,
+    /// one made without `ShaderRead` usage: the runtime's own kernel reads the samples through
+    /// that element.
+    MultisampleUnread,
+    /// A blit copy out of the stencil of a multisample texture of depth and stencil both, whose
+    /// element of set 1's sampled-image array reads its depth.
+    MultisampleStencilBesideDepth,
+}
+
+impl TextureBytesCause {
+    /// Why a texture of `d` has no copy unit: it is multisample, or its format is of depth and
+    /// stencil both (`crate::texture::copy_unit`).
+    pub(crate) fn of_unit(d: &crate::TextureDescriptor) -> TextureBytesCause {
+        match d.sample_count > 1 {
+            true => TextureBytesCause::Multisample,
+            false => TextureBytesCause::BothAspects,
+        }
+    }
 }
 
 /// What of an indirect command buffer the runtime does not build ([`Gap::IndirectCommandBuffers`]).
@@ -3258,9 +3309,12 @@ impl fmt::Display for Gap {
                 f,
                 "mipmaps of a {pixel_format:?} texture, whose image this device's blits do not filter"
             ),
-            Gap::TextureBytes { pixel_format } => write!(
+            Gap::TextureBytes {
+                pixel_format,
+                cause,
+            } => write!(
                 f,
-                "bytes are not copied to or from this texture of {pixel_format:?}"
+                "bytes are not copied to or from this texture of {pixel_format:?}, for {cause:?}"
             ),
             Gap::TextureCopy {
                 source,

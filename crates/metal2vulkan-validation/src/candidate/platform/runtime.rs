@@ -1138,6 +1138,7 @@ mod tests {
         ));
         let bytes = rt::Error::Unsupported(rt::Gap::TextureBytes {
             pixel_format: rt::PixelFormat::Depth32FloatStencil8,
+            cause: rt::TextureBytesCause::BothAspects,
         });
         assert!(matches!(
             runtime_error("texture 0 level 0", bytes),

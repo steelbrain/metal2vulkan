@@ -89,6 +89,7 @@ fn every_precision_note_has_its_table_row() {
         (N::RestrictedDepthUpload, Allowance::Unbounded),
         (N::StencilOutputOverlap, Allowance::Unbounded),
         (N::DeviceHalfDenormals, Allowance::Unbounded),
+        (N::RoundedSampleDepthCopy, Allowance::Unbounded),
         (N::HalfOutputPrecision, Allowance::Recorded),
         (N::DevicePointSize, Allowance::Recorded),
         (N::LoopedSampleOutputs, Allowance::Recorded),

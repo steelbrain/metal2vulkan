@@ -48,7 +48,8 @@ use crate::copy_out;
 use crate::counters::{Counters, Gauge, Metric, OverCause, OverCopyKind, Part, Site};
 use crate::device::{lock, Core, Device};
 use crate::error::{
-    Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking, TextureViewKind,
+    Error, Gap, Limit, Refusal, RenderPassKind, StorageElementCase, TextureBacking,
+    TextureBytesCause, TextureViewKind,
 };
 use crate::handed::{Aliases, Handed};
 use crate::hazard::HeapId;
@@ -2691,6 +2692,7 @@ fn check_places(
 ) -> Result<(), Error> {
     let unit = unit.ok_or(Error::Unsupported(Gap::TextureBytes {
         pixel_format: d.pixel_format,
+        cause: TextureBytesCause::of_unit(d),
     }))?;
     let slices = slices(d);
     let refused = |level, slice| Error::Refused(Refusal::ManagedTextureBytes { level, slice });
@@ -4627,6 +4629,7 @@ impl TextureInner {
         }
         let unit = self.unit.ok_or(Error::Unsupported(Gap::TextureBytes {
             pixel_format: d.pixel_format,
+            cause: TextureBytesCause::of_unit(d),
         }))?;
         let Some(placed) = place(d, self.base(), unit.block, region, level, slice)? else {
             return Ok(None);
@@ -5542,6 +5545,16 @@ impl Texture {
     /// may be stored as `+0.0` (docs/API.md's catalogue names what the devices measured keep).
     pub const FLOAT_DEPTH_UPLOAD_NOTE: PrecisionNote = PrecisionNote::RestrictedDepthUpload;
 
+    /// No Metal counterpart: the static note of a blit's copy from a buffer into the 16-bit
+    /// depth of a multisample texture
+    /// ([`BlitCommandEncoder::copy_from_buffer_with_options`](crate::BlitCommandEncoder::copy_from_buffer_with_options)),
+    /// which the runtime's own draw writes as `FragDepth`, `(c + 1/4) / 65535` for the code `c`
+    /// (1 for 65535): the device converts it to a code, which Vulkan lets be either of the two
+    /// codes nearest it. A device that rounds to nearest, as Vulkan says implementations should,
+    /// or toward zero stores `c`, Metal's code; one that rounds up would store `c + 1`
+    /// (docs/API.md's catalogue names the devices measured).
+    pub const SAMPLE_DEPTH_COPY_NOTE: PrecisionNote = PrecisionNote::RoundedSampleDepthCopy;
+
     /// `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:`: the bytes of
     /// `region` of `level` and `slice` (a 3D texture's slice is 0), rows `bytes_per_row` and
     /// images `bytes_per_image` apart in `bytes`, a compressed format's rows being rows of
@@ -5928,6 +5941,56 @@ pub(crate) trait TextureObject {
     /// the image's shadow.
     fn looped(&self) -> bool {
         self.object().image_of().is_some_and(|image| image.looped())
+    }
+
+    /// Its element of set 1's sampled-image array: its index, where it holds one, still owns it
+    /// and its image has a sampled view. The runtime's own kernel reads a multisample texture's
+    /// samples through it (`crate::blit`'s sample copies), its image at home.
+    fn sampled_element(&self) -> Option<u32> {
+        let object = self.object();
+        let (index, owner) = object.index?;
+        let image = object.image_of()?;
+        (image.usage.contains(vk::ImageUsageFlags::SAMPLED)
+            && object.core.arrays.owns_texture((index, owner)))
+        .then_some(index)
+    }
+
+    /// Whether its image takes the depth and stencil attachment usage: the runtime's own draws
+    /// write a multisample texture's samples through it (`crate::blit`'s sample copies).
+    fn depth_stencil_target(&self) -> bool {
+        (self.object().image_of()).is_some_and(|image| {
+            image
+                .usage
+                .contains(vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT)
+        })
+    }
+
+    /// The barriers that move `placed`'s level and layer, every aspect, from home to `layout` for
+    /// the runtime's own work of `stage` and `access` (its reads or its writes), after every
+    /// earlier command's writes, and back home once it ran, its writes visible to every later
+    /// command.
+    fn moved(
+        &self,
+        placed: &Placed,
+        layout: vk::ImageLayout,
+        (stage, access): (vk::PipelineStageFlags2, vk::AccessFlags2),
+    ) -> [vk::ImageMemoryBarrier2<'static>; 2] {
+        use vk::AccessFlags2 as Access;
+        use vk::PipelineStageFlags2 as Stage;
+        let object = self.object();
+        let home = object.imaged().home;
+        let writes = Access::DEPTH_STENCIL_ATTACHMENT_WRITE | Access::SHADER_WRITE;
+        let away = (object.barrier(placed, home, layout))
+            .src_stage_mask(Stage::ALL_COMMANDS)
+            .src_access_mask(Access::MEMORY_WRITE)
+            .dst_stage_mask(stage)
+            .dst_access_mask(access);
+        let back = (object.barrier(placed, layout, home))
+            .src_stage_mask(stage)
+            .src_access_mask(access & writes)
+            .dst_stage_mask(Stage::ALL_COMMANDS)
+            .dst_access_mask(Access::MEMORY_READ | Access::MEMORY_WRITE);
+        [away, back]
     }
 
     /// Its resource id while a draw reads an attachment through it: its second element's, at its

@@ -526,6 +526,12 @@ impl Arrays {
         unsafe { device.update_descriptor_sets(&writes, &[]) };
     }
 
+    /// Whether the texture of `owner` still owns `index`: the elements there are its own, not a
+    /// displacer's.
+    pub(crate) fn owns_texture(&self, (index, owner): (u32, Owner)) -> bool {
+        lock(&self.grants).owns(IndexClass::Texture, index, owner)
+    }
+
     /// Writes the second element of the texture of `owner` at `index` with `view`, its view of its
     /// image's shadow, in the shadow's home layout, shader-read-only, where the texture still owns
     /// the index: a draw reads an attachment through it on a device without the attachment

@@ -81,7 +81,7 @@ use crate::blit::{
     buffer_copy, buffer_to_buffer, fill_range, texture_copy, BufferChunks, BufferCopy,
     BufferLayout, ImageCopy, Lies, Side, Slabs, Span, TexturePlace,
 };
-use crate::error::{Error, Gap, Refusal};
+use crate::error::{Error, Gap, Refusal, TextureBytesCause};
 use crate::texture::{CopyUnit, Placed, Rows};
 use crate::{PixelFormat, TextureDescriptor, TextureType};
 use ash::vk::{self, Handle};
@@ -1206,7 +1206,8 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
         )),
         alignment(PixelFormat::RGBA8Unorm, 0, 16, 66)
     );
-    // No plain copy of the image's bytes; a 32-bit float depth copies both ways.
+    // No copy command's copy of a multisample image's bytes (a blit encoder's copy of one is its
+    // own work, `crate::blit::samples`); a 32-bit float depth copies both ways.
     let mut msaa = descriptor(
         TextureType::Type2DMultisample,
         PixelFormat::RGBA8Unorm,
@@ -1223,7 +1224,8 @@ fn a_layout_metal_stops_is_refused_and_one_a_copy_command_cannot_address_is_a_ga
             false
         )),
         Gap::TextureBytes {
-            pixel_format: PixelFormat::RGBA8Unorm
+            pixel_format: PixelFormat::RGBA8Unorm,
+            cause: TextureBytesCause::Multisample,
         }
     );
     let float = descriptor(TextureType::Type2D, PixelFormat::Depth32Float, [8, 8, 1]);

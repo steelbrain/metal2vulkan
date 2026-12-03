@@ -214,6 +214,8 @@ impl UlpTable {
 ///   their stencil outputs where Metal stores the later one, which moves any of its 8 bits.
 /// - `DeviceHalfDenormals`: unbounded: a half denormal the device flushes is a zero where Metal
 ///   keeps it, which a later operation can carry to any value (a quotient, a reciprocal's sign).
+/// - `RoundedSampleDepthCopy`: unbounded: a code a device rounded up is one above Metal's, which a
+///   later depth test can turn into any answer.
 /// - `CubeGradientFootprint`: unbounded: Apple's approximate length and truncated level against the
 ///   device's can select another level or filter near a boundary, which changes whole texels, not
 ///   lanes.
@@ -399,7 +401,8 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::VertexSimdgroupGrouping
         | N::RestrictedDepthUpload
         | N::StencilOutputOverlap
-        | N::DeviceHalfDenormals => Allowance::Unbounded,
+        | N::DeviceHalfDenormals
+        | N::RoundedSampleDepthCopy => Allowance::Unbounded,
     }
 }
 

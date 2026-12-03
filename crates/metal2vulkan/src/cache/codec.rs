@@ -1411,6 +1411,7 @@ codec_enum! {
         RestrictedDepthUpload,
         StencilOutputOverlap,
         DeviceHalfDenormals,
+        RoundedSampleDepthCopy,
     }
     BindingSource {
         Buffer(f0), Synthetic { stage, binding }, IdentityArray,

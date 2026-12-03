@@ -1,0 +1,523 @@
+//! The modules that move the bytes of a buffer to and from each sample of a multisample texture's
+//! depth or stencil aspect: Metal's `copyFromBuffer:...toTexture:...options:` and
+//! `copyFromTexture:...toBuffer:...options:` of a multisample texture, which Vulkan's copy
+//! commands do not take (a buffer copy's image is single-sample).
+//!
+//! Metal's layout, as measured (Apple's documentation says nothing of a multisample copy): copy
+//! unit `i` of a row of the region (a stencil's byte, a 16-bit depth's two) is texel `i / n` of the
+//! row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart.
+//!
+//! Each module has the interface every function the translator compiles has: the pipeline
+//! layout's one push range, which holds one field at offset 0, the device address of a
+//! [`SampleBytes`] block ([`PushField::ArgumentTableAddress`]). The kernel reads the texture
+//! through set 1's sampled-image array (binding 0) at the block's index; the draw's modules name
+//! no descriptor.
+//!
+//! - [`OwnKernel::SamplesToBytes`](super::OwnKernel::SamplesToBytes): the copy out, a compute stage
+//!   of 64 invocations a workgroup along x. Invocation `(i, y)` of the grid reads sample `i % n`
+//!   of texel `(x0 + i / n, y0 + y)`, of the block's slice where the element is arrayed, and
+//!   stores its unit at `address + y * row + i * unit`; one past the row's units stores nothing.
+//! - [`own_draw`]: the copy in, a vertex stage that draws one triangle over the viewport from
+//!   `VertexIndex` 0 to 2 (no vertex input) and a fragment stage that runs once per sample (it
+//!   reads `SampleId`), reads its unit at `address + (y - y0) * row + ((x - x0) * n + s) * unit`
+//!   for its pixel `(x, y)` and sample `s`, and writes it as [`SampleWrite`] says.
+
+use super::k32;
+use crate::budget::{Budget, Meter};
+use crate::device::DeviceProfile;
+use crate::error::Error;
+use crate::pipeline::sym::{
+    HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot,
+    SampledType, Stage, StorageFormatClass, Symbol,
+};
+use crate::spirv::builder::constructs::ArmEnd;
+use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
+use crate::spirv::error::BResult;
+use crate::spirv::ids::{TypeId, Value};
+use crate::spirv::ir::{
+    BinOp, ConstBits, Constant, ConvOp, Dim, ExecMode, ExecModel, GlslOp, ImageOperands, ImageType,
+    ImageUsage, IoDir, MemAccess, StorageClass, Type, TypedModule,
+};
+
+/// The aspect a copy moves, and the unit it moves a sample of it as.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SampleAspect {
+    /// A stencil aspect: one byte a sample, the stencil's value.
+    Stencil,
+    /// A 16-bit unsigned normalized depth: two bytes a sample, the depth's code `c`, the depth
+    /// `c / 65535`.
+    Depth16,
+}
+
+impl SampleAspect {
+    /// The bytes of one sample's unit.
+    pub fn unit(self) -> u32 {
+        match self {
+            SampleAspect::Stencil => 1,
+            SampleAspect::Depth16 => 2,
+        }
+    }
+}
+
+/// How the copy in writes each sample's unit.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SampleWrite {
+    /// A 16-bit depth's code `c` as `FragDepth`, `min((c + 1/4) / 65535, 1)`, for a draw that
+    /// writes depth under the compare `ALWAYS`. A device that converts it to the code by rounding
+    /// to nearest, as Vulkan says implementations should, or toward zero, stores `c`.
+    Depth16,
+    /// A stencil's value as `FragStencilRefEXT` (`VK_EXT_shader_stencil_export`), for a draw that
+    /// replaces the stencil under the compare `ALWAYS` with every bit written.
+    StencilExport,
+    /// No output: the invocation is killed where [`SampleBytes::BIT_AT`] names a bit below 8 that
+    /// the sample's stencil value has clear. A draw that replaces the stencil with reference 0xFF
+    /// under that bit's write mask writes the bit of every sample that has it, after one draw of
+    /// bit 8 (none: no invocation is killed) with reference 0 under the whole mask: the stencil
+    /// written bit by bit, for a device without stencil export.
+    StencilBit,
+}
+
+impl SampleWrite {
+    /// The aspect the draw writes.
+    pub fn aspect(self) -> SampleAspect {
+        match self {
+            SampleWrite::Depth16 => SampleAspect::Depth16,
+            SampleWrite::StencilExport | SampleWrite::StencilBit => SampleAspect::Stencil,
+        }
+    }
+}
+
+/// The parameter block of the modules: 8-byte aligned, of [`BYTES`](Self::BYTES) bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct SampleBytes;
+
+impl SampleBytes {
+    /// The device address (`u64`) of the region's first unit in the buffer.
+    pub const ADDRESS_AT: u32 = 0;
+    /// The bytes from one row of the region to the next in the buffer (`u32`).
+    pub const ROW_AT: u32 = 8;
+    /// The region's first texel in the texture's image (`u32` x, then `u32` y).
+    pub const ORIGIN_AT: u32 = 12;
+    /// The region's texels along x (`u32`).
+    pub const WIDTH_AT: u32 = 20;
+    /// The texture's samples (`u32`).
+    pub const SAMPLES_AT: u32 = 24;
+    /// The kernel's: the texture's element of set 1's sampled-image array (`u32`).
+    pub const TEXTURE_AT: u32 = 28;
+    /// [`SampleWrite::StencilBit`]'s: the bit the draw writes (`u32`), 8 for none.
+    pub const BIT_AT: u32 = 32;
+    /// The kernel's of an arrayed element: the slice it reads, in the element's view (`u32`).
+    pub const LAYER_AT: u32 = 36;
+    /// The block's bytes.
+    pub const BYTES: u32 = 40;
+    /// The invocations of one of the kernel's workgroups, along x.
+    pub const WORKGROUP: u32 = 64;
+}
+
+/// The SPIR-V of a copy in's draw for a device of `profile`, each entry point `main`, verified as
+/// a compiled function's module is.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnDrawModules {
+    /// The vertex stage: one triangle over the viewport.
+    pub vertex: Vec<u32>,
+    /// The fragment stage of `write`.
+    pub fragment: Vec<u32>,
+}
+
+/// The modules of the copy in that writes as `write` says, for a device of `profile`.
+///
+/// Err: what the verifier finds the profile lacks: `sampleRateShading`, the 8- or 16-bit storage
+/// access, or for [`SampleWrite::StencilExport`] the stencil export.
+pub fn own_draw(write: SampleWrite, profile: &DeviceProfile) -> Result<OwnDrawModules, Error> {
+    Ok(OwnDrawModules {
+        vertex: verified(triangle()?, profile)?,
+        fragment: verified(sample_writes(write)?, profile)?,
+    })
+}
+
+/// `module`'s words for `profile`, verified, with set 1's sampled-image array (binding 0) the
+/// heap class it declares, where it declares one.
+pub(super) fn verified(module: TypedModule, profile: &DeviceProfile) -> Result<Vec<u32>, Error> {
+    let mut meter = Meter::new(&Budget::default());
+    crate::spirv::verify::verify(&module, profile, &mut meter)?;
+    let relocatable = crate::spirv::serialize::serialize(module)?;
+    let heap = |slot: &ResourceSlot| matches!(slot.kind, ResourceKind::Heap(HandleClass::Image(_)));
+    let link = |symbol: &Symbol| match symbol {
+        Symbol::DescriptorSet(slot) if heap(slot) => Some(1),
+        Symbol::Binding(slot) if heap(slot) => Some(0),
+        _ => None,
+    };
+    Ok(crate::spirv::serialize::relocate(&relocatable, &link)?)
+}
+
+/// The heap class of the kernel's image array of `aspect`: 2D multisample sampled images, arrayed
+/// where `arrayed`, unsigned for a stencil, float for a depth.
+fn heap_kind(aspect: SampleAspect, arrayed: bool) -> ResourceKind {
+    let sampled_type = match aspect {
+        SampleAspect::Stencil => SampledType::Uint,
+        SampleAspect::Depth16 => SampledType::Float,
+    };
+    ResourceKind::Heap(HandleClass::Image(ImageHandleClass {
+        dim: ImageDim::D2,
+        arrayed,
+        multisampled: true,
+        sampled_type,
+        depth_compare: false,
+        access: ImageAccess::Sampled,
+        format: StorageFormatClass::NotStorage,
+    }))
+}
+
+/// The `float` constant `v`.
+fn f32_value(fb: &mut FunctionBuilder<'_>, f32_: TypeId, v: f32) -> BResult<Value> {
+    let c = fb.module().constant(Constant::Scalar {
+        ty: f32_,
+        bits: ConstBits(u64::from(v.to_bits())),
+    })?;
+    fb.module().const_value(c)
+}
+
+/// The common types.
+struct Types {
+    u8_: TypeId,
+    u16_: TypeId,
+    u32_: TypeId,
+    u64_: TypeId,
+    i32_: TypeId,
+    f32_: TypeId,
+}
+
+fn types(mb: &mut ModuleBuilder) -> BResult<Types> {
+    let int = |width, signed| Type::Int { width, signed };
+    Ok(Types {
+        u8_: mb.ty(int(8, false))?,
+        u16_: mb.ty(int(16, false))?,
+        u32_: mb.ty(int(32, false))?,
+        u64_: mb.ty(int(64, false))?,
+        i32_: mb.ty(int(32, true))?,
+        f32_: mb.ty(Type::Float { width: 32 })?,
+    })
+}
+
+/// The block's `u32` at `offset`.
+fn word(fb: &mut FunctionBuilder<'_>, t: &Types, block: Value, offset: u32) -> BResult<Value> {
+    let at = match offset {
+        0 => block,
+        offset => {
+            let offset = crate::memory::roots::k64(fb, u64::from(offset))?;
+            fb.binary(BinOp::IAdd, block, offset)?
+        }
+    };
+    let place = fb.device_place_read_only(at, t.u32_)?;
+    fb.load(place, aligned(4))
+}
+
+fn aligned(bytes: u32) -> MemAccess {
+    MemAccess {
+        aligned: Some(bytes),
+        ..MemAccess::default()
+    }
+}
+
+/// The block's address, from the push range.
+fn block_address(fb: &mut FunctionBuilder<'_>, push: Value, member: u32) -> BResult<Value> {
+    let member = k32(fb, member)?;
+    let at = fb.access_chain(push, &[member])?;
+    fb.load(at, MemAccess::default())
+}
+
+/// `address + offset`, `offset` a `u32` widened.
+fn advance(
+    fb: &mut FunctionBuilder<'_>,
+    t: &Types,
+    address: Value,
+    offset: Value,
+) -> BResult<Value> {
+    let offset = fb.convert(ConvOp::UConvert, offset, t.u64_)?;
+    fb.binary(BinOp::IAdd, address, offset)
+}
+
+/// [`OwnKernel::SamplesToBytes`](super::OwnKernel::SamplesToBytes) of `aspect`, of an arrayed
+/// element where `arrayed`.
+pub(super) fn samples_to_bytes(aspect: SampleAspect, arrayed: bool) -> BResult<TypedModule> {
+    let mut mb = ModuleBuilder::new();
+    let t = types(&mut mb)?;
+    let uvec3 = mb.ty(Type::Vector {
+        elem: t.u32_,
+        len: 3,
+    })?;
+    let coords = mb.ty(Type::Vector {
+        elem: t.i32_,
+        len: 2 + u8::from(arrayed),
+    })?;
+    let void = mb.ty(Type::Void)?;
+    let sampled_type = match aspect {
+        SampleAspect::Stencil => t.u32_,
+        SampleAspect::Depth16 => t.f32_,
+    };
+    let image = mb.ty(Type::Image(ImageType {
+        sampled_type,
+        dim: Dim::D2,
+        depth: false,
+        arrayed,
+        multisampled: true,
+        usage: ImageUsage::Sampled,
+        format: crate::spv::ImageFormat::Unknown,
+    }))?;
+    let images = mb.ty(Type::RuntimeArray {
+        elem: image,
+        stride: None,
+    })?;
+    let heap = mb.resource(
+        ResourceSlot {
+            stage: Stage::Compute,
+            kind: heap_kind(aspect, arrayed),
+            index: 0,
+        },
+        StorageClass::UniformConstant,
+        images,
+    )?;
+    let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
+    let push = mb.push_global()?;
+    let invocation = mb.builtin(crate::spv::BuiltIn::GlobalInvocationId, IoDir::Input, uvec3)?;
+    let mut fb = mb.function(void)?;
+    let push = fb.module().global_value(push)?;
+    let block = block_address(&mut fb, push, field.index)?;
+    let address_at = fb.device_place_read_only(block, t.u64_)?;
+    let address = fb.load(address_at, aligned(8))?;
+    let row = word(&mut fb, &t, block, SampleBytes::ROW_AT)?;
+    let x0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT)?;
+    let y0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT + 4)?;
+    let width = word(&mut fb, &t, block, SampleBytes::WIDTH_AT)?;
+    let samples = word(&mut fb, &t, block, SampleBytes::SAMPLES_AT)?;
+    let index = word(&mut fb, &t, block, SampleBytes::TEXTURE_AT)?;
+    let layer = match arrayed {
+        true => {
+            let layer = word(&mut fb, &t, block, SampleBytes::LAYER_AT)?;
+            Some(fb.convert(ConvOp::Bitcast, layer, t.i32_)?)
+        }
+        false => None,
+    };
+    let invocation = fb.module().global_value(invocation)?;
+    let invocation = fb.load(invocation, MemAccess::default())?;
+    let i = fb.composite_extract(invocation, &[0])?;
+    let y = fb.composite_extract(invocation, &[1])?;
+    let units = fb.binary(BinOp::IMul, width, samples)?;
+    let inside = fb.binary(BinOp::ULessThan, i, units)?;
+    let heap = fb.module().global_value(heap)?;
+    let arm = Box::new(move |fb: &mut FunctionBuilder<'_>, _: &mut ()| {
+        let x = fb.binary(BinOp::UDiv, i, samples)?;
+        let s = fb.binary(BinOp::UMod, i, samples)?;
+        let tx = fb.binary(BinOp::IAdd, x0, x)?;
+        let ty = fb.binary(BinOp::IAdd, y0, y)?;
+        let tx = fb.convert(ConvOp::Bitcast, tx, t.i32_)?;
+        let ty = fb.convert(ConvOp::Bitcast, ty, t.i32_)?;
+        let coord = match layer {
+            Some(layer) => fb.composite_construct(coords, &[tx, ty, layer])?,
+            None => fb.composite_construct(coords, &[tx, ty])?,
+        };
+        let s = fb.convert(ConvOp::Bitcast, s, t.i32_)?;
+        let element = fb.access_chain(heap, &[index])?;
+        let image = fb.load(element, MemAccess::default())?;
+        let ops = ImageOperands {
+            sample: Some(s),
+            ..ImageOperands::default()
+        };
+        let texel = fb.fetch(image, coord, &ops)?;
+        let first = fb.composite_extract(texel, &[0])?;
+        let unit = k32(fb, aspect.unit())?;
+        let line = fb.binary(BinOp::IMul, y, row)?;
+        let along = fb.binary(BinOp::IMul, i, unit)?;
+        let offset = fb.binary(BinOp::IAdd, line, along)?;
+        let to = advance(fb, &t, address, offset)?;
+        match aspect {
+            SampleAspect::Stencil => {
+                let byte = fb.convert(ConvOp::UConvert, first, t.u8_)?;
+                let to = fb.device_place(to, t.u8_)?;
+                fb.store(to, byte, aligned(1))?;
+            }
+            SampleAspect::Depth16 => {
+                // The code nearest the depth's `float`: exact from any fetch within half a code
+                // of `c / 65535`.
+                let scale = f32_value(fb, t.f32_, 65535.0)?;
+                let scaled = fb.binary(BinOp::FMul, first, scale)?;
+                let code = fb.glsl(GlslOp::RoundEven, &[scaled])?;
+                let code = fb.convert(ConvOp::ConvertFToU, code, t.u32_)?;
+                let code = fb.convert(ConvOp::UConvert, code, t.u16_)?;
+                let to = fb.device_place(to, t.u16_)?;
+                fb.store(to, code, aligned(2))?;
+            }
+        }
+        Ok(ArmEnd::FallThrough(Vec::new()))
+    });
+    fb.if_(&mut (), inside, arm, None)?;
+    fb.ret(None)?;
+    let f = fb.finish()?;
+    mb.entry(
+        ExecModel::GLCompute,
+        f,
+        vec![ExecMode::LocalSize {
+            x: SampleBytes::WORKGROUP,
+            y: 1,
+            z: 1,
+        }],
+    )?;
+    mb.finalize()
+}
+
+/// The vertex stage: `VertexIndex` 0, 1 and 2 at (-1, -1), (3, -1) and (-1, 3), a triangle over
+/// the whole viewport.
+fn triangle() -> BResult<TypedModule> {
+    let mut mb = ModuleBuilder::new();
+    let t = types(&mut mb)?;
+    let vec4 = mb.ty(Type::Vector {
+        elem: t.f32_,
+        len: 4,
+    })?;
+    let void = mb.ty(Type::Void)?;
+    let vertex = mb.builtin(crate::spv::BuiltIn::VertexIndex, IoDir::Input, t.i32_)?;
+    let position = mb.builtin(crate::spv::BuiltIn::Position, IoDir::Output, vec4)?;
+    let mut fb = mb.function(void)?;
+    let vertex = fb.module().global_value(vertex)?;
+    let vertex = fb.load(vertex, MemAccess::default())?;
+    let vertex = fb.convert(ConvOp::Bitcast, vertex, t.u32_)?;
+    let one = k32(&mut fb, 1)?;
+    let low = fb.binary(BinOp::BitwiseAnd, vertex, one)?;
+    let high = fb.binary(BinOp::ShiftRightLogical, vertex, one)?;
+    let four = f32_value(&mut fb, t.f32_, 4.0)?;
+    let minus_one = f32_value(&mut fb, t.f32_, -1.0)?;
+    let mut axis = |fb: &mut FunctionBuilder<'_>, bit: Value| -> BResult<Value> {
+        let bit = fb.convert(ConvOp::ConvertUToF, bit, t.f32_)?;
+        let far = fb.binary(BinOp::FMul, bit, four)?;
+        fb.binary(BinOp::FAdd, far, minus_one)
+    };
+    let x = axis(&mut fb, low)?;
+    let y = axis(&mut fb, high)?;
+    let zero = f32_value(&mut fb, t.f32_, 0.0)?;
+    let w = f32_value(&mut fb, t.f32_, 1.0)?;
+    let at = fb.composite_construct(vec4, &[x, y, zero, w])?;
+    let position = fb.module().global_value(position)?;
+    fb.store(position, at, MemAccess::default())?;
+    fb.ret(None)?;
+    let f = fb.finish()?;
+    mb.entry(ExecModel::Vertex, f, Vec::new())?;
+    mb.finalize()
+}
+
+/// What a fragment stage of [`SampleWrite`] writes.
+enum Output {
+    Depth(crate::spirv::ids::GlobalId),
+    Stencil(crate::spirv::ids::GlobalId),
+    Bit,
+}
+
+/// The fragment stage of `write`.
+fn sample_writes(write: SampleWrite) -> BResult<TypedModule> {
+    let mut mb = ModuleBuilder::new();
+    let t = types(&mut mb)?;
+    let vec4 = mb.ty(Type::Vector {
+        elem: t.f32_,
+        len: 4,
+    })?;
+    let void = mb.ty(Type::Void)?;
+    let field = mb.push_member(PushField::ArgumentTableAddress, t.u64_, 0)?;
+    let push = mb.push_global()?;
+    let frag_coord = mb.builtin(crate::spv::BuiltIn::FragCoord, IoDir::Input, vec4)?;
+    let sample_id = mb.builtin(crate::spv::BuiltIn::SampleId, IoDir::Input, t.i32_)?;
+    let output = match write {
+        SampleWrite::Depth16 => {
+            Output::Depth(mb.builtin(crate::spv::BuiltIn::FragDepth, IoDir::Output, t.f32_)?)
+        }
+        SampleWrite::StencilExport => Output::Stencil(mb.builtin(
+            crate::spv::BuiltIn::FragStencilRefEXT,
+            IoDir::Output,
+            t.i32_,
+        )?),
+        SampleWrite::StencilBit => Output::Bit,
+    };
+    let mut fb = mb.function(void)?;
+    let push = fb.module().global_value(push)?;
+    let block = block_address(&mut fb, push, field.index)?;
+    let address_at = fb.device_place_read_only(block, t.u64_)?;
+    let address = fb.load(address_at, aligned(8))?;
+    let row = word(&mut fb, &t, block, SampleBytes::ROW_AT)?;
+    let x0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT)?;
+    let y0 = word(&mut fb, &t, block, SampleBytes::ORIGIN_AT + 4)?;
+    let samples = word(&mut fb, &t, block, SampleBytes::SAMPLES_AT)?;
+    let coord = fb.module().global_value(frag_coord)?;
+    let coord = fb.load(coord, MemAccess::default())?;
+    // A sample's `FragCoord` lies in its pixel: its integer part is the pixel's.
+    let fx = fb.composite_extract(coord, &[0])?;
+    let fy = fb.composite_extract(coord, &[1])?;
+    let x = fb.convert(ConvOp::ConvertFToU, fx, t.u32_)?;
+    let y = fb.convert(ConvOp::ConvertFToU, fy, t.u32_)?;
+    let s = fb.module().global_value(sample_id)?;
+    let s = fb.load(s, MemAccess::default())?;
+    let s = fb.convert(ConvOp::Bitcast, s, t.u32_)?;
+    let rx = fb.binary(BinOp::ISub, x, x0)?;
+    let ry = fb.binary(BinOp::ISub, y, y0)?;
+    let unit_bytes = k32(&mut fb, write.aspect().unit())?;
+    let along = fb.binary(BinOp::IMul, rx, samples)?;
+    let along = fb.binary(BinOp::IAdd, along, s)?;
+    let along = fb.binary(BinOp::IMul, along, unit_bytes)?;
+    let line = fb.binary(BinOp::IMul, ry, row)?;
+    let offset = fb.binary(BinOp::IAdd, line, along)?;
+    let from = advance(&mut fb, &t, address, offset)?;
+    let unit = match write.aspect() {
+        SampleAspect::Stencil => {
+            let from = fb.device_place_read_only(from, t.u8_)?;
+            let byte = fb.load(from, aligned(1))?;
+            fb.convert(ConvOp::UConvert, byte, t.u32_)?
+        }
+        SampleAspect::Depth16 => {
+            let from = fb.device_place_read_only(from, t.u16_)?;
+            let code = fb.load(from, aligned(2))?;
+            fb.convert(ConvOp::UConvert, code, t.u32_)?
+        }
+    };
+    let mut modes = Vec::new();
+    match output {
+        Output::Depth(depth) => {
+            let code = fb.convert(ConvOp::ConvertUToF, unit, t.f32_)?;
+            let quarter = f32_value(&mut fb, t.f32_, 0.25)?;
+            let code = fb.binary(BinOp::FAdd, code, quarter)?;
+            let steps = f32_value(&mut fb, t.f32_, 65535.0)?;
+            let value = fb.binary(BinOp::FDiv, code, steps)?;
+            let one = f32_value(&mut fb, t.f32_, 1.0)?;
+            let value = fb.glsl(GlslOp::FMin, &[value, one])?;
+            let depth = fb.module().global_value(depth)?;
+            fb.store(depth, value, MemAccess::default())?;
+            modes.push(ExecMode::DepthReplacing);
+        }
+        Output::Stencil(stencil) => {
+            let value = fb.convert(ConvOp::Bitcast, unit, t.i32_)?;
+            let stencil = fb.module().global_value(stencil)?;
+            fb.store(stencil, value, MemAccess::default())?;
+            modes.push(ExecMode::StencilRefReplacing);
+        }
+        Output::Bit => {
+            let bit = word(&mut fb, &t, block, SampleBytes::BIT_AT)?;
+            let eight = k32(&mut fb, 8)?;
+            let named = fb.binary(BinOp::ULessThan, bit, eight)?;
+            let shifted = fb.binary(BinOp::ShiftRightLogical, unit, bit)?;
+            let one = k32(&mut fb, 1)?;
+            let held = fb.binary(BinOp::BitwiseAnd, shifted, one)?;
+            let zero = k32(&mut fb, 0)?;
+            let clear = fb.binary(BinOp::IEqual, held, zero)?;
+            let kill = fb.binary(BinOp::LogicalAnd, named, clear)?;
+            // Demoted, the invocation writes no sample: its fragment is discarded.
+            let arm = Box::new(|fb: &mut FunctionBuilder<'_>, _: &mut ()| {
+                fb.demote()?;
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            });
+            fb.if_(&mut (), kill, arm, None)?;
+        }
+    }
+    fb.ret(None)?;
+    let f = fb.finish()?;
+    mb.entry(ExecModel::Fragment, f, modes)?;
+    mb.finalize()
+}

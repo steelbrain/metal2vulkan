@@ -134,7 +134,10 @@ pub use lower_inputs::{
     AliasView, AmplificationDraws, ChannelWrite, ExtendedRangeColor, FactorLane, KernelVariant,
     LoweringInputs, StorageImageChoice, StorageImageClass, VertexFetch, VertexFetchProjection,
 };
-pub use own::{own_kernel, ExecutionCounts, OwnKernel};
+pub use own::{
+    own_draw, own_kernel, ExecutionCounts, OwnDrawModules, OwnKernel, SampleAspect, SampleBytes,
+    SampleWrite,
+};
 pub use table::FunctionHandle;
 // The vocabulary the pipeline surface reaches: render-pipeline keys, runtime facts and their
 // mechanisms, and the link symbols artifacts, layouts, and plans name.

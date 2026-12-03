@@ -178,6 +178,8 @@ pub enum Degradation {
     StencilOutputOverlap,
     /// [`PrecisionNote::DeviceHalfDenormals`].
     DeviceHalfDenormals,
+    /// [`PrecisionNote::RoundedSampleDepthCopy`].
+    RoundedSampleDepthCopy,
 }
 
 impl Degradation {
@@ -266,6 +268,7 @@ impl Degradation {
         Degradation::RestrictedDepthUpload,
         Degradation::StencilOutputOverlap,
         Degradation::DeviceHalfDenormals,
+        Degradation::RoundedSampleDepthCopy,
     ];
 
     /// The kind's code, `metal2vulkan-degrade-<kind>`: its precision note's, which the translator
@@ -362,6 +365,7 @@ impl Degradation {
             Degradation::RestrictedDepthUpload => PrecisionNote::RestrictedDepthUpload,
             Degradation::StencilOutputOverlap => PrecisionNote::StencilOutputOverlap,
             Degradation::DeviceHalfDenormals => PrecisionNote::DeviceHalfDenormals,
+            Degradation::RoundedSampleDepthCopy => PrecisionNote::RoundedSampleDepthCopy,
         }
     }
 
@@ -453,6 +457,7 @@ impl Degradation {
             PrecisionNote::RestrictedDepthUpload => Degradation::RestrictedDepthUpload,
             PrecisionNote::StencilOutputOverlap => Degradation::StencilOutputOverlap,
             PrecisionNote::DeviceHalfDenormals => Degradation::DeviceHalfDenormals,
+            PrecisionNote::RoundedSampleDepthCopy => Degradation::RoundedSampleDepthCopy,
         }
     }
 }

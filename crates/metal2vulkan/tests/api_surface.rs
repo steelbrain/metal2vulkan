@@ -317,6 +317,11 @@ surface! {
         fn own_kernel;
         struct ExecutionCounts E;
         enum OwnKernel N;
+        fn own_draw;
+        struct OwnDrawModules N;
+        enum SampleAspect N;
+        struct SampleBytes E;
+        enum SampleWrite N;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
         struct CompileReport N;

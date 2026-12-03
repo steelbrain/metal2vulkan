@@ -2059,6 +2059,20 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     DeviceHalfDenormals,
+    /// A copy of bytes into the 16-bit depth (`Depth16Unorm`) of a multisample texture, by a
+    /// blit's copy from a buffer, on every device. No copy command writes a multisample image, so
+    /// `metal2vulkan-runtime` draws the bytes in: each sample's fragment writes the code `c` it
+    /// reads as `FragDepth`, `(c + 1/4) / 65535` (1 for 65535), and the device converts that
+    /// `float` to a code, which Vulkan lets be either of the two codes nearest it
+    /// (`convertFloatToUint`, "Fixed-Point Data Conversions"). A device that rounds to nearest,
+    /// as Vulkan says implementations should, or toward zero stores `c`, Metal's code, whatever
+    /// the `float`'s error; one that rounded up would store `c + 1`. Static per operation,
+    /// decided by the format and never by the bytes: no pipeline stage records it;
+    /// `metal2vulkan-runtime`'s texture carries it (`Texture::SAMPLE_DEPTH_COPY_NOTE`).
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    RoundedSampleDepthCopy,
 }
 
 impl PrecisionNote {
@@ -2199,6 +2213,9 @@ impl PrecisionNote {
             PrecisionNote::RestrictedDepthUpload => "metal2vulkan-degrade-restricted-depth-upload",
             PrecisionNote::StencilOutputOverlap => "metal2vulkan-degrade-stencil-output-overlap",
             PrecisionNote::DeviceHalfDenormals => "metal2vulkan-degrade-device-half-denormals",
+            PrecisionNote::RoundedSampleDepthCopy => {
+                "metal2vulkan-degrade-rounded-sample-depth-copy"
+            }
         }
     }
 }

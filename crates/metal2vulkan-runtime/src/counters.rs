@@ -359,6 +359,8 @@ pub(crate) enum Metric {
     HeapMoves,
     /// [`Metrics::stencil_bit_draws`].
     StencilBitDraws,
+    /// [`Metrics::sample_copies`].
+    SampleCopies,
     /// [`Metrics::rendering_interrupts`].
     RenderingInterrupts,
 }
@@ -442,6 +444,7 @@ const METRIC_ORDER: [Metric; METRICS] = [
     Metric::OverlappingCopiesRefused,
     Metric::HeapMoves,
     Metric::StencilBitDraws,
+    Metric::SampleCopies,
     Metric::RenderingInterrupts,
 ];
 
@@ -961,6 +964,7 @@ struct Atomics {
     overlapping_copies_refused: AtomicU64,
     heap_moves: AtomicU64,
     stencil_bit_draws: AtomicU64,
+    sample_copies: AtomicU64,
     rendering_interrupts: AtomicU64,
     /// Each [`Part`]'s calls, at its index: their count, bytes, total and longest nanoseconds,
     /// and those over each of [`OVER_NANOS`].
@@ -1182,6 +1186,7 @@ impl Counters {
             Metric::OverlappingCopiesRefused => &a.overlapping_copies_refused,
             Metric::HeapMoves => &a.heap_moves,
             Metric::StencilBitDraws => &a.stencil_bit_draws,
+            Metric::SampleCopies => &a.sample_copies,
             Metric::RenderingInterrupts => &a.rendering_interrupts,
         }
     }
@@ -2387,6 +2392,7 @@ impl Counters {
             overlapping_copies_refused: a.overlapping_copies_refused.load(Relaxed),
             heap_moves: a.heap_moves.load(Relaxed),
             stencil_bit_draws: a.stencil_bit_draws.load(Relaxed),
+            sample_copies: a.sample_copies.load(Relaxed),
             rendering_interrupts: a.rendering_interrupts.load(Relaxed),
             takes: part(Part::Take),
             take_lock_waits: part(Part::TakeLock),
@@ -3745,8 +3751,16 @@ pub struct Metrics {
     /// stencil bit the draw's depth-stencil state can replace, and one that writes the depth last
     /// where the state writes it under a compare other than `Always` and `Never`
     /// ([`DrawKind::StencilOutput`](crate::DrawKind::StencilOutput) says where they are refused).
-    /// 0 on a device with the extension. Metal draws once.
+    /// 0 on a device with the extension. Metal draws once. A copy of bytes into a multisample
+    /// texture's stencil records them too ([`sample_copies`](Self::sample_copies)): the 8 beyond
+    /// its first, which clears the region's samples, one for each bit.
     pub stencil_bit_draws: u64,
+    /// Blit copies between a buffer and the samples of a multisample texture's depth or stencil
+    /// aspect ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer)
+    /// and its counterparts), which Vulkan's copy commands do not take: each one a rendering of
+    /// the runtime's own draw into the texture, or one dispatch of its own kernel into the buffer.
+    /// No Metal counterpart: Metal's blit copies them.
+    pub sample_copies: u64,
     /// Renderings a render encoder ended and began again inside itself, loading what it stored,
     /// to record work between its draws (`crate::render_encoder`): a barrier (a memory barrier
     /// after a draw that wrote memory, or the one owed before a draw that reads an attachment),

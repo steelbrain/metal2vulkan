@@ -1,12 +1,15 @@
-//! The kernels a consumer runs for its own work beside a program's ([`OwnKernel`]), built from no
-//! Metal function. Each has the interface every function the translator compiles has: the
-//! pipeline layout's one push range, which holds the kernel's one field at offset 0, the device
-//! address (`u64`) of its parameter block in memory the consumer writes for the dispatch
-//! ([`PushField::ArgumentTableAddress`]), and no descriptor. Each is a compute stage of one
-//! invocation a workgroup, entry point `main`, dispatched with as many workgroups along x as the
-//! kernel names.
+//! The kernels and draws a consumer runs for its own work beside a program's ([`OwnKernel`],
+//! [`own_draw`]), built from no Metal function. Each has the interface every function the
+//! translator compiles has: the pipeline layout's one push range, which holds the module's one
+//! field at offset 0, the device address (`u64`) of its parameter block in memory the consumer
+//! writes for the dispatch or draw ([`PushField::ArgumentTableAddress`]). A kernel is a compute
+//! stage, entry point `main`, dispatched with the workgroups the kernel names; one names no
+//! descriptor but [`OwnKernel::SamplesToBytes`], which reads set 1's sampled-image array.
 
-use crate::budget::{Budget, Meter};
+mod samples;
+
+pub use samples::{own_draw, OwnDrawModules, SampleAspect, SampleBytes, SampleWrite};
+
 use crate::device::DeviceProfile;
 use crate::error::Error;
 use crate::pipeline::sym::PushField;
@@ -29,6 +32,19 @@ pub enum OwnKernel {
     /// vertex function's range test skips. The range is clamped to the buffer's commands. Its
     /// parameter block is [`ExecutionCounts`]'s, and it is dispatched with a workgroup a part.
     ExecutionCounts,
+    /// The units of each sample of a region of a multisample texture's depth or stencil aspect,
+    /// read through the texture's element of set 1's sampled-image array (binding 0) and stored
+    /// into memory at a device address: Metal's copy of such a texture into a buffer, in Metal's
+    /// layout (`samples`'s module docs). Its parameter block is [`SampleBytes`]'s; it is
+    /// dispatched with `ceil(width * samples / 64)` workgroups along x and one a row of the
+    /// region along y.
+    SamplesToBytes {
+        /// The aspect it copies.
+        aspect: SampleAspect,
+        /// Whether the texture's element is a 2D multisample array's view, which the kernel
+        /// reads at [`SampleBytes::LAYER_AT`]'s slice.
+        arrayed: bool,
+    },
 }
 
 /// The parameter block of [`OwnKernel::ExecutionCounts`]: 8-byte aligned, of
@@ -49,17 +65,17 @@ impl ExecutionCounts {
 }
 
 /// `kernel`'s SPIR-V for a device of `profile` (entry point `main`), verified as a compiled
-/// function's module is.
+/// function's module is, set 1's sampled-image array at binding 0 where it reads it.
 ///
 /// Err: what the verifier finds the profile lacks.
 pub fn own_kernel(kernel: OwnKernel, profile: &DeviceProfile) -> Result<Vec<u32>, Error> {
     let module = match kernel {
         OwnKernel::ExecutionCounts => execution_counts()?,
+        OwnKernel::SamplesToBytes { aspect, arrayed } => {
+            samples::samples_to_bytes(aspect, arrayed)?
+        }
     };
-    let mut meter = Meter::new(&Budget::default());
-    crate::spirv::verify::verify(&module, profile, &mut meter)?;
-    // The module names no resource: it has no relocation.
-    Ok(crate::spirv::serialize::serialize(module)?.words)
+    samples::verified(module, profile)
 }
 
 /// A `u32` constant.

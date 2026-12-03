@@ -334,7 +334,8 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::DeviceFragmentRuns
         | N::DeviceOcclusionCount
         | N::RestrictedDepthUpload
-        | N::StencilOutputOverlap => Reach::Every,
+        | N::StencilOutputOverlap
+        | N::RoundedSampleDepthCopy => Reach::Every,
     }
 }
 

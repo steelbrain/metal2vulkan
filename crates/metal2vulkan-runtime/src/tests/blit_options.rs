@@ -4,8 +4,10 @@
 //!   texel) or the stencil (1) of `Depth32Float_Stencil8`, the depth of `Depth16Unorm` and the
 //!   stencil of `Stencil8`, as Metal takes the option of a format of that aspect alone (the
 //!   conformance crate's `buffer-depth-samples` rows). `None` of a format of both, a plane option of
-//!   a format without its aspect and one of a multisample texture are `Gap::TextureBytes`; the
-//!   depth of `Depth32Float_Stencil8` copies both ways, as `Depth32Float`'s does.
+//!   a format without its aspect and, in the copy command's check, one of a multisample texture
+//!   (a blit encoder's copy of one is its own work, `crate::blit::samples`) are
+//!   `Gap::TextureBytes`, each of its cause; the depth of `Depth32Float_Stencil8` copies both
+//!   ways, as `Depth32Float`'s does.
 //! - Under a device cfg, on every device of the cfg's kind: a pass clears a `Depth32Float_Stencil8`
 //!   texture's depth to 0.25 and its stencil to 0x5a; a copy of `StencilFromDepthStencil` writes a
 //!   region's stencil from a buffer; copies of each plane option read the whole level back, the
@@ -13,7 +15,7 @@
 //!   depth and a `Stencil8` texture's stencil go in and back out of their options bit for bit.
 
 use crate::blit::{buffer_copy, BufferCopy, Lies, Side};
-use crate::error::{Error, Gap};
+use crate::error::{Error, Gap, TextureBytesCause};
 use crate::{BlitOption, BufferLayout, PixelFormat, TextureDescriptor, TexturePlace, TextureType};
 use ash::vk;
 
@@ -99,23 +101,28 @@ fn a_plane_option_copies_the_aspect_it_names_where_the_format_has_it() {
             plane(copy(s8.0, s8.1, 1, Stencil, into_image)),
             (A::STENCIL.as_raw(), 1)
         );
+        use TextureBytesCause::{BothAspects, Multisample, NoSuchAspect};
         let refused = [
-            (both, d32s8, 1, BlitOption::None),
-            (s8.0, s8.1, 1, Depth),
-            (d16.0, d16.1, 1, Stencil),
+            (both, d32s8, 1, BlitOption::None, BothAspects),
+            (s8.0, s8.1, 1, Depth, NoSuchAspect),
+            (d16.0, d16.1, 1, Stencil, NoSuchAspect),
             (
                 PixelFormat::RGBA8Unorm,
                 vk::Format::R8G8B8A8_UNORM,
                 1,
                 Stencil,
+                NoSuchAspect,
             ),
-            (s8.0, s8.1, 4, Stencil),
-            (both, d32s8, 4, Depth),
+            (s8.0, s8.1, 4, Stencil, Multisample),
+            (both, d32s8, 4, Depth, Multisample),
         ];
-        for (pf, format, samples, option) in refused {
+        for (pf, format, samples, option, cause) in refused {
             assert_eq!(
                 gap(copy(pf, format, samples, option, into_image)),
-                Gap::TextureBytes { pixel_format: pf },
+                Gap::TextureBytes {
+                    pixel_format: pf,
+                    cause
+                },
                 "{pf:?} at {samples} samples, {option:?}"
             );
         }

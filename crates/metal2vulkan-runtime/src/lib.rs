@@ -91,7 +91,7 @@ pub use error::{
     DrawInputCause, DrawKind, Error, Gap, IndirectCommandsKind, KernelInputKind, Limit,
     PartialThreadgroupsSite, Refusal, RefusalBasis, RenderPassKind, RenderPipelineKind,
     SamplePositionsKind, StageGap, StageInKind, StorageElementCase, TextureBacking,
-    TextureViewKind,
+    TextureBytesCause, TextureViewKind,
 };
 pub use event::{Event, SharedEvent};
 pub use export::{Export, ExportHandle};
