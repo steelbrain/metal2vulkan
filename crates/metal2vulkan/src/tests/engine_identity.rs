@@ -89,9 +89,8 @@
 //!   coordinates (`engine/bcu_formats`, `float` and `half` results) reads how the filter treats
 //!   each slot's bound format from the slot's pushed field (`PushField::BicubicTexels`). It
 //!   passes L3. So
-//!   does one that samples at pixel coordinates too (`engine/bcu_address`). A bicubic sample of a
-//!   1D texture (`engine/bcu_forms`) is still refused as `Unsupported{IdentityDomains}`, not
-//!   implemented.
+//!   does one that samples at pixel coordinates too (`engine/bcu_address`), and one that samples
+//!   1D textures beside 2D ones (`engine/bcu_forms`, `engine/bcx_rules`): a 1D slot's field too.
 //! - A kernel that samples, compares or fetches through a pixel sampler a texture its argument
 //!   buffer holds, through a runtime sampler slot or a constexpr sampler (`engine/handles`' heap
 //!   samplings, `examples/heap_samples`' `hs_sample`, and a generated comparison, alone and beside
@@ -140,7 +139,7 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{Cause, Error, Feature, IdentityCause, Needs};
 use crate::library::Library;
 use crate::lower::dispatch::{nonuniform_region_bytes, region_bytes, NONUNIFORM};
-use crate::lower::select::{LowerInputs, Plan, BICUBIC_LINE_FORM};
+use crate::lower::select::{LowerInputs, Plan};
 use crate::memory::handles::Lookup;
 use crate::metal::resource_word::TextureWord;
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
@@ -1080,7 +1079,12 @@ fn identity_arrays() -> Vec<(u32, vk::DescriptorType, u32)> {
 
 /// `bcu_formats`' texture slots: ten 2D textures, the last two sampled with `half` results.
 fn bicubic_slots() -> BTreeSet<SlotRef> {
-    (0..10)
+    bicubic_texture_slots(10)
+}
+
+/// A kernel's texture slots `0..count`.
+fn bicubic_texture_slots(count: u32) -> BTreeSet<SlotRef> {
+    (0..count)
         .map(|index| SlotRef {
             stage: Stage::Kernel,
             class: SlotClass::Texture,
@@ -1091,15 +1095,16 @@ fn bicubic_slots() -> BTreeSet<SlotRef> {
 
 /// A kernel that samples 2D textures through a bicubic constexpr sampler at normalized
 /// coordinates reads how the filter treats each slot's bound format from the slot's push field,
-/// and so does one that samples at pixel coordinates too (`bcu_address`); a bicubic sample of a 1D
-/// texture is still refused there ([`BICUBIC_LINE_FORM`]).
+/// and so does one that samples at pixel coordinates too (`bcu_address`), and one that samples 1D
+/// textures beside 2D ones (`bcu_forms`, `bcx_rules`).
 #[test]
 fn a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field() {
     use crate::pipeline::artifact::PrecisionNote;
-    let (Some(formats), Some(forms), Some(address)) = (
+    let (Some(formats), Some(forms), Some(address), Some(rules)) = (
         assemble("bcu_formats"),
         assemble("bcu_forms"),
         assemble("bcu_address"),
+        assemble("bcx_rules"),
     ) else {
         return;
     };
@@ -1137,26 +1142,25 @@ fn a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field() {
             bicubic_slots().into_iter().take(1).collect::<Vec<_>>(),
             "{stem}: bcu_address"
         );
-        // `bcu_forms` samples a 1D texture at normalized coordinates: refused with its form.
-        match compile(&forms, "bcu_forms", &p) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::IdentityDomains, Needs::NotImplemented),
-                    "{stem}: bcu_forms"
-                );
-                assert_eq!(
-                    u.cause,
-                    Some(Cause::Identity(IdentityCause::SamplerState)),
-                    "{stem}: bcu_forms"
-                );
-                assert_eq!(
-                    u.symbol.map(|f| f.to_string()).as_deref(),
-                    Some(BICUBIC_LINE_FORM),
-                    "{stem}: bcu_forms"
-                );
-            }
-            other => panic!("{stem}: bcu_forms: {other:?}"),
+        // `bcu_forms` samples a 2D texture, a 2D array and a 1D texture at normalized
+        // coordinates, and `bcx_rules` twelve 2D and four 1D texture slots at pixel coordinates:
+        // each slot's field, the 1D slots' too, and both pass L3.
+        for (module, entry, count) in [(&forms, "bcu_forms", 3), (&rules, "bcx_rules", 16)] {
+            let (a, plan, _) =
+                compile_kept(module, entry, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
+            let pushed: BTreeSet<SlotRef> = (plan.push.fields.iter())
+                .filter_map(|f| match f.field {
+                    PushField::BicubicTexels(slot) => Some(slot),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(pushed, bicubic_texture_slots(count), "{stem}: {entry}");
+            assert!(
+                a.precision
+                    .contains(&PrecisionNote::BicubicFilterArithmetic),
+                "{stem}: {entry}"
+            );
         }
     }
 }
