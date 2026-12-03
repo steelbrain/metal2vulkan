@@ -2574,6 +2574,11 @@ made, with no lock, and never rewritten for layouts.
   203.1 ms a command buffer with the texture in a Shared heap and 2.10 ms with it in a Private
   heap, 97 times as long, about 6.6 GB/s against 640 GB/s (each figure the median of 7 command
   buffers, the two alternated in one job, ranging 203.08 to 203.18 ms and 2.093 to 2.103 ms).
+  With it, that kernel's command buffer took 2.107 and 2.104 ms with the texture in a Shared heap
+  against 2.108 and 2.106 ms in a Private heap, in two rounds of 7, the build before it alternated
+  with this one in the same job, whose Shared heap took 203.355 and 203.266 ms (job m3-max-84221);
+  on the RTX 3090 (NVIDIA 620.70.06), whose build before it refused the Shared heap's texture
+  (`Gap::HeapTexture`), 1.907 and 1.913 ms against 1.912 and 1.912 ms (job m3-max-84144).
 - A heap texture whose bytes another resource of its heap wrote moves out of
   `VK_IMAGE_LAYOUT_UNDEFINED` before its next use that writes it (`Metrics::heap_moves`), as
   Vulkan's memory aliasing asks: "each of those image subresources must have its layout
