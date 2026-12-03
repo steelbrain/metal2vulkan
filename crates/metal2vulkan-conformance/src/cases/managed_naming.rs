@@ -26,7 +26,7 @@
 //! triangle over a 4 by 4 target, and blit copies and fills inside their buffers. Every wait is
 //! bounded.
 
-use crate::case::{answered, call, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{answered, made, Abort, Case, Failure, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::managed_naming::{Content, Libraries, Read, Way};
 use crate::recording::ShaderRef;

@@ -106,11 +106,10 @@ impl Way {
     pub fn reads(self, content: Content) -> Vec<u8> {
         match self {
             Way::ComputeSlot => {
-                let words = content.bytes();
-                let floats = words.chunks_exact(4).enumerate().map(|(index, word)| {
-                    let word = f32::from_le_bytes(word.try_into().expect("four bytes"));
-                    word + index as f32
-                });
+                let bytes = content.bytes();
+                let (words, _) = bytes.as_chunks::<4>();
+                let floats = (words.iter().enumerate())
+                    .map(|(index, word)| f32::from_le_bytes(*word) + index as f32);
                 floats.flat_map(f32::to_le_bytes).collect()
             }
             Way::Declared | Way::Address | Way::BlitSource => content.bytes(),
