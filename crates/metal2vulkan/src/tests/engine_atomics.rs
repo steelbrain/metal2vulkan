@@ -820,8 +820,10 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
 /// Under the identity domains, in the address form and the bound form alike, on every committed
 /// profile with 64-bit buffer atomics, the kernel whose load may reach a typed atomic's
 /// device-address slot or another slot compiles and links: every push field its strategies read
-/// is placed (`lower::access::table_field` refuses a read of one that is not). A profile without
-/// them refuses the typed atomic.
+/// is placed. The plan lists the fields it places, not those its strategies read, which each reads
+/// at emission (`EmitCx::push_field`); the emission refuses a read of any field the plan did not
+/// place (`lower::access::table_field`), so a compile that succeeds read none. A profile without
+/// 64-bit buffer atomics refuses the typed atomic.
 #[test]
 fn every_push_field_a_mixed_load_reads_is_placed() {
     let Some(bc) = assemble("addressed_and_viewed", ADDRESSED_AND_VIEWED) else {
