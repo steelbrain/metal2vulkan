@@ -1222,14 +1222,14 @@
           }
         },
         "VkPhysicalDeviceVulkan12Properties": {
-          "maxPerStageDescriptorUpdateAfterBindSampledImages": 131072,
-          "maxDescriptorSetUpdateAfterBindSampledImages": 131072,
+          "maxPerStageDescriptorUpdateAfterBindSampledImages": 262144,
+          "maxDescriptorSetUpdateAfterBindSampledImages": 262144,
           "maxPerStageDescriptorUpdateAfterBindStorageImages": 196608,
           "maxDescriptorSetUpdateAfterBindStorageImages": 196608,
-          "maxPerStageDescriptorUpdateAfterBindSamplers": 24000,
-          "maxDescriptorSetUpdateAfterBindSamplers": 24000,
-          "maxPerStageUpdateAfterBindResources": 327688,
-          "maxUpdateAfterBindDescriptorsInAllPools": 351680
+          "maxPerStageDescriptorUpdateAfterBindSamplers": 32000,
+          "maxDescriptorSetUpdateAfterBindSamplers": 32000,
+          "maxPerStageUpdateAfterBindResources": 458760,
+          "maxUpdateAfterBindDescriptorsInAllPools": 490752
         }
       }
     },

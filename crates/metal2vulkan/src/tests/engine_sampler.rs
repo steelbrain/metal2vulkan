@@ -382,7 +382,8 @@ fn a_constexpr_reduction_compiles_as_the_weighted_average() {
 }
 
 /// Outside a fragment function an implicit-LOD sample reads the base level: an explicit sample, not
-/// tangled, with no derivative mode.
+/// tangled, with no derivative mode, beside the explicit level-0 sample of the arm a runtime
+/// sampler whose word reads unnormalized takes.
 #[test]
 fn kernel_implicit_samples_read_the_base_level() {
     let Some(bc) = fixture() else {
@@ -390,7 +391,7 @@ fn kernel_implicit_samples_read_the_base_level() {
     };
     let a = ok(&bc, "sample_base", &m3());
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
-    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 1);
+    assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 2);
     assert_eq!(uses(&a, "sampler.sample_implicit"), 0);
 }
 
@@ -518,9 +519,10 @@ fn unsupported_sampling_forms_are_typed_refusals() {
     // `(24, 0)` is `(-8, 0)`, beyond a `minTexelOffset` narrowed to -4.
     if let Some(bc) = assemble("offset_64", &plain("<i32 64, i32 0>", true, "0.0")) {
         let a = ok(&bc, "k", &p);
+        // The level-0 arm's sample, then the device path's.
         assert_eq!(
             operand_masks(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5),
-            [MASK_LOD]
+            [MASK_LOD, MASK_LOD]
         );
     }
     if let Some(bc) = assemble("offset_24", &plain("<i32 24, i32 0>", true, "0.0")) {
@@ -651,7 +653,12 @@ fn operand_masks(a: &FunctionArtifact, op: u16, at: usize) -> Vec<u32> {
     while i < w.len() {
         let n = (w[i] >> 16) as usize;
         if (w[i] & 0xFFFF) as u16 == op {
-            out.push(w.get(i + at).copied().unwrap_or(0));
+            // An instruction that ends before word `at` has no operands: mask 0.
+            out.push(if at < n {
+                w.get(i + at).copied().unwrap_or(0)
+            } else {
+                0
+            });
         }
         i += n.max(1);
     }
@@ -694,13 +701,15 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
     };
     let lavapipe = profile("lavapipe").expect("profile");
     let a = ok(&bc, "k", &lavapipe);
-    assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [MASK_OFFSET]);
-    assert_eq!(sign_extracts(&a), 1);
+    // The level-0 arm's gather, with no operand (the coordinate holds the offset, its own sign
+    // extract), then the device path's.
+    assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [0, MASK_OFFSET]);
+    assert_eq!(sign_extracts(&a), 2);
     let p = m3();
     let a = ok(&bc, "k", &p);
     assert_eq!(uses(&a, "sampler.gather"), 1);
-    assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [MASK_OFFSET]);
-    assert_eq!(sign_extracts(&a), 1);
+    assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [0, MASK_OFFSET]);
+    assert_eq!(sign_extracts(&a), 2);
     assert!(a
         .requirements
         .features
@@ -710,10 +719,9 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
         .expect("below the runtime's floor");
     let a = ok(&bc, "k", &floor);
     assert_eq!(count(&a, OP_SWITCH), 1);
-    assert_eq!(
-        operand_masks(&a, OP_IMAGE_GATHER, 6),
-        [MASK_CONST_OFFSET; 16]
-    );
+    let mut want = vec![0];
+    want.extend([MASK_CONST_OFFSET; 16]);
+    assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), want);
     for f in [
         VkFeature::Maintenance8,
         VkFeature::ShaderImageGatherExtended,
@@ -730,7 +738,7 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
         operand_masks(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD, 5),
         [MASK_OFFSET]
     );
-    assert_eq!(sign_extracts(&a), 1);
+    assert_eq!(sign_extracts(&a), 2);
     assert!(a.requirements.features.contains(&VkFeature::Maintenance8));
 }
 

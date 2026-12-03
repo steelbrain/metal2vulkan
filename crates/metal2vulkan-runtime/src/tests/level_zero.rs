@@ -30,8 +30,8 @@ mod on_device {
         Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
         ComputePipelineState, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
         PixelFormat, PrimitiveType, Region, RenderPipelineDescriptor, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture, TextureDescriptor,
-        TextureType, TextureUsage,
+        SamplerMinMagFilter, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::fixtures_dir;
 
@@ -66,7 +66,6 @@ mod on_device {
         let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, W, H);
         d.mipmap_level_count = levels;
         d.usage = TextureUsage::SHADER_READ;
-        d.storage_mode = StorageMode::Private;
         let t =
             (device.new_texture(&d, Some(index))).unwrap_or_else(|error| panic!("{name}: {error}"));
         let bytes: Vec<u8> = (0..H)

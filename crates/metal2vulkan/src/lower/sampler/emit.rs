@@ -898,12 +898,13 @@ fn level_zero_test(
     let is_nearest = fb.binary(BinOp::IEqual, filters, nearest)?;
     let is_linear = fb.binary(BinOp::IEqual, filters, linear)?;
     let mut at = fb.binary(BinOp::LogicalOr, is_nearest, is_linear)?;
-    for axis in 0..2 {
-        let shift = k(fb, SamplerWord::ADDRESS_SHIFT[axis])?;
-        let bits = k(
-            fb,
-            SamplerWord::ADDRESS[axis] >> SamplerWord::ADDRESS_SHIFT[axis],
-        )?;
+    // The `s` and `t` axes' address fields.
+    let axes = SamplerWord::ADDRESS
+        .into_iter()
+        .zip(SamplerWord::ADDRESS_SHIFT);
+    for (field, field_shift) in axes.take(2) {
+        let shift = k(fb, field_shift)?;
+        let bits = k(fb, field >> field_shift)?;
         let mode = fb.binary(BinOp::ShiftRightLogical, word, shift)?;
         let mode = fb.binary(BinOp::BitwiseAnd, mode, bits)?;
         let mut clamps = None;
