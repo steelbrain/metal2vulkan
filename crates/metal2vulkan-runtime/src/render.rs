@@ -1231,6 +1231,12 @@ fn draws(
             | RuntimeFact::FoldedGroups
             | RuntimeFact::PartialObjectThreadgroups
                 if mesh => {}
+            // An object or mesh function's predicated walk votes in a workgroup word beside its
+            // arena, which the translator counted against the stage's workgroup memory at the
+            // creation (refusing a function whose word does not fit). A mesh state answers no
+            // threadgroup memory length and takes no length a draw sets, so nothing is left for
+            // the runtime to supply.
+            RuntimeFact::PredicationVote if mesh => {}
             // `RuntimeFact` is non-exhaustive: a fact this match does not name is one a draw does
             // not supply, and the refusal names it.
             fact => {
