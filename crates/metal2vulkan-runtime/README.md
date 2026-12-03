@@ -2685,16 +2685,15 @@ made, with no lock, and never rewritten for layouts.
   `PixelFormatView` of a base of those, `ShaderWrite` and `RenderTarget`, for a view made with a
   swizzle other than the identity and for every view of such a view (M3 Max, macOS 27.0.1,
   `metal2vulkan-conformance/probes/swizzled_view_stores.m`).
-- A kernel, a vertex function or a fragment function samples a 2D texture slot through a bicubic
-  constexpr sampler, at normalized or at pixel coordinates, by the arm its slot's pushed word
-  selects, which the runtime writes from the bound texture's format and swizzle
+- A kernel, a vertex function or a fragment function samples a 1D or 2D texture slot through a
+  bicubic constexpr sampler, at normalized or at pixel coordinates, by the arm its slot's pushed
+  word selects, which the runtime writes from the bound texture's format and swizzle
   (`metal2vulkan::metal::format::bicubic_texels_word`), the same word for a dispatch and for a draw.
   A dispatch or a draw whose slot holds a texture of a format with no such word (a compressed, YUV,
   stencil, integer or extended-range format, or one of 8-bit sRGB codes such as `RGBA8Unorm_sRGB`,
   whose taps Metal filters decoded) is `Gap::BicubicTexels`, naming the slot and the format, found
   when the pipeline state or a binding changes: each such format's arm is built when a guest binds
-  one. A bicubic sample of a 1D texture is refused at creation in every stage (the identity domains'
-  form, below). Only a render state whose functions sample through a bicubic sampler lists a slot to
+  one. Only a render state whose functions sample through a bicubic sampler lists a slot to
   check and fill; a draw of any other state does neither. Basis: this is NOT documented Metal. The
   MSL spec lists only nearest and linear filters, and 'bicubic' appears nowhere in the spec or the
   feature-set tables. It is built because a guest already uses the bicubic constexpr sampler in
@@ -4546,8 +4545,6 @@ cache is answered compile-required on both.
   - with no symbol, a storage texture's access without a format, not a texture buffer's, that the
     device's `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does
     not take and the formats' own bits do not grant: no test yet;
-  - a bicubic sample of a 1D texture ("a bicubic filter of a 1D texture"): the translator test
-    `a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field` asserts the text;
   - a bicubic sample of an extended-range texture through `address::repeat` with a constant texel
     offset: the golden table holds the refusal (`engine/xr_bicubic`'s `xrb_repeat_offset`);
   - an argument buffer's texture of a type the identity arrays hold no element of (a cube read as

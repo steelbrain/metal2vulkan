@@ -1100,7 +1100,7 @@ pub enum IdentityCause {
     /// function.
     ObjectOrMeshStage,
     /// A sample through a sampler the identity sampling does not take: a sampler argument whose
-    /// minimum level the function specializes, or a bicubic filter of a 1D texture.
+    /// minimum level the function specializes.
     SamplerState,
     /// A storage texture access the device takes only with a declared format, whose bound format
     /// no input names under the identity domains.

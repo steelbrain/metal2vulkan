@@ -212,9 +212,9 @@ the runtime's, the command line's, the compile worker's and every validation too
   consumer pushes for it (`PushField::ConstexprSampler`), where the consumer places the device
   sampler `CombinedSampler::constexpr_sampler` describes, normalized: the shader scales a pixel
   sampler's coordinate. An integer write to a storage slot without a format saturates to the channel
-  widths the consumer pushes (`PushField::TextureIntegerChannels`). A sample of a 2D texture
-  slot through a bicubic constexpr sampler, at normalized or pixel coordinates, reads how Metal's
-  bicubic filter treats the bound texture's texels (its inner taps, its clamp and its border
+  widths the consumer pushes (`PushField::TextureIntegerChannels`). A sample of a 1D or 2D
+  texture slot through a bicubic constexpr sampler, at normalized or pixel coordinates, reads how
+  Metal's bicubic filter treats the bound texture's texels (its inner taps, its clamp and its border
   texels) from the word the consumer pushes for that slot (`PushField::BicubicTexels`:
   `metal::format::bicubic_texels_word` of the bound texture's format and swizzle,
   `metal::format::BICUBIC_TEXELS_UNBOUND` for a slot bound to nothing). `bicubic_texels_word` has no word for a
@@ -277,8 +277,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   0-11 of the ID's word, a slot's pushed and a member's in the argument buffer). Any other
   function is refused as `Unsupported{IdentityDomains}`, whose cause (`Cause::Identity`) names
   the family of the first such form the function holds and whose symbol names the form: one that samples through an argument buffer's sampler or samples an
-  argument buffer's texture, samples a 1D
-  texture through a bicubic filter, uses a slot's swizzle, a two-plane, extended-range or sRGB-twin form, reads an
+  argument buffer's texture, uses a slot's swizzle, a two-plane, extended-range or sRGB-twin form, reads an
   argument buffer's texture
   through another numeric type or as raw texels, or uses any other state of a texture or sampler
   beyond its ID.
