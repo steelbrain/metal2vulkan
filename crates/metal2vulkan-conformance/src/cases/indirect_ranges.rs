@@ -28,8 +28,10 @@
 //! function holds a loop.
 
 use super::indirect_commands::{fixture_inputs, shaders_of};
+use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, EncodedRange, Failure, Input, MetalSource, RangeWrite};
 use crate::case::{Side, TARGET_TEXEL};
+use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
@@ -270,6 +272,19 @@ impl Case for GpuRange {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // No value is loosened. The plain draws' vertex function writes `[[point_size]]`, so their
+        // render state carries the static note `device-point-size` on a device whose largest point
+        // is below Metal's, whatever primitive it draws; that notice is declared. The indexed draws'
+        // vertex function writes none.
+        match self.draws {
+            Draws::Indexed => Vec::new(),
+            Draws::Plain => vec![crate::replay::notice_allowance(
+                Degradation::DevicePointSize.code(),
+            )],
+        }
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

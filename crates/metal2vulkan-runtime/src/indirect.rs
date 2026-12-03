@@ -220,6 +220,10 @@ impl IndirectCommandBuffer {
     }
 }
 
+/// What tells execution shapes apart: the content's id, the raster state, the record layout, the
+/// draw the layout's tokens make and the command count.
+type ShapeKey = (u64, Raster, IndirectDrawLayout, CommandDraw, u32);
+
 /// The device's state for indirect command buffers, where it enabled
 /// `VK_EXT_device_generated_commands` (`floor::INDIRECT_COMMANDS`).
 pub(crate) struct Indirect {
@@ -227,7 +231,7 @@ pub(crate) struct Indirect {
     pub(crate) limits: IndirectCommandLimits,
     templates: Mutex<Lru<IndirectDrawLayout, Arc<Template>>>,
     layouts: Mutex<Lru<Tokens, Arc<CommandsLayout>>>,
-    shapes: Mutex<Lru<(u64, Raster, IndirectDrawLayout, CommandDraw, u32), Shape>>,
+    shapes: Mutex<Lru<ShapeKey, Shape>>,
     /// The idle regions, the oldest first.
     regions: Mutex<Vec<Region>>,
     /// When the last region freed past [`IDLE_BYTES`] went, in nanoseconds of
