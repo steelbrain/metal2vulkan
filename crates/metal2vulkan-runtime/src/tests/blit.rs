@@ -10,9 +10,12 @@
 //!   axis of fewest, each no thicker than the shift there, the far end of the shift first; so do
 //!   regions of two textures in place over one buffer whose bytes meet, each shift that from a
 //!   destination row to a source row on its bytes, and where no axis cuts them so they are
-//!   `Gap::OverlappingCopy`, while rows that interleave or other bytes copy whole; so are two
-//!   textures whose memory meets where one is placed in a heap, though not two slices of one; a
-//!   level, slice or region outside a texture or off its block grid is `Refusal::TextureRegion`;
+//!   `Gap::OverlappingCopy`, while rows that interleave or other bytes copy whole; so is a whole
+//!   level into a whole level of two textures placed in a heap whose memory meets, which Metal's
+//!   validation takes, while any other copy between two textures whose memory meets where one is
+//!   placed in a heap is `Refusal::AliasingCopy`, as Metal's validation stops it, though not one
+//!   between two slices of one; a level, slice or region outside a texture or off its block grid
+//!   is `Refusal::TextureRegion`;
 //!   a size of 0 on an axis a texture lacks copies one texel there, and on another copies
 //!   nothing; a 3D texture's image copies to and from a 2D slice.
 //! - Under a device cfg, on every device of the cfg's kind: the bytes of a level of a 2D texture
@@ -35,12 +38,14 @@
 //!   count of texels apart; what Metal's validation stops is `Refusal::BufferCopyLayout`, and an
 //!   offset or row stride a copy command cannot address `Gap::BufferCopyAlignment`. A region whose
 //!   bytes meet those of a texture in place over the buffer copies in slabs as two textures over
-//!   one buffer do, either way, its own texels copying nothing, and where no axis cuts them so,
-//!   or where a texture placed in a heap holds bytes of the region, is `Gap::OverlappingCopy`.
+//!   one buffer do, either way, its own texels copying nothing, and where no axis cuts them so
+//!   is `Gap::OverlappingCopy`; one where a texture placed in a heap holds bytes of the region
+//!   is `Refusal::AliasingCopy`, as Metal's validation stops it.
 //!   Under a device cfg: such regions a row on and back and within the rows, into the texture
 //!   and out of it, leave the source's bytes from before the copy at one barrier more a slab
-//!   after the first, and the refused shape records nothing and is counted; so are copies between
-//!   heap textures, and a heap buffer and a texture, whose memory meets, while ones apart run.
+//!   after the first, and the refused shape records nothing and is counted; copies between heap
+//!   textures, and a heap buffer and a texture, whose memory meets record nothing, the whole
+//!   level's gap counted, while ones apart run.
 //!   Bytes from a buffer land in a mipmap level, a slice of a 1D array and BC1 blocks, and a
 //!   slice's and a 3D region's bytes land in buffers at padded strides, everything around each
 //!   region kept and each result plain Metal's (job m3-max-43555); one copy into a Shared buffer
@@ -480,7 +485,8 @@ fn in_heap(d: &TextureDescriptor, base: u64, len: u64) -> Side<'_> {
 }
 
 #[test]
-fn textures_whose_memory_meets_where_one_is_laid_out_by_the_device_copy_in_no_order() {
+fn textures_whose_memory_meets_where_one_is_laid_out_by_the_device_are_refused_or_copy_in_no_order()
+{
     let d = descriptor(TextureType::Type2D, PixelFormat::RGBA8Unorm, [16, 4, 1]);
     let slabs = |from: &Side<'_>, to: &Side<'_>| {
         let size = [16, 4, 1];
@@ -493,10 +499,36 @@ fn textures_whose_memory_meets_where_one_is_laid_out_by_the_device_copy_in_no_or
         reversed: false,
     });
     let (a, b) = (in_heap(&d, 0, 4096), in_heap(&d, 2048, 4096));
-    // Two heap textures whose ranges meet, either way, and a texture in place whose image's
-    // memory lies in a heap texture's: no order, which the encoder refuses.
+    // Two heap textures whose ranges meet, a whole level into a whole level, either way: Metal's
+    // `copyFromTexture:toTexture:`, which its validation takes, the source's bytes from before
+    // the copy on an Apple M3 Max (probe `overlapping_alias_copies.m`, job m3-max-81493). No
+    // order, which the encoder refuses as a gap.
     assert_eq!(slabs(&a, &b), None);
     assert_eq!(slabs(&b, &a), None);
+    // Part of a level of either, or into a place past its origin: Metal's validation stops the
+    // region method between aliases.
+    let aliasing = Refusal::AliasingCopy {
+        pixel_format: PixelFormat::RGBA8Unorm,
+    };
+    let origin = at(0, 0, [0; 3]);
+    assert_eq!(
+        refused(texture_copy(&a, origin, [8, 4, 1], &b, origin, false)),
+        aliasing
+    );
+    assert_eq!(
+        refused(texture_copy(
+            &b,
+            origin,
+            [8, 4, 1],
+            &a,
+            at(0, 0, [8, 0, 0]),
+            false
+        )),
+        aliasing
+    );
+    // A texture in place whose image's memory lies in a heap texture's, either way, a whole level
+    // too: Metal's validation stops a copy between aliases both linear and of one row stride
+    // alone.
     let laid = Side {
         bound: Some(Span {
             buffer: vk::Buffer::from_raw(1),
@@ -505,7 +537,15 @@ fn textures_whose_memory_meets_where_one_is_laid_out_by_the_device_copy_in_no_or
         }),
         ..over(&d, 1, 3072, 64)
     };
-    assert_eq!(slabs(&laid, &b), None);
+    let full = [16, 4, 1];
+    assert_eq!(
+        refused(texture_copy(&laid, origin, full, &b, origin, false)),
+        aliasing
+    );
+    assert_eq!(
+        refused(texture_copy(&b, origin, full, &laid, origin, false)),
+        aliasing
+    );
     // Ranges that touch, ranges in another buffer, and a texture whose memory no other resource
     // shares: one slab.
     assert_eq!(slabs(&a, &in_heap(&d, 4096, 4096)), whole);
@@ -1016,15 +1056,20 @@ fn a_buffer_copy_over_its_texture_s_own_bytes_copies_in_slabs_or_in_no_order() {
         copy(whole, lies(0, 1024, 0, 64, 0), true),
         Ok(None)
     ));
-    // A texture placed in a heap: a region whose bytes meet its memory copies in no order, one
-    // whose bytes do not in one slab.
+    // A texture placed in a heap: a region whose bytes meet its memory, into the texture or out
+    // of it, is refused as Metal's validation stops it between aliases (probe
+    // `overlapping_alias_copies.m`, job m3-max-81486); one whose bytes do not copies in one slab.
     let heap = in_heap(&d, 512, 256);
-    let placed = |offset| {
+    let placed = |offset, into_image| {
         let layout = lies(0, 1024, offset, 64, 0);
-        buffer_copied(buffer_copy(&heap, at(0, 0, [0; 3]), whole, layout, true)).slabs
+        buffer_copy(&heap, at(0, 0, [0; 3]), whole, layout, into_image)
     };
-    assert_eq!(placed(400), None);
-    assert_eq!(placed(256), cut(0, 16, false));
+    let aliasing = Refusal::AliasingCopy {
+        pixel_format: PixelFormat::RGBA8Unorm,
+    };
+    assert_eq!(refused(placed(400, true)), aliasing);
+    assert_eq!(refused(placed(400, false)), aliasing);
+    assert_eq!(buffer_copied(placed(256, true)).slabs, cut(0, 16, false));
 }
 
 #[test]
@@ -2569,12 +2614,15 @@ pub(crate) mod on_device {
         });
     }
 
-    /// Textures placed in one heap, on every device: a copy between two whose ranges meet, and
-    /// between a heap buffer and a texture whose ranges meet, either way, is
-    /// `Gap::OverlappingCopy`, counted, and records nothing, the device laying the texels out as
-    /// it chooses. Copies between a texture and another, and a heap buffer, whose ranges do not
-    /// meet run: bytes from a Shared buffer through both textures and the heap buffer come back
-    /// as they went in, at one submission.
+    /// Textures placed in one heap, on every device: a copy of a whole level into a whole level
+    /// between two whose ranges meet is `Gap::OverlappingCopy`, counted, and records nothing, the
+    /// device laying the texels out as it chooses. A copy of part of a level between them, and
+    /// one between a heap buffer and a texture whose ranges meet, either way, is
+    /// `Refusal::AliasingCopy`, as Metal's validation stops each (probe
+    /// `overlapping_alias_copies.m`, jobs m3-max-81486 and m3-max-81493), and records nothing.
+    /// Copies between a texture and another, and a heap buffer, whose ranges do not meet run:
+    /// bytes from a Shared buffer through both textures and the heap buffer come back as they
+    /// went in, at one submission.
     #[test]
     fn every_device_refuses_a_copy_between_heap_resources_whose_memory_meets() {
         const SIDE: u32 = 16;
@@ -2629,15 +2677,25 @@ pub(crate) mod on_device {
                 bytes_per_image: 0,
             };
 
-            // Ranges that meet: each copy refused, counted, and nothing recorded.
+            // Ranges that meet: each copy refused and nothing recorded; the whole level, a gap,
+            // counted.
             settled(&device);
             let metrics = counters.metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let whole_level = encoder.copy_from_texture(&first, at, size, &alias, at);
+            assert!(
+                matches!(
+                    whole_level,
+                    Err(Error::Unsupported(Gap::OverlappingCopy { .. }))
+                ),
+                "{name}: a whole level onto its alias: {whole_level:?}"
+            );
+            let half = [SIDE / 2, SIDE, 1];
             let refusals = [
                 (
-                    "texture onto its alias",
-                    encoder.copy_from_texture(&first, at, size, &alias, at),
+                    "part of a level onto its alias",
+                    encoder.copy_from_texture(&first, at, half, &alias, at),
                 ),
                 (
                     "texture into a buffer over its bytes",
@@ -2652,7 +2710,9 @@ pub(crate) mod on_device {
                 assert!(
                     matches!(
                         refused,
-                        Err(Error::Unsupported(Gap::OverlappingCopy { .. }))
+                        Err(Error::Refused(Refusal::AliasingCopy {
+                            pixel_format: PixelFormat::RGBA8Unorm
+                        }))
                     ),
                     "{name}: {case}: {refused:?}"
                 );
@@ -2666,8 +2726,8 @@ pub(crate) mod on_device {
                     after_refusals.barriers - metrics.barriers,
                     after_refusals.overlapping_copies_refused - metrics.overlapping_copies_refused,
                 ),
-                (0, 0, 3),
-                "{name}: the refused copies record nothing and are counted"
+                (0, 0, 1),
+                "{name}: the refused copies record nothing, and the gap is counted"
             );
 
             // Ranges apart: bytes through both textures and the heap buffer, as they went in.

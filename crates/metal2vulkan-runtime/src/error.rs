@@ -821,6 +821,32 @@ pub enum Refusal {
         /// The destination texture's pixel format.
         destination: PixelFormat,
     },
+    /// A blit copy between a texture placed in a heap
+    /// ([`Device::new_heap_texture`](crate::Device::new_heap_texture)) and a resource whose
+    /// memory meets the texture's, which the two then alias, other than a copy of a whole level
+    /// into a whole level between two textures placed in a heap: a region of a buffer
+    /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer),
+    /// [`BlitCommandEncoder::copy_from_texture_to_buffer`](crate::BlitCommandEncoder::copy_from_texture_to_buffer)
+    /// and their options forms), a texture in place over a buffer
+    /// ([`Buffer::new_texture`](crate::Buffer::new_texture)), or part of a level of another
+    /// texture placed in a heap
+    /// ([`BlitCommandEncoder::copy_from_texture`](crate::BlitCommandEncoder::copy_from_texture)).
+    /// The whole-level copy is [`Gap::OverlappingCopy`].
+    ///
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `overlapping_alias_copies.m`
+    /// in the conformance crate, jobs m3-max-81486 and m3-max-81493: Metal's validation layer
+    /// stops a copy between a buffer and a texture over its bytes in a placement heap, either way,
+    /// and the region method between two textures over each other's bytes, over part of a level
+    /// or all of it, with "blitting between aliasing resources is defined on a placement heap
+    /// only when using a blit method copying entire texture surfaces, or when copying between
+    /// buffers", and `copyFromTexture:toTexture:` between a heap texture and a linear texture
+    /// over a heap buffer at its bytes with "blitting between aliasing resources is defined on a
+    /// placement heap only when both textures are linear and have the same bufferBytesPerRow
+    /// value"; with the layer off, each gives the source's bytes from before the copy).
+    AliasingCopy {
+        /// The texture's pixel format.
+        pixel_format: PixelFormat,
+    },
     /// A Managed texture's bytes the device cannot copy in place
     /// ([`Device::new_managed_texture`](crate::Device::new_managed_texture)): a place for each
     /// level and slice, in order, not given; a buffer the host does not reach; a place whose rows
@@ -2991,6 +3017,10 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "a copy from {source:?} to {destination:?} is between two formats or two sample counts, which Metal refuses"
+            ),
+            Refusal::AliasingCopy { pixel_format } => write!(
+                f,
+                "a copy between a heap texture of {pixel_format:?} and a resource over its memory is not a whole level into a whole level of two heap textures, which Metal refuses"
             ),
             Refusal::ManagedTextureBytes { level, slice } => write!(
                 f,
