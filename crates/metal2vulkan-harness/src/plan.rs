@@ -361,7 +361,7 @@ pub fn element_bytes(pixel_format: PixelFormat) -> Option<u32> {
     use PixelFormat as F;
     Some(match pixel_format {
         F::R8Unorm => 1,
-        F::R16Unorm => 2,
+        F::R16Unorm | F::B5G6R5Unorm => 2,
         F::R32Uint | F::RG16Unorm | F::RGBA8Unorm | F::RGBA8UnormSRGB | F::RGBA8Uint => 4,
         F::BGRA8Unorm => 4,
         F::RGBA16Float | F::RGBA16Unorm => 8,

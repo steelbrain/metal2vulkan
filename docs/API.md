@@ -271,7 +271,9 @@ and so do the command line, the compile worker and every validation tool. It hol
   argument buffers' members alike (a uniform texel buffer where it reads one, a storage texel
   buffer where it writes one, the element of set 1's texel-buffer array at its ID's index; where
   the ID's word names a format the profile holds as words, `metal::format::texel_buffer_form`,
-  that element is a view of `R32_UINT` and the function converts its texels itself:
+  that element is a view of `R32_UINT` and the function converts its texels itself, under the
+  stage's `SpecKey::TexelBufferWords`, which a binder sets true where such a texture buffer may
+  be reached and under which, false, each access is the element's own view's:
   RESOURCE-ID.md, the texture buffer word), and
   samples its texture slots
   through its runtime sampler slots and its constexpr samplers and reads them through those (MSL

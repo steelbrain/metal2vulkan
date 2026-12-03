@@ -20,10 +20,11 @@
 //! `draw_full` into a target of 4 samples, which the pass resolves as it ends; `draw_full_rt` is
 //! `draw_full` into a target of `RenderTarget` usage alone, whose texels nothing checks;
 //! `bind_2000` is `draw_2000` with a vertex buffer and a fragment texture set before each draw,
-//! each alternating between two objects. The `texel_buffer_` workloads write an `R8Unorm` texture
-//! buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`), or read one of `R8Unorm`,
-//! `R16Unorm`, `RGBA16Unorm` or `BGRA8Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its
-//! kin), each a view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`).
+//! each alternating between two objects. The `texel_buffer_` workloads write an `R8Unorm` or a
+//! `B5G6R5Unorm` texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
+//! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
+//! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
+//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`).
 //! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
 //! as the consumer's command buffers do, so the times hold what the runtime does to run them.
 //! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored

@@ -226,6 +226,14 @@ pub const WORKLOADS: [Workload; 51] = [
         name: "texel_buffer_bgra8_read",
         plan: texel_buffer_bgra8_read,
     },
+    Workload {
+        name: "texel_buffer_b5g6r5_write",
+        plan: texel_buffer_b5g6r5_write,
+    },
+    Workload {
+        name: "texel_buffer_b5g6r5_read",
+        plan: texel_buffer_b5g6r5_read,
+    },
 ];
 
 /// A creation workload: objects of one kind made and released in turn (`Session::create`).
@@ -1898,20 +1906,50 @@ fn texel_buffer(pixel_format: PixelFormat, usage: TextureUsage) -> TexturePlan {
 /// the code its index's hash names, which its value `c / 255` stores. Where a device holds the
 /// format's texels four to a word, neighbouring threads write one word.
 fn texel_buffer_r8_write() -> Plan {
-    let codes: Vec<u8> = (0..TEXEL_BUFFER_TEXELS)
-        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
-        .collect();
+    let codes: Vec<u8> = (0..TEXEL_BUFFER_TEXELS).map(texel_buffer_code).collect();
     let stored = (codes.chunks(4))
         .map(|word| u32::from_le_bytes([word[0], word[1], word[2], word[3]]))
         .collect();
+    texel_buffer_write("texel_buffer_r8_write", PixelFormat::R8Unorm, stored)
+}
+
+/// The code `texel_buffer_write` writes at texel `i`: its index's hash.
+fn texel_buffer_code(i: u32) -> u8 {
+    (i.wrapping_mul(2_654_435_761) >> 24) as u8
+}
+
+/// Writes of a `B5G6R5Unorm` texture buffer, one texel a thread (`texel_buffer_write`): each
+/// texel's red, green and blue the value `c / 255` of its index's code `c` (the kernel's `float`
+/// product of `c` and `1 / 255`), each channel of `n` bits its value times `2^n - 1` rounded to
+/// nearest even, as Metal writes a normalized channel. A device that holds the format as words
+/// writes two texels to a word, each by two atomics; one that holds it directly, its own view.
+fn texel_buffer_b5g6r5_write() -> Plan {
+    let texels: Vec<u16> = (0..TEXEL_BUFFER_TEXELS)
+        .map(|i| {
+            let value = f64::from(f32::from(texel_buffer_code(i)) * (1.0f32 / 255.0f32));
+            let code = |bits: u32| (value * f64::from((1u32 << bits) - 1)).round_ties_even() as u16;
+            code(5) << 11 | code(6) << 5 | code(5)
+        })
+        .collect();
+    let stored = (texels.chunks(2))
+        .map(|pair| u32::from(pair[0]) | u32::from(pair[1]) << 16)
+        .collect();
+    texel_buffer_write(
+        "texel_buffer_b5g6r5_write",
+        PixelFormat::B5G6R5Unorm,
+        stored,
+    )
+}
+
+/// Writes of a texture buffer of `pixel_format` (`texel_buffer_write`), whose bytes, as words,
+/// are `stored`.
+fn texel_buffer_write(name: &str, pixel_format: PixelFormat, stored: Vec<u32>) -> Plan {
+    let bytes = crate::plan::element_bytes(pixel_format).unwrap_or(4);
     Plan {
-        name: "texel_buffer_r8_write".to_owned(),
+        name: name.to_owned(),
         library: Source::Authored,
-        buffers: vec![unset(u64::from(TEXEL_BUFFER_TEXELS))],
-        textures: vec![texel_buffer(
-            PixelFormat::R8Unorm,
-            TextureUsage::SHADER_WRITE,
-        )],
+        buffers: vec![unset(u64::from(TEXEL_BUFFER_TEXELS) * u64::from(bytes))],
+        textures: vec![texel_buffer(pixel_format, TextureUsage::SHADER_WRITE)],
         dispatches: vec![Dispatch {
             blits: Vec::new(),
             function: "texel_buffer_write".to_owned(),
@@ -1954,8 +1992,13 @@ fn texel_buffer_bgra8_read() -> Plan {
     texel_buffer_read("texel_buffer_bgra8_read", PixelFormat::BGRA8Unorm)
 }
 
-/// Reads of a texture buffer of `pixel_format` (`R8Unorm`, `R16Unorm`, `RGBA16Unorm` or
-/// `BGRA8Unorm`), 16 texels a thread (`texel_buffer_sum16`), of seeded bytes: each thread's sum of
+/// [`texel_buffer_read`] of `B5G6R5Unorm`.
+fn texel_buffer_b5g6r5_read() -> Plan {
+    texel_buffer_read("texel_buffer_b5g6r5_read", PixelFormat::B5G6R5Unorm)
+}
+
+/// Reads of a texture buffer of `pixel_format` (`R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
+/// `BGRA8Unorm` or `B5G6R5Unorm`), 16 texels a thread (`texel_buffer_sum16`), of seeded bytes: each thread's sum of
 /// its texels' lanes, against the CPU's decode of the bytes (`c / (2^n - 1)` a channel, 1 for a
 /// missing alpha).
 fn texel_buffer_read(name: &str, pixel_format: PixelFormat) -> Plan {
@@ -1970,6 +2013,15 @@ fn texel_buffer_read(name: &str, pixel_format: PixelFormat) -> Plan {
             PixelFormat::R8Unorm => [f64::from(texel[0]) / 255.0, 0.0, 0.0, 1.0],
             PixelFormat::R16Unorm => [u16_at(0) / 65535.0, 0.0, 0.0, 1.0],
             PixelFormat::RGBA16Unorm => [0, 1, 2, 3].map(|i| u16_at(i) / 65535.0),
+            // Red in bits 11 to 15, green in 5 to 10, blue in 0 to 4.
+            PixelFormat::B5G6R5Unorm => {
+                let t = u16_at(0) as u32;
+                let field = |shift: u32, bits: u32| {
+                    let max = (1u32 << bits) - 1;
+                    f64::from(t >> shift & max) / f64::from(max)
+                };
+                [field(11, 5), field(5, 6), field(0, 5), 1.0]
+            }
             // Blue, green, red, alpha in memory.
             _ => [2, 1, 0, 3].map(|i| f64::from(texel[i]) / 255.0),
         }

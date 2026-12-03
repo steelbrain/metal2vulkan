@@ -171,7 +171,8 @@ its own, and the word carries its fields on every device (`metal::format::texel_
 so the word is the same on every device. A device holds a texture buffer of such a format as words
 where it lacks the format's own Vulkan format, held directly, as a uniform texel buffer, a storage
 texel buffer or a storage texel buffer written without a format (`metal::format::texel_buffer_form`);
-a module holds that answer for the profile it is compiled for. The view is then of `R32_UINT`, its
+a module holds that answer for the profile it is compiled for, and tests a word's code only
+where its stage's `SpecKey::TexelBufferWords` is set (the runtime's words twin). The view is then of `R32_UINT`, its
 texels packed in the buffer's bytes as Metal lays them out: a texel of `b` bytes, `w` texels wide,
 views `⌈w · b / 4⌉` words, and its width is the words times its texels per word, halved where a
 texel is two words, less its padding. Elsewhere the view is of the format's own Vulkan format,

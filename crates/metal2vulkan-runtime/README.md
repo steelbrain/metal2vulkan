@@ -2002,7 +2002,15 @@ made, with no lock, and never rewritten for layouts.
   bytes, its last word ending inside the buffer's block past the last texel, and shaders convert
   each texel themselves; a texel of one or two bytes shares its word with its neighbours, and a
   write of it is an atomic AND that clears its bits and an atomic OR that sets them, which keep
-  the neighbours' bits. A format without a word layout (those Vulkan requires as a storage texel
+  the neighbours' bits. On a device that holds any format so, a function that reaches a texture
+  buffer declares the stage constant `SpecKey::TexelBufferWords`, false by default, under which
+  each access is the texture's own view's and the word arms are dead code at pipeline creation;
+  each `VkPipeline` of its state has a words twin, specialized with it true, made in the same make
+  (`Gauges::word_pipelines`, `Metrics::word_pipelines_created`). A draw or dispatch runs the twin
+  where a texture buffer held as words is bound at a texture buffer slot a function declares, or,
+  for a function that reaches a texture buffer through an argument buffer, while any texture
+  buffer held as words lives on the device (`Gauges::word_texture_buffers`); every other draw
+  or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
   buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
   otherwise. The resource ID's word is the same on every device either way: it carries the
   format's code wherever the format has a word layout, and the shader holds the device's answer.
@@ -2268,7 +2276,10 @@ made, with no lock, and never rewritten for layouts.
   texel a thread took 7.3 times the GPU time of the format's own view on an RTX 3090 (p50 658 us
   against 90.3 us; harness row `texel_buffer_r8_write`, job m3-max-80580). A device holds a format
   so only where it lacks the format's own view for one of a texture buffer's accesses;
-  `metal::format::texel_buffer_form` says which formats a device's profile holds so.
+  `metal::format::texel_buffer_form` says which formats a device's profile holds so. On such a
+  device each pipeline of a function that reaches a texture buffer is made twice, its words twin
+  beside it, in the same make: a second driver compile and a second `VkPipeline` held while the
+  first is.
 - `replace_region` and `get_bytes` of a texture without named bytes go through the staging region:
   a copy Metal does not make, counted in `Metrics::bytes_copied`.
 - A blit copy between textures of a compressed region of whole blocks that ends inside one
