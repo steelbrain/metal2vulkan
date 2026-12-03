@@ -2572,12 +2572,12 @@ made, with no lock, and never rewritten for layouts.
   (`Refusal::TextureNotInPlace`, `ViewStorage`), and `Buffer::texture_copy_cause` answers the
   same. No card the runtime's tests ran on answers so for a 2 by 2 `RGBA8Unorm_sRGB` texture
   written through its `RGBA8Unorm` view, of `PixelFormatView` usage or not: the RTX 3090 and the
-  RTX 2080 (NVIDIA 620.70.06), the RX 550 and the Radeon 780M, Phoenix and Hawk Point (RADV, Mesa
-  26.2.6), the Iris Xe (ANV, Mesa 26.2.6) and lavapipe (Mesa 26.2.6) make its extended linear image
+  RTX 2080 (NVIDIA 620.70.06), the RX 7900 XTX, the RX 550 and the Radeon 780M, Phoenix and Hawk
+  Point (RADV, Mesa 26.2.6), the Iris Xe (ANV, Mesa 26.2.6) and lavapipe (Mesa 26.2.6) make its extended linear image
   over a Shared block of the runtime's, the integrated and CPU devices over host memory's import
   too, and the Iris Xe and lavapipe over a dma-buf's import too, which the RX 550 and the 780M copy
-  for `DmaBuf` whether or not the image is extended, and on which NVIDIA's driver takes no memory
-  type for a udmabuf (jobs m3-max-83540, -83541, -83542, -83545, -83560, -83544 and -83537). The
+  for `DmaBuf` whether or not the image is extended, as the RX 7900 XTX does, and on which NVIDIA's driver takes no memory
+  type for a udmabuf (jobs m3-max-83540, -83541, -83587, -83542, -83545, -83560, -83544 and -83537). The
   runtime's tests reach the copy through a stand-in for such a query.
 - A texture over a buffer whose pitch, place, memory type or format features the device's
   linear image does not meet is copied between the buffer and an image of its own: the copies
