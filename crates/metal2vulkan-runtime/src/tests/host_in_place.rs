@@ -33,11 +33,12 @@ mod on_device {
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, CommandQueue, IndexClass, MemoryClass, Metrics, PixelFormat, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        Buffer, BufferLayout, CommandQueue, Error, IndexClass, MemoryClass, Metrics, OverCause,
+        PixelFormat, Refusal, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::ptr::NonNull;
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
 
     const WIDTH: u32 = 16;
     const HEIGHT: u32 = 4;
@@ -393,6 +394,179 @@ mod on_device {
                 }
             }
             drop((queue, texture, out, out_block, buffer, import));
+            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
+            free(mapping);
+        });
+    }
+
+    /// A texture over host memory, made by either call, is restored inside its make: where it
+    /// is in place (an integrated or CPU device), the make runs the save and write-back of the
+    /// bytes under its image in a submission of the runtime's own and returns once it completed,
+    /// so that the pair is counted by the make's return and no later submission, from any queue,
+    /// touches the bytes. Then the bytes the CPU wrote before the make and those it writes after
+    /// the make returns both hold, with another queue committing throughout: first with the
+    /// writes done before a commit, then with the CPU writing for 20 ms while the other queue
+    /// commits. On a discrete or virtual device the ordinary make is the counted copy, with no
+    /// pair, and the same bytes hold; the make in place alone is refused there. Then sixteen
+    /// makes of the ordinary call, each over the import alone, are timed, and their median and
+    /// largest printed.
+    #[test]
+    fn each_device_restores_a_texture_over_host_memory_inside_its_make() {
+        each_device_in_both_forms("host_make", |name, _, device| {
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                println!("host_make: {name}: imports no host memory; skipped");
+                return;
+            };
+            let unified = device.has_unified_memory();
+            let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let pitch = ROW.next_multiple_of(answer);
+            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
+            let (pointer, mapping) = host_memory(len, alignment);
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, allocated until it frees it after the import's
+            // release.
+            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let first = IndexClass::Texture.range().start;
+            (device.grant_indices(IndexClass::Texture, first, 24)).expect("a grant");
+            let mut index = first;
+            let out_len = ROW * u64::from(HEIGHT);
+            let out_block = (device.take_block(MemoryClass::Shared, out_len + 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let out = (device.new_buffer(out_block.id, 0, out_len, None)).expect("a buffer");
+            let other = (device.new_buffer(out_block.id, out_len, 256, None)).expect("a buffer");
+            let queue = device.new_command_queue(4).expect("a queue");
+            let other_queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+            d.usage = TextureUsage::SHADER_READ;
+            // A commit on the other queue of a fill of a buffer of its own.
+            let commit_other = |value: u8| {
+                let command_buffer = other_queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                (encoder.fill_buffer(&other, 0..4, value))
+                    .unwrap_or_else(|error| panic!("{name}: the other fill: {error}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+            };
+            // The texels of every row: `before` in row 0, `after` in the rest.
+            let expected = |before: u8, after: u8| -> Vec<u8> {
+                (0..u64::from(HEIGHT))
+                    .flat_map(|y| (0..ROW).map(move |_| if y == 0 { before } else { after }))
+                    .collect()
+            };
+            for in_place_alone in [false, true] {
+                let call = match in_place_alone {
+                    false => "new_texture",
+                    true => "new_texture_in_place",
+                };
+                let make = |index: u32| match in_place_alone {
+                    false => buffer.new_texture(&d, Some(index), 0, pitch),
+                    true => buffer.new_texture_in_place(&d, Some(index), 0, pitch),
+                };
+                if in_place_alone && !unified {
+                    let refused = make(index).err();
+                    assert!(
+                        matches!(
+                            refused,
+                            Some(Error::Refused(Refusal::TextureNotInPlace {
+                                cause: OverCause::HostMemory
+                            }))
+                        ),
+                        "{name}: {call} off unified memory: {refused:?}"
+                    );
+                    index += 1;
+                    continue;
+                }
+                // The writes done before a commit: row 0 before the make, the rest after it.
+                write_row(pointer, pitch, 0, 0x11);
+                let before = counters.metrics();
+                let texture = make(index).unwrap_or_else(|error| panic!("{name}: {call}: {error}"));
+                index += 1;
+                let made = counters.metrics();
+                let in_place = texture.copied_over().is_none();
+                assert_eq!(
+                    in_place, unified,
+                    "{name}: {call}: in place on unified memory"
+                );
+                assert_eq!(
+                    restore_pair(&before, &made).0,
+                    2 * u64::from(in_place),
+                    "{name}: {call}: the restore pair counted by the make's return"
+                );
+                for row in 1..u64::from(HEIGHT) {
+                    write_row(pointer, pitch, row, 0x22);
+                }
+                commit_other(1);
+                let read_back = read(name, &queue, &texture, &out);
+                let after = counters.metrics();
+                assert_eq!(
+                    restore_pair(&made, &after).0,
+                    0,
+                    "{name}: {call}: no restore after the make"
+                );
+                assert!(
+                    read_back == expected(0x11, 0x22) && texels(pointer, pitch) == read_back,
+                    "{name}: {call}: the bytes written before the make and after it hold"
+                );
+                drop(texture);
+
+                // The CPU writes for 20 ms after the make returns, the other queue committing
+                // throughout.
+                write_row(pointer, pitch, 0, 0x33);
+                let stop = AtomicBool::new(false);
+                let last = std::thread::scope(|scope| {
+                    let committer = scope.spawn(|| {
+                        let mut value = 0u8;
+                        while !stop.load(Ordering::Relaxed) {
+                            commit_other(value);
+                            value = value.wrapping_add(1);
+                        }
+                    });
+                    let texture =
+                        make(index).unwrap_or_else(|error| panic!("{name}: {call}: {error}"));
+                    let start = Instant::now();
+                    let mut byte = 0x40u8;
+                    while start.elapsed() < Duration::from_millis(20) {
+                        byte = 0x40 + (byte.wrapping_add(1) & 0x3f);
+                        for row in 1..u64::from(HEIGHT) {
+                            write_row(pointer, pitch, row, byte);
+                        }
+                    }
+                    stop.store(true, Ordering::Relaxed);
+                    committer.join().expect("the committer");
+                    (texture, byte)
+                });
+                index += 1;
+                let (texture, byte) = last;
+                let read_back = read(name, &queue, &texture, &out);
+                assert!(
+                    read_back == expected(0x33, byte) && texels(pointer, pitch) == read_back,
+                    "{name}: {call}: the bytes written while the other queue committed hold"
+                );
+                drop(texture);
+            }
+
+            // Sixteen makes of the ordinary call, timed.
+            let mut times = Vec::new();
+            for at in index..index + 16 {
+                let start = Instant::now();
+                let texture = (buffer.new_texture(&d, Some(at), 0, pitch))
+                    .unwrap_or_else(|error| panic!("{name}: a timed make: {error}"));
+                times.push(start.elapsed().as_micros());
+                drop(texture);
+            }
+            times.sort_unstable();
+            println!(
+                "host_make: {name}: unified memory {unified}: a make of {WIDTH}x{HEIGHT} over host \
+                 memory, 16 times: median {} us, largest {} us",
+                times[8],
+                times[15]
+            );
+            drop((queue, other_queue, out, other, out_block, buffer, import));
             wait_until(&device, "the release", || released.load(Ordering::SeqCst));
             free(mapping);
         });
