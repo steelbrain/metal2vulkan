@@ -10,6 +10,9 @@
 //!   indices) or not, nothing skipped: it reads its arguments at their offset, and its indices from
 //!   the index buffer's offset and the arguments' first index, so it draws from the vertex they
 //!   name, and the target reads green.
+//! - A copy of whole surfaces between textures (`copyFromTexture:...sliceCount:levelCount:`) plays
+//!   as the runtime's region copies, each slice and level the source level's whole extent: the
+//!   copied surfaces read back as the bytes each source surface was written.
 //! - A render encoder's residency declarations play through the runtime: after each of its eight
 //!   `useResource`, `useResources`, `useHeap` and `useHeaps` forms, with stages and without, of
 //!   buffers, a texture and a heap, with read, read and sample, and read and write usage, a draw
@@ -2892,6 +2895,115 @@ fn a_check_of_a_managed_buffer_names_the_copy_it_read() {
             assert!(header.contains(said), "{header}");
         }
     }
+}
+
+/// `copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:destinationLevel:
+/// sliceCount:levelCount:` plays as the runtime's region copies of whole surfaces: a 2D array of
+/// two slices and two levels (#3, RGBA8Unorm, 4 by 4, Private), each of its four surfaces written
+/// from its own bytes of #5, copies slices 0 and 1 at levels 0 and 1 into slices 1 and 2 of a
+/// 2D array of three slices (#4); blits of those four surfaces of #4 into #6 read the bytes each
+/// source surface was written, nothing skipped.
+#[test]
+fn a_copy_of_whole_surfaces_plays_as_region_copies() {
+    let dir = ScratchDir::new("rt-replay-surfaces").unwrap();
+    // Slice 0 at levels 0 and 1, then slice 1 at levels 0 and 1: 64, 16, 64 and 16 bytes.
+    let surfaces = [(0, 0, 0), (0, 1, 64), (1, 0, 80), (1, 1, 144)];
+    let bytes: Vec<u8> = (0..160u32).map(|i| (i * 7 + 3) as u8).collect();
+    let path = written(&dir, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        for (id, slices) in [(3, 2), (4, 3)] {
+            let texture = uints(&[
+                ("textureType", 3),
+                ("pixelFormat", 70),
+                ("width", 4),
+                ("height", 4),
+                ("arrayLength", slices),
+                ("mipmapLevelCount", 2),
+                ("usage", 1),
+                ("storageMode", 2),
+            ]);
+            w.call("newTextureWithDescriptor:", 1, id, &[texture], &[])?;
+        }
+        let made = [
+            Value::Bytes(bytes.clone()),
+            Value::Uint(160),
+            Value::Uint(0),
+        ];
+        w.call("newBufferWithBytes:length:options:", 1, 5, &made, &[])?;
+        w.call(
+            "newBufferWithLength:options:",
+            1,
+            6,
+            &[Value::Uint(160), Value::Uint(0)],
+            &[],
+        )?;
+        w.call("commandBuffer", 2, 7, &[], &[])?;
+        w.call("blitCommandEncoder", 7, 8, &[], &[])?;
+        let extent =
+            |level: u64| uints(&[("width", 4 >> level), ("height", 4 >> level), ("depth", 1)]);
+        let origin = || uints(&[("x", 0), ("y", 0), ("z", 0)]);
+        for (slice, level, offset) in surfaces {
+            let upload = [
+                Value::Object(5),
+                Value::Uint(offset),
+                Value::Uint(16 >> level),
+                Value::Uint(64 >> (2 * level)),
+                extent(level),
+                Value::Object(3),
+                Value::Uint(slice),
+                Value::Uint(level),
+                origin(),
+            ];
+            let selector = "copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:\
+                            sourceSize:toTexture:destinationSlice:destinationLevel:\
+                            destinationOrigin:";
+            w.call(selector, 8, 0, &upload, &[])?;
+        }
+        // Slices 0 and 1 at levels 0 and 1 of #3 into slices 1 and 2 at levels 0 and 1 of #4.
+        let copy = [
+            Value::Object(3),
+            Value::Uint(0),
+            Value::Uint(0),
+            Value::Object(4),
+            Value::Uint(1),
+            Value::Uint(0),
+            Value::Uint(2),
+            Value::Uint(2),
+        ];
+        let selector = "copyFromTexture:sourceSlice:sourceLevel:toTexture:destinationSlice:\
+                        destinationLevel:sliceCount:levelCount:";
+        w.call(selector, 8, 0, &copy, &[])?;
+        for (slice, level, offset) in surfaces {
+            let read = [
+                Value::Object(4),
+                Value::Uint(slice + 1),
+                Value::Uint(level),
+                origin(),
+                extent(level),
+                Value::Object(6),
+                Value::Uint(offset),
+                Value::Uint(16 >> level),
+                Value::Uint(64 >> (2 * level)),
+            ];
+            let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:\
+                            toBuffer:destinationOffset:destinationBytesPerRow:\
+                            destinationBytesPerImage:";
+            w.call(selector, 8, 0, &read, &[])?;
+        }
+        w.call("endEncoding", 8, 0, &[], &[])?;
+        w.call("commit", 7, 0, &[], &[])?;
+        w.call(WAIT_COMPLETED, 7, 0, &[], &[])?;
+        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&bytes).to_vec())]);
+        w.call("m2v.check", 0, 0, &[Value::Object(6)], &[("sha256", sum)])
+    });
+    let (report, _) = play("surfaces", &path);
+    let executed = &report.total.executed;
+    for skipped in ["skipped_blits", "skipped_calls", "skipped_objects"] {
+        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
+    }
+    assert_eq!(report.first_skip, None);
+    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
 }
 
 #[test]
