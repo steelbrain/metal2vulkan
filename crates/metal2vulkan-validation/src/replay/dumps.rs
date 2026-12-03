@@ -10,9 +10,9 @@
 //!   each laid out as a check reads a texture's first level and slice;
 //! - `cb<C>-obj<O>.cover`: the ranges of it the player's cover rule (`covers.rs`) held covered
 //!   then, as `start..end` byte offsets joined by commas, or `-` for none. A texture's is the
-//!   whole of its bytes, `0..N`, where the rule held any byte of it covered (`Covers::covered`),
-//!   and `-` otherwise: the rule's ranges are the texture's bytes in its heap, which its parts
-//!   here are not laid out as;
+//!   whole of its bytes, `0..N`, where the rule held any byte of it, or of the buffer it was made
+//!   over, covered (`Covers::covered`), and `-` otherwise: the rule's ranges are the texture's
+//!   bytes in its heap, or its buffer's, which its parts here are not laid out as;
 //! - `cb<C>-obj<O>.unread`: where the backend could not read the buffer or texture, why, in place
 //!   of its bytes (a multisample texture a pass stores without resolving it, for one);
 //! - `cb<C>-obj<O>.copy`: for a buffer the play keeps two copies of, which one the bytes are

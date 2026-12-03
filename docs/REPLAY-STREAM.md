@@ -1209,7 +1209,7 @@ offsets in the heap with a buffer's length and a texture's size as the runtime a
 the writes are found by structure: a draw's or a dispatch's to the texture slots the pipeline
 state's interface marks written, a render pass's to the textures its descriptor names, a blit's
 to its destination, `generateMipmapsForTexture:`, a `useResource:usage:` with write usage (and
-each resource of a `useResources:count:usage:` with write usage) and the CPU's `replaceRegion:…`; a write of a texture over a buffer is the buffer's. An object is written
+each resource of a `useResources:count:usage:` with write usage) and the CPU's `replaceRegion:…`; a write of a texture over a buffer is the buffer's, and a texture over a buffer is covered where its buffer is, as it holds the buffer's bytes. An object is written
 again by the player's writes into it, a blit into it, and, as the stream carries no buffer
 access, any binding of it to an encoder, a `useResource:usage:` with write usage or a `useHeap:`
 of its heap (each of a `useResources:…` or `useHeaps:…` list as its own); a binding may be a read,
@@ -1358,8 +1358,9 @@ command buffer's last write left there; a texture both stored and bound holds ea
 once, in that order. A depth or stencil attachment is not written: a texture of a combined depth and
 stencil format reads back one aspect at a time, through a copy with that aspect's blit option,
 which this read does not make. A texture's `cbC-objT.cover` is `0..N`, the whole of its `N`
-bytes, where the cover rule (above) held any byte of the texture covered then, and `-` otherwise:
-the rule's ranges are the texture's bytes in its heap, which its parts are not laid out as.
+bytes, where the cover rule (above) held any byte of the texture, or of the buffer it was made
+over, covered then, and `-` otherwise: the rule's ranges are the texture's bytes in its heap, or
+its buffer's, which its parts are not laid out as.
 `command-replay compare-dumps --a DIR --b DIR` compares two plays' dumps word by word (4 bytes), leaving out a word
 wholly inside a range either play held covered, and prints `differs cb #C obj #O: N words outside every cover, the first word
 W (a X, b Y); M covered; lengths A and B` for each buffer that differs outside every cover, `X` and `Y` that word in each

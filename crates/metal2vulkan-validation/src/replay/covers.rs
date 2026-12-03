@@ -12,7 +12,9 @@
 //! answers no access), a render pass's to every texture its descriptor names, a blit's to its
 //! destination, `generateMipmapsForTexture:`, a `useResource:usage:` with write usage (each
 //! resource of a `useResources:count:usage:` as its own), and the
-//! CPU's `replaceRegion:…`. A write of a texture over a buffer is the buffer's. An object is
+//! CPU's `replaceRegion:…`. A write of a texture over a buffer is the buffer's, and so is its
+//! cover: a texture over a buffer holds the buffer's bytes, so it is covered where its buffer is
+//! ([`makes_texture_over_buffer`] names the selectors that make one). An object is
 //! written again by the player's writes into it (`m2v.write`, its contents at creation, a copy
 //! from the guest's RAM), a blit into it, a write of a texture over it,
 //! and, as the stream carries no buffer access, any binding of it to an encoder, a
@@ -21,6 +23,7 @@
 //! the times one took a cover off are counted apart: a difference in such an object's later
 //! compares may be the texture's bytes, not the play's.
 
+use super::player::makes_texture_over_buffer;
 use super::stream::Call;
 use super::value::Value;
 use std::collections::{HashMap, HashSet};
@@ -105,9 +108,16 @@ impl Covers {
         self.base.get(&id).copied().unwrap_or(id)
     }
 
-    /// Whether any byte of `object` (a view: its texture) is covered.
+    /// The object whose bytes `id` holds: a view's texture, and a texture over a buffer's buffer.
+    fn holder(&self, id: u64) -> u64 {
+        let texture = self.base_of(id);
+        self.over.get(&texture).copied().unwrap_or(texture)
+    }
+
+    /// Whether any byte of `object` (a view: its texture; a texture over a buffer: its buffer) is
+    /// covered.
     pub(super) fn covered(&self, object: u64) -> bool {
-        let object = self.base_of(object);
+        let object = self.holder(object);
         self.covered
             .get(&object)
             .is_some_and(|ranges| !ranges.is_empty())
@@ -209,9 +219,7 @@ impl Covers {
 
     /// Whether a write of `texture` changes what a compare reads: it or its buffer is placed.
     fn tracked(&self, texture: u64) -> bool {
-        let texture = self.base_of(texture);
-        let texture = self.over.get(&texture).copied().unwrap_or(texture);
-        self.placed.contains_key(&texture)
+        self.placed.contains_key(&self.holder(texture))
     }
 
     /// Call `call`, played, its blobs resolved: `offset` the offset the stream placed its result
@@ -249,9 +257,7 @@ impl Covers {
         if result != 0 && selector.starts_with("newTexture") {
             if self.textures.contains(&receiver) {
                 self.base.insert(result, self.base_of(receiver));
-            } else if selector.starts_with("newTextureWithDescriptor:offset:bytesPerRow:")
-                || selector.starts_with("newLinearTextureWithDescriptor:")
-            {
+            } else if makes_texture_over_buffer(selector) {
                 self.over.insert(result, receiver);
             }
             self.textures.insert(result);

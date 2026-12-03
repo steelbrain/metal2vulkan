@@ -963,7 +963,7 @@ fn makes_texture_descriptor(selector: &str) -> bool {
 
 /// Whether `selector` makes a texture over its receiver, a buffer (`docs/REPLAY-STREAM.md`,
 /// section 5).
-fn makes_texture_over_buffer(selector: &str) -> bool {
+pub(super) fn makes_texture_over_buffer(selector: &str) -> bool {
     matches!(
         selector,
         "newTextureWithDescriptor:offset:bytesPerRow:"
