@@ -150,9 +150,11 @@ fn resources(plan: &Plan, init: &[Vec<u32>], threads: u32) -> Resources {
     }
 }
 
-/// Run in both scheduling orders; returns each order's buffers as words.
+/// Run in both scheduling orders, the device's fence word mapped for the `seq_cst` operations;
+/// returns each order's buffers as words.
 fn run_orders(m: &TypedModule, res: &Resources) -> Result<Vec<Vec<Vec<u32>>>, InterpError> {
-    let res = &super::identity_harness::bind(m, res.clone(), &BTreeMap::new());
+    let bound = super::identity_harness::bind(m, res.clone(), &BTreeMap::new());
+    let res = &super::identity_harness::with_fence_word(bound);
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {

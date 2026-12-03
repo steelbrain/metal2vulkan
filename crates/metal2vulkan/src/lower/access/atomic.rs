@@ -57,7 +57,8 @@
 //! arena (an LLVM `syncscope("singlethread")` atomic takes the same scope, which is only stronger,
 //! as is an MSL 4.1 device atomic of a narrower `thread_scope`). A relaxed order (LLVM `monotonic`
 //! or `unordered`) has no semantics; another order names memories at the Vulkan order (`seq_cst` is
-//! `AcquireRelease`; a load keeps only the acquire part and a store only the release part), with
+//! `AcquireRelease` and its fence below; a load keeps only the acquire part and a store only the
+//! release part), with
 //! `MakeAvailable`/`MakeVisible` under the Vulkan memory model (`sync::barrier::semantics`). The
 //! memories are the call's Metal `mem_flags` when the AIR 2.9 form carries them (`UniformMemory`
 //! for `mem_device`, `WorkgroupMemory` for `mem_threadgroup` and `mem_threadgroup_imageblock` in a
@@ -66,7 +67,15 @@
 //! the function has no tile; a vertex function has no threadgroup memory, and only an object or
 //! mesh function has `mem_object_data`'s, its payload, so those name nothing elsewhere), and the
 //! atomic's own memory (`UniformMemory` or `WorkgroupMemory`) for an AIR 2.8 or LLVM atomic. A
-//! `Device`-scope atomic is reported to the memory-model family. Metal's `volatile` qualifier and
+//! `Device`-scope atomic is reported to the memory-model family. A `seq_cst` operation on memory
+//! another thread reaches (MSL 4.1's non-explicit atomics are `seq_cst` over every memory) also
+//! takes the sequentially consistent fence (`sync::barrier`'s total order): an acquire-release
+//! memory barrier at its scope over its memories, then the add on the device's fence word, after
+//! a store, a read-modify-write or a compare-exchange, and before a load. Store-side fences
+//! alone forbid store buffering but not two loads that see two independent stores in opposite
+//! orders (independent reads of independent writes), which MSL's single total order of every
+//! thread's observations forbids; the fence before a load puts one of the device word's adds
+//! between such a thread's two loads. Metal's `volatile` qualifier and
 //! LLVM's `volatile` add nothing: an atomic is never elided or merged. A relaxed load that an exit
 //! of a loop holding it depends on (a spin's, [`spin`]) acquires its own memory: with robust buffer
 //! access, Mesa's RADV and ANV never showed a relaxed one a store that arrived after its first
@@ -215,6 +224,10 @@ pub struct AtomicAccess {
     /// A relaxed load an exit of a loop holding it depends on ([`spin`]): it acquires its own
     /// memory.
     pub spin: bool,
+    /// A `seq_cst` operation on memory another thread reaches, which takes the sequentially
+    /// consistent fence (the module docs' total order): after a store, a read-modify-write or a
+    /// compare-exchange, before a load.
+    pub total: bool,
 }
 
 impl AtomicAccess {
@@ -277,7 +290,13 @@ impl AtomicAccess {
             // The leaf's load and store around the operation.
             AtomicMem::Private(a) => a.leaf.cost().saturating_mul(2).saturating_add(op),
         };
-        per.saturating_add(compare).saturating_add(16)
+        let total = match self.total {
+            true => barrier::TOTAL_ORDER_WORDS + 8,
+            false => 0,
+        };
+        per.saturating_add(compare)
+            .saturating_add(16)
+            .saturating_add(total)
     }
 
     /// Whether the atomic opens a builder loop (a thread atomic never does: its operation is
@@ -435,6 +454,8 @@ struct Request {
     compare: Option<CompareOperand>,
     order: MemoryOrder,
     failure: MemoryOrder,
+    /// The operation's order is `seq_cst` (its success order, for a compare-exchange).
+    seq_cst: bool,
     /// An AIR 2.9 atomic's `mem_flags`; `None` for an AIR 2.8 or LLVM atomic.
     flags: Option<MemFlags>,
 }
@@ -483,6 +504,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
                 compare,
                 order: order(a.order),
                 failure: a.failure.map_or(MemoryOrder::Relaxed, order),
+                seq_cst: a.order == AirOrder::SeqCst,
                 flags: a.flags,
             }
         }
@@ -504,6 +526,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
                 compare: None,
                 order: llvm_order(atomic.ordering),
                 failure: MemoryOrder::Relaxed,
+                seq_cst: atomic.ordering == Ordering::SeqCst,
                 flags: None,
             }
         }
@@ -529,6 +552,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
                 compare: Some(CompareOperand::Value(*cmp)),
                 order: llvm_order(success.ordering),
                 failure: llvm_order(*failure),
+                seq_cst: success.ordering == Ordering::SeqCst,
                 flags: None,
             }
         }
@@ -546,6 +570,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
             compare: None,
             order: llvm_order(a.ordering),
             failure: MemoryOrder::Relaxed,
+            seq_cst: a.ordering == Ordering::SeqCst,
             flags: None,
         },
         InstKind::Store {
@@ -563,6 +588,7 @@ fn request(cx: &SelectCx<'_>, inst: &Inst) -> Result<Option<Request>, Error> {
             compare: None,
             order: llvm_order(a.ordering),
             failure: MemoryOrder::Relaxed,
+            seq_cst: a.ordering == Ordering::SeqCst,
             flags: None,
         },
         _ => return Ok(None),
@@ -691,6 +717,9 @@ pub fn select(
     };
     let spin =
         r.kind == AtomicKind::Load && r.order == MemoryOrder::Relaxed && spin::is_spin(cx, at);
+    if r.seq_cst {
+        barrier::total_order(cx);
+    }
     Ok(Some(AtomicAccess {
         mem,
         kind: r.kind,
@@ -702,6 +731,7 @@ pub fn select(
         order: r.order,
         failure: r.failure,
         spin,
+        total: r.seq_cst,
         // Threadgroup memory is a kernel's, an object function's, a mesh function's, and a
         // fragment function's tile (device memory in the pass's buffer, which emission orders as
         // such); a vertex function has none. The payload `mem_object_data` names is an object or
@@ -766,8 +796,9 @@ fn private(cx: &mut SelectCx<'_>, inst: &Inst, r: Request) -> Result<AtomicAcces
         order: r.order,
         failure: r.failure,
         flags: r.flags,
-        // Thread memory: no other invocation stores to it.
+        // Thread memory: no other invocation stores to it, nor observes its order.
         spin: false,
+        total: false,
     })
 }
 
@@ -1236,6 +1267,19 @@ pub fn emit(
         Some(f) => (f, a.order),
         None => (own, a.order),
     };
+    // A `seq_cst` operation's fence: an acquire-release barrier at its scope over the memories
+    // its order applies to, then the add on the device's fence word, before a load and after any
+    // other operation.
+    let fence = a
+        .total
+        .then(|| barrier::semantics(flags, MemoryOrder::AcquireRelease, model));
+    let total_fence = |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, sem| -> BResult<()> {
+        fb.memory_barrier(scope, sem)?;
+        barrier::add_to_fence_word(cx, fb, sem)
+    };
+    if let Some(sem) = fence.filter(|_| a.kind == AtomicKind::Load) {
+        total_fence(cx, fb, sem)?;
+    }
     let o = Op {
         kind: a.kind,
         scope,
@@ -1342,6 +1386,9 @@ pub fn emit(
             }
         }
     };
+    if let Some(sem) = fence.filter(|_| a.kind != AtomicKind::Load) {
+        total_fence(cx, fb, sem)?;
+    }
     let Some(old) = result else {
         return Ok(());
     };

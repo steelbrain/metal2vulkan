@@ -201,6 +201,20 @@ fn fill(
     res
 }
 
+/// `res` with the device's sequentially consistent fence word mapped: 4 zero bytes at
+/// [`SEQ_CST_FENCE_WORD`] past the unmapped zero range [`fills`] names, which each `seq_cst` fence
+/// and atomic operation adds to, the rest of that range still unmapped.
+///
+/// [`SEQ_CST_FENCE_WORD`]: crate::pipeline::SEQ_CST_FENCE_WORD
+pub(crate) fn with_fence_word(mut res: Resources) -> Resources {
+    res.buffers.push(Buffer {
+        slot: None,
+        address: Some(ZERO_UNMAPPED + crate::pipeline::SEQ_CST_FENCE_WORD),
+        bytes: vec![0; 4],
+    });
+    res
+}
+
 /// The device address of [`with_zero`]'s zero range.
 pub(crate) const ZERO: u64 = 0x7_0000_0000;
 

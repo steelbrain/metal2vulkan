@@ -4565,7 +4565,13 @@ cache is answered compile-required on both.
   the device shares (`metal2vulkan::pipeline::SEQ_CST_FENCE_WORD` bytes past the zero range the
   runtime pushes as `PushField::ZeroAddress`), at `Device` scope, which totally orders them. A
   threadgroup or simdgroup fence takes the same device word, so it pays the same contention,
-  though Metal orders it only within its threadgroup or simdgroup. Measured on device fences (a
+  though Metal orders it only within its threadgroup or simdgroup. A `seq_cst` atomic operation on
+  device or threadgroup memory takes the same barrier and add, after a store, a read-modify-write
+  or a compare-exchange, and before a load (so that no two loads of one thread see two other
+  threads' stores in the order another thread's two loads invert). Every non-explicit atomic of
+  MSL 4.1 (`atomic_store`, `atomic_load`, `atomic_fetch_add` and the rest) is one, as is an
+  `_explicit` atomic of `memory_order_seq_cst` and an LLVM atomic of `seq_cst`: a function built
+  for MSL 4.1 pays one contended add for each such atomic it executes. Measured on device fences (a
   synthetic kernel of 1,048,576 invocations, each doing N rounds of integer work, a relaxed
   atomic store, the fence and a relaxed atomic load; median of 9 alternated rounds, the fence
   alone against the fence and its add), the add costs a fixed time per fence executed: on an RTX
@@ -4573,7 +4579,7 @@ cache is answered compile-required on both.
   times); on a Radeon RX 7900 XTX 0.0143 against 0.0205 ms at 0 (1.43 times) and 1.005 times at
   64; on an Iris Xe 1.015 times at 0 and 1.032 at 64; within 1% on all three from N = 1024. A
   kernel that does little but such fences runs slower by that much; the threadgroup and simdgroup
-  fences' cost is read from these device rows, not measured apart. The add is a memory write of
+  fences' cost, and the atomic operations', is read from these device rows, not measured apart. The add is a memory write of
   the function's (`StageInterface::writes_memory`), so a function whose only write it is counts as
   one that writes memory: a dispatch of such a kernel runs where a kernel without writes runs
   nothing, such a fragment function in a pipeline of more than one sample carries

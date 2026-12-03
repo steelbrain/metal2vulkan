@@ -429,9 +429,11 @@ fn under(vulkan: bool, semantics: u32) -> u32 {
 type Op = (&'static str, Vec<u32>);
 
 /// MSL 4.1's orders and memory flags reach SPIR-V: a non-explicit atomic is `AcquireRelease` (a
-/// load's acquire, a store's release half) over every memory the stage has, and an explicit one its
-/// order over the memories it names, on a device whose simdgroup is its subgroup. The kernel of
-/// barrier scopes, `a27_memory_order`, holds a sequentially consistent fence and is refused.
+/// load's acquire, a store's release half) over every memory the stage has, and takes the
+/// sequentially consistent fence, whose add on the device's fence word has the same semantics; an
+/// explicit one is its order over the memories it names, on a device whose simdgroup is its
+/// subgroup. The kernel of barrier scopes, `a27_memory_order`, holds a sequentially consistent
+/// fence.
 #[test]
 fn msl_4_1_orders_reach_spirv() {
     let path = engine_dir().join("a27_memory_order.ll");
@@ -472,18 +474,24 @@ fn msl_4_1_orders_reach_spirv() {
             "a27_wide_and_float",
             vec![
                 ("OpAtomicUMax", vec![1, 0]),
-                // The float add's compare-and-swap loop: its acquiring read, then the exchange.
+                // The float add's compare-and-swap loop: its acquiring read, then the exchange;
+                // then its fence's add, the add being `seq_cst`.
                 ("OpAtomicLoad", vec![1, 0x2 | 0x40]),
                 ("OpAtomicCompareExchange", vec![1, 0x8 | every, 0]),
+                ("OpAtomicIAdd", vec![1, 0x8 | every]),
             ],
         ),
         (
-            // A render stage has no threadgroup memory.
+            // A render stage has no threadgroup memory. Each of its three `seq_cst` atomics
+            // takes its fence's add.
             "a27_fragment_atomics",
             vec![
                 ("OpAtomicIAdd", vec![1, 0x8 | render]),
                 ("OpAtomicLoad", vec![1, 0x2 | render]),
                 ("OpAtomicStore", vec![1, 0x4 | render]),
+                ("OpAtomicIAdd", vec![1, 0x8 | render]),
+                ("OpAtomicIAdd", vec![1, 0x8 | render]),
+                ("OpAtomicIAdd", vec![1, 0x8 | render]),
             ],
         ),
     ];
