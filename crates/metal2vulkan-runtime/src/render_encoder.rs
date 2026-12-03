@@ -101,7 +101,7 @@ use crate::encoder::{
 use crate::error::{DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind};
 use crate::fence::Fence;
 use crate::hazard::Access;
-use crate::indirect::{IndirectCommandBuffer, UNCHECKED_BOUNDS};
+use crate::indirect::{CommandDraw, IndirectCommandBuffer, UNCHECKED_BOUNDS};
 use crate::kept::{Handle, Lent, Uncounted};
 use crate::memory::BlockId;
 use crate::over::{self, Reached};
@@ -683,7 +683,8 @@ enum Call<'a> {
         patches: Option<PatchReads<'a>>,
     },
     /// An execution of `sequences` commands of an indirect command buffer from command `first`
-    /// (`crate::indirect`), each a sequence of triangles: over the range the CPU gave, or, where
+    /// (`crate::indirect`), each a sequence of triangles, or of patches for a buffer of patch
+    /// draws, each patch one vertex as a direct patch draw's: over the range the CPU gave, or, where
     /// `range` holds a buffer and an offset, over the range that buffer holds there, from command
     /// 0 through every command, each part running as many as its count at `counts` (part `p`'s
     /// at `counts + 4 * p`, which the count kernel wrote; 0 for a range the CPU gave).
@@ -2768,27 +2769,38 @@ impl RenderCommandEncoder {
         let draws = &compiled.draws;
         let gap = |kind| Err(Error::Unsupported(Gap::Draw { kind }));
         let patches = draws.patches;
-        let patch_call = matches!(
-            call,
+        let patch_call = match call {
             Call::Patches { .. }
-                | Call::Indirect {
-                    patches: Some(_),
-                    ..
-                }
-        );
+            | Call::Indirect {
+                patches: Some(_), ..
+            } => true,
+            Call::Commands { buffer, .. } => buffer.draw() == CommandDraw::Patches,
+            _ => false,
+        };
         if patches != patch_call {
             return Err(Error::Refused(Refusal::PatchDraw));
         }
-        if patches && self.factors.is_none() {
+        // An execution's commands carry their own factors' addresses.
+        let executes = matches!(call, Call::Commands { .. });
+        if patches && !executes && self.factors.is_none() {
             return Err(Error::Refused(Refusal::NoTessellationFactorBuffer));
         }
         // A patch draw's patch index buffer and control-point index buffer, each with its offset.
+        // An execution's commands carry their patch indices' addresses, and a state of a
+        // control-point index type is refused them as a direct patch draw is.
         let patch_reads = match call {
             Call::Patches { reads, .. }
             | Call::Indirect {
                 patches: Some(reads),
                 ..
             } => patch_reads(&self.core, reads, draws.control_point_index_type)?,
+            Call::Commands { .. } if patches => {
+                let reads = PatchReads {
+                    patches: None,
+                    control_points: None,
+                };
+                patch_reads(&self.core, reads, draws.control_point_index_type)?
+            }
             _ => [None; 2],
         };
         let patch_buffers = patch_reads.map(|read| read.map(|(buffer, _)| buffer));
@@ -2877,7 +2889,7 @@ impl RenderCommandEncoder {
         // The buffers bound, looked at again, may ask the state's content that holds some of
         // them to 4: the draw draws through it from here.
         if !self.facts.held {
-            self.bind_words(matches!(call, Call::Commands { .. }))?;
+            self.bind_words(executes)?;
         }
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
@@ -2920,7 +2932,6 @@ impl RenderCommandEncoder {
             // load outside its buffer the zero range (`Ring::zero`). An execution's commands bind
             // their own slots, so the encoder's bindings are neither read nor checked for it, and
             // the next draw checks them.
-            let executes = matches!(call, Call::Commands { .. });
             let (mut nil, mut zero, mut whole) = (0, 0, 0);
             for &(_, table, value) in &draws.fields {
                 match value {
@@ -3017,7 +3028,7 @@ impl RenderCommandEncoder {
             Call::Commands { range, .. } => range.map(|(buffer, _)| buffer),
             _ => None,
         };
-        let factors = (self.factors.as_ref()).filter(|_| patches);
+        let factors = (self.factors.as_ref()).filter(|_| patches && !commands);
         let overs = building.copies_over()
             && (draws.reads_unbound
                 || commands
@@ -3321,7 +3332,7 @@ impl RenderCommandEncoder {
                                 let at = *preprocess + shape.part_stride() * part as u64;
                                 let generated = crate::dgc::CommandsInfo::new(
                                     &info,
-                                    shape.layout.handle(),
+                                    (shape.layout.handle(), buffer.draw().stages()),
                                     (stream, size),
                                     (at, shape.preprocess_size()),
                                     (count, counted),
@@ -3358,9 +3369,12 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
-    /// `executeCommandsInBuffer:withRange:`: commands `range` of `buffer`, drawn as triangles with
-    /// the encoder's pipeline state and every render state it set, each command with the buffers
-    /// its encoding bound (the command buffer keeps `buffer`'s records until it retires): one
+    /// `executeCommandsInBuffer:withRange:`: commands `range` of `buffer`, drawn as triangles, or,
+    /// for a buffer of patch draws, as patches (each one vertex of the state's patch list, as
+    /// [`draw_patches`](Self::draw_patches) draws them, its factors and patch indices read at the
+    /// addresses the command holds, unchecked), with the encoder's pipeline state and every
+    /// render state it set, each command with the buffers its encoding bound (the command buffer
+    /// keeps `buffer`'s records until it retires): one
     /// `vkCmdExecuteGeneratedCommandsEXT` for each part from the range's first, in order, a part
     /// the most commands whose preprocess bytes (`vkGetGeneratedCommandsMemoryRequirementsEXT`)
     /// stay at or under 2 MiB, each command a sequence of the content's command layout
@@ -3374,7 +3388,9 @@ impl RenderCommandEncoder {
     ///
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
     /// range past the buffer's commands; [`Refusal::PatchDraw`] for a state whose vertex function
-    /// is post-tessellation; [`Gap::IndirectCommandBuffers`] of
+    /// is post-tessellation with a buffer of other draws, or is not with a buffer of patch draws;
+    /// [`Refusal::PatchDrawWithIndexType`] for patch draws with a state of a control-point index
+    /// type; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::UnflaggedState`] for a state made without
     /// `supportIndirectCommandBuffers`, of [`IndirectCommandsKind::Tokens`] for one whose slots
     /// take more tokens than the device does, of [`IndirectCommandsKind::DrawInput`] for one that
@@ -3398,7 +3414,7 @@ impl RenderCommandEncoder {
             range: None,
             counts: 0,
         };
-        self.draw(primitives(PrimitiveType::Triangle), call, Some([1, 0]))
+        self.draw(executed_topology(buffer), call, Some([1, 0]))
     }
 
     /// `executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:`: the commands of `buffer` in
@@ -3453,7 +3469,7 @@ impl RenderCommandEncoder {
             range: Some((range_buffer, offset)),
             counts,
         };
-        self.draw(primitives(PrimitiveType::Triangle), call, Some([1, 0]))
+        self.draw(executed_topology(buffer), call, Some([1, 0]))
     }
 
     /// The part of an execution of `buffer`'s commands with the encoder's pipeline state
@@ -3465,7 +3481,7 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
-        if compiled.draws.patches {
+        if compiled.draws.patches != (buffer.draw() == CommandDraw::Patches) {
             return Err(Error::Refused(Refusal::PatchDraw));
         }
         let Some(indirect) = &self.core.indirect else {
@@ -3473,7 +3489,7 @@ impl RenderCommandEncoder {
                 kind: IndirectCommandsKind::Extension,
             }));
         };
-        let (topology, _) = primitives(PrimitiveType::Triangle);
+        let (topology, _) = executed_topology(buffer);
         let pipeline = compiled.pipeline(topology, self.raster)?;
         let made = (&**compiled, self.raster, pipeline);
         let shape = indirect.shape(
@@ -3698,8 +3714,9 @@ impl RenderCommandEncoder {
     /// copy it reaches (`crate::over::ManagedOvers`), each recorded between the rendering's end
     /// and its new beginning. `index` is its index buffer, its indirect arguments' buffer, an
     /// execution's range buffer among them, and a patch draw's patch and control-point index
-    /// buffers; a patch draw reads the tessellation factor buffer as such. An execution's
-    /// (`commands`) reaches memory outside its resources through its commands' slots.
+    /// buffers; a patch draw reads the tessellation factor buffer as such, but for an execution
+    /// (`commands`), whose commands carry their own factors' addresses. An execution reaches
+    /// memory outside its resources through its commands' slots.
     fn draw_reaches(
         &mut self,
         reads: Option<AttachmentReads>,
@@ -3707,7 +3724,7 @@ impl RenderCommandEncoder {
         overs: bool,
         commands: bool,
     ) -> Result<(), Error> {
-        if self.results.counting() && self.ends_rendering(reads.as_ref(), index, overs) {
+        if self.results.counting() && self.ends_rendering(reads.as_ref(), index, overs, commands) {
             return Err(self.interrupt_refused());
         }
         match reads {
@@ -3741,7 +3758,7 @@ impl RenderCommandEncoder {
         let draws = &state.inner.compiled.draws;
         let tables = &self.tables;
         let factors = (self.factors.as_ref())
-            .filter(|_| draws.patches)
+            .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
         let building = (self.building.as_mut())
             .expect("an encoder holds its command buffer's recording until it ends");
@@ -3858,12 +3875,14 @@ impl RenderCommandEncoder {
     /// moves an image to the feedback layout, pays the barrier owed before an attachment read, or
     /// reads what an attachment's shadow does not hold; and, not looking at whether a copy is
     /// owed, where it looks at textures over a buffer in an image of their own (`overs`), or
-    /// reaches a Managed buffer with textures over its device copy.
+    /// reaches a Managed buffer with textures over its device copy; an execution's (`commands`)
+    /// reads no tessellation factor buffer of the encoder's.
     fn ends_rendering(
         &self,
         reads: Option<&AttachmentReads>,
         index: [Option<&Buffer>; 4],
         overs: bool,
+        commands: bool,
     ) -> bool {
         if overs {
             return true;
@@ -3889,7 +3908,7 @@ impl RenderCommandEncoder {
         let tables = &self.tables;
         let managed = |buffer: &Arc<BufferInner>| buffer.managed_overs().is_some();
         let factors = (self.factors.as_ref())
-            .filter(|_| draws.patches)
+            .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
         (draws.buffers.iter())
             .filter_map(|&(table, slot, _)| tables[table].buffer(slot))
@@ -4356,6 +4375,15 @@ fn patch_reads<'a>(
 fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     let (topology, restart) = input_assembly(primitive_type);
     (vk::PrimitiveTopology::from_raw(topology.as_raw()), restart)
+}
+
+/// The topology an execution of `buffer`'s commands draws: a patch list for patch draws, each
+/// patch one vertex, else triangles.
+fn executed_topology(buffer: &IndirectCommandBuffer) -> (vk::PrimitiveTopology, bool) {
+    match buffer.draw() {
+        CommandDraw::Patches => (vk::PrimitiveTopology::PATCH_LIST, false),
+        CommandDraw::Plain | CommandDraw::Indexed => primitives(PrimitiveType::Triangle),
+    }
 }
 
 /// Fills `push`, the push bytes of a draw of `state`, and `blocks`, each function's parameter

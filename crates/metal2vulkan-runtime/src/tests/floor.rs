@@ -183,8 +183,9 @@ fn with_indirect_commands() -> Queried {
 }
 
 /// Indirect command buffers come with both extensions and both features, enabled together, and
-/// the device's limits; a device short of either feature, of the Vulkan index buffer input mode or
-/// of a command's 536 bytes gets neither extension and neither feature, and stays above the floor.
+/// the device's limits, the tessellation stages among them where the device's stages hold them; a
+/// device short of either feature, of the Vulkan index buffer input mode or of a command's 536
+/// bytes gets neither extension and neither feature, and stays above the floor.
 #[test]
 fn indirect_commands_take_both_extensions_or_neither() {
     let capabilities = decide(&with_indirect_commands()).expect("above the floor");
@@ -195,8 +196,15 @@ fn indirect_commands_take_both_extensions_or_neither() {
             tokens: 16,
             token_offset: 2047,
             stride: 2048,
+            tessellation_stages: false,
         })
     );
+    let mut tessellating = with_indirect_commands();
+    tessellating.generated_commands.supported_shader_stages = crate::dgc::PATCH_STAGES;
+    let limits = decide(&tessellating)
+        .expect("above the floor")
+        .indirect_commands;
+    assert_eq!(limits.map(|l| l.tessellation_stages), Some(true));
     for name in INDIRECT_COMMANDS {
         assert!(capabilities.extensions.contains(name), "{name:?} enabled");
     }

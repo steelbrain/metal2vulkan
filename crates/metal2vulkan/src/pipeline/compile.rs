@@ -2623,7 +2623,7 @@ fn lower_inputs(
     match inputs {
         InputsFrom::Given(i) => Ok(given_inputs(spec, i)),
         // A post-tessellation vertex function pulls every attribute it reads.
-        InputsFrom::Vertex(desc, variant, depth, primitive_id, _)
+        InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect)
             if matches!(spec.ep.stage, AbiStage::Vertex { patch: Some(_) }) =>
         {
             let attributes = crate::lower::tessellation::attributes_read(spec);
@@ -2634,6 +2634,9 @@ fn lower_inputs(
             out.max_call_stack_depth = call_stack_input(depth);
             // On every device: Vulkan's `PrimitiveId` behind it is not Metal's (`lower::stage_io`).
             out.primitive_id_varying = primitive_id;
+            // A state made for indirect command buffers tests each evaluation's command against
+            // the execution range, as a plain vertex function tests its vertex's.
+            out.indirect_range = indirect;
             Ok(key::canonical_inputs(&out))
         }
         InputsFrom::Vertex(desc, variant, depth, primitive_id, indirect) => {

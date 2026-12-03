@@ -1889,6 +1889,7 @@ field	metal2vulkan-runtime::floor::Features.vulkan12	pub vulkan12: vk::PhysicalD
 field	metal2vulkan-runtime::floor::Features.vulkan13	pub vulkan13: vk::PhysicalDeviceVulkan13Features<'static>
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.sequences	pub sequences: u32
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.stride	pub stride: u32
+field	metal2vulkan-runtime::floor::IndirectCommandLimits.tessellation_stages	pub tessellation_stages: bool
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.token_offset	pub token_offset: u32
 field	metal2vulkan-runtime::floor::IndirectCommandLimits.tokens	pub tokens: u32
 field	metal2vulkan-runtime::floor::Maintenance8Features.maintenance8	pub maintenance8: vk::Bool32
@@ -6559,11 +6560,13 @@ method	metal2vulkan::pipeline::HandleClass::sampler_use	pub fn sampler_use(self)
 method	metal2vulkan::pipeline::IndirectDrawLayout::bytes	pub fn bytes(self, capacity: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::command	pub fn command(self, command: u32) -> u64
 method	metal2vulkan::pipeline::IndirectDrawLayout::draw	pub fn draw(self) -> u32
+method	metal2vulkan::pipeline::IndirectDrawLayout::factors	pub fn factors(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::fragment_slot	pub fn fragment_slot(self, slot: u32) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::fragment_slots	pub fn fragment_slots(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::header	pub fn header(self, capacity: u32, reset_index_address: u64) -> [u8; Self::HEADER_BYTES as usize]
 method	metal2vulkan::pipeline::IndirectDrawLayout::index	pub fn index(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::new	pub fn new(vertex_slots: u32, fragment_slots: u32) -> Option<IndirectDrawLayout>
+method	metal2vulkan::pipeline::IndirectDrawLayout::patch_indices	pub fn patch_indices(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::reset_command	pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8>
 method	metal2vulkan::pipeline::IndirectDrawLayout::sequence	pub fn sequence(self) -> u32
 method	metal2vulkan::pipeline::IndirectDrawLayout::stride	pub fn stride(self) -> u32
@@ -8500,6 +8503,7 @@ variant	metal2vulkan-runtime::IndirectCommandsKind::ComputeCommands	ComputeComma
 variant	metal2vulkan-runtime::IndirectCommandsKind::DrawInput	DrawInput
 variant	metal2vulkan-runtime::IndirectCommandsKind::Extension	Extension
 variant	metal2vulkan-runtime::IndirectCommandsKind::InheritedBuffers	InheritedBuffers
+variant	metal2vulkan-runtime::IndirectCommandsKind::TessellationStages	TessellationStages
 variant	metal2vulkan-runtime::IndirectCommandsKind::Tokens	Tokens
 variant	metal2vulkan-runtime::IndirectCommandsKind::UnflaggedState	UnflaggedState
 variant	metal2vulkan-runtime::KernelInputKind::ArgumentBlock	ArgumentBlock

@@ -1,7 +1,7 @@
-//! The records of an indirect command buffer of plain or of indexed draws under the identity
+//! The records of an indirect command buffer of plain, indexed or patch draws under the identity
 //! domains: what a kernel's encoding writes (the lowering of `render_command`'s setters, draws and
 //! reset) and what a consumer's execution reads, one `VkIndirectCommandsLayoutEXT` sequence per
-//! command. Both kinds of buffer take the same records, so an encoding writes one shape whatever
+//! command. Every kind of buffer takes the same records, so an encoding writes one shape whatever
 //! buffer it reaches.
 //!
 //! The buffer's memory starts with a header of [`IndirectDrawLayout::HEADER_BYTES`]: its capacity, the vertex and the
@@ -12,8 +12,12 @@
 //! (`VkBindIndexBufferIndirectCommandEXT`: the indices' address, their bytes and their
 //! `VkIndexType`), four bytes the sequence index token takes its place in, and the indexed draw's
 //! `VkDrawIndexedIndirectCommand`, or, in a buffer of plain draws, the draw's
-//! `VkDrawIndirectCommand` at the same place, the index token's data there unread. A buffer's
-//! `gpuResourceID` is the address of its header.
+//! `VkDrawIndirectCommand` at the same place, the index token's data there unread. In a buffer of
+//! patch draws the draw's `VkDrawIndirectCommand` (the patch count, the instances, the patch start
+//! and the base instance) lies there too, and the index token's 16 bytes hold the patch draw's
+//! tessellation factors' address and its patch indices' address (a `u64` each, the second 0 for a
+//! draw without them), which an execution pushes where the pipeline's control stage reads them. A
+//! buffer's `gpuResourceID` is the address of its header.
 
 /// The index token's data, the sequence index's place and the draw's arguments.
 const TAIL_BYTES: u32 = 16 + 4 + 20;
@@ -93,13 +97,25 @@ impl IndirectDrawLayout {
         Self::SLOT_BYTES * (self.vertex_slots + self.fragment_slots)
     }
 
+    /// The offset in a command of a patch draw's tessellation factors' address (a `u64`), in the
+    /// index buffer token's place, which a buffer of patch draws does not read as a token.
+    pub fn factors(self) -> u32 {
+        self.index()
+    }
+
+    /// The offset in a command of a patch draw's patch indices' address (a `u64`, 0 for a draw
+    /// without them), in the index buffer token's place past the factors' address.
+    pub fn patch_indices(self) -> u32 {
+        self.index() + 8
+    }
+
     /// The offset in a command of the sequence index token's place, which holds nothing.
     pub fn sequence(self) -> u32 {
         self.index() + 16
     }
 
     /// The offset in a command of the indexed draw's `VkDrawIndexedIndirectCommand`, or of a
-    /// plain draw's `VkDrawIndirectCommand`.
+    /// plain or patch draw's `VkDrawIndirectCommand`.
     pub fn draw(self) -> u32 {
         self.index() + 20
     }
@@ -138,7 +154,7 @@ impl IndirectDrawLayout {
 
     /// A command as a reset leaves it: every slot's word `slot_word`, the index token binding
     /// `reset_index_address` with no bytes, and a draw of no indices and no instances, which draws
-    /// nothing, read as either kind's draw. A kernel's reset writes the index token and the draw
+    /// nothing, read as any kind's draw. A kernel's reset writes the index token and the draw
     /// alone.
     pub fn reset_command(self, slot_word: u64, reset_index_address: u64) -> Vec<u8> {
         let mut command = vec![0; self.stride() as usize];
@@ -175,6 +191,7 @@ mod tests {
             (layout.index(), layout.sequence(), layout.draw()),
             (112, 128, 132)
         );
+        assert_eq!((layout.factors(), layout.patch_indices()), (112, 120));
         assert_eq!(layout.command(0), 24);
         assert_eq!(layout.command(3), 24 + 3 * 152);
         assert_eq!(layout.bytes(2), 24 + 2 * 152);

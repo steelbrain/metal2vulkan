@@ -186,7 +186,8 @@ pub use crate::dgc::DgcFeatures;
 /// most commands one execution runs, tokens a command takes, bytes into a command a token reads,
 /// and bytes of a command (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`'s
 /// `maxIndirectSequenceCount`, `maxIndirectCommandsTokenCount`,
-/// `maxIndirectCommandsTokenOffset` and `maxIndirectCommandsIndirectStride`).
+/// `maxIndirectCommandsTokenOffset` and `maxIndirectCommandsIndirectStride`), and whether its
+/// executions run the tessellation stages (its `supportedIndirectCommandsShaderStages`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndirectCommandLimits {
     /// `maxIndirectSequenceCount`.
@@ -197,6 +198,10 @@ pub struct IndirectCommandLimits {
     pub token_offset: u32,
     /// `maxIndirectCommandsIndirectStride`.
     pub stride: u32,
+    /// `supportedIndirectCommandsShaderStages` holds the tessellation control and evaluation
+    /// stages, which an execution of patch draws runs: a buffer of them is refused without
+    /// (`IndirectCommandsKind::TessellationStages`).
+    pub tessellation_stages: bool,
 }
 
 /// The translator's name for an extension device creation enables, where the translator names it.
@@ -1573,6 +1578,7 @@ fn indirect_commands(device: &Queried, features: &mut Features) -> Option<Indire
         tokens: p.max_indirect_commands_token_count,
         token_offset: p.max_indirect_commands_token_offset,
         stride: p.max_indirect_commands_indirect_stride,
+        tessellation_stages: p.supported_shader_stages.contains(crate::dgc::PATCH_STAGES),
     })
 }
 

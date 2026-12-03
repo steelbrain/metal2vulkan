@@ -6,7 +6,9 @@
 //!   at consecutive offsets for consecutive places of a command, none for a slot past the
 //!   command's count; a content that reads no execution range, a slot word outside its push bytes
 //!   or a fixed-function vertex binding is refused. Fourteen slots apart take 17 tokens; plain
-//!   draws take one fewer, no index buffer token.
+//!   draws take one fewer, no index buffer token. A patch draw's factors' and patch indices'
+//!   addresses take a token each from the index token's place, and patch draws no index buffer
+//!   token; a factors' address outside the push bytes is refused.
 //! - Under a device cfg, on every device of the cfg's kind that enables
 //!   `VK_EXT_device_generated_commands`, with the owned fixtures `engine/icb_merged_indexed.ll`
 //!   and `engine/icb_indexed_extras.ll`; a device without the extension refuses a buffer
@@ -22,6 +24,12 @@
 //!     buffers, vertex starts, one or two instances and base instances of their own) draw what
 //!     the same draws direct draw, in the same four executions; a buffer of plain and indexed
 //!     draws together is `IndirectCommandsKind::CommandTypes`.
+//!   - four patch draws a kernel encodes (`engine/icb_merged_patches.ll`: three vertex buffers,
+//!     one quad patch from patch `i`, factors of their own, no patch index buffer, one or two
+//!     instances and base instances of their own) draw what the same draws direct draw, in the
+//!     same four executions; a buffer of patch and plain draws together is
+//!     `IndirectCommandsKind::CommandTypes`, and a buffer of patch draws on a device whose
+//!     executions run no tessellation stage `IndirectCommandsKind::TessellationStages`.
 //!   - an execution of three parts and eight commands (a part the most commands whose preprocess
 //!     bytes the device puts at or under 2 MiB), its scene in a block sized from the part, draws
 //!     as its draws direct, each arm printed as it passes: a CPU range across three parts; ranges
@@ -158,6 +166,29 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
             .expect("tokens")
             .count(),
         17
+    );
+
+    // A patch draw's factors' and patch indices' addresses, which a control stage pushes, take a
+    // token each from the index token's place, and no index buffer token is counted.
+    let fields = ranged(vec![
+        (DrawPlace::Push(0), VERTEX, slot(0)),
+        (DrawPlace::Push(16), VERTEX, FieldValue::TessellationFactors),
+        (DrawPlace::Push(24), VERTEX, FieldValue::PatchIndices),
+    ]);
+    let patches = tokens(&draws(fields), layout, CommandDraw::Patches).expect("tokens");
+    let (factors, indices) = (layout.factors(), layout.patch_indices());
+    assert_eq!((factors, indices), (layout.index(), layout.index() + 8));
+    assert_eq!(patches.pushes, [(0, 0), (factors, 16), (indices, 24)]);
+    assert_eq!(patches.count(), 5);
+    let spilled = ranged(vec![(
+        DrawPlace::Block(VERTEX, 0),
+        VERTEX,
+        FieldValue::TessellationFactors,
+    )]);
+    assert_eq!(
+        tokens(&draws(spilled), layout, CommandDraw::Patches).err(),
+        Some(IndirectCommandsKind::DrawInput),
+        "a factors' address in a parameter block"
     );
 
     let refused = |fields, why| {
@@ -782,7 +813,8 @@ mod on_device {
     /// draw what the same draws direct draw: an execution of all four, of commands 1 and 2, of
     /// the range 2 and 3 a buffer holds, and of commands 0 and 1, then a direct draw of command
     /// 2, then command 3. A buffer of patch draws and plain draws together is refused
-    /// (`IndirectCommandsKind::CommandTypes`).
+    /// (`IndirectCommandsKind::CommandTypes`), and a buffer of patch draws on a device whose
+    /// executions run no tessellation stage (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_patch_draws_as_their_draws_direct() {
         let Some(patches) = library(&engine_dir().join("icb_merged_patches.ll")) else {
@@ -802,6 +834,18 @@ mod on_device {
             }
             let mut d = descriptor(3, 0);
             d.command_types = IndirectCommandType::DRAW_PATCHES;
+            let indirect = device.core().indirect.as_ref();
+            if indirect.is_some_and(|i| !i.limits.tessellation_stages) {
+                match device.new_indirect_command_buffer(&d, N).err() {
+                    Some(Error::Unsupported(Gap::IndirectCommandBuffers {
+                        kind: IndirectCommandsKind::TessellationStages,
+                    })) => {
+                        println!("{name}: executions without tessellation stages: refused by name");
+                        return;
+                    }
+                    other => panic!("{name}: patch draws without tessellation stages: {other:?}"),
+                }
+            }
             let Some(commands) = commands(name, &device, &d, N) else {
                 return;
             };

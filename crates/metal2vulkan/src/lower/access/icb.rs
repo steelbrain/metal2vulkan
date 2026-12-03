@@ -1,5 +1,5 @@
 //! GPU-encoded draws under the identity domains: a function's `render_command` buffer setters,
-//! plain and indexed draws and reset write the records of an indirect command buffer
+//! plain, indexed and patch draws and reset write the records of an indirect command buffer
 //! (`pipeline::IndirectDrawLayout`) through its `gpuResourceID`, the records' device address,
 //! which an argument buffer's `command_buffer` member holds (its handle load is `object`'s
 //! word, a `u64`).
@@ -21,10 +21,18 @@
 //!   count, the instances, the vertex start and the base instance) at the place the indexed draw's
 //!   arguments take, and nothing else: a buffer of plain draws executes through a layout of its
 //!   own, which reads no index token. Another primitive type is refused, as for an indexed draw.
+//! - `draw_patches` writes `VkDrawIndirectCommand` (the patch count, the instances, the patch
+//!   start and the base instance) at the same place, and, in the index token's place, the
+//!   tessellation factors' Metal address and the patch indices' (0 for the null pointer), which an
+//!   execution pushes where the pipeline's control stage reads them, each patch one control point
+//!   of a patch list as a direct patch draw's. The control-point count is not read: the function's
+//!   own `[[patch(_, N)]]` count is what Metal draws. Neither is the factors' instance stride, read
+//!   only under a per-instance factor step function, nor the factor scale, read only under
+//!   `tessellationFactorScaleEnabled`, each of which the runtime refuses at the pipeline state.
 //! - `reset` writes the index token at the header's reset index address with no bytes and a draw
-//!   of nothing, which is a draw of nothing of either kind; the command's slot words stay.
+//!   of nothing, which is a draw of nothing of any kind; the command's slot words stay.
 //!
-//! Every other indirect-command operation (compute commands, patch and mesh draws,
+//! Every other indirect-command operation (compute commands, indexed patch and mesh draws,
 //! pipeline and render state setters, barriers, copies) is
 //! `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`. A vertex or fragment function on a
 //! device without its stage's store feature, and a device without device addresses, refuse every
@@ -89,6 +97,16 @@ pub enum Write {
         instances: ValueId,
         base_instance: ValueId,
     },
+    /// A patch draw: `count` patches from `start`, their factors at `factors` and their patch
+    /// indices at `patch_indices`.
+    Patches {
+        start: ValueId,
+        count: ValueId,
+        patch_indices: Address,
+        instances: ValueId,
+        base_instance: ValueId,
+        factors: Address,
+    },
     /// A reset.
     Reset,
 }
@@ -108,9 +126,14 @@ pub enum Address {
 /// SPIR-V words of an operation: the header's loads, the checks, its stores and the construct.
 const WORDS: u32 = 400;
 
-/// The offset of a draw's arguments past the index token's place, either kind's
+/// The offset of a draw's arguments past the index token's place, any kind's
 /// ([`Records::draw`] less [`Records::index`]).
 const DRAW_AT: u32 = 20;
+
+/// The offset of a patch draw's patch indices' address past the index token's place
+/// ([`Records::patch_indices`] less [`Records::index`]); its factors' address is at the place
+/// itself ([`Records::factors`]).
+const PATCH_INDICES_AT: u32 = 8;
 
 impl Command {
     /// The census name (`access.commands.<op>`).
@@ -122,6 +145,7 @@ impl Command {
             Write::Buffer { fragment: true, .. } => "access.commands.fragment_buffer".into(),
             Write::Indexed { .. } => "access.commands.draw_indexed".into(),
             Write::Plain { .. } => "access.commands.draw".into(),
+            Write::Patches { .. } => "access.commands.draw_patches".into(),
             Write::Reset => "access.commands.reset".into(),
         }
     }
@@ -279,6 +303,19 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst, m: &mut Meter) -> Result<Optio
                 base_instance: value(cx, arg(6)?)?,
             }
         }
+        // The control points (operand 2), the factors' instance stride (9) and the factor scale
+        // (10) are not read (the module's doc).
+        IndirectCommand::DrawPatches { .. } => {
+            needs(cx)?;
+            Write::Patches {
+                start: value(cx, arg(3)?)?,
+                count: value(cx, arg(4)?)?,
+                patch_indices: address(cx, arg(5)?, m)?,
+                instances: value(cx, arg(6)?)?,
+                base_instance: value(cx, arg(7)?)?,
+                factors: address(cx, arg(8)?, m)?,
+            }
+        }
         IndirectCommand::ResetRenderCommand => {
             needs(cx)?;
             Write::Reset
@@ -426,6 +463,28 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             instances,
             base_instance,
         } => {
+            let draw = [*count, *instances, *start, *base_instance];
+            for (word, x) in draw.into_iter().enumerate() {
+                let x = cx.operand(fb, x)?;
+                let at = k64(fb, u64::from(DRAW_AT + 4 * word as u32))?;
+                let to = fb.binary(BinOp::IAdd, token, at)?;
+                stores.push((to, x, 4));
+            }
+        }
+        Write::Patches {
+            start,
+            count,
+            patch_indices,
+            instances,
+            base_instance,
+            factors,
+        } => {
+            let factors = emit_address(cx, fb, factors)?;
+            stores.push((token, factors, 8));
+            let patch_indices = emit_address(cx, fb, patch_indices)?;
+            let at = k64(fb, u64::from(PATCH_INDICES_AT))?;
+            let to = fb.binary(BinOp::IAdd, token, at)?;
+            stores.push((to, patch_indices, 8));
             let draw = [*count, *instances, *start, *base_instance];
             for (word, x) in draw.into_iter().enumerate() {
                 let x = cx.operand(fb, x)?;
