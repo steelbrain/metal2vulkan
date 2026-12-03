@@ -1,0 +1,423 @@
+{
+  "format": 1,
+  "case": "indirect-range-gpu-written-indexed-patch-draws",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "icb_merged_ipatches.ll",
+      "entry": "icb_merged_ipatches",
+      "source_sha256": "b25e68cedf24679d06f1c9c5b578dd24f9a6765c2730fe64c6748ec5ad9b8a94"
+    },
+    {
+      "fixture": "icb_merged_ipatches.air.ll",
+      "entry": "icb_merged_ipatches",
+      "source_sha256": "2e5e19c3a9c01d97e61c6ce7a55ecda1bb1cf7f5d078a5333db1f022ae68bf15"
+    },
+    {
+      "fixture": "icb_merged_ipatches.ll",
+      "entry": "icb_merged_ipatch_vertex",
+      "source_sha256": "b25e68cedf24679d06f1c9c5b578dd24f9a6765c2730fe64c6748ec5ad9b8a94"
+    },
+    {
+      "fixture": "icb_merged_ipatches.air.ll",
+      "entry": "icb_merged_ipatch_vertex",
+      "source_sha256": "2e5e19c3a9c01d97e61c6ce7a55ecda1bb1cf7f5d078a5333db1f022ae68bf15"
+    },
+    {
+      "fixture": "icb_merged_ipatches.ll",
+      "entry": "icb_merged_ipatch_fragment",
+      "source_sha256": "b25e68cedf24679d06f1c9c5b578dd24f9a6765c2730fe64c6748ec5ad9b8a94"
+    },
+    {
+      "fixture": "icb_merged_ipatches.air.ll",
+      "entry": "icb_merged_ipatch_fragment",
+      "source_sha256": "2e5e19c3a9c01d97e61c6ce7a55ecda1bb1cf7f5d078a5333db1f022ae68bf15"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b25e68cedf24679d06f1c9c5b578dd24f9a6765c2730fe64c6748ec5ad9b8a94"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2e5e19c3a9c01d97e61c6ce7a55ecda1bb1cf7f5d078a5333db1f022ae68bf15"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:draws",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0ce15fd22a62915fa73eb0f74d4591d48fbac3a3a7dd63add596ed5b943412d2"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:marks",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2c050a4484712374bc0061534a9607f09e7bfa43dc246463b34d80eef0210fe7"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:frame",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b7013c015db61a3fe79e6983697779e6f0d0cfa795ace130f2401424d94011c6"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:corners",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8387c9b2878550caca811c4689d84a51a39d96acd7883990dcafe6ce0c31ff36"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:points",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "141f3df317a7b672aacc4d44f1571d23abbc11b483ee9e66678f5f2eb2f69184"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:factors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6b915313f9a35aa1187c128f7a0b39416b7dde4a3c97d63fa1b1715a6630bd95"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:range",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dbec72d7af153cd0a8a4b33054d8ea7329136a5fc88f017d984653e93ce0b4a4"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:copied-range",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eca75f8497701d6223817cde38bf42cdd1124e01ef6b705bcfe9a584f7b42f0f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "execution",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ad2aac34e8f61b894e782c47a2726c16f0dbbdf9789d95c68247c828bbad2621"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:draws",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:marks",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:frame",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:corners",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:points",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:factors",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:range",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:copied-range",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "execution",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target-texels",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEBAAABAAAAAgAAAAEAAAABAQAAAQAAAAIAAAABAAAAAQEAAAEAAAACAAAAAQAAAAEBAAABAAAAAgAAAAEAAAABAQAAAQAAAAIAAAABAAAAAQEAAAEAAAACAAAAAQAAAAEBAAABAAAAAgAAAAEAAAABAQAAAQAAAAIAAAABAAAAAQEAAAEAAAACAAAAAQAAAAEBAAABAAAAAgAAAAEAAAABAQAAAQAAAAIAAAABAAAAAQEAAAEAAAACAAAAAQAAAAEBAAABAAAAAgAAAAEAAAABAQAAAQAAAAIAAAABAAAAAQEAAAEAAAACAAAAAQAAAAEBAAABAAAAAgAAAAEAAAACAQAAAgAAAAIAAAACAAAAAgEAAAIAAAACAAAAAgAAAAIBAAACAAAAAgAAAAIAAAACAQAAAgAAAAIAAAACAAAAAgEAAAIAAAACAAAAAgAAAAIBAAACAAAAAgAAAAIAAAACAQAAAgAAAAIAAAACAAAAAgEAAAIAAAACAAAAAgAAAAIBAAACAAAAAgAAAAIAAAACAQAAAgAAAAIAAAACAAAAAgEAAAIAAAACAAAAAgAAAAIBAAACAAAAAgAAAAIAAAACAQAAAgAAAAIAAAACAAAAAgEAAAIAAAACAAAAAgAAAAIBAAACAAAAAgAAAAIAAAACAQAAAgAAAAIAAAACAAAAAwEAAAMAAAAEAAAAAwAAAAMBAAADAAAABAAAAAMAAAADAQAAAwAAAAQAAAADAAAAAwEAAAMAAAAEAAAAAwAAAAMBAAADAAAABAAAAAMAAAADAQAAAwAAAAQAAAADAAAAAwEAAAMAAAAEAAAAAwAAAAMBAAADAAAABAAAAAMAAAADAQAAAwAAAAQAAAADAAAAAwEAAAMAAAAEAAAAAwAAAAMBAAADAAAABAAAAAMAAAADAQAAAwAAAAQAAAADAAAAAwEAAAMAAAAEAAAAAwAAAAMBAAADAAAABAAAAAMAAAADAQAAAwAAAAQAAAADAAAAAwEAAAMAAAAEAAAAAwAAAAQBAAAEAAAABAAAAAQAAAAEAQAABAAAAAQAAAAEAAAABAEAAAQAAAAEAAAABAAAAAQBAAAEAAAABAAAAAQAAAAEAQAABAAAAAQAAAAEAAAABAEAAAQAAAAEAAAABAAAAAQBAAAEAAAABAAAAAQAAAAEAQAABAAAAAQAAAAEAAAABAEAAAQAAAAEAAAABAAAAAQBAAAEAAAABAAAAAQAAAAEAQAABAAAAAQAAAAEAAAABAEAAAQAAAAEAAAABAAAAAQBAAAEAAAABAAAAAQAAAAEAQAABAAAAAQAAAAEAAAABAEAAAQAAAAEAAAABAAAAAQBAAAEAAAABAAAAAQAAAAFAQAABQAAAAYAAAAFAAAABQEAAAUAAAAGAAAABQAAAAUBAAAFAAAABgAAAAUAAAAFAQAABQAAAAYAAAAFAAAABQEAAAUAAAAGAAAABQAAAAUBAAAFAAAABgAAAAUAAAAFAQAABQAAAAYAAAAFAAAABQEAAAUAAAAGAAAABQAAAAUBAAAFAAAABgAAAAUAAAAFAQAABQAAAAYAAAAFAAAABQEAAAUAAAAGAAAABQAAAAUBAAAFAAAABgAAAAUAAAAFAQAABQAAAAYAAAAFAAAABQEAAAUAAAAGAAAABQAAAAUBAAAFAAAABgAAAAUAAAAFAQAABQAAAAYAAAAFAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              8,
+                              16,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u32",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 128,
+                        "rows": 16,
+                        "image_pitch": 2048,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 10.54",
+      "instrument": 241,
+      "times": {
+        "case": "indirect-range-gpu-written-indexed-patch-draws",
+        "calls": 10,
+        "in_calls": 36194957,
+        "on_cpu": 1482498,
+        "blocked": 34785959,
+        "elsewhere": 8260000,
+        "spend": 44425792,
+        "spend_least": 43452459,
+        "spend_most": 46478627,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 8,
+            "most_calls": 8,
+            "wall": 2125,
+            "on_cpu": 2250,
+            "blocked": 0,
+            "wall_least": 1875,
+            "wall_most": 2750,
+            "wall_total": 46791,
+            "on_cpu_total": 48251,
+            "blocked_total": 0
+          },
+          {
+            "call": "encoded_range",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 9653625,
+            "on_cpu": 689792,
+            "blocked": 8828708,
+            "wall_least": 9103125,
+            "wall_most": 10684500,
+            "wall_total": 9653625,
+            "on_cpu_total": 689792,
+            "blocked_total": 8828708
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 26477750,
+            "on_cpu": 708084,
+            "blocked": 25811625,
+            "wall_least": 26255917,
+            "wall_most": 28317958,
+            "wall_total": 26477750,
+            "on_cpu_total": 708084,
+            "blocked_total": 25811625
+          }
+        ]
+      }
+    }
+  ]
+}
