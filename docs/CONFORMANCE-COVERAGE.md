@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1356 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8320 |
+| ledger rows (a case whose gap is recorded) | 8302 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3540,9 +3540,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3606,7 +3604,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1366x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3675,11 +3672,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3742,11 +3736,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3809,11 +3800,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3880,11 +3868,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3951,11 +3936,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | Ours, on top of the device's filter: at `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coordinate over the s… |
-| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
