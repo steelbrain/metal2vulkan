@@ -191,7 +191,8 @@ impl Row {
 /// The family is exhaustive in the directions that matter and small in every other: a step on x
 /// and on y, a step rate of 1, 2 and 3, an origin inside and past the buffer's elements, a size of
 /// 0, a size of 1, a size below the grid and a size equal to it, both axes of a 2D region, the
-/// indexed steps, a constant step, a region set indirectly and a region set twice.
+/// indexed steps at a step rate of 1, 2 and 3, a constant step, a region set indirectly and a
+/// region set twice.
 const ROWS: &[Row] = &[
     Row {
         name: "x_r8_g8",
@@ -452,6 +453,33 @@ const ROWS: &[Row] = &[
         size: [0, 1, 1],
         grid: [4, 1],
         group: [4, 1],
+        how: How::Direct,
+    },
+    Row {
+        name: "xi_rate2_o1_r3_g8",
+        layouts: &[(StepFunction::ThreadPositionInGridXIndexed, 2)],
+        origin: [1, 0, 0],
+        size: [3, 1, 1],
+        grid: [8, 1],
+        group: [8, 1],
+        how: How::Direct,
+    },
+    Row {
+        name: "xi_rate3_o2_r4_g12",
+        layouts: &[(StepFunction::ThreadPositionInGridXIndexed, 3)],
+        origin: [2, 0, 0],
+        size: [4, 1, 1],
+        grid: [12, 1],
+        group: [12, 1],
+        how: How::Direct,
+    },
+    Row {
+        name: "yi_rate2_o1_r2_g2x8",
+        layouts: &[(StepFunction::ThreadPositionInGridYIndexed, 2)],
+        origin: [0, 1, 0],
+        size: [1, 2, 1],
+        grid: [2, 8],
+        group: [2, 8],
         how: How::Direct,
     },
 ];
