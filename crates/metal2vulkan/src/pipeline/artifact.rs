@@ -2190,6 +2190,148 @@ pub enum PrecisionNote {
     DeviceHalfDenormals,
 }
 
+impl PrecisionNote {
+    /// The note's stable code, `metal2vulkan-degrade-` and the note's name in kebab case
+    /// (`NativeFma` is `metal2vulkan-degrade-native-fma`): the name `docs/API.md`'s catalogue of
+    /// degrade notices gives it, and the one a caller announces it by. `metal2vulkan-runtime`
+    /// records each state's notes at the state's creation and announces none itself.
+    pub const fn code(self) -> &'static str {
+        match self {
+            PrecisionNote::F16FmaDoubleRounding => "metal2vulkan-degrade-f16-fma-double-rounding",
+            PrecisionNote::F16IntConvDoubleRounding => {
+                "metal2vulkan-degrade-f16-int-conv-double-rounding"
+            }
+            PrecisionNote::GradFromBias => "metal2vulkan-degrade-grad-from-bias",
+            PrecisionNote::DeviceTranscendentals => "metal2vulkan-degrade-device-transcendentals",
+            PrecisionNote::ReductionOrder => "metal2vulkan-degrade-reduction-order",
+            PrecisionNote::DeviceDenormals => "metal2vulkan-degrade-device-denormals",
+            PrecisionNote::PixelSamplerScaling => "metal2vulkan-degrade-pixel-sampler-scaling",
+            PrecisionNote::DeviceArithmetic => "metal2vulkan-degrade-device-arithmetic",
+            PrecisionNote::DeviceSignedZeroInfNan => {
+                "metal2vulkan-degrade-device-signed-zero-inf-nan"
+            }
+            PrecisionNote::DeviceRayIntersection => "metal2vulkan-degrade-device-ray-intersection",
+            PrecisionNote::FastMathRewrites => "metal2vulkan-degrade-fast-math-rewrites",
+            PrecisionNote::TessellationWinding => "metal2vulkan-degrade-tessellation-winding",
+            PrecisionNote::TessellationFactorEdgeCases => {
+                "metal2vulkan-degrade-tessellation-factor-edge-cases"
+            }
+            PrecisionNote::TessellationFactorScale => {
+                "metal2vulkan-degrade-tessellation-factor-scale"
+            }
+            PrecisionNote::TessellationFactorInstance => {
+                "metal2vulkan-degrade-tessellation-factor-instance"
+            }
+            PrecisionNote::TessellationFractionalSpacing => {
+                "metal2vulkan-degrade-tessellation-fractional-spacing"
+            }
+            PrecisionNote::Fp8Value => "metal2vulkan-degrade-fp8-value",
+            PrecisionNote::MultisamplePosition => "metal2vulkan-degrade-multisample-position",
+            PrecisionNote::BicubicFilterArithmetic => {
+                "metal2vulkan-degrade-bicubic-filter-arithmetic"
+            }
+            PrecisionNote::SparseResidency => "metal2vulkan-degrade-sparse-residency",
+            PrecisionNote::DeviceNanEncoding => "metal2vulkan-degrade-device-nan-encoding",
+            PrecisionNote::RestrictedDepthRange => "metal2vulkan-degrade-restricted-depth-range",
+            PrecisionNote::CubeGradientFootprint => "metal2vulkan-degrade-cube-gradient-footprint",
+            PrecisionNote::HalfTexelConversion => "metal2vulkan-degrade-half-texel-conversion",
+            PrecisionNote::SrgbTexelDecode => "metal2vulkan-degrade-srgb-texel-decode",
+            PrecisionNote::FunctionStorageAssumed => {
+                "metal2vulkan-degrade-function-storage-assumed"
+            }
+            PrecisionNote::QuadsCountedBeforeDiscard => {
+                "metal2vulkan-degrade-quads-counted-before-discard"
+            }
+            PrecisionNote::ViewBaseTexelOffset => "metal2vulkan-degrade-view-base-texel-offset",
+            PrecisionNote::DeviceColorConversion => "metal2vulkan-degrade-device-color-conversion",
+            PrecisionNote::DeviceInterpolation => "metal2vulkan-degrade-device-interpolation",
+            PrecisionNote::QuadsSplitByClipping => "metal2vulkan-degrade-quads-split-by-clipping",
+            PrecisionNote::FragmentSimdgroupGrouping => {
+                "metal2vulkan-degrade-fragment-simdgroup-grouping"
+            }
+            PrecisionNote::BlendedWriteRounding => "metal2vulkan-degrade-blended-write-rounding",
+            PrecisionNote::RotatedBlendRounding => "metal2vulkan-degrade-rotated-blend-rounding",
+            PrecisionNote::LinkedSamplerNumbering => {
+                "metal2vulkan-degrade-linked-sampler-numbering"
+            }
+            PrecisionNote::ArgumentPixelSamplerScaling => {
+                "metal2vulkan-degrade-argument-pixel-sampler-scaling"
+            }
+            PrecisionNote::HalfOutputPrecision => "metal2vulkan-degrade-half-output-precision",
+            PrecisionNote::AnisotropicFilter => "metal2vulkan-degrade-anisotropic-filter",
+            PrecisionNote::DeviceAnisotropicFilter => {
+                "metal2vulkan-degrade-device-anisotropic-filter"
+            }
+            PrecisionNote::DevicePointSize => "metal2vulkan-degrade-device-point-size",
+            PrecisionNote::ClippedCoverageSplit => "metal2vulkan-degrade-clipped-coverage-split",
+            PrecisionNote::LoopedSampleOutputs => "metal2vulkan-degrade-looped-sample-outputs",
+            PrecisionNote::HalfOutputFastMathBlend => {
+                "metal2vulkan-degrade-half-output-fast-math-blend"
+            }
+            PrecisionNote::DeviceSampling => "metal2vulkan-degrade-device-sampling",
+            PrecisionNote::NativeTranscendentals => "metal2vulkan-degrade-native-transcendentals",
+            PrecisionNote::NativeDivision => "metal2vulkan-degrade-native-division",
+            PrecisionNote::NativeFma => "metal2vulkan-degrade-native-fma",
+            PrecisionNote::DeviceTexelConversion => "metal2vulkan-degrade-device-texel-conversion",
+            PrecisionNote::DeviceVertexConversion => {
+                "metal2vulkan-degrade-device-vertex-conversion"
+            }
+            PrecisionNote::NativeHalfConversion => "metal2vulkan-degrade-native-half-conversion",
+            PrecisionNote::NativeHalfQuantize => "metal2vulkan-degrade-native-half-quantize",
+            PrecisionNote::NativeNanEncoding => "metal2vulkan-degrade-native-nan-encoding",
+            PrecisionNote::NativeMinMax => "metal2vulkan-degrade-native-min-max",
+            PrecisionNote::NativeDot => "metal2vulkan-degrade-native-dot",
+            PrecisionNote::NativeMix => "metal2vulkan-degrade-native-mix",
+            PrecisionNote::DevicePackConversion => "metal2vulkan-degrade-device-pack-conversion",
+            PrecisionNote::TessellationTriangleOrder => {
+                "metal2vulkan-degrade-tessellation-triangle-order"
+            }
+            PrecisionNote::UnmeasuredGroupSpeculation => {
+                "metal2vulkan-degrade-unmeasured-group-speculation"
+            }
+            PrecisionNote::DeviceSampleLevel => "metal2vulkan-degrade-device-sample-level",
+            PrecisionNote::CoverageReadsRoundedAlpha => {
+                "metal2vulkan-degrade-coverage-reads-rounded-alpha"
+            }
+            PrecisionNote::DeviceAlphaCoverage => "metal2vulkan-degrade-device-alpha-coverage",
+            PrecisionNote::DeviceInterpolationOffset => {
+                "metal2vulkan-degrade-device-interpolation-offset"
+            }
+            PrecisionNote::ExtrapolatedInterpolation => {
+                "metal2vulkan-degrade-extrapolated-interpolation"
+            }
+            PrecisionNote::UnorderedFetchWithinDraw => {
+                "metal2vulkan-degrade-unordered-fetch-within-draw"
+            }
+            PrecisionNote::NativeLogicOperation => "metal2vulkan-degrade-native-logic-operation",
+            PrecisionNote::CappedLodBias => "metal2vulkan-degrade-capped-lod-bias",
+            PrecisionNote::DeviceReconvergence => "metal2vulkan-degrade-device-reconvergence",
+            PrecisionNote::SimdgroupAccessOrder => "metal2vulkan-degrade-simdgroup-access-order",
+            PrecisionNote::SnormMinimumKept => "metal2vulkan-degrade-snorm-minimum-kept",
+            PrecisionNote::DeviceDepthBias => "metal2vulkan-degrade-device-depth-bias",
+            PrecisionNote::DepthDenormals => "metal2vulkan-degrade-depth-denormals",
+            PrecisionNote::DeviceFilteredMipmaps => "metal2vulkan-degrade-device-filtered-mipmaps",
+            PrecisionNote::DeviceRoundedResolve => "metal2vulkan-degrade-device-rounded-resolve",
+            PrecisionNote::CompressedTexelDecode => "metal2vulkan-degrade-compressed-texel-decode",
+            PrecisionNote::SharedExponentKept => "metal2vulkan-degrade-shared-exponent-kept",
+            PrecisionNote::SwizzledOpaqueBlackBorder => {
+                "metal2vulkan-degrade-swizzled-opaque-black-border"
+            }
+            PrecisionNote::DeviceLineRasterization => {
+                "metal2vulkan-degrade-device-line-rasterization"
+            }
+            PrecisionNote::DeviceFragmentRuns => "metal2vulkan-degrade-device-fragment-runs",
+            PrecisionNote::DeviceOcclusionCount => "metal2vulkan-degrade-device-occlusion-count",
+            PrecisionNote::VertexSimdgroupGrouping => {
+                "metal2vulkan-degrade-vertex-simdgroup-grouping"
+            }
+            PrecisionNote::RestrictedDepthUpload => "metal2vulkan-degrade-restricted-depth-upload",
+            PrecisionNote::StencilOutputOverlap => "metal2vulkan-degrade-stencil-output-overlap",
+            PrecisionNote::DeviceHalfDenormals => "metal2vulkan-degrade-device-half-denormals",
+        }
+    }
+}
+
 /// Which lowering strategies a module used, with their word costs.
 ///
 /// Keys name `Strategy` variants (`Family::Variant`) for reporting only; translation never reads

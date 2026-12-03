@@ -1615,10 +1615,10 @@ A note is never fatal: the work runs on every device. The runtime prints and sen
 consumer reads them through these items. The translator's own API gives a stage's notes
 (section 8).
 
-Each entry below is named by a code, `metal2vulkan-degrade-` and the note's name in kebab case
-(`PrecisionNote::NativeFma` is `metal2vulkan-degrade-native-fma`), with its category, and says what
-makes an operation carry the note and what may differ. Each `PrecisionNote`'s rustdoc states its
-bound.
+Each entry below is named by a code (`PrecisionNote::code`), `metal2vulkan-degrade-` and the note's
+name in kebab case (`PrecisionNote::NativeFma` is `metal2vulkan-degrade-native-fma`), with its
+category, and says what makes an operation carry the note and what may differ. Each
+`PrecisionNote`'s rustdoc states its bound.
 
 - `metal2vulkan-degrade-device-rounded-resolve` (precision). `DeviceRoundedResolve`: A multisample
   color resolve averages through Vulkan's `AVERAGE` mode, which leaves the rounding of the average

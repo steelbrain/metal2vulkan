@@ -27,7 +27,9 @@ What the translator promises:
 - **Typed refusals.** Input the device cannot run exactly fails with an error that names the Metal
   feature and what would make it work. It never returns a module that computes something else.
 - **Recorded differences.** Where a pipeline gives a near-equivalent of Metal's answer, its
-  artifact records a precision note, and the runtime announces it once with a stable code.
+  artifact records a precision note. The runtime records each state's notes when the state is
+  made and exposes them, each with a stable code (`PrecisionNote::code`); the caller announces
+  them.
 - **The GPU's native arithmetic.** Where the device has a native form (its maths, rounding,
   conversions and sampler), that form gives the answer, its difference from Metal's recorded.
 - **Bounded work.** Every compile runs under a deadline, a cancellation token and deterministic

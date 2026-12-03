@@ -744,3 +744,44 @@ fn descriptor_and_library_serde_round_trips() {
 
 #[cfg(feature = "serde")]
 mod bind_serde_round_trips {}
+
+/// Every precision note's code is `metal2vulkan-degrade-` and the note's name in kebab case, and
+/// no two notes share one. The names are read from the enum's source, each note made from its
+/// name through serde, so a note added to the enum is checked with no list to extend.
+#[cfg(feature = "serde")]
+#[test]
+fn every_precision_note_code_is_its_name_in_kebab_case() {
+    let source = include_str!("artifact.rs");
+    let start = source.find("pub enum PrecisionNote {").expect("the enum");
+    let body = &source[start..];
+    let body = &body[..body.find("\n}\n").expect("the enum's end")];
+    let mut codes = std::collections::BTreeSet::new();
+    for line in body.lines().skip(1) {
+        let Some(name) = line.strip_prefix("    ").and_then(|l| l.strip_suffix(',')) else {
+            continue;
+        };
+        if !name.starts_with(|c: char| c.is_ascii_uppercase())
+            || !name.chars().all(|c| c.is_ascii_alphanumeric())
+        {
+            continue;
+        }
+        let note: PrecisionNote =
+            serde_json::from_str(&format!("\"{name}\"")).expect("a variant's name");
+        let mut kebab = String::new();
+        let mut after_lower = false;
+        for c in name.chars() {
+            if c.is_ascii_uppercase() && after_lower {
+                kebab.push('-');
+            }
+            after_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+            kebab.push(c.to_ascii_lowercase());
+        }
+        assert_eq!(
+            note.code(),
+            format!("metal2vulkan-degrade-{kebab}"),
+            "{name}"
+        );
+        assert!(codes.insert(note.code()), "{name}: a code another note has");
+    }
+    assert!(!codes.is_empty(), "no variant read from the enum's source");
+}

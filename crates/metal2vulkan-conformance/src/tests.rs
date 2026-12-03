@@ -1051,6 +1051,16 @@ fn one_word_moving_names_its_row_and_index() {
     assert!(printed.contains("Metal 3"), "{printed}");
 }
 
+/// Each kind is one precision note's: [`Degradation::note`] takes
+/// [`Degradation::from_precision_note`] back, so a kind's code is its note's
+/// (`PrecisionNote::code`).
+#[test]
+fn every_kind_is_its_notes_kind() {
+    for &kind in Degradation::ALL {
+        assert_eq!(Degradation::from_precision_note(kind.note()), kind);
+    }
+}
+
 /// Every kind a case can name is a precision note's: `docs/API.md` section 9, the catalogue of
 /// the notes the runtime carries, lists its code. The runtime's side announces only the codes of
 /// those notes, so a kind outside the catalogue would never be announced, and a case that
