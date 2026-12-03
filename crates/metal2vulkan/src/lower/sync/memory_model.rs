@@ -66,7 +66,8 @@
 //!   `Device` scope (the widest scope of one logical device, as for Metal's legacy all-devices
 //!   fence) over every memory a stage can reach (`UniformMemory`, `ImageMemory`, and
 //!   `WorkgroupMemory` in a kernel), with the ordering mapped as `air.atomic.fence`'s (`seq_cst`
-//!   is `AcquireRelease`, and a `seq_cst` fence is refused, `barrier::require_seq_cst`).
+//!   is `AcquireRelease`, and a `seq_cst` fence also adds to the device's fence word,
+//!   `barrier::total_order`).
 //!   `unordered` and `monotonic` are
 //!   not fence orderings in LLVM and never decode here; a relaxed ordering would emit nothing.
 
@@ -90,8 +91,14 @@ use std::borrow::Cow;
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MemoryModelStrategy {
-    /// A system-scope LLVM `fence`: `OpMemoryBarrier(Device, order | memories)`.
-    Fence { flags: MemFlags, order: MemoryOrder },
+    /// A system-scope LLVM `fence`: `OpMemoryBarrier(Device, order | memories)`, and for a
+    /// `seq_cst` one (`total`) the add to the device's fence word after it
+    /// (`barrier::total_order`).
+    Fence {
+        flags: MemFlags,
+        order: MemoryOrder,
+        total: bool,
+    },
     /// A single-thread fence: nothing is emitted.
     NoFence,
 }
@@ -106,8 +113,10 @@ impl FamilyStrategy for MemoryModelStrategy {
 
     fn words(&self) -> u32 {
         match self {
-            // The instruction and its scope and semantics constants.
-            MemoryModelStrategy::Fence { .. } => 12,
+            // The instruction and its scope and semantics constants, and a `seq_cst` fence's add.
+            MemoryModelStrategy::Fence { total, .. } => {
+                12 + barrier::TOTAL_ORDER_WORDS * u32::from(*total)
+            }
             MemoryModelStrategy::NoFence => 0,
         }
     }
@@ -298,8 +307,9 @@ pub fn select(
         SyncScope::SingleThread => Ok(MemoryModelStrategy::NoFence),
         SyncScope::System => {
             note_device_scope(cx);
-            if a.ordering == Ordering::SeqCst {
-                barrier::require_seq_cst(cx)?;
+            let total = a.ordering == Ordering::SeqCst;
+            if total {
+                barrier::total_order(cx);
             }
             Ok(MemoryModelStrategy::Fence {
                 flags: MemFlags {
@@ -310,6 +320,7 @@ pub fn select(
                     object_data: false,
                 },
                 order,
+                total,
             })
         }
     }
@@ -323,9 +334,17 @@ pub fn emit(
     s: &MemoryModelStrategy,
 ) -> BResult<()> {
     match s {
-        MemoryModelStrategy::Fence { flags, order } => {
+        MemoryModelStrategy::Fence {
+            flags,
+            order,
+            total,
+        } => {
             let sem: Semantics = barrier::semantics(*flags, *order, barrier::memory_model(cx.plan));
-            fb.memory_barrier(Scope::Device, sem)
+            fb.memory_barrier(Scope::Device, sem)?;
+            if *total {
+                barrier::add_to_fence_word(cx, fb, sem)?;
+            }
+            Ok(())
         }
         MemoryModelStrategy::NoFence => Ok(()),
     }

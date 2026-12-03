@@ -1,19 +1,20 @@
 //! Sequentially consistent fences: a `seq_cst` `air.atomic.fence` (at simdgroup, threadgroup or
 //! device scope), a `seq_cst` barrier of the MSL 4.1 form whose memory scope is the device, and an
-//! LLVM `fence seq_cst` keep the acquire-release barrier their order maps to and add one
-//! acquire-release atomic add of 1, with the barrier's semantics, on one word every fence of its
-//! scope shares (`lower::sync::barrier`'s total order): the threadgroup's word for a simdgroup or
-//! threadgroup fence in a kernel, at `Workgroup` scope, and the device's fence word past
-//! `PushField::ZeroAddress` (`pipeline::SEQ_CST_FENCE_WORD`) for a device one, at `Device` scope. An
-//! `acq_rel`, `acquire` or `release` fence is the barrier alone.
+//! LLVM `fence seq_cst` keep the acquire-release barrier their order maps to, at their own scope,
+//! and add one acquire-release atomic add of 1, with the barrier's semantics, on the device's
+//! fence word past `PushField::ZeroAddress` ([`SEQ_CST_FENCE_WORD`]), at `Device` scope, which
+//! every such fence shares (`lower::sync::barrier`'s total order). An `acq_rel`, `acquire` or
+//! `release` fence is the barrier alone.
 //!
 //! The kernel is the store-buffering litmus of our probe
 //! (`metal2vulkan_devtools::litmus::store_buffering`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::lower::access::psb::ZERO_RANGE_READ;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{compile_kept, link_and_validate};
+use crate::pipeline::SEQ_CST_FENCE_WORD;
 use crate::spirv::testing::committed_profiles;
 use metal2vulkan_devtools::litmus::store_buffering;
 use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
@@ -27,11 +28,8 @@ const OP_CONTROL_BARRIER: u32 = 224;
 const OP_MEMORY_BARRIER: u32 = 225;
 const OP_ATOMIC_IADD: u32 = 234;
 
-/// SPIR-V's `Device` and `Workgroup` scopes, and the `Workgroup` and `PhysicalStorageBuffer`
-/// storage classes.
+/// SPIR-V's `Device` scope and `PhysicalStorageBuffer` storage class.
 const DEVICE: u32 = 1;
-const WORKGROUP: u32 = 2;
-const CLASS_WORKGROUP: u32 = 4;
 const CLASS_PSB: u32 = 5349;
 
 /// Bitcode of `text` through `llvm-as`, or `None` (printing why) where it is missing.
@@ -114,12 +112,12 @@ fn adds_and_barriers(words: &[u32]) -> (Vec<Add>, Vec<u32>) {
 }
 
 /// On every committed profile, each `seq_cst` fence of the store-buffering kernel keeps its
-/// barrier and adds 1 at its scope to its scope's word, with the barrier's semantics: a device
-/// fence (an `air.atomic.fence` at device scope, an LLVM `fence seq_cst`, and a `seq_cst` barrier
-/// whose memory scope is the device) at `Device` scope through a `PhysicalStorageBuffer` pointer,
-/// the function reading `PushField::ZeroAddress`; a threadgroup or simdgroup fence at `Workgroup`
-/// scope on a `Workgroup` word. An `acq_rel`, `acquire` or `release` fence is its barrier alone,
-/// with no add and no zero range. Every module passes the validator.
+/// barrier and adds 1 to the device's fence word at `Device` scope through a
+/// `PhysicalStorageBuffer` pointer, with the barrier's semantics, the function reading
+/// `PushField::ZeroAddress`: an `air.atomic.fence` at device, threadgroup and simdgroup scope, an
+/// LLVM `fence seq_cst`, and a `seq_cst` barrier whose memory scope is the device. An `acq_rel`,
+/// `acquire` or `release` fence is its barrier alone, with no add and no zero range. Every module
+/// passes the validator.
 #[test]
 fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
     // (fence, the adds' scope and pointer class, or none)
@@ -135,11 +133,11 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
         ),
         (
             "  tail call void @air.atomic.fence(i32 1, i32 5, i32 1)",
-            Some((WORKGROUP, CLASS_WORKGROUP)),
+            Some((DEVICE, CLASS_PSB)),
         ),
         (
             "  tail call void @air.atomic.fence(i32 1, i32 5, i32 4)",
-            Some((WORKGROUP, CLASS_WORKGROUP)),
+            Some((DEVICE, CLASS_PSB)),
         ),
         (
             "  tail call void @air.atomic.fence(i32 1, i32 4, i32 2)",
@@ -181,9 +179,8 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
                         };
                         assert_eq!(add, &expected, "{what}");
                     }
-                    assert_eq!(
+                    assert!(
                         fields.contains(&PushField::ZeroAddress),
-                        *scope == DEVICE,
                         "{what}: {fields:?}"
                     );
                 }
@@ -194,4 +191,23 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
             }
         }
     }
+}
+
+/// The device's fence word lies past every byte a reader of the zero range reads: a checked
+/// load's unit, at most [`ZERO_RANGE_READ`] bytes at the range's first byte, and an indirect
+/// command buffer's reset command, whose index token binds the range with no bytes.
+#[test]
+fn the_fence_word_lies_past_the_zero_range_s_reads() {
+    assert!(ZERO_RANGE_READ <= SEQ_CST_FENCE_WORD);
+    assert_eq!(SEQ_CST_FENCE_WORD % 4, 0);
+    let layout = crate::pipeline::IndirectDrawLayout::new(2, 2).expect("a layout");
+    let zero = 0x1000_u64;
+    let command = layout.reset_command(0, zero);
+    let at = layout.index() as usize;
+    assert_eq!(
+        command[at..at + 8],
+        zero.to_le_bytes(),
+        "the index token's address"
+    );
+    assert_eq!(command[at + 8..at + 12], [0; 4], "the index token's bytes");
 }

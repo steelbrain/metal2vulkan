@@ -755,8 +755,11 @@ pub enum PushField {
     /// Under the identity domains, the device address (`u64`) of 16 bytes of zeros, at a multiple
     /// of 16, that nothing writes: a load of a buffer slot checked against its `SlotBounds`
     /// reads each of its units there where the check fails, so it reads zero (`docs/API.md`,
-    /// section 5). Being a multiple of 16 it is never `u64::MAX`, the value a floor stage whose
-    /// tail it is tests for (`lower::push::tail_never_pushed`).
+    /// section 5). [`SEQ_CST_FENCE_WORD`] bytes past it lies the device's fence word, one `u32`
+    /// per device that a `seq_cst` fence adds 1 to (`lower::sync::barrier`'s total order) and
+    /// nothing reads: the memory there is the consumer's, one block for the device's life, and its
+    /// first value may be any. Being a multiple of 16 it is never `u64::MAX`, the value a floor
+    /// stage whose tail it is tests for (`lower::push::tail_never_pushed`).
     ZeroAddress,
     /// Under the identity domains, a buffer slot's buffer (`uvec2`): the bytes of the buffer before
     /// the slot's bind offset (the bind offset), then the buffer's length; for a `set*Bytes` copy 0
@@ -776,6 +779,16 @@ pub enum PushField {
     /// among its fields: it is the push-block member at `PushPlacement::tail_word`.
     TailWord,
 }
+
+/// The offset past `PushField::ZeroAddress` of the device's fence word: one `u32`, at a multiple of
+/// 4, that every sequentially consistent fence the device runs adds 1 to at `Device` scope, so
+/// those fences are totally ordered (Metal's `memory_order_seq_cst` on `atomic_thread_fence`, which
+/// Vulkan's memory model has no order for). The consumer's memory at the zero range's address
+/// holds at least this many bytes and 4 more, one block for the device's life, of which no reader
+/// of the zero range reads past its first 16 bytes and nothing reads the word; its value may start
+/// as any and nothing depends on it. 256 bytes past the zeros, it lies on another cache line than
+/// they do.
+pub const SEQ_CST_FENCE_WORD: u64 = 256;
 
 /// A relocatable literal: which decoration operand the serializer reserved, and for what.
 #[non_exhaustive]

@@ -148,18 +148,6 @@ pub enum ToolingRequirement {
     /// the authored compile census still compiles an object or mesh case's pipeline
     /// (`engine::prepare_compile`).
     MeshRenderPipeline,
-    /// A sequentially consistent fence its entry's pipeline compiles
-    /// (`executor_contract::seq_cst_fence`): an `atomic_thread_fence` of `memory_order_seq_cst`
-    /// that orders a memory beyond its thread, or a `seq_cst` barrier of the MSL 4.1 form whose
-    /// memory scope is the device. The translator orders such a fence with the command buffer's
-    /// other ones through an atomic on its execution status word, which the runtime's identity
-    /// domains do not reach: the runtime refuses the pipeline (`Unsupported{IdentityDomains}`,
-    /// naming the fence, "a sequentially consistent fence"), so the limit is the runtime's
-    /// ([`Limit::Runtime`]) and the engine's candidate does not run the case. The device tests
-    /// `candidate::tests::engine_compute::a_seq_cst_fence_is_refused_through_the_runtime_as_its_requirement_says`
-    /// and `..::a_fence_of_another_order_is_made_through_the_runtime` hold it both ways. The Metal
-    /// oracle runs it, so a case of it stays Metal-qualified ([`Self::qualifies_on_metal`]).
-    SeqCstFence,
     /// A visible function table bound to a vertex or fragment function (`executor_contract`'s
     /// `engine_source_requirements` and `case_requirements`): function pointers called from a
     /// render pipeline, which Metal lets a program ask for through
@@ -309,7 +297,6 @@ impl ToolingRequirement {
         Self::MeshCompanion,
         Self::DepthOutsideUnitRange,
         Self::MeshRenderPipeline,
-        Self::SeqCstFence,
         Self::RenderFunctionTable,
         Self::IndexBufferPastEnd,
         Self::UlongTextureAtomic,
@@ -356,7 +343,6 @@ impl ToolingRequirement {
             Self::MeshCompanion => "mesh_companion",
             Self::DepthOutsideUnitRange => "depth_outside_unit_range",
             Self::MeshRenderPipeline => "mesh_render_pipeline",
-            Self::SeqCstFence => "seq_cst_fence",
             Self::RenderFunctionTable => "render_function_table",
             Self::IndexBufferPastEnd => "index_buffer_past_end",
             Self::UlongTextureAtomic => "ulong_texture_atomic",
@@ -392,10 +378,10 @@ impl ToolingRequirement {
     ///   implementation's private layout where the engine's module decodes this crate's, and a
     ///   depth outside `[0, 1]` a case gives a depth image, which the runtime puts nowhere
     ///   ([`ToolingRequirement::DepthOutsideUnitRange`]), and a mesh render pipeline it does not
-    ///   draw ([`ToolingRequirement::MeshRenderPipeline`]), and a sequentially consistent fence, a
-    ///   render function's function table, an indexed draw past its index buffer, a 64-bit texture
-    ///   atomic and separate depth and stencil attachments, which the runtime refuses
-    ///   ([`ToolingRequirement::SeqCstFence`], [`ToolingRequirement::RenderFunctionTable`],
+    ///   draw ([`ToolingRequirement::MeshRenderPipeline`]), and a render function's function
+    ///   table, an indexed draw past its index buffer, a 64-bit texture atomic and separate depth
+    ///   and stencil attachments, which the runtime refuses
+    ///   ([`ToolingRequirement::RenderFunctionTable`],
     ///   [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
     ///   [`ToolingRequirement::SeparateDepthStencil`]).
     ///
@@ -425,7 +411,6 @@ impl ToolingRequirement {
             | Self::RasterizationRateMapPlacement
             | Self::DepthOutsideUnitRange
             | Self::MeshRenderPipeline
-            | Self::SeqCstFence
             | Self::RenderFunctionTable
             | Self::IndexBufferPastEnd
             | Self::UlongTextureAtomic
@@ -457,7 +442,7 @@ impl ToolingRequirement {
 
     /// Whose limit this requirement records. Every requirement is this crate's tooling's except
     /// [`ToolingRequirement::KernelMinLodClamp`], which Apple's compiler cannot build a pipeline
-    /// for, and [`ToolingRequirement::SeqCstFence`], [`ToolingRequirement::DepthOutsideUnitRange`],
+    /// for, and [`ToolingRequirement::DepthOutsideUnitRange`],
     /// [`ToolingRequirement::MeshRenderPipeline`], [`ToolingRequirement::RenderFunctionTable`],
     /// [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
     /// [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::KernelImageblock`],
@@ -472,8 +457,7 @@ impl ToolingRequirement {
     pub const fn limit(self) -> Limit {
         match self {
             Self::KernelMinLodClamp => Limit::Metal,
-            Self::SeqCstFence
-            | Self::DepthOutsideUnitRange
+            Self::DepthOutsideUnitRange
             | Self::MeshRenderPipeline
             | Self::RenderFunctionTable
             | Self::IndexBufferPastEnd
@@ -633,19 +617,6 @@ mod tests {
         assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
         assert!(!requirement.blocks_closure(), "{requirement}");
         assert!(requirement.qualifies_on_metal(), "{requirement}");
-    }
-
-    /// A sequentially consistent fence: the Metal oracle runs it, so its cases stay
-    /// Metal-qualified; the runtime refuses it, so the engine's candidate runs none, the runtime's
-    /// limit, which closes its rows.
-    #[test]
-    fn a_seq_cst_fence_stops_only_the_candidate() {
-        let requirement = ToolingRequirement::SeqCstFence;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("seq_cst_fence".parse(), Ok(requirement));
     }
 
     /// A render function's function table: the Metal oracle draws it, so its cases stay
@@ -811,7 +782,6 @@ mod tests {
             [
                 ToolingRequirement::DepthOutsideUnitRange,
                 ToolingRequirement::MeshRenderPipeline,
-                ToolingRequirement::SeqCstFence,
                 ToolingRequirement::RenderFunctionTable,
                 ToolingRequirement::IndexBufferPastEnd,
                 ToolingRequirement::UlongTextureAtomic,

@@ -1456,9 +1456,9 @@ entry:
             ToolingRequirement::KernelMinLodClamp,
             ToolingRequirement::RenderDeviceBufferArray,
         ]);
-        let runtime_refused = with(&[ToolingRequirement::SeqCstFence]);
+        let runtime_refused = with(&[ToolingRequirement::UlongTextureAtomic]);
         let runtime_refused_and_gap = with(&[
-            ToolingRequirement::SeqCstFence,
+            ToolingRequirement::UlongTextureAtomic,
             ToolingRequirement::RenderDeviceBufferArray,
         ]);
         write_cached(
@@ -1500,9 +1500,10 @@ entry:
 
     /// The owned fixture `rlm_runtime_limits` holds each shape of a requirement the runtime refuses
     /// beside the same shape without it, as its device tests run them
-    /// (`candidate::tests::engine_compute`): the `acq_rel` fence carries no `seq_cst_fence`, which
-    /// `a4_device_fence`'s `seq_cst` fence carries; and the read of a texture buffer an argument
-    /// buffer holds carries what the same read of a 2D member carries, as the runtime makes both.
+    /// (`candidate::tests::engine_compute`): the read of a texture buffer an argument buffer holds
+    /// carries what the same read of a 2D member carries, as the runtime makes both; and the
+    /// `acq_rel` fence carries what `a4_device_fence`'s `seq_cst` fence carries, as the runtime
+    /// makes both.
     #[test]
     fn the_runtime_limit_fixture_holds_each_shape_beside_its_pair() {
         let engine = metal2vulkan_devtools::engine_dir();
@@ -1520,11 +1521,10 @@ entry:
             requirements(limits, "rlm_member_texture_buffer"),
             requirements(limits, "rlm_member_texture")
         );
-        assert!(
-            !requirements(limits, "rlm_fence_acq_rel").contains(&ToolingRequirement::SeqCstFence)
+        assert_eq!(
+            requirements(limits, "rlm_fence_acq_rel"),
+            requirements("a4_device_fence.ll", "a4_device_fence")
         );
-        assert!(requirements("a4_device_fence.ll", "a4_device_fence")
-            .contains(&ToolingRequirement::SeqCstFence));
     }
 
     #[test]

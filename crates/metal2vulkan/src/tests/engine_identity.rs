@@ -4368,35 +4368,29 @@ fn a_constant_blob_past_the_modules_bound_is_refused_naming_its_size() {
     }
 }
 
-/// A kernel whose device-scope `seq_cst` fence orders its two stores (`a4_device_fence`) is
-/// refused, naming the fence ([`SEQ_CST_FORM`](crate::lower::sync::barrier::SEQ_CST_FORM)).
+/// A kernel whose device-scope `seq_cst` fence orders its two stores (`a4_device_fence`) lowers
+/// under the identity domains: the fence adds to the device's fence word past the zero range
+/// (`lower::sync::barrier`'s total order), so the function reads `PushField::ZeroAddress`, and
+/// the module passes the validator.
 #[test]
-fn a_seq_cst_fence_is_refused_naming_its_form_under_the_identity_domains() {
+fn a_seq_cst_fence_adds_to_the_device_s_fence_word_under_the_identity_domains() {
     let Some(bc) = assemble("a4_device_fence") else {
         return;
     };
     for stem in PROFILES {
         let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
-        match compile(&bc, "a4_device_fence", &p) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(
-                    (u.feature, u.needs),
-                    (Feature::IdentityDomains, Needs::NotImplemented),
-                    "{stem}"
-                );
-                assert_eq!(
-                    u.cause,
-                    Some(Cause::Identity(IdentityCause::SeqCstFence)),
-                    "{stem}"
-                );
-                assert_eq!(
-                    u.symbol.map(|f| f.to_string()).as_deref(),
-                    Some(crate::lower::sync::barrier::SEQ_CST_FORM),
-                    "{stem}"
-                );
-            }
-            other => panic!("{stem}: {:?}", other.map(|_| ())),
-        }
+        let (a, plan, _) =
+            compile_kept(&bc, "a4_device_fence", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        assert!(
+            plan.push
+                .fields
+                .iter()
+                .any(|f| f.field == PushField::ZeroAddress),
+            "{stem}: no zero range"
+        );
+        let text = spirv_dis(&a.module.words);
+        assert_eq!(text.matches("OpAtomicIAdd").count(), 1, "{stem}\n{text}");
     }
 }
 

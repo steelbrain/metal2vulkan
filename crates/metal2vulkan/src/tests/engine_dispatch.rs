@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, SubgroupRequirement, Tier};
-use crate::error::{Capability, Cause, Error, Feature, IdentityCause, Needs};
+use crate::error::{Capability, Error, Feature, Needs};
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
@@ -127,24 +127,16 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
 
 /// Every kernel compiles on every M1 profile where its simd tier exists, links, relocates, and
 /// passes L3; the artifact carries the dispatch facts and the specialization symbols of its
-/// local-size form. `device_fence_store`'s device-scope `seq_cst` fence is the identity domains'
-/// typed refusal naming it (a known gap of the runtime).
+/// local-size form. `device_fence_store`'s device-scope `seq_cst` fence lowers too, adding to the
+/// device's fence word (`lower::sync::barrier`'s total order).
 #[test]
 fn dispatch_kernels_compile_link_and_validate() {
     let Some(bc) = fixture() else { return };
     for stem in PROFILES {
         let p = profile(stem).expect(stem);
-        match compile(&bc, "device_fence_store", &p) {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::IdentityDomains, "{stem}");
-                assert_eq!(
-                    u.cause,
-                    Some(Cause::Identity(IdentityCause::SeqCstFence)),
-                    "{stem}"
-                );
-            }
-            other => panic!("{stem} device_fence_store: {:?}", other.map(|a| a.key)),
-        }
+        let a = compile(&bc, "device_fence_store", &p)
+            .unwrap_or_else(|e| panic!("{stem} device_fence_store: {e}"));
+        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} device_fence_store: {e}"));
         for entry in MARKERS.iter().chain(&["threadgroup_barrier_store"]) {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));

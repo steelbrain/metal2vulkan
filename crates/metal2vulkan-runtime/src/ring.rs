@@ -41,7 +41,11 @@
 //!
 //! Another, taken the same way, is the zero range ([`Ring::zero`]): zeros that no command and no
 //! buffer argument reaches, which a checked load of a buffer argument outside its buffer reads
-//! (the translator's `PushField::ZeroAddress`), so it reads zero.
+//! (the translator's `PushField::ZeroAddress`), so it reads zero. The same chunk holds the device's
+//! fence word, `metal2vulkan::pipeline::SEQ_CST_FENCE_WORD` bytes in: one per device, since the
+//! device has one ring and the chunk is never given back, which every sequentially consistent fence
+//! adds 1 to, so those fences are totally ordered. No load reads past the chunk's first 16 bytes,
+//! and nothing reads the word; its value may be any.
 //!
 //! A third is the whole execution range ([`Ring::whole`]): Metal's
 //! `MTLIndirectCommandBufferExecutionRange` of every command, location 0 and length `u32::MAX`,
@@ -61,6 +65,8 @@ use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
 
 /// A chunk's length: the most one write takes.
 pub(crate) const CHUNK: u64 = 64 * 1024;
+// The zero range's chunk holds the device's fence word.
+const _: () = assert!(metal2vulkan::pipeline::SEQ_CST_FENCE_WORD + 4 <= CHUNK);
 /// A ring block's length.
 pub(crate) const BLOCK: u64 = 32 * CHUNK;
 /// The chunks of a block: a take that leaves fewer free asks the block-maker thread for the
@@ -261,7 +267,8 @@ impl Ring {
     }
 
     /// The zero range's address (the module docs): a chunk of zeros taken as the nil buffer's
-    /// is, which nothing is bound to, so nothing writes it. A multiple of 16.
+    /// is, which nothing is bound to; only the fence word past its first 16 bytes is written, by
+    /// shaders' atomic adds. A multiple of 16.
     pub(crate) fn zero(&self, core: &Core) -> Result<u64, Error> {
         self.kept(core, &self.zero, &[])
     }

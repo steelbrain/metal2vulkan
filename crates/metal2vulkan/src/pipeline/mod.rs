@@ -166,6 +166,7 @@ pub use sym::{
     AccelerationStructureLevel, AirUserKey, Axis, CombinedSampler, HandleClass, ImageAccess,
     ImageDim, ImageHandleClass, PushField, ResourceKind, ResourceSlot, SampledType, SamplerRef,
     SlotClass, SlotRef, SpecKey, Stage, StorageFormatClass, Symbol, SyntheticBinding, VaryingKey,
+    SEQ_CST_FENCE_WORD,
 };
 pub use vertex::{PulledAttribute, VertexAttribute, VertexBinding, VertexInputState, VertexStride};
 

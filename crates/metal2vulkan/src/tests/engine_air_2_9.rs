@@ -449,16 +449,24 @@ fn msl_4_1_orders_reach_spirv() {
     let every = 0x40 | 0x100 | 0x800;
     let render = 0x40 | 0x800;
     // `a27_memory_order` holds a `seq_cst` barrier at `thread_scope_device`, a sequentially
-    // consistent fence, which the identity domains refuse: a known gap of the runtime's.
-    match compile(&bc, "a27_memory_order", &p) {
-        Err(crate::error::Error::Unsupported(u)) => assert_eq!(
-            u.cause,
-            Some(crate::error::Cause::Identity(
-                crate::error::IdentityCause::SeqCstFence
-            ))
-        ),
-        other => panic!("a27_memory_order: {:?}", other.map(|_| ())),
-    }
+    // consistent fence: after its barrier it adds 1 to the device's fence word at `Device` scope
+    // with the barrier's semantics (`lower::sync::barrier`'s total order).
+    let a =
+        compile(&bc, "a27_memory_order", &p).unwrap_or_else(|e| panic!("a27_memory_order: {e}"));
+    let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("a27_memory_order: {e}"));
+    let text = spirv_dis(&words);
+    let vulkan = text.contains("OpMemoryModel Logical Vulkan");
+    let device_barrier = (
+        "OpControlBarrier".to_owned(),
+        vec![2, 1, under(vulkan, 0x8 | 0x40)],
+    );
+    let fence_add = (
+        "OpAtomicIAdd".to_owned(),
+        vec![1, under(vulkan, 0x8 | 0x40)],
+    );
+    let ops = sync_operands(&text);
+    assert!(ops.contains(&device_barrier), "{text}");
+    assert!(ops.contains(&fence_add), "{text}");
     let cases: [(&str, Vec<Op>); 2] = [
         (
             "a27_wide_and_float",

@@ -4544,16 +4544,27 @@ cache is answered compile-required on both.
     yet;
   - Metal 4.1's `read(sampler, coord)` of an argument buffer's texture, through a constexpr sampler
     or a sampler argument: the golden table holds the refusal (`engine/kernel_read_through`'s
-    `rt_heap_zero`, `rt_heap_ow` and `rt_heap_arg`);
-  - a sequentially consistent fence (`atomic_thread_fence` of `memory_order_seq_cst` beyond the
-    thread, or a `seq_cst` barrier whose memory scope is the device), which Vulkan has no order
-    for (its memory model reads `SequentiallyConsistent` as acquire-release) ("a sequentially
-    consistent fence"): the translator test
-    `a_seq_cst_fence_is_refused_naming_its_form_under_the_identity_domains` asserts the text.
+    `rt_heap_zero`, `rt_heap_ow` and `rt_heap_arg`).
 
   The states-only plays of the 26 kept replay streams on lavapipe, each making every pipeline state
   its stream makes, refuse none of their render or compute states, a refusal under the identity
   domains among them.
+- A sequentially consistent fence (`atomic_thread_fence` of `memory_order_seq_cst` beyond the
+  thread, at any scope, an LLVM `fence seq_cst`, or a `seq_cst` barrier whose memory scope is the
+  device) costs one contended atomic: Vulkan has no sequentially consistent order, so each such
+  fence keeps its acquire-release barrier and then adds 1 to one `u32` that every such fence of
+  the device shares (`metal2vulkan::pipeline::SEQ_CST_FENCE_WORD` bytes past the zero range the
+  runtime pushes as `PushField::ZeroAddress`), at `Device` scope, which totally orders them. A
+  threadgroup or simdgroup fence takes the same device word, so it pays the same contention,
+  though Metal orders it only within its threadgroup or simdgroup. Measured on device fences (a
+  synthetic kernel of 1,048,576 invocations, each doing N rounds of integer work, a relaxed
+  atomic store, the fence and a relaxed atomic load; median of 9 alternated rounds, the fence
+  alone against the fence and its add), the add costs a fixed time per fence executed: on an RTX
+  3090 0.0158 against 0.0331 ms at N = 0 (2.09 times) and 0.0188 against 0.0344 ms at 64 (1.83
+  times); on a Radeon RX 7900 XTX 0.0143 against 0.0205 ms at 0 (1.43 times) and 1.005 times at
+  64; on an Iris Xe 1.015 times at 0 and 1.032 at 64; within 1% on all three from N = 1024. A
+  kernel that does little but such fences runs slower by that much; the threadgroup and simdgroup
+  fences' cost is read from these device rows, not measured apart.
 - A 64-bit texture atomic (`atomic_min` or `atomic_max` on a `ulong` texture), which Metal's
   feature set tables give the Apple8 family and later ("GPU devices in the Apple8 family support
   64-bit atomic minimum and maximum using ulong, on both buffers and textures, only on macOS"),

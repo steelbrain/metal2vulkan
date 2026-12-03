@@ -79,6 +79,12 @@ pub(super) fn add_slot_offset(
     fb.convert(ConvOp::Bitcast, words, address)
 }
 
+/// The most bytes a load reads at the zero range (`PushField::ZeroAddress`) where its check fails:
+/// one unit, of 1, 2, 4, 8 or 16 bytes, at the range's first byte ([`PsbMem::outside`]). The
+/// device's fence word lies past them (`pipeline::SEQ_CST_FENCE_WORD`).
+pub(crate) const ZERO_RANGE_READ: u64 = 16;
+const _: () = assert!(ZERO_RANGE_READ <= crate::pipeline::SEQ_CST_FENCE_WORD);
+
 /// A `u64` constant.
 pub fn k64(fb: &mut FunctionBuilder<'_>, v: u64) -> BResult<Value> {
     let ty = u64_ty(fb)?;

@@ -1237,7 +1237,12 @@ for dependency in &pipeline.dependencies {
   shorter than one access push a length that every such access past it fails. An access at a
   constant offset, and an access through a pointer loaded from memory or made from an integer, is
   not checked. A runtime writes `SlotBounds` from the bound buffer; `ZeroAddress` is the runtime's
-  own memory. What the check costs, measured on the runtime against the same build with the check
+  own memory, one block for the device's life that holds at least `pipeline::SEQ_CST_FENCE_WORD`
+  bytes and 4 more: past the zeros, at that offset, lies the device's fence word, which every
+  sequentially consistent fence adds 1 to at `Device` scope, so those fences are totally ordered
+  (Vulkan's memory model has no sequentially consistent order); no load reads it, and it may start
+  at any value. A function with such a fence reads `ZeroAddress` for it whether or not it checks
+  an access. What the check costs, measured on the runtime against the same build with the check
   removed (release, no validation layer): in the compute harness's GPU time, `wide_bindings` 34.7%
   slower on a Radeon 780M, 38.5% on an RTX 3090 and 68% on an Iris Xe; `bind_2000` 17.9%, 32.1% and
   11.3%; `constant_managed` and `constant_private` 8.0% and 8.3% on the 780M, 22.2% and 25.8% on the

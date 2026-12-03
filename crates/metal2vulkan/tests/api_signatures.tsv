@@ -408,6 +408,7 @@ const	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	pub const COMPILED_STAGE_WEI
 const	metal2vulkan::pipeline::DEEP_THREADGROUP	pub const DEEP_THREADGROUP: u32
 const	metal2vulkan::pipeline::GRID_TILE_THREADS	pub const GRID_TILE_THREADS: u32
 const	metal2vulkan::pipeline::NONUNIFORM	pub const NONUNIFORM: u32
+const	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	pub const SEQ_CST_FENCE_WORD: u64
 const-value	metal2vulkan-air::bitstream::BLOCKINFO_BLOCK_ID	0
 const-value	metal2vulkan-air::bitstream::TOP_LEVEL_ABBREV_WIDTH	2
 const-value	metal2vulkan-air::budget::BITSTREAM_NESTING	64
@@ -470,6 +471,7 @@ const-value	metal2vulkan::pipeline::COMPILED_STAGE_WEIGHT	39_014
 const-value	metal2vulkan::pipeline::DEEP_THREADGROUP	64
 const-value	metal2vulkan::pipeline::GRID_TILE_THREADS	256
 const-value	metal2vulkan::pipeline::NONUNIFORM	1
+const-value	metal2vulkan::pipeline::SEQ_CST_FENCE_WORD	256
 enum	metal2vulkan-air::abi::AbiHandle	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AbiHandle
 enum	metal2vulkan-air::abi::AbiInt	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum AbiInt
 enum	metal2vulkan-air::abi::AccelerationStructureKind	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum AccelerationStructureKind
@@ -9709,7 +9711,6 @@ variant	metal2vulkan::error::IdentityCause::EncoderValue	EncoderValue
 variant	metal2vulkan::error::IdentityCause::HeapResource	HeapResource
 variant	metal2vulkan::error::IdentityCause::ObjectOrMeshStage	ObjectOrMeshStage
 variant	metal2vulkan::error::IdentityCause::SamplerState	SamplerState
-variant	metal2vulkan::error::IdentityCause::SeqCstFence	SeqCstFence
 variant	metal2vulkan::error::IdentityCause::StorageTextureFormat	StorageTextureFormat
 variant	metal2vulkan::error::IdentityCause::TextureState	TextureState
 variant	metal2vulkan::error::ImageblockCause::CellPointer	CellPointer

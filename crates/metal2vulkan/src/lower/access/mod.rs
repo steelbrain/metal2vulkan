@@ -1072,7 +1072,9 @@ pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, r
 /// clamps its offset instead, and an atomic outside its buffer runs nothing. A read whose own
 /// offset the memory plan proves one value counts too: emission checks it where its emitted
 /// offset is not a constant (a select or a phi of pointers), which is not known before it, so
-/// where every such read's emitted offset is a constant the field is placed and not read.
+/// where every such read's emitted offset is a constant the field is placed and not read. A
+/// `seq_cst` fence's add reaches the device's fence word past it too
+/// (`sync::barrier::total_order`), so a function with one keeps the field.
 fn place_zero_address(
     cx: &mut SelectCx<'_>,
     lowering: &[Option<SlotLowering>],
@@ -1085,7 +1087,7 @@ fn place_zero_address(
         .any(|(plan, l)| matches!(l, Some(SlotLowering::Psb { .. })) && checked_read(&plan.slot));
     let pulled =
         (own.iter()).any(|(s, l)| matches!(l, SlotLowering::Psb { .. }) && checked_read(s));
-    match shared || pulled {
+    match shared || pulled || cx.families.barrier.fence_word {
         true => cx.push.insert(PushField::ZeroAddress),
         false => cx.push.remove(&PushField::ZeroAddress),
     };

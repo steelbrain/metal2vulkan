@@ -1102,10 +1102,6 @@ pub enum IdentityCause {
     /// minimum level or emulated filter the function specializes, a bicubic filter of a 1D
     /// texture, or an anisotropic sampler slot whose filter the function emulates.
     SamplerState,
-    /// A sequentially consistent fence, which Vulkan has no order for: its memory model reads
-    /// `SequentiallyConsistent` as acquire-release, whose fence allows the store buffering Metal's
-    /// fence forbids.
-    SeqCstFence,
     /// A storage texture access the device takes only with a declared format, whose bound format
     /// no input names under the identity domains.
     StorageTextureFormat,

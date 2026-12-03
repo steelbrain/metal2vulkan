@@ -526,39 +526,44 @@ fn a_kernel_runs_through_the_runtime_with_its_linked_visible_functions() {
     assert_eq!(floats, expected);
 }
 
-/// A sequentially consistent fence is refused through the runtime, typed, as
-/// `ToolingRequirement::SeqCstFence` says of the case (`executor_contract::seq_cst_fence`): the
-/// owned fixture `a4_device_fence` stores, fences at the device's scope in `seq_cst` order, and
-/// stores again. The day the runtime runs it, this fails, and the requirement goes.
+/// A sequentially consistent fence through the runtime: the owned fixture `a4_device_fence`
+/// stores, fences at the device's scope in `seq_cst` order (its barrier, then its add to the
+/// device's fence word past the zero range), and stores again; the runtime makes and runs it, and
+/// its words are the stores'.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_seq_cst_fence_is_refused_through_the_runtime_as_its_requirement_says() {
+fn a_seq_cst_fence_runs_through_the_runtime() {
     let bitcode = llvm_assemble(&engine_dir().join("a4_device_fence.ll")).unwrap();
     let threads = Dispatch::Threads {
         threads: [8, 1, 1],
         threads_per_group: [8, 1, 1],
     };
-    let mut fence = case("a4_device_fence", vec![0; 64], threads);
+    let input = (0..8u32).map(|t| t * 3 + 1).collect::<Vec<_>>();
+    let mut fence = case(
+        "a4_device_fence",
+        input.iter().flat_map(|word| word.to_le_bytes()).collect(),
+        threads,
+    );
     fence.buffers.insert(1, vec![0; 64]);
     fence.output = ComputeOutput::Buffer {
         binding: 1,
         offset: 0,
         length: 64,
     };
-    let error = run_on_runtime(&fence, &bitcode, &[]).unwrap_err();
-    assert!(matches!(error, ExecutorError::NotSupported(_)), "{error}");
-    assert!(
-        error
-            .to_string()
-            .contains("a sequentially consistent fence"),
-        "{error}"
-    );
+    let output = run_on_runtime(&fence, &bitcode, &[]).unwrap().output;
+    let expected = input
+        .iter()
+        .map(|word| word + 1)
+        .chain(input.iter().map(|word| word * 2))
+        .flat_map(u32::to_le_bytes)
+        .collect::<Vec<_>>();
+    assert_eq!(output, expected);
 }
 
-/// The other way of [`a_seq_cst_fence_is_refused_through_the_runtime_as_its_requirement_says`]:
-/// the owned fixture `rlm_runtime_limits`'s `rlm_fence_acq_rel` holds the same two stores around a
-/// device-scope fence of `acq_rel` order, which carries no `ToolingRequirement::SeqCstFence`, and
-/// the runtime makes and runs it: its words are the stores'.
+/// The other order of [`a_seq_cst_fence_runs_through_the_runtime`]: the owned fixture
+/// `rlm_runtime_limits`'s `rlm_fence_acq_rel` holds the same two stores around a device-scope
+/// fence of `acq_rel` order, its barrier alone, and the runtime makes and runs it: its words are
+/// the stores'.
 #[cfg(target_os = "linux")]
 #[test]
 fn a_fence_of_another_order_is_made_through_the_runtime() {

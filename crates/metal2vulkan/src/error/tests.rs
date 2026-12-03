@@ -288,11 +288,11 @@ fn an_identity_refusal_names_its_cause() {
         u.to_string(),
         "IdentityDomains: StorageTextureFormat; needs NotImplemented"
     );
-    let named = Unsupported::identity(IdentityCause::SeqCstFence)
-        .naming(DiagName::new("a sequentially consistent fence"));
+    let named = Unsupported::identity(IdentityCause::TextureState)
+        .naming(DiagName::new("a texture's swizzle"));
     assert_eq!(
         named.to_string(),
-        "IdentityDomains (a sequentially consistent fence): SeqCstFence; needs NotImplemented"
+        "IdentityDomains (a texture's swizzle): TextureState; needs NotImplemented"
     );
 }
 
