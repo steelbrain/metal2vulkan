@@ -862,7 +862,7 @@ codec_enum! {
         TgOffset(f0), TileThreadgroupLength, TileGridWidth, TextureSwizzle(f0),
         ObjectLocalSize(f0), ObjectFlatLocalSize, ObjectMultiRegion, SamplerMinLevel(f0),
         ConstantLanes(f0), BoundTexelFormat(f0), OffsetBaseAxes(f0), SamplerAnisotropy(f0),
-        NearestPixelSampler(f0), BoundSamplerWord(f0), StageInReach,
+        NearestPixelSampler(f0), BoundSamplerWord(f0),
         HeapRawTextures(f0), BorderTexels(f0), HeapNanFamilies(f0), DeepThreadgroup,
         WorkgroupSize(f0), TexelBufferWords { stage, handles },
     }

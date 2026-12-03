@@ -2090,10 +2090,6 @@ pub(crate) fn interface(
                     .ok_or(KernelInputKind::Specialization)?,
             ),
             SpecKey::MultiRegion => Constant::MultiRegion,
-            // A thread-position `[[stage_in]]` fetch's reach check, kept at the module's default
-            // (true) for every dispatch: one pipeline, whose fetch reads an element past the first
-            // 2^32 bytes from its bind offset as zero.
-            SpecKey::StageInReach => continue,
             SpecKey::ImageblockWidth => Constant::Imageblock(0),
             SpecKey::ImageblockHeight => Constant::Imageblock(1),
             // Whether the dispatch binds a texture buffer held as words where the kernel reaches

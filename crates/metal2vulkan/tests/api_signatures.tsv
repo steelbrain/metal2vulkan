@@ -10269,7 +10269,6 @@ variant	metal2vulkan::pipeline::SpecKey::SamplerAnisotropy	SamplerAnisotropy(Slo
 variant	metal2vulkan::pipeline::SpecKey::SamplerMinLevel	SamplerMinLevel(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::SamplerState	SamplerState { slot: SlotRef, fields: u32 }
 variant	metal2vulkan::pipeline::SpecKey::SparseTexture	SparseTexture(SlotRef)
-variant	metal2vulkan::pipeline::SpecKey::StageInReach	StageInReach
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureSwizzle	TextureSwizzle(SlotRef)
 variant	metal2vulkan::pipeline::SpecKey::TgLength	TgLength(u32)

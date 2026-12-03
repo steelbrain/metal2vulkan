@@ -73,8 +73,7 @@ pub struct PipelineInterface {
     #[cfg_attr(feature = "serde", serde(default))]
     pub numbered_samplers: Vec<(Stage, Vec<NumberedSampler>)>,
     /// The kernel's `[[stage_in]]` fetches, each as its function was compiled under it
-    /// (`StageInterface::io`'s `stage_in`), in attribute order. A dispatch decides
-    /// `SpecKey::StageInReach` from those of a thread-position step.
+    /// (`StageInterface::io`'s `stage_in`), in attribute order.
     #[cfg_attr(feature = "serde", serde(default))]
     pub stage_in: Vec<crate::pipeline::stage_io::StageInFetch>,
 }
