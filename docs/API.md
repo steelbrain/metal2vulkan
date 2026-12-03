@@ -1508,7 +1508,7 @@ match floor.compile_function(&min_lod, &LoweringInputs::new(), &Budget::standard
 
 | Variant | Means | Retry |
 |---|---|---|
-| `Unsupported` | The device cannot run this exactly. `feature` names the Metal feature, `needs` what would change it, and `cause`, where the feature covers more than one cause, the structure the translator met (`Cause::Access` names an access's: `AccessCause::PointerStore`, `AccessCause::UnderAligned`, ...); its `Display` prints the cause after the feature | No |
+| `Unsupported` | The device cannot run this exactly. `feature` names the Metal feature, `needs` what would change it, and `cause`, where the feature covers more than one cause, the structure the translator met (`Cause::Access` names an access's: `AccessCause::PointerStore`, `AccessCause::UnderAligned`, ...; `Cause::Tessellation` a tessellation input's: `TessellationCause::UncountedPatch`, `TessellationCause::SimdGroup`, ...); its `Display` prints the cause after the feature | No |
 | `NeedsInput` | The compile needs a pipeline input you did not supply | After supplying it |
 | `InvalidInput` | The AIR or container is malformed | No |
 | `InvalidDescriptor` | The descriptor is invalid as Metal would refuse it, or names a missing entry | No |

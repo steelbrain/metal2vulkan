@@ -1055,46 +1055,6 @@ impl fmt::Display for Cause {
     }
 }
 
-/// The structure a tessellation input the translator does not implement met
-/// (`Feature::Tessellation`, [`Needs::NotImplemented`]): the patch, the attribute's step, or the
-/// parameter or operation of a post-tessellation vertex function. Refusals that meet the same
-/// structure name the same cause, wherever the translator meets it.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TessellationCause {
-    /// A post-tessellation vertex function's attribute whose step function its input has no
-    /// element for: a control-point attribute that steps per patch, per vertex or per instance, or
-    /// a patch attribute that steps per vertex or per patch control point.
-    AttributeStep,
-    /// A builtin of a post-tessellation vertex function other than those the evaluation stage
-    /// hands it: the position in the patch, the patch's index, the instance, the base instance,
-    /// and the amplification's index and count.
-    Builtin,
-    /// A post-tessellation vertex function's control-point input used other than as the operand of
-    /// a call to its control-point function, or that function called on another pointer.
-    ControlPointInput,
-    /// A patch attribute that steps per instance at a rate above 1.
-    InstanceStepRate,
-    /// A patch input (a patch's or its control points' stage input) or a patch builtin (the
-    /// position in the patch, the patch's index) of a function that is not a post-tessellation
-    /// vertex function.
-    PatchInterface,
-    /// An attribute whose buffer layout steps per patch or per patch control point, read by a
-    /// vertex function that is not a post-tessellation one, in fixed-function input or by a fetch
-    /// in the shader: only a post-tessellation function has a patch to step by.
-    PatchStep,
-    /// A post-tessellation vertex function that uses SIMD-group semantics, a SIMD-group builtin or
-    /// operation of any kind, which the evaluation stage does not model.
-    SimdGroup,
-    /// A patch that states no control-point count (`[[patch(kind)]]`, a patch of the draw's
-    /// count) or a count of 0: the control stage fetches each patch's control points with their
-    /// count compiled in, and no pipeline is keyed on a draw's count.
-    UncountedPatch,
-    /// An attribute outside the patch input of a post-tessellation vertex function: a vertex
-    /// input, which is not a post-tessellation input Metal defines.
-    VertexInput,
-}
-
 /// The structure an access the translator does not lower yet met
 /// (`Feature::Lowering(LowerFamily::Access)`, [`Needs::NotImplemented`]): the access's shape, the
 /// type it moves, or the memory it reaches. Refusals that meet the same structure name the same
@@ -1237,6 +1197,46 @@ pub enum AccessCause {
     /// A volatile access of a form that has no volatile form: a payload word, a pointer or handle
     /// lookup, or another of the access family's forms.
     Volatile,
+}
+
+/// The structure a tessellation input the translator does not implement met
+/// (`Feature::Tessellation`, [`Needs::NotImplemented`]): the patch, the attribute's step, or the
+/// parameter or operation of a post-tessellation vertex function. Refusals that meet the same
+/// structure name the same cause, wherever the translator meets it.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TessellationCause {
+    /// A post-tessellation vertex function's attribute whose step function its input has no
+    /// element for: a control-point attribute that steps per patch, per vertex or per instance, or
+    /// a patch attribute that steps per vertex or per patch control point.
+    AttributeStep,
+    /// A builtin of a post-tessellation vertex function other than those the evaluation stage
+    /// hands it: the position in the patch, the patch's index, the instance, the base instance,
+    /// and the amplification's index and count.
+    Builtin,
+    /// A post-tessellation vertex function's control-point input used other than as the operand of
+    /// a call to its control-point function, or that function called on another pointer.
+    ControlPointInput,
+    /// A patch attribute that steps per instance at a rate above 1.
+    InstanceStepRate,
+    /// A patch input (a patch's or its control points' stage input) or a patch builtin (the
+    /// position in the patch, the patch's index) of a function that is not a post-tessellation
+    /// vertex function.
+    PatchInterface,
+    /// An attribute whose buffer layout steps per patch or per patch control point, read by a
+    /// vertex function that is not a post-tessellation one, in fixed-function input or by a fetch
+    /// in the shader: only a post-tessellation function has a patch to step by.
+    PatchStep,
+    /// A post-tessellation vertex function that uses SIMD-group semantics, a SIMD-group builtin or
+    /// operation of any kind, which the evaluation stage does not model.
+    SimdGroup,
+    /// A patch that states no control-point count (`[[patch(kind)]]`, a patch of the draw's
+    /// count) or a count of 0: the control stage fetches each patch's control points with their
+    /// count compiled in, and no pipeline is keyed on a draw's count.
+    UncountedPatch,
+    /// An attribute outside the patch input of a post-tessellation vertex function: a vertex
+    /// input, which is not a post-tessellation input Metal defines.
+    VertexInput,
 }
 
 /// A pipeline input that the caller did not supply.

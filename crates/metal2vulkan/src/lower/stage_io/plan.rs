@@ -10,7 +10,7 @@ use crate::air::abi::{
 use crate::air::intrinsics::{AirIntrinsic, Fragment as AirFragment, InterpolateAt};
 use crate::air::ir::{ArgIdx, Callee, InstKind, Type, TypeId as AirTypeId, Value};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit, VkProperty};
-use crate::error::{Attachment, Capability, Error, Feature, Unsupported};
+use crate::error::{Attachment, Capability, Error, Feature, TessellationCause, Unsupported};
 use crate::lower::arith::legal::{form_on, refuse_bfloat_color, refuse_int64_interface};
 use crate::lower::arith::{Form, Held};
 use crate::lower::select::SelectCx;
@@ -957,7 +957,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             }
         }
         (ParamRole::PatchInput(PatchInput::ControlPoints { .. } | PatchInput::Patch { .. }), _) => {
-            return Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            return Err(Unsupported::tessellation(TessellationCause::PatchInterface).into())
         }
         _ => return Err(cx.invariant("a stage-IO parameter of another stage")),
     };
@@ -1772,7 +1772,7 @@ fn input_builtin(
         }
         Bi::AmplificationCount => return Err(cx.invariant("an amplification count as a builtin")),
         Bi::PositionInPatch | Bi::PatchId => {
-            return Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            return Err(Unsupported::tessellation(TessellationCause::PatchInterface).into())
         }
         Bi::Position(i) if !vertex => {
             // Metal's fragment position is the pixel-center, non-perspective position; another

@@ -88,7 +88,8 @@ use crate::air::Entry;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::SimdClass;
 use crate::error::{
-    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, Unsupported,
+    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, TessellationCause,
+    Unsupported,
 };
 use crate::lower::access::{pulled, BufferReach};
 use crate::lower::arith::legal::{form_on, refuse_int64_interface};
@@ -118,8 +119,8 @@ fn not_lowered() -> Error {
     Unsupported::not_implemented(Feature::Lowering(LowerFamily::Tessellation)).into()
 }
 
-fn not_implemented() -> Error {
-    Unsupported::not_implemented(Feature::Tessellation).into()
+fn not_implemented(cause: TessellationCause) -> Error {
+    Unsupported::tessellation(cause).into()
 }
 
 fn invariant(detail: &str) -> Error {
@@ -451,7 +452,7 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         return Ok(());
     };
     let Some(control_points) = control_points else {
-        return Err(Unsupported::not_implemented(Feature::Tessellation).into());
+        return Err(not_implemented(TessellationCause::UncountedPatch));
     };
     // Without `tessellationShader` the device has no stage to run the function in.
     if !cx.profile.fields().fragment.tessellation_shader {
@@ -566,10 +567,10 @@ fn pulled_read(
                 }))
             }
             1 => Element::Instance,
-            _ => return Err(not_implemented()),
+            _ => return Err(not_implemented(TessellationCause::InstanceStepRate)),
         },
         (Kind::Patch | Kind::ControlPoint, VertexStepFunction::Constant) => Element::None,
-        _ => return Err(not_implemented()),
+        _ => return Err(not_implemented(TessellationCause::AttributeStep)),
     };
     if element != Element::None {
         cx.push.insert(PushField::VertexBufferStride(buffer));
@@ -698,7 +699,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         ParamRole::Builtin(Builtin::AmplificationCount) => Source::AmplificationCount {
             form: stage_io::amplification_count_form(cx, ty)?,
         },
-        ParamRole::Builtin(_) => return Err(not_implemented()),
+        ParamRole::Builtin(_) => return Err(not_implemented(TessellationCause::Builtin)),
         ParamRole::PatchInput(PatchInput::Patch { location }) => {
             let AbiInt::Const(attribute) = location.index else {
                 return Err(not_lowered());
@@ -708,7 +709,9 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
         }
         ParamRole::PatchInput(PatchInput::ControlPoints { .. }) => Source::ControlPoints,
         // An attribute outside the patch input: not a post-tessellation input Metal defines.
-        ParamRole::VertexInput { .. } => return Err(not_implemented()),
+        ParamRole::VertexInput { .. } => {
+            return Err(not_implemented(TessellationCause::VertexInput))
+        }
         _ => return Err(invariant("a parameter tessellation does not own")),
     };
     eval(cx)?.params.push(EvalParam {
@@ -785,7 +788,7 @@ pub fn select(
     }
     // The control stage hands each of `N` control points' elements: without `N` there is none.
     if out.iter().any(Option::is_some) && eval(cx)?.control_points == 0 {
-        return Err(not_implemented());
+        return Err(not_implemented(TessellationCause::UncountedPatch));
     }
     Ok(TessellationStrategy::ControlPoint {
         members: out.into_boxed_slice(),
@@ -796,7 +799,7 @@ pub fn select(
 /// Complete the plan: refuse what the evaluation stage does not model.
 pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.families.tessellation.eval.is_some() && cx.simd != SimdClass::None {
-        return Err(not_implemented());
+        return Err(not_implemented(TessellationCause::SimdGroup));
     }
     Ok(())
 }

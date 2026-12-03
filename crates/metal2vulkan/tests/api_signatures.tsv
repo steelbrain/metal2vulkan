@@ -688,6 +688,7 @@ enum	metal2vulkan::error::PrivateRenderField	#[derive(Clone, Copy, Debug, Partia
 enum	metal2vulkan::error::RefusalBasis	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum RefusalBasis
 enum	metal2vulkan::error::Retry	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Retry
 enum	metal2vulkan::error::RuntimeInput	#[derive(Clone, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum RuntimeInput
+enum	metal2vulkan::error::TessellationCause	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum TessellationCause
 enum	metal2vulkan::error::VerifyError	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum VerifyError
 enum	metal2vulkan::library::FunctionStage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FunctionStage
 enum	metal2vulkan::library::LibraryType	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum LibraryType
@@ -9459,6 +9460,7 @@ variant	metal2vulkan::error::Capability::Format	Format { format: vk::Format, usa
 variant	metal2vulkan::error::Capability::Limit	Limit { limit: VkLimit, required: u64, available: u64 }
 variant	metal2vulkan::error::Capability::Property	Property(VkProperty)
 variant	metal2vulkan::error::Cause::Access	Access(AccessCause)
+variant	metal2vulkan::error::Cause::Tessellation	Tessellation(TessellationCause)
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsDiffer	MaxThreadsDiffer { specified: u32, max: u32 }
 variant	metal2vulkan::error::ComputePipelineProblem::MaxThreadsOverLimit	MaxThreadsOverLimit { max: u32, limit: u32 }
 variant	metal2vulkan::error::ConstantRecord::BlockAddress	BlockAddress
@@ -9755,6 +9757,15 @@ variant	metal2vulkan::error::RuntimeInput::TileAttachments	TileAttachments
 variant	metal2vulkan::error::RuntimeInput::UniformVaryings	UniformVaryings
 variant	metal2vulkan::error::RuntimeInput::VertexDescriptor	VertexDescriptor { attribute: u32 }
 variant	metal2vulkan::error::RuntimeInput::ViewportIndex	ViewportIndex
+variant	metal2vulkan::error::TessellationCause::AttributeStep	AttributeStep
+variant	metal2vulkan::error::TessellationCause::Builtin	Builtin
+variant	metal2vulkan::error::TessellationCause::ControlPointInput	ControlPointInput
+variant	metal2vulkan::error::TessellationCause::InstanceStepRate	InstanceStepRate
+variant	metal2vulkan::error::TessellationCause::PatchInterface	PatchInterface
+variant	metal2vulkan::error::TessellationCause::PatchStep	PatchStep
+variant	metal2vulkan::error::TessellationCause::SimdGroup	SimdGroup
+variant	metal2vulkan::error::TessellationCause::UncountedPatch	UncountedPatch
+variant	metal2vulkan::error::TessellationCause::VertexInput	VertexInput
 variant	metal2vulkan::error::VerifyError::Budget	Budget(Error)
 variant	metal2vulkan::error::VerifyError::ExceedsProfile	ExceedsProfile(Capability)
 variant	metal2vulkan::error::VerifyError::Rule	Rule(Violation)

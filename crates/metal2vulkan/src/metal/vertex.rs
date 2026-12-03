@@ -12,7 +12,7 @@
 
 use crate::device::requirements::{FormatUsage, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
-use crate::error::{Capability, DescriptorError, Error, Feature, Unsupported};
+use crate::error::{Capability, DescriptorError, Error, Feature, TessellationCause, Unsupported};
 use crate::metal::{VertexFormat, VertexStepFunction};
 use crate::vk;
 
@@ -244,7 +244,7 @@ pub(crate) fn fetch_as(
         // VUID-vkCmdBindVertexBuffers2-pStrides-06209 names 0 among the strides a bind may set.
         VertexStepFunction::Constant => (vk::VertexInputRate::VERTEX, 1),
         VertexStepFunction::PerPatch | VertexStepFunction::PerPatchControlPoint => {
-            return Err(Unsupported::not_implemented(Feature::Tessellation).into())
+            return Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
         }
     };
     // No buffer robustness is enabled, so nothing bounds fixed-function input
@@ -326,7 +326,6 @@ mod tests {
     use crate::device::description::FormatProperties;
     use crate::device::requirements::{VkExtension, VkFeature};
     use crate::device::{Device, DevicePolicy};
-    use crate::error::TessellationCause;
     use crate::metal::format::tests::committed_descriptions;
 
     /// Every Metal vertex format has one Vulkan format; the map is one-to-one; components,

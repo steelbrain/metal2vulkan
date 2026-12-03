@@ -92,7 +92,7 @@
 //! atomics): the fetch then reads the Metal displacement `element · stride + offset` through the
 //! slot's root entry instead of adding the bind residual.
 
-use crate::error::{DescriptorError, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{DescriptorError, Error, Feature, LowerFamily, TessellationCause, Unsupported};
 use crate::lower::access::pulled::{self, SourceRead};
 use crate::lower::arith::{narrow, ops, FloatFmt, Form, Held};
 use crate::lower::dispatch;
@@ -585,7 +585,9 @@ pub(super) fn select(
             }
         }
         VertexStepFunction::Constant => Step::Constant,
-        _ => return Err(Unsupported::not_implemented(Feature::Tessellation).into()),
+        VertexStepFunction::PerPatch | VertexStepFunction::PerPatchControlPoint => {
+            return Err(Unsupported::tessellation(TessellationCause::PatchStep).into())
+        }
     };
     if let Step::PerInstance { base: Some(_), .. } = step {
         cx.facts.insert(RuntimeFact::BaseVertexInstance);
