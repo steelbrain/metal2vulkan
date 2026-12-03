@@ -1093,6 +1093,10 @@ pub(crate) enum FieldValue {
     /// A `u32`: the first command of the part of an execution the draw is
     /// (`PushField::IndirectBase`), 0 for a direct draw; an execution pushes each part's own.
     IndirectBase,
+    /// A `u64`: the address of a mesh draw's three threadgroup counts, Metal's
+    /// `MTLDispatchThreadgroupsIndirectArguments`, which a mesh render pipeline's object function,
+    /// or its launcher where it has none, reads (`PushField::GroupCountsAddress`).
+    GroupCounts,
 }
 
 /// A `VkPipeline`'s specialization: the threadgroup size, the threadgroup memory lengths in the

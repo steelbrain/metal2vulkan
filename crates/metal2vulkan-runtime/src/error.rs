@@ -357,6 +357,14 @@ pub enum Refusal {
     /// pipeline that is not a tessellation one, its validation off; Metal's validation stops a
     /// draw of primitives with a tessellation pipeline).
     PatchDraw,
+    /// A draw of primitives or patches, or an execution of an indirect command buffer's commands,
+    /// with a mesh render pipeline state
+    /// ([`Device::new_mesh_render_pipeline_state`](crate::Device::new_mesh_render_pipeline_state)),
+    /// whose functions only a mesh draw runs: Vulkan's vertex draws take no pipeline with a task or
+    /// mesh stage (`VUID-vkCmdDraw-stage-06481`).
+    ///
+    /// Basis: ours (Metal's answer to such a draw is not measured).
+    MeshDraw,
     /// A draw of patches while the encoder has no tessellation factor buffer
     /// (`setTessellationFactorBuffer:offset:instanceStride:`).
     ///

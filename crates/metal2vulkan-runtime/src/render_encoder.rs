@@ -111,7 +111,8 @@ use crate::pass::{
 use crate::pipeline::{address_word, FieldValue, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
-    DrawPlace, Draws, OffsetLayout, OffsetUse, Raster, RenderPipelineState, FRAGMENT, VERTEX,
+    DrawPlace, Draws, OffsetLayout, OffsetUse, Raster, RenderPipelineState, FRAGMENT, MESH, OBJECT,
+    TABLES, VERTEX,
 };
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
@@ -326,7 +327,7 @@ impl Facts {
     fn find(
         &mut self,
         draws: &Draws,
-        tables: &[Tables; 2],
+        tables: &[Tables; TABLES],
         pass: &Pass,
         declared: &Declarations,
         srgb: [u128; 2],
@@ -352,6 +353,8 @@ impl Facts {
             if let Some(texture) = tables[table].texture(slot) {
                 let stage = match table {
                     VERTEX => Stage::Vertex,
+                    OBJECT => Stage::Object,
+                    MESH => Stage::Mesh,
                     _ => Stage::Fragment,
                 };
                 check_usage(stage, slot, asked, texture.metal_usage())?;
@@ -449,7 +452,7 @@ impl Facts {
 /// texture over one (`crate::coherence`).
 fn shared_writes<'a>(
     draws: &'a Draws,
-    tables: &'a [Tables; 2],
+    tables: &'a [Tables; TABLES],
     atom: u64,
 ) -> impl Iterator<Item = Range> + 'a {
     let buffers = (draws.buffers.iter())
@@ -580,8 +583,8 @@ impl Tables {
 /// preserving their error order even for multiple dirty slots.
 fn update_offsets(
     layout: &OffsetLayout,
-    dirty: [u32; 2],
-    tables: &[Tables; 2],
+    dirty: [u32; TABLES],
+    tables: &[Tables; TABLES],
     vertex: &mut [(u32, vk::Buffer, u64)],
     push: &mut [u8],
 ) -> bool {
@@ -629,7 +632,7 @@ fn write_buffer_address(bytes: &mut [u8], at: usize, table: &Tables, slot: u32, 
 /// `buffers`, buffers; with `written`, those it writes alone.
 fn slots<'a>(
     draws: &'a Draws,
-    tables: &'a [Tables; 2],
+    tables: &'a [Tables; TABLES],
     declared: &'a [Declared],
     buffers: bool,
     written: bool,
@@ -800,8 +803,9 @@ pub struct RenderCommandEncoder {
     pass: Pass,
     /// The command buffer the pass records into.
     command: vk::CommandBuffer,
-    /// The vertex function's argument tables, then the fragment function's.
-    tables: [Tables; 2],
+    /// The vertex function's argument tables, then the fragment function's, then a mesh state's
+    /// object function's and mesh function's ([`crate::render::OBJECT`], [`crate::render::MESH`]).
+    tables: [Tables; TABLES],
     /// The state a draw draws through, borrowed from what the command buffer keeps
     /// (`crate::kept`): `base`, or its content for the buffers and textures bound
     /// ([`RenderPipelineState::for_draws`]).
@@ -902,12 +906,12 @@ pub struct RenderCommandEncoder {
     /// The push bytes of the last draw.
     push: Vec<u8>,
     /// The parameter blocks of the last draw's functions, where their fields spill.
-    blocks: [Vec<u8>; 2],
+    blocks: [Vec<u8>; TABLES],
     /// The push bytes are those of the bound pipeline state and resources, and of the images the
     /// pass moved and the shadows the last draw read: the next draw pushes them as they are.
     push_filled: bool,
     /// Buffer slots whose object stayed bound but whose offset changed, by stage.
-    dirty_offsets: [u32; 2],
+    dirty_offsets: [u32; TABLES],
 }
 
 impl CommandBuffer {
@@ -945,7 +949,7 @@ impl CommandBuffer {
                     core,
                     building: Some(building),
                     command,
-                    tables: [Tables::new(), Tables::new()],
+                    tables: std::array::from_fn(|_| Tables::new()),
                     pipeline: None,
                     base: None,
                     words: 0,
@@ -994,9 +998,9 @@ impl CommandBuffer {
                     facts: Facts::default(),
                     declared: Declarations::default(),
                     push: Vec::new(),
-                    blocks: [Vec::new(), Vec::new()],
+                    blocks: Default::default(),
                     push_filled: false,
-                    dirty_offsets: [0; 2],
+                    dirty_offsets: [0; TABLES],
                     pass,
                 })
             }
@@ -1175,7 +1179,7 @@ impl RenderCommandEncoder {
     fn changed(&mut self) {
         self.facts.held = false;
         self.push_filled = false;
-        self.dirty_offsets = [0; 2];
+        self.dirty_offsets = [0; TABLES];
     }
 
     /// `setRenderPipelineState:`. The command buffer keeps the state until it retires.
@@ -2597,7 +2601,8 @@ impl RenderCommandEncoder {
     /// such a function and runs it all the same, and so does this: its points are drawn behind an
     /// empty scissor.
     ///
-    /// Err: [`Refusal::NoPipeline`]; [`Refusal::NoBufferAtIndex`] for a vertex buffer the vertex
+    /// Err: [`Refusal::NoPipeline`]; [`Refusal::MeshDraw`] for a mesh render pipeline state;
+    /// [`Refusal::NoBufferAtIndex`] for a vertex buffer the vertex
     /// descriptor reads that is not bound; [`Refusal::VertexBufferOffset`];
     /// [`Refusal::BufferOffsetAlignment`] for a buffer a function reaches bound off its argument's
     /// alignment, checked before anything is recorded; [`Refusal::StencilAttachment`];
@@ -2922,6 +2927,9 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
+        if compiled.mesh.is_some() {
+            return Err(Error::Refused(Refusal::MeshDraw));
+        }
         let draws = &compiled.draws;
         let gap = |kind| Err(Error::Unsupported(Gap::Draw { kind }));
         let patches = draws.patches;
@@ -3026,7 +3034,7 @@ impl RenderCommandEncoder {
             }
         };
         let index_buffer = index.map(|(buffer, ..)| buffer);
-        if self.dirty_offsets != [0; 2] {
+        if self.dirty_offsets != [0; TABLES] {
             let updated = self.facts.held
                 && self.push_filled
                 && matches!(call, Call::Direct { .. } | Call::Indexed { .. })
@@ -3045,7 +3053,7 @@ impl RenderCommandEncoder {
                             &mut self.push,
                         )
                 });
-            self.dirty_offsets = [0; 2];
+            self.dirty_offsets = [0; TABLES];
             if !updated {
                 self.facts.held = false;
                 self.push_filled = false;
@@ -3584,7 +3592,8 @@ impl RenderCommandEncoder {
     /// draw pushes its own fields again. An empty range records nothing.
     ///
     /// Err: [`Refusal::NoPipeline`]; [`Refusal::OtherDevice`]; [`Refusal::CommandRange`] for a
-    /// range past the buffer's commands; [`Refusal::PatchDraw`] for a state whose vertex function
+    /// range past the buffer's commands; [`Refusal::MeshDraw`] for a mesh render pipeline state;
+    /// [`Refusal::PatchDraw`] for a state whose vertex function
     /// is post-tessellation with a buffer of other draws, or is not with a buffer of patch draws;
     /// [`Refusal::PatchDrawWithIndexType`] for patch draws with a state of a control-point index
     /// type, [`Refusal::IndexedPatchDrawWithoutIndexType`] for indexed patch draws with a state of
@@ -3679,6 +3688,9 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
+        if compiled.mesh.is_some() {
+            return Err(Error::Refused(Refusal::MeshDraw));
+        }
         if compiled.draws.patches != buffer.draw().patches() {
             return Err(Error::Refused(Refusal::PatchDraw));
         }
@@ -4601,9 +4613,9 @@ fn executed_topology(buffer: &IndirectCommandBuffer) -> (vk::PrimitiveTopology, 
 /// draw's addresses are those of its tessellation factors, its patch indices and its control-point
 /// indices, `[factors, patches, control_points]`, each 0 where it has none.
 fn fill_push(
-    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; 2]),
+    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     (tables, (nil, zero, whole), [factors, patches, control_points]): (
-        &[Tables; 2],
+        &[Tables; TABLES],
         (u64, u64, u64),
         [u64; 3],
     ),
@@ -4709,11 +4721,12 @@ fn fill_push(
             // A direct draw is every command's: the whole range, and command 0.
             FieldValue::IndirectRange => bytes[at..at + 8].copy_from_slice(&whole.to_le_bytes()),
             FieldValue::IndirectSequence | FieldValue::IndirectBase => bytes[at..at + 4].fill(0),
-            // A render content has no dispatch or stage-in region (`render::draws`).
-            // A render content has none of these (`crate::render`): its stages reach every buffer
-            // at its address.
-            FieldValue::DispatchRegion
-            | FieldValue::StageInRegion
+            // A mesh content's region and group counts, which no draw writes: the encoder records
+            // no draw of a mesh state (`Refusal::MeshDraw`).
+            FieldValue::DispatchRegion | FieldValue::GroupCounts => {}
+            // A render content has none of these (`crate::render`): no stage-in region, and its
+            // stages reach every buffer at its address.
+            FieldValue::StageInRegion
             | FieldValue::StageInStride(_)
             | FieldValue::PrivateArena
             | FieldValue::BindOffset { .. } => {}
@@ -4726,7 +4739,7 @@ fn fill_push(
 /// ([`UNCHECKED_BOUNDS`]), as its address is the command's own, the execution range is read at
 /// `range`, and the first part's first command is `first`.
 fn commands_push(
-    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; 2]),
+    (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     draws: &Draws,
     (buffer, first): (&IndirectCommandBuffer, u32),
     range: u64,

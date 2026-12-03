@@ -93,6 +93,7 @@ mod make_parts;
 mod maker_yield;
 mod managed;
 mod memory;
+mod mesh_state;
 mod min_lod;
 mod mipmaps;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

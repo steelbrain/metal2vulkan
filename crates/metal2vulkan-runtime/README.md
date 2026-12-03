@@ -4571,8 +4571,6 @@ cache is answered compile-required on both.
   `MTLArgumentBuffersTier2`, which `Device::argument_buffers_support` answers: a state over a
   function that holds one is `Error::Translation` of `Unsupported{IdentityDomains}`, not
   implemented, whose symbol names the first form it holds. By form:
-  - an object or mesh function ("a function of a stage other than a kernel, vertex or fragment
-    function"): no test yet;
   - a fragment function over its tile's threadgroup memory (a `[[threadgroup(n)]]` argument of a
     fragment function): the golden table holds the refusal (`engine/cfit_fragment_tile_memory`). No
     guest of the consumer's can ask for one: Metal's feature set tables give tile shaders and
@@ -5250,14 +5248,21 @@ cache is answered compile-required on both.
   render content's record (The cache directory), so it decodes and specializes no function: on
   lavapipe, a recorded session's warm render state creation is 31 to 44% faster with the records
   than without them.
-- Mesh render pipelines are not built. No call makes a state of a `MTLMeshRenderPipelineDescriptor`
-  (`newRenderPipelineStateWithMeshDescriptor:`), and the render encoder has no object or mesh
-  binding and no mesh draw (`drawMeshThreadgroups:`, `drawMeshThreads:` and the indirect form), so
-  no type here names them and the consumer refuses them itself. `new_render_pipeline_state` takes
-  a vertex function: an object or mesh function in its place is the translator's refusal
-  (`Error::Translation`). The translator's mesh lowering (docs/API.md, "Mesh pipelines") is only
-  compiled and validated: it has never been compared with Metal on a GPU, and rt makes no
-  `VkPipeline` of it. No replay stream or live session has used one; harvested guest
+- Mesh render pipeline states are made, and not drawn. `Device::new_mesh_render_pipeline_state`
+  (`newRenderPipelineStateWithMeshDescriptor:`) makes the state and its one `VkPipeline`, and the
+  state answers its thread and grid maxima. The render encoder has no object or mesh binding and no
+  mesh draw (`drawMeshThreadgroups:`, `drawMeshThreads:` and the indirect form), so the consumer
+  refuses those itself, and a draw of primitives or patches with a mesh state is
+  `Refusal::MeshDraw`. Each creation compiles its content: the translator gives no key of a mesh
+  descriptor before its compile, so neither the device's map of contents nor the cache directory
+  holds one, and a guest that makes one state many times compiles it each time. An object or mesh
+  function with a `[[threadgroup(n)]]` argument is refused at the creation
+  (`Gap::RenderPipeline`), as `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not
+  built. Each stage's thread maximum is Metal's (the descriptor's required size, else its maximum,
+  else the function's, else 1024), capped by the stage's Vulkan limit (`maxTaskWorkGroupInvocations`
+  and `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device whose limit is below Metal's
+  answers less than an M3 Max. The mesh lowering (docs/API.md, "Mesh pipelines") has never been
+  compared with Metal on a GPU. No replay stream or live session has used one; harvested guest
   functions declare them, and validation's committed object and mesh cases qualify on Metal alone
   (its `mesh_render_pipeline` requirement).
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that

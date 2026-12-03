@@ -1457,6 +1457,27 @@ field	metal2vulkan-runtime::LinkedFunction.function	pub function: Function
 field	metal2vulkan-runtime::LinkedFunction.precompiled	pub precompiled: bool
 field	metal2vulkan-runtime::LinkedFunction.specialized	pub specialized: bool
 field	metal2vulkan-runtime::LinkedFunction.specialized_name	pub specialized_name: Option<String>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_coverage	pub alpha_to_coverage: bool
+field	metal2vulkan-runtime::MeshPipelineDescriptor.alpha_to_one	pub alpha_to_one: bool
+field	metal2vulkan-runtime::MeshPipelineDescriptor.color_attachments	pub color_attachments: [Option<ColorAttachmentDescriptor>; 8]
+field	metal2vulkan-runtime::MeshPipelineDescriptor.depth_format	pub depth_format: Option<metal::PixelFormat>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.fragment	pub fragment: Option<StageSource>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.max_total_threadgroups_per_mesh_grid	pub max_total_threadgroups_per_mesh_grid: Option<u32>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.max_total_threads_per_mesh_threadgroup	pub max_total_threads_per_mesh_threadgroup: Option<u32>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.max_total_threads_per_object_threadgroup	pub max_total_threads_per_object_threadgroup: Option<u32>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.max_vertex_amplification_count	pub max_vertex_amplification_count: u32
+field	metal2vulkan-runtime::MeshPipelineDescriptor.mesh	pub mesh: StageSource
+field	metal2vulkan-runtime::MeshPipelineDescriptor.mesh_threadgroup_size_is_multiple_of_thread_execution_width	pub mesh_threadgroup_size_is_multiple_of_thread_execution_width: bool
+field	metal2vulkan-runtime::MeshPipelineDescriptor.object	pub object: Option<StageSource>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.object_threadgroup_size_is_multiple_of_thread_execution_width	pub object_threadgroup_size_is_multiple_of_thread_execution_width: bool
+field	metal2vulkan-runtime::MeshPipelineDescriptor.payload_memory_length	pub payload_memory_length: Option<u32>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.raster_sample_count	pub raster_sample_count: u32
+field	metal2vulkan-runtime::MeshPipelineDescriptor.rasterization_enabled	pub rasterization_enabled: bool
+field	metal2vulkan-runtime::MeshPipelineDescriptor.required_threads_per_mesh_threadgroup	pub required_threads_per_mesh_threadgroup: Option<[u32; 3]>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.required_threads_per_object_threadgroup	pub required_threads_per_object_threadgroup: Option<[u32; 3]>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.stencil_format	pub stencil_format: Option<metal::PixelFormat>
+field	metal2vulkan-runtime::MeshPipelineDescriptor.support_indirect_command_buffers	pub support_indirect_command_buffers: bool
+field	metal2vulkan-runtime::MeshPipelineDescriptor.texture_write_rounding_mode	pub texture_write_rounding_mode: metal::TextureWriteRoundingMode
 field	metal2vulkan-runtime::Metrics.address_dispatches	pub address_dispatches: u64
 field	metal2vulkan-runtime::Metrics.allocation_map_refusals	pub allocation_map_refusals: u64
 field	metal2vulkan-runtime::Metrics.allocations_freed	pub allocations_freed: u64
@@ -6199,6 +6220,12 @@ method	metal2vulkan-runtime::LinkedFunction::with_precompiled	pub fn with_precom
 method	metal2vulkan-runtime::LinkedFunction::with_specialized	pub fn with_specialized(mut self, specialized: bool) -> LinkedFunction
 method	metal2vulkan-runtime::LinkedFunction::with_specialized_name	pub fn with_specialized_name(mut self, name: impl Into<String>) -> LinkedFunction
 method	metal2vulkan-runtime::MemoryClass::block_len	pub const fn block_len(self) -> u64
+method	metal2vulkan-runtime::MeshPipelineDescriptor::fragment_writes_depth_unattached	pub fn fragment_writes_depth_unattached(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
+method	metal2vulkan-runtime::MeshPipelineDescriptor::new	pub fn new(mesh: StageSource) -> MeshPipelineDescriptor
+method	metal2vulkan-runtime::MeshPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
+method	metal2vulkan-runtime::MeshPipelineDescriptor::slot_writes	pub fn slot_writes(&self, budget: &crate::Budget) -> Result<SlotWrites, Error>
+method	metal2vulkan-runtime::MeshPipelineDescriptor::stages_using_direct_arguments	pub fn stages_using_direct_arguments(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Vec<DirectArgumentUse>, Error>
+method	metal2vulkan-runtime::MeshPipelineDescriptor::unwritten_fragment_inputs	pub fn unwritten_fragment_inputs(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<Option<UnwrittenFragmentInputs>, Error>
 method	metal2vulkan-runtime::PhysicalDevice::check	pub fn check(&self) -> Result<floor::Capabilities, floor::BelowFloor>
 method	metal2vulkan-runtime::PhysicalDevice::raw	pub fn raw(&self) -> vk::PhysicalDevice
 method	metal2vulkan-runtime::PixelFormatInfo::describes_a_format	pub fn describes_a_format(&self) -> bool
@@ -6268,7 +6295,14 @@ method	metal2vulkan-runtime::RenderPipelineState::content_digest	pub fn content_
 method	metal2vulkan-runtime::RenderPipelineState::finish_pipeline	pub fn finish_pipeline(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderPipelineState::imageblock_memory_length_for_dimensions	pub fn imageblock_memory_length_for_dimensions(&self, dimensions: [u32; 3]) -> Result<u64, Error>
 method	metal2vulkan-runtime::RenderPipelineState::imageblock_sample_length	pub fn imageblock_sample_length(&self) -> Result<u32, Error>
+method	metal2vulkan-runtime::RenderPipelineState::max_total_threadgroups_per_mesh_grid	pub fn max_total_threadgroups_per_mesh_grid(&self) -> u32
+method	metal2vulkan-runtime::RenderPipelineState::max_total_threads_per_mesh_threadgroup	pub fn max_total_threads_per_mesh_threadgroup(&self) -> u32
+method	metal2vulkan-runtime::RenderPipelineState::max_total_threads_per_object_threadgroup	pub fn max_total_threads_per_object_threadgroup(&self) -> u32
+method	metal2vulkan-runtime::RenderPipelineState::mesh_thread_execution_width	pub fn mesh_thread_execution_width(&self) -> u32
+method	metal2vulkan-runtime::RenderPipelineState::object_thread_execution_width	pub fn object_thread_execution_width(&self) -> u32
 method	metal2vulkan-runtime::RenderPipelineState::precision_notes	pub fn precision_notes(&self) -> Vec<PrecisionNote>
+method	metal2vulkan-runtime::RenderPipelineState::required_threads_per_mesh_threadgroup	pub fn required_threads_per_mesh_threadgroup(&self) -> [u32; 3]
+method	metal2vulkan-runtime::RenderPipelineState::required_threads_per_object_threadgroup	pub fn required_threads_per_object_threadgroup(&self) -> [u32; 3]
 method	metal2vulkan-runtime::RenderPipelineState::support_indirect_command_buffers	pub fn support_indirect_command_buffers(&self) -> bool
 method	metal2vulkan-runtime::RenderPipelineState::texture_accesses	pub fn texture_accesses(&self, stage: Stage) -> Vec<(u32, BindingAccess)>
 method	metal2vulkan-runtime::ResourceId::to_bits	pub fn to_bits(self) -> u64
@@ -6980,6 +7014,7 @@ struct	metal2vulkan-runtime::IndirectCommandType	#[derive(Clone, Copy, Debug, De
 struct	metal2vulkan-runtime::Instance	#[derive(Clone)] pub struct Instance
 struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct Library(Arc<LibraryInner>)
 struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
+struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor
 struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind
 struct	metal2vulkan-runtime::PatchIndexBuffers	#[derive(Clone, Copy)] pub struct PatchIndexBuffers<'a>
@@ -8761,6 +8796,7 @@ variant	metal2vulkan-runtime::Refusal::ManagedCopyMissing	ManagedCopyMissing
 variant	metal2vulkan-runtime::Refusal::ManagedCopyNotPrivate	ManagedCopyNotPrivate { block: BlockId }
 variant	metal2vulkan-runtime::Refusal::ManagedCopyOnUnified	ManagedCopyOnUnified
 variant	metal2vulkan-runtime::Refusal::ManagedTextureBytes	ManagedTextureBytes { level: u32, slice: u32 }
+variant	metal2vulkan-runtime::Refusal::MeshDraw	MeshDraw
 variant	metal2vulkan-runtime::Refusal::MipmapFormat	MipmapFormat { pixel_format: PixelFormat }
 variant	metal2vulkan-runtime::Refusal::ModifiedRange	ModifiedRange { start: u64, length: u64, buffer_length: u64 }
 variant	metal2vulkan-runtime::Refusal::NoAttachmentPass	NoAttachmentPass { width: u32, height: u32, samples: u32 }

@@ -1217,8 +1217,8 @@ neither stage needs `subgroupQuadOperationsInAllStages`. A SIMD-group matrix fun
 stage is refused as not implemented (`Unsupported{SimdgroupMatrix}`), as outside kernels.
 
 The mesh lowering is only compiled and validated: no mesh draw it makes has been compared with
-Metal on a GPU, and the runtime makes no mesh pipeline (its README's known gaps of render pipeline
-states). What follows is what the lowering emits.
+Metal on a GPU, and the runtime makes mesh render pipeline states and draws none yet (its README's
+known gaps of render pipeline states). What follows is what the lowering emits.
 
 A grid Metal draws nothing for (an axis past 65,535 threadgroups, or more than 1,048,575 of them,
 measured on the M3 Max) draws nothing: an object function's wrapper launches nothing for such a

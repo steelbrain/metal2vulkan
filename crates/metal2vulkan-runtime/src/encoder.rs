@@ -2157,7 +2157,8 @@ impl Parameters {
                 | FieldValue::DepthRangeFold
                 | FieldValue::IndirectRange
                 | FieldValue::IndirectSequence
-                | FieldValue::IndirectBase => {}
+                | FieldValue::IndirectBase
+                | FieldValue::GroupCounts => {}
             }
         }
         self.block_address = (interface.block_len > 0).then_some(interface.block_address);

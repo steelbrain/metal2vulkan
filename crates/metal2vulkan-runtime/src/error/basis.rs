@@ -31,6 +31,7 @@ impl Refusal {
             Refusal::NoPipeline => RefusalBasis::MetalDocumented,
             Refusal::CommandRange => RefusalBasis::MetalDocumented,
             Refusal::PatchDraw => RefusalBasis::MetalMeasured,
+            Refusal::MeshDraw => RefusalBasis::Ours,
             Refusal::NoTessellationFactorBuffer => RefusalBasis::MetalMeasured,
             Refusal::IndexedPatchDrawWithoutIndexType => RefusalBasis::MetalMeasured,
             Refusal::PatchDrawWithIndexType { .. } => RefusalBasis::MetalMeasured,

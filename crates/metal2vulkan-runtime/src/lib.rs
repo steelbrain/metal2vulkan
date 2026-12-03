@@ -131,6 +131,8 @@ pub use metal2vulkan::metal::{
 pub use metal2vulkan::metal::{
     PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
+/// `MTLMeshRenderPipelineDescriptor`: the translator's.
+pub use metal2vulkan::pipeline::MeshPipelineDescriptor;
 /// A function's stage, which a render pipeline state's texture slots are asked by: the
 /// translator's.
 pub use metal2vulkan::pipeline::Stage;
