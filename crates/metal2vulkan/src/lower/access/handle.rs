@@ -26,6 +26,19 @@
 //! ab.b`): the load is the member's heap lookup ([`HandleStrategy::Lookup`]), as a pointer load of
 //! the member is, and each `inttoptr` a copy.
 //!
+//! **Handle words merged at a join** (`memory::provenance::WordWebs`). An older frontend spells
+//! `cond ? samplers[i] : constexpr_sampler` by copying each branch's handle as an integer (an
+//! element's as a plain integer load, a handle parameter's or a constexpr sampler's as the
+//! `ptrtoint` of its pointer) and merging the integers in a `phi`, `select`, or `freeze`, whose
+//! every use is another such merge or an `inttoptr` back to a handle. Provenance makes each
+//! `inttoptr` one of the handles the web's sources hold; where every one of them is a handle of
+//! one class, and each constant one with exactly one candidate, the web's loads are their
+//! elements' handle indices, its merges and `ptrtoint`s the handle index of the branch taken
+//! ([`HandleWord::Joined`]), its constants their handles' indices, and each `inttoptr` a copy
+//! ([`plan_words`]). A web with any other use of its integers is no web, and stays refused. A
+//! handle phi itself takes a constant in only where the constant has exactly one candidate of
+//! the phi's class (the null handle, a constexpr sampler), as a handle `select` does.
+//!
 //! **Heap handles** (`memory::handles`). A texture handle loaded from an argument buffer is its
 //! set-1 heap element: the load reads the member's 8-byte guest resource id as two words through
 //! the argument buffer's slot (an ordinary contained leaf access) and searches the stage's handle
