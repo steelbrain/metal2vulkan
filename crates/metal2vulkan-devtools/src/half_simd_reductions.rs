@@ -20,6 +20,19 @@
 //!   `t` takes [`SUM_OPERANDS`]'s value of thread `t % 256` and, where bit `lane` of
 //!   [`MASKS`]`[t / 256]` is set, writes the sum and the product of that operand over those lanes
 //!   as [`FULL`] does; every other thread writes `0xffff_ffff` ([`masked`]).
+//! - [`QUADS`] (`half_quad_reductions`): one threadgroup of [`THREADS`] threads. Thread `t` takes
+//!   entry `t` of [`SUM_OPERANDS`] and of [`PRODUCT_OPERANDS`] and writes [`QUAD_WORDS`] words
+//!   ([`quads`]): its `quad_sum` and `quad_product`, its quad's inclusive and exclusive prefix sums,
+//!   its quad's inclusive and exclusive prefix products, and the same four prefix operations over
+//!   its simdgroup, each word a pair of `half` bits, low then high. Metal's quad answers are
+//!   `(x0 op x1) op (x2 op x3)` and the lane-order chain over the quad's lanes, each operation
+//!   rounded to `half`, the empty exclusive sum `-0` and product 1 (measured on all 256 threads,
+//!   fast math on and off: m3-max-81130; the `float` result rounded once differs on 48 of the quad
+//!   sums and 64 of the products). Metal's simdgroup prefix order is none this crate models (the
+//!   lane-order chain, the Hillis and Steele scan and the `float` result rounded once each differ
+//!   on 60 to 137 of the 256 threads), so [`quads`] does not answer those two words: they make
+//!   the kernel a simdgroup user, which a device whose subgroups are narrower than a simdgroup
+//!   runs on its emulated tier, quad operations included.
 
 /// The full kernel.
 pub const FULL: &str = "half_simd_reductions";
@@ -27,6 +40,10 @@ pub const FULL: &str = "half_simd_reductions";
 pub const MASKED: &str = "half_simd_reductions_masked";
 /// The threads of [`FULL`]'s threadgroup: eight simdgroups.
 pub const THREADS: u32 = 256;
+/// The quad kernel.
+pub const QUADS: &str = "half_quad_reductions";
+/// The words each thread of [`QUADS`] writes.
+pub const QUAD_WORDS: u32 = 5;
 
 /// The `half` bits each simdgroup sums: a 1 among `2^-11`s (first and last lane), a cancellation,
 /// `2048` and `-2048` among ones, and four vectors of mixed signs and exponents.
@@ -177,6 +194,91 @@ pub fn masked(t: u32) -> u32 {
     u32::from(MASKED_SUMS[case][v]) | (u32::from(MASKED_PRODUCTS[case][v]) << 16)
 }
 
+/// Metal's word `w` of [`QUADS`]' output (thread `w / QUAD_WORDS`), where this crate models it:
+/// the quad's reductions and prefix operations, each `half` operation rounded; `None` for the
+/// simdgroup prefix operations' two words.
+pub fn quads(w: u32) -> Option<u32> {
+    let (t, k) = (w / QUAD_WORDS, w % QUAD_WORDS);
+    let operand = |table: &[[u16; 32]; 8], u: u32| table[(u / 32) as usize][(u % 32) as usize];
+    let base = t & !3;
+    let lanes = |table| (base..base + 4).map(move |u| value(operand(table, u)));
+    let tree = |table, op: fn(f64, f64) -> f64| {
+        let x: Vec<f64> = lanes(table).collect();
+        let (low, high) = (round(op(x[0], x[1])), round(op(x[2], x[3])));
+        round(op(value(low), value(high)))
+    };
+    // The lane-order chain over the quad's lanes below the thread's (and its own when
+    // `inclusive`), from the empty answer `empty`.
+    let chain = |table, op: fn(f64, f64) -> f64, empty: u16, inclusive: bool| {
+        let upto = (t - base) + u32::from(inclusive);
+        lanes(table)
+            .take(upto as usize)
+            .fold(empty, |acc, x| round(op(value(acc), x)))
+    };
+    let (add, mul): (fn(f64, f64) -> f64, fn(f64, f64) -> f64) = (|a, b| a + b, |a, b| a * b);
+    let pair = |low: u16, high: u16| u32::from(low) | (u32::from(high) << 16);
+    match k {
+        0 => Some(pair(tree(&SUM_OPERANDS, add), tree(&PRODUCT_OPERANDS, mul))),
+        1 => Some(pair(
+            chain(&SUM_OPERANDS, add, 0x8000, true),
+            chain(&SUM_OPERANDS, add, 0x8000, false),
+        )),
+        2 => Some(pair(
+            chain(&PRODUCT_OPERANDS, mul, 0x3c00, true),
+            chain(&PRODUCT_OPERANDS, mul, 0x3c00, false),
+        )),
+        _ => None,
+    }
+}
+
+/// The value of the `half` bits `h`.
+fn value(h: u16) -> f64 {
+    let sign = if h & 0x8000 == 0 { 1.0 } else { -1.0 };
+    let (e, m) = (i32::from((h >> 10) & 0x1f), f64::from(h & 0x3ff));
+    sign * match e {
+        0 => m * 2f64.powi(-24),
+        31 if m == 0.0 => f64::INFINITY,
+        31 => f64::NAN,
+        e => (1024.0 + m) * 2f64.powi(e - 25),
+    }
+}
+
+/// The bits of the `half` nearest `x`, ties to even, where `x` is exact in `f64` (a sum or product
+/// of two `half` values is): a magnitude from 65520 up is the infinity of its sign.
+fn round(x: f64) -> u16 {
+    let sign = if x.is_sign_negative() { 0x8000 } else { 0 };
+    let a = x.abs();
+    if a.is_nan() {
+        return 0x7e00;
+    }
+    if a == 0.0 {
+        return sign;
+    }
+    if a >= 65520.0 {
+        return sign | 0x7c00;
+    }
+    // The binade's exponent, no lower than the smallest normal's: a `half` there is a multiple of
+    // `2^(e - 10)`.
+    let binade = i32::try_from((a.to_bits() >> 52) & 0x7ff).unwrap_or(0) - 1023;
+    let e = binade.max(-14);
+    let units = (a * 2f64.powi(10 - e)).round_ties_even();
+    let (e, units) = if units >= 2048.0 {
+        (e + 1, units / 2.0)
+    } else {
+        (e, units)
+    };
+    let units = units as u16;
+    if units < 1024 {
+        // A denormal (or zero): the units are its bits.
+        return sign | units;
+    }
+    let biased = u16::try_from(e + 15).unwrap_or(31);
+    if biased >= 31 {
+        return sign | 0x7c00;
+    }
+    sign | (biased << 10) | (units - 1024)
+}
+
 /// A table of `half` bits as an AIR constant array.
 fn halves(table: &[[u16; 32]; 8]) -> String {
     let cells: Vec<String> = table
@@ -187,7 +289,54 @@ fn halves(table: &[[u16; 32]; 8]) -> String {
     format!("[256 x half] [{}]", cells.join(", "))
 }
 
-/// The module holding [`FULL`] and [`MASKED`].
+/// [`QUADS`]' definition: ten operations on the thread's two operands, packed two to a word.
+fn quads_function() -> String {
+    const CALLS: [(&str, &str); 10] = [
+        ("quad_sum", "x"),
+        ("quad_product", "y"),
+        ("quad_prefix_inclusive_sum", "x"),
+        ("quad_prefix_exclusive_sum", "x"),
+        ("quad_prefix_inclusive_product", "y"),
+        ("quad_prefix_exclusive_product", "y"),
+        ("simd_prefix_inclusive_sum", "x"),
+        ("simd_prefix_exclusive_sum", "x"),
+        ("simd_prefix_inclusive_product", "y"),
+        ("simd_prefix_exclusive_product", "y"),
+    ];
+    let mut body = format!(
+        "define void @{QUADS}(ptr addrspace(1) noundef \"air-buffer-no-alias\" %out, i32 noundef %t) #0 {{\n\
+  %i = zext i32 %t to i64\n\
+  %px = getelementptr inbounds [256 x half], ptr addrspace(2) @sum_operands, i64 0, i64 %i\n\
+  %x = load half, ptr addrspace(2) %px, align 2\n\
+  %py = getelementptr inbounds [256 x half], ptr addrspace(2) @product_operands, i64 0, i64 %i\n\
+  %y = load half, ptr addrspace(2) %py, align 2\n\
+  %base = mul i64 %i, {QUAD_WORDS}\n"
+    );
+    for (n, (op, operand)) in CALLS.iter().enumerate() {
+        body.push_str(&format!(
+            "  %r{n} = tail call half @air.{op}.f16(half %{operand}) #1\n\
+  %b{n} = bitcast half %r{n} to i16\n\
+  %z{n} = zext i16 %b{n} to i32\n"
+        ));
+    }
+    for k in 0..CALLS.len() / 2 {
+        let (low, high) = (2 * k, 2 * k + 1);
+        body.push_str(&format!(
+            "  %h{k} = shl i32 %z{high}, 16\n\
+  %w{k} = or i32 %z{low}, %h{k}\n\
+  %at{k} = add i64 %base, {k}\n\
+  %o{k} = getelementptr inbounds i32, ptr addrspace(1) %out, i64 %at{k}\n\
+  store i32 %w{k}, ptr addrspace(1) %o{k}, align 4\n"
+        ));
+    }
+    body.push_str("  ret void\n}\n\n");
+    for (op, _) in CALLS {
+        body.push_str(&format!("declare half @air.{op}.f16(half) #1\n"));
+    }
+    body
+}
+
+/// The module holding [`FULL`], [`MASKED`] and [`QUADS`].
 pub fn module() -> String {
     let masks: Vec<String> = MASKS.iter().map(|m| format!("i32 {}", *m as i32)).collect();
     format!(
@@ -254,11 +403,12 @@ done:
 declare half @air.simd_sum.f16(half) #1
 declare half @air.simd_product.f16(half) #1
 
+{quads}
 attributes #0 = {{ convergent mustprogress nounwind willreturn }}
 attributes #1 = {{ convergent mustprogress nounwind willreturn }}
 
 !llvm.module.flags = !{{!0, !1, !2, !3, !4, !5, !6, !7, !8}}
-!air.kernel = !{{!9, !21}}
+!air.kernel = !{{!9, !21, !23}}
 !air.version = !{{!19}}
 !air.language_version = !{{!20}}
 
@@ -281,9 +431,11 @@ attributes #1 = {{ convergent mustprogress nounwind willreturn }}
 !20 = !{{!"Metal", i32 4, i32 0, i32 0}}
 !21 = !{{ptr @{MASKED}, !10, !22}}
 !22 = !{{!12, !13, !14}}
+!23 = !{{ptr @{QUADS}, !10, !11}}
 "#,
         sums = halves(&SUM_OPERANDS),
         products = halves(&PRODUCT_OPERANDS),
         masks = masks.join(", "),
+        quads = quads_function(),
     )
 }

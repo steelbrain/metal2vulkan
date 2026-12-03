@@ -1,9 +1,13 @@
-//! Metal's `half` simdgroup sums and products, under a device cfg on every device of the cfg's
-//! kind: the kernels of `metal2vulkan_devtools::half_simd_reductions` (our own AIR, with Metal's
-//! answers measured on an M3 Max) dispatched as one threadgroup each, eight simdgroups summing and
-//! multiplying their lanes, then the same in blocks only a mask of lanes executes. Every word is
-//! Metal's: each sum and product the tree of rounded `half` operations Metal's is. The device's
-//! kernel subgroup sizes, which decide the tier, are printed with the pipelines' precision notes.
+//! Metal's `half` simdgroup sums and products, and its `half` quad sums, products and prefix
+//! operations, under a device cfg on every device of the cfg's kind: the kernels of
+//! `metal2vulkan_devtools::half_simd_reductions` (our own AIR, with Metal's answers measured on an
+//! M3 Max) dispatched as one threadgroup each, eight simdgroups summing and multiplying their
+//! lanes, then the same in blocks only a mask of lanes executes, then each quad's reductions and
+//! prefix operations. Every word the crate models is Metal's: each sum and product the tree of
+//! rounded `half` operations Metal's is, each quad prefix operation the lane-order chain of them.
+//! The simdgroup prefix operations' words, whose order Metal's measurements match no model of, are
+//! counted, not compared. The device's kernel subgroup sizes, which decide the tier, are printed
+//! with the pipelines' precision notes.
 //!
 //! `llvm-as` assembles the module; without it the test skips visibly.
 
@@ -14,7 +18,9 @@ mod on_device {
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         StageSource,
     };
-    use metal2vulkan_devtools::half_simd_reductions::{self as h, FULL, MASKED, THREADS};
+    use metal2vulkan_devtools::half_simd_reductions::{
+        self as h, FULL, MASKED, QUADS, QUAD_WORDS, THREADS,
+    };
     use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
     /// Each kernel's threadgroup gives Metal's words on every device.
@@ -29,11 +35,15 @@ mod on_device {
             Err(error) => panic!("half_simd_reductions: {error:?}"),
         };
         let library = Library::from_air(&bitcode).expect("the library");
-        let cases: [(&str, u32, fn(u32) -> u32); 2] =
-            [(FULL, THREADS, h::full), (MASKED, 3 * THREADS, h::masked)];
+        // Each kernel's threads, the words they write, and Metal's word where the crate models it.
+        let cases: [(&str, u32, u32, fn(u32) -> Option<u32>); 3] = [
+            (FULL, THREADS, THREADS, |w| Some(h::full(w))),
+            (MASKED, 3 * THREADS, 3 * THREADS, |w| Some(h::masked(w))),
+            (QUADS, THREADS, QUAD_WORDS * THREADS, h::quads),
+        ];
         each_device("half_simd_reductions", |name, _, device| {
             let kernel = device.core().translator.profile().subgroups().kernel;
-            for (entry, n, want) in cases {
+            for (entry, n, words, want) in cases {
                 let function = library.function(entry).expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                     FunctionDescriptor::new(function),
@@ -41,7 +51,7 @@ mod on_device {
                 let state = device
                     .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                     .unwrap_or_else(|error| panic!("{name} {entry}: {error}"));
-                let out_len = u64::from(n * 4);
+                let out_len = u64::from(words * 4);
                 let block = device
                     .take_block(MemoryClass::Shared, out_len)
                     .expect("a Shared block");
@@ -63,21 +73,25 @@ mod on_device {
                 finished(name, &command_buffer);
                 assert_eq!(command_buffer.error(), None, "{name} {entry}");
                 let contents = output.contents().expect("a Shared buffer");
-                let mut wrong = Vec::new();
-                for t in 0..n {
+                let (mut wrong, mut compared) = (Vec::new(), 0);
+                for w in 0..words {
                     // SAFETY: the word lies in the buffer, which is alive, and its work completed.
                     let got = unsafe {
                         (contents.as_ptr().cast::<u32>())
-                            .add(t as usize)
+                            .add(w as usize)
                             .read_unaligned()
                     };
-                    if got != want(t) {
-                        wrong.push(format!("{t}: {got:#010x} Metal {:#010x}", want(t)));
+                    let Some(metal) = want(w) else {
+                        continue;
+                    };
+                    compared += 1;
+                    if got != metal {
+                        wrong.push(format!("{w}: {got:#010x} Metal {metal:#010x}"));
                     }
                 }
                 println!(
                     "{name} {entry}: kernel subgroup sizes {}..={} (pinnable {}); notes {:?}; \
-                     {} of {n} words differ from Metal's",
+                     {} of {compared} words differ from Metal's ({words} written)",
                     kernel.sizes.min,
                     kernel.sizes.max,
                     kernel.pinnable,
