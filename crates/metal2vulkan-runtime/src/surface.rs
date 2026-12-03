@@ -440,6 +440,14 @@ impl Query<'_> {
     /// opaque handle, the `DRM_FORMAT_MOD_LINEAR` modifier's for a dma-buf, none where the device
     /// lists no such modifier for the format), and in the optimal tiling.
     fn features(&self, format: vk::Format) -> (vk::FormatFeatureFlags2, vk::FormatFeatureFlags2) {
+        let (tilings, optimal) = self.tilings(format);
+        (tilings.of(InPlaceTiling::of(self.handle)), optimal)
+    }
+
+    /// The format features of `format` in the two tilings of a plane's image in place
+    /// ([`TilingFeatures`]; the modifier's are asked for a dma-buf alone, none for an opaque
+    /// handle), and in the optimal tiling.
+    fn tilings(&self, format: vk::Format) -> (TilingFeatures, vk::FormatFeatureFlags2) {
         let mut three = vk::FormatProperties3::default();
         let mut properties = vk::FormatProperties2::default().push_next(&mut three);
         // SAFETY: `physical` is `instance`'s, which is Vulkan 1.3.
@@ -452,7 +460,8 @@ impl Query<'_> {
         };
         let (linear, optimal) = (three.linear_tiling_features, three.optimal_tiling_features);
         if self.handle != ExportHandle::DmaBuf {
-            return (linear, optimal);
+            let modifier = vk::FormatFeatureFlags2::empty();
+            return (TilingFeatures { linear, modifier }, optimal);
         }
         let mut list = vk::DrmFormatModifierPropertiesList2EXT::default();
         let mut properties = vk::FormatProperties2::default().push_next(&mut list);
@@ -481,12 +490,12 @@ impl Query<'_> {
             )
         };
         let written = list.drm_format_modifier_count as usize;
-        let own = (entries.iter().take(written))
+        let modifier = (entries.iter().take(written))
             .find(|entry| entry.drm_format_modifier == MOD_LINEAR)
             .map_or(vk::FormatFeatureFlags2::empty(), |entry| {
                 entry.drm_format_modifier_tiling_features
             });
-        (own, optimal)
+        (TilingFeatures { linear, modifier }, optimal)
     }
 
     /// The plane's image in place; `Err` with the copy form's reason, or the gap of a usage the
@@ -513,25 +522,8 @@ impl Query<'_> {
                 missing: missing.as_raw(),
             }));
         }
-        let samples = |format: vk::Format| {
-            let mut props = vk::FormatProperties2::default();
-            // SAFETY: `physical` is `instance`'s.
-            unsafe {
-                (self.instance).get_physical_device_format_properties2(
-                    self.physical,
-                    format,
-                    &mut props,
-                )
-            };
-            (props.format_properties.linear_tiling_features)
-                .contains(vk::FormatFeatureFlags::SAMPLED_IMAGE)
-        };
-        let mut list: Vec<vk::Format> = (plan.view_formats.iter().copied())
-            .filter(|&format| samples(format))
-            .collect();
-        if list.len() < 2 {
-            list.clear();
-        }
+        let tiling = InPlaceTiling::of(self.handle);
+        let mut list = view_list(&plan.view_formats, tiling, |format| self.tilings(format).0);
         let features = match self.external(plan.format, offered, &list) {
             Some(features) => features,
             None => {
@@ -560,6 +552,48 @@ impl Query<'_> {
             list,
             linear: alone,
         }))
+    }
+}
+
+/// A format's features in the two tilings a plane's image in place takes ([`InPlaceTiling`]): its
+/// `LINEAR` tiling's (`VkFormatProperties3::linearTilingFeatures`), and its
+/// `DRM_FORMAT_MOD_LINEAR` modifier's (`drmFormatModifierTilingFeatures`; none where the device
+/// lists no such modifier for the format).
+#[derive(Clone, Copy)]
+pub(crate) struct TilingFeatures {
+    pub(crate) linear: vk::FormatFeatureFlags2,
+    pub(crate) modifier: vk::FormatFeatureFlags2,
+}
+
+impl TilingFeatures {
+    /// The features of an image of `tiling`.
+    pub(crate) fn of(self, tiling: InPlaceTiling) -> vk::FormatFeatureFlags2 {
+        match tiling {
+            InPlaceTiling::Linear => self.linear,
+            InPlaceTiling::DrmLinear => self.modifier,
+        }
+    }
+}
+
+/// The view-format list of a plane's image in place in `tiling`: each of the plan's `formats`
+/// whose features (`features`) sample, none where fewer than two remain, as a list of one format
+/// is the image's own.
+pub(crate) fn view_list(
+    formats: &[vk::Format],
+    tiling: InPlaceTiling,
+    features: impl Fn(vk::Format) -> TilingFeatures,
+) -> Vec<vk::Format> {
+    let _ = tiling;
+    let list: Vec<vk::Format> = (formats.iter().copied())
+        .filter(|&format| {
+            features(format)
+                .linear
+                .contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE)
+        })
+        .collect();
+    match list.len() {
+        0 | 1 => Vec::new(),
+        _ => list,
     }
 }
 

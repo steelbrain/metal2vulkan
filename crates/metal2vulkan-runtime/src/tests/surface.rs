@@ -2759,7 +2759,8 @@ mod on_device {
 /// ones no lab device produces (`Tiling`, `Dedicated`, `MemoryType`) among them.
 mod verdicts {
     use crate::surface::{
-        held_usage, linear_alone, opaque_pitch, opaque_starts, tiling_verdict, type_of, PlaneShape,
+        held_usage, linear_alone, opaque_pitch, opaque_starts, tiling_verdict, type_of, view_list,
+        InPlaceTiling, PlaneShape, TilingFeatures,
     };
     use crate::SurfaceCopy;
     use ash::vk::{
@@ -2781,6 +2782,56 @@ mod verdicts {
         alignment: 256,
         requires: false,
     };
+
+    /// A plane's view list holds the formats its image samples in its own tiling, as a view's
+    /// format features are its format's in that tiling (section 12.6.1). The RTX 3090's, the RTX
+    /// 2080's and the RTX 5080 Laptop GPU's answers (NVIDIA 620.70.06 and 615.71.09, row 5's
+    /// queries m3-max-81308, 81309 and 81318): `R8_UINT`, `R8_SINT` and the rest of the 8-bit
+    /// list sample in the `LINEAR` tiling, and list no DRM format modifier at all, where
+    /// `R8_UNORM` lists `DRM_FORMAT_MOD_LINEAR` with the same word. So an opaque handle's luma
+    /// lists them, and a dma-buf's luma, a modifier image, lists none: its list of `R8_UNORM`
+    /// alone is no list.
+    #[test]
+    fn a_plane_s_view_list_takes_the_formats_its_own_tiling_samples() {
+        type Fmt = ash::vk::Format;
+        let sampled = NVIDIA_LINEAR;
+        let formats = [
+            Fmt::R8_UNORM,
+            Fmt::R8_SRGB,
+            Fmt::R8_SNORM,
+            Fmt::R8_UINT,
+            Fmt::R8_SINT,
+        ];
+        let features = |format: Fmt| TilingFeatures {
+            linear: sampled,
+            modifier: match format {
+                Fmt::R8_UNORM => sampled,
+                _ => FF::empty(),
+            },
+        };
+        // The raw values, as this crate's `ash` has no `Debug` of a format.
+        let raw = |list: &[Fmt]| -> Vec<i32> { list.iter().map(|f| f.as_raw()).collect() };
+        assert_eq!(
+            raw(&view_list(&formats, InPlaceTiling::Linear, features)),
+            raw(&formats),
+            "an opaque handle's LINEAR image"
+        );
+        assert_eq!(
+            raw(&view_list(&formats, InPlaceTiling::DrmLinear, features)),
+            Vec::<i32>::new(),
+            "a dma-buf's modifier image"
+        );
+        // A device whose modifier holds the formats lists them for a dma-buf too.
+        let both = |_: Fmt| TilingFeatures {
+            linear: sampled,
+            modifier: sampled,
+        };
+        assert_eq!(
+            raw(&view_list(&formats, InPlaceTiling::DrmLinear, both)),
+            raw(&formats),
+            "a modifier image whose modifier samples every format"
+        );
+    }
 
     #[test]
     fn a_tiling_without_a_usage_or_the_handle_takes_the_copy_form() {
