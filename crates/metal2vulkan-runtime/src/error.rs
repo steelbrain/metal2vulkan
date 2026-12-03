@@ -2933,6 +2933,10 @@ impl fmt::Display for Refusal {
                 "patches are drawn with a post-tessellation vertex function's pipeline state, and \
                  only with one",
             ),
+            Refusal::MeshDraw => f.write_str(
+                "a mesh render pipeline state draws only mesh draws, not primitives, patches or \
+                 an indirect command buffer's commands",
+            ),
             Refusal::NoTessellationFactorBuffer => {
                 f.write_str("a draw of patches needs a tessellation factor buffer")
             }

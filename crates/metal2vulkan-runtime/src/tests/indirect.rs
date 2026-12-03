@@ -108,7 +108,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         push_len: 128,
         fields,
         offsets: None,
-        blocks: [None, None],
+        blocks: [None; crate::render::TABLES],
         first_instance_zero: false,
         patches: false,
         control_point_index_type: metal2vulkan::metal::TessellationControlPointIndexType::None,
