@@ -1484,7 +1484,11 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   linear image of every format and usage it offers one of without a handle. So that copy stays
   where the linear tiling offers no image of the format and usage at all, as over a Shared block,
   and on the Mac driver (KosmicKrisp) for every texture with render-target usage, since it makes
-  no linear colour attachment with or without a handle. Those pages are the Mac and Windows hosts'
+  no linear colour attachment with or without a handle. In a consumer's walk on the Apple M3 Max
+  at this form (job m3-max-81507), 29 textures over host memory lay in place, and host memory's
+  2,327 counted copies, 982.3 MB with the in-place textures' restore pairs among them, were at
+  least 906 MB (92%) of textures with render-target usage; six kinds read by shaders alone, of at
+  most 32 KB each, carry the rest, at most 76 MB. Those pages are the Mac and Windows hosts'
   imports by address and, on Linux, pages not imported as a dma-buf (on the RTX 3090, all of them;
   on the Iris Xe, those one dma-buf cannot hold, Imported blocks). Documented Metal asks for no
   call before a CPU write to a Shared buffer reaches a texture over it, so the runtime has no call
