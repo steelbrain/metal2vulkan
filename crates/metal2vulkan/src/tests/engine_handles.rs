@@ -2561,8 +2561,8 @@ declare void @air.write_imageblock_slice_to_texture_2d.i16.{suffix}(ptr addrspac
 /// `write` does: one heap lookup, the slice's loop, the float 2D storage class. Its element may be
 /// narrower than the texel (Metal writes the element's lanes and zeros in every format, so the
 /// member's format needs no check). A profile without the storage heap's features refuses it naming
-/// them. An integer element no other operation types stays `Imageblocks NotImplemented` (its class
-/// has no source).
+/// them. An integer element no other operation types stays `Imageblocks NotImplemented`, naming
+/// `ImageblockCause::SliceWrite` (its class has no source).
 #[test]
 fn an_imageblock_slice_writes_an_argument_buffer_texture() {
     let mut compiled = 0;
@@ -2622,6 +2622,7 @@ fn an_imageblock_slice_writes_an_argument_buffer_texture() {
     let u = unsupported(compile(&bc, "heap_slice", &m3()).expect_err("heap_slice_integer"));
     assert_eq!(u.feature, Feature::Imageblocks);
     assert_eq!(u.needs, Needs::NotImplemented);
+    assert!(u.to_string().contains("Imageblocks: SliceWrite;"), "{u}");
 }
 
 pub(super) const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 = 90;

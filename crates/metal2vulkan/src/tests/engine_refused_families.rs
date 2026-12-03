@@ -279,7 +279,7 @@ fn a_mistyped_call_to_an_undefined_function_is_linking() {
 }
 
 /// An imageblock query in a kernel without an explicit imageblock parameter has no imageblock to
-/// answer from: refused at the instruction.
+/// answer from: refused at the instruction, naming `ImageblockCause::Missing`.
 #[test]
 fn imageblocks_are_refused() {
     let text = kernel(
@@ -292,6 +292,7 @@ fn imageblocks_are_refused() {
     };
     let u = refusal(&bc, "k");
     assert_refused(&u, Feature::Imageblocks);
+    assert!(u.to_string().contains("Imageblocks: Missing;"), "{u}");
     assert_at_instruction(&u, "k");
 }
 

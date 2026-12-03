@@ -456,6 +456,106 @@ fn the_imageblock_parameter_value_is_refused_where_it_is_read() {
     }
 }
 
+/// The cause an imageblock refusal names, as its `Display` prints it after the feature
+/// (`Imageblocks: <cause>; needs ...`); `None` for any other result, or for an imageblock refusal
+/// that names none.
+fn imageblock_cause(r: &Result<(Plan, TypedModule), Error>) -> Option<String> {
+    let Err(Error::Unsupported(u)) = r else {
+        return None;
+    };
+    if u.feature != Feature::Imageblocks || u.needs != Needs::NotImplemented {
+        return None;
+    }
+    let text = u.to_string();
+    let (_, rest) = text.split_once(": ")?;
+    let (cause, _) = rest.split_once(';')?;
+    Some(cause.to_owned())
+}
+
+/// `odd_stride_kernel(8)` with a second explicit imageblock parameter after its others.
+fn two_imageblocks_kernel() -> String {
+    odd_stride_kernel(8)
+        .replace(
+            "<2 x i16> %lid, <2 x i16> %tg) {",
+            "<2 x i16> %lid, <2 x i16> %tg, %\"struct.metal::_imageblock_base\" %second) {",
+        )
+        .replace("!2 = !{!3, !5, !6, !7}", "!2 = !{!3, !5, !6, !7, !8}")
+        + "!8 = !{i32 4, !\"air.imageblock\", !\"explicit\", !\"air.imageblock_data_size\", i32 8, \
+           !\"air.struct_type_info\", !4, !\"air.arg_type_align_size\", i32 4, \
+           !\"air.arg_type_name\", !\"imageblock<Tagged, layout_explicit>\", !\"air.arg_name\", \
+           !\"second\"}\n"
+}
+
+/// Each imageblock refusal names the structure it met (`ImageblockCause`), on every committed
+/// profile: a kernel's explicit imageblock with a data size of 0 (`DataSize`), beside a second
+/// one (`TwoImageblocks`), and an `air.imageblock_data` whose
+/// index operand is 1 (`DataOperands`); a multisample imageblock's operation,
+/// `air.get_imageblock_samples` (`MultisampleOperation`); and the owned fixture's fragment
+/// imageblocks, an `[[imageblock_data]]` input and output of passes of one and four samples
+/// (`FragmentData`).
+#[test]
+fn each_imageblock_refusal_names_its_cause() {
+    let first_call = "@air.imageblock_data(<2 x i16> %lid, i32 0, i16 0)\n  %x =";
+    let kernels = [
+        ("data-size", odd_stride_kernel(0), "DataSize"),
+        ("two", two_imageblocks_kernel(), "TwoImageblocks"),
+        (
+            "operands",
+            odd_stride_kernel(8).replace(
+                first_call,
+                "@air.imageblock_data(<2 x i16> %lid, i32 1, i16 0)\n  %x =",
+            ),
+            "DataOperands",
+        ),
+        (
+            "samples",
+            odd_stride_kernel(8).replace(
+                "  ret void\n",
+                "  %n = call i32 @air.get_imageblock_samples()\n  store i32 %n, ptr addrspace(1) \
+                 %out, align 4\n  ret void\n",
+            ) + "declare i32 @air.get_imageblock_samples()\n",
+            "MultisampleOperation",
+        ),
+    ];
+    let mut checked = 0;
+    for (name, text, cause) in &kernels {
+        assert_ne!(
+            text,
+            &odd_stride_kernel(8),
+            "{name}: the variant's edit applies"
+        );
+        let Some(bc) = assemble_text(name, text) else {
+            return;
+        };
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let r = typed_module(&bc, "odd_stride", &p);
+            assert_eq!(
+                imageblock_cause(&r).as_deref(),
+                Some(*cause),
+                "{name} on {stem}: {:?}",
+                r.as_ref().map(|_| ())
+            );
+            checked += 1;
+        }
+    }
+    let Some(fragments) = assemble(engine_dir().join("ibs_sample_imageblocks.ll")) else {
+        return;
+    };
+    for entry in ["ibs_write", "ibs_add", "ibs_read", "ibs_write_masked"] {
+        for (stem, p) in committed_profiles().expect("profiles") {
+            let r = typed_module(&fragments, entry, &p);
+            assert_eq!(
+                imageblock_cause(&r).as_deref(),
+                Some("FragmentData"),
+                "{entry} on {stem}: {:?}",
+                r.as_ref().map(|_| ())
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0);
+}
+
 /// `kernel_imageblock_scaled_tile`: a 16x16 tile staged by 8x8 threads, copied whole (the
 /// implicit region is the imageblock's extent, not the threadgroup's) as a four-lane and a
 /// one-lane plane, whose texel is the value and three zeros.
