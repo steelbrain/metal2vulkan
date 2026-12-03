@@ -89,6 +89,14 @@ cases=(
     805d404243e91650837d93f6787268d8f0833b9aaeaa1ef289ee3f1950d31555
     34bffa47d2d5331f2f6e72db8e0b18f173c04573fb6904a27bda7be45545e292
     436e2dee4c0ad2590acf0b702d0538176293e90443045120cd47ca1376800eae
+    # The same queries through a sampler bound with LOD clamps of the bind's own
+    # (setSamplerState:lodMinClamp:lodMaxClamp:atIndex: and its vertex form), which the query reads.
+    3ed7967d1502fdd8a8ffcf861a14a850f81794b0787d78bdd2584829aceca072
+    5f2bb17238a054de6944763aee705892434e4f28d75fe317dc25a2ca188f42eb
+    92b04960b3e4d5d296b5720b96ac59a2a5fd640d7a0cef2439c7e9121245e989
+    9b9369bbfa1f905eb3e908740ae8d10f632ca0a73f020eb995fcce6666a60972
+    ea3e144e1f7a0ea5a58a5951092b095d0b12f727411fce501e3ec8c950400d6b
+    c93359f4c8d94d91be2e2f7335a9a235cf1a322dadb12344bd1b2ee0581dd396
 )
 
 for case_id in "${cases[@]}"; do
