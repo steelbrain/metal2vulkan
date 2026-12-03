@@ -13,7 +13,7 @@
 //! (`crate::memory::Pool::release`).
 
 use crate::arrays::Owner;
-use crate::counters::Gauge;
+use crate::counters::{Counters, Gauge};
 use crate::device::{lock, Core};
 use crate::memory::Loose;
 use crate::submit::Held;
@@ -28,6 +28,10 @@ use std::time::Instant;
 pub(crate) struct Reaper {
     state: Mutex<State>,
     changed: Condvar,
+    /// The device's counters: a free or a released image queued counts in
+    /// [`Gauges::releases_waiting`](crate::Gauges::releases_waiting) until the reaper has done
+    /// it.
+    counters: Counters,
 }
 
 struct State {
@@ -120,7 +124,7 @@ pub(crate) enum Free {
 }
 
 impl Reaper {
-    pub(crate) fn new() -> Reaper {
+    pub(crate) fn new(counters: Counters) -> Reaper {
         Reaper {
             state: Mutex::new(State {
                 jobs: VecDeque::new(),
@@ -128,13 +132,24 @@ impl Reaper {
                 until: None,
             }),
             changed: Condvar::new(),
+            counters,
         }
     }
 
-    /// Queues a job. Once the reaper has ended, a free waits for the core's drop.
+    /// Queues a job. A free or a released image counts as a release waiting until it is done
+    /// ([`Reaper::done`]). Once the reaper has ended, a free waits for the core's drop.
     pub(crate) fn give(&self, job: Job) {
+        if !matches!(job, Job::Teardown(_)) {
+            self.counters.rise(Gauge::ReleasesWaiting);
+        }
         lock(&self.state).jobs.push_back(job);
         self.changed.notify_one();
+    }
+
+    /// A free or a released image [`Reaper::give`] queued is done: its objects' gauges fell
+    /// first.
+    fn done(&self) {
+        self.counters.fall(Gauge::ReleasesWaiting);
     }
 
     /// Wakes the reaper: to see when to look at the pipeline cache, after the first creation since
@@ -166,8 +181,12 @@ impl Reaper {
         let jobs = std::mem::take(&mut lock(&self.state).jobs);
         for job in jobs {
             match job {
-                Job::Free(object) => free(core, object),
-                Job::Released(..) | Job::Teardown(_) => {}
+                Job::Free(object) => {
+                    free(core, object);
+                    self.done();
+                }
+                Job::Released(..) => self.done(),
+                Job::Teardown(_) => {}
             }
         }
     }
@@ -395,13 +414,17 @@ pub(crate) fn run(core: Arc<Core>) {
             }
         };
         match next {
-            Next::Job(Job::Free(object)) => free(&core, object),
+            Next::Job(Job::Free(object)) => {
+                free(&core, object);
+                reaper.done();
+            }
             Next::Job(Job::Released(image, bytes)) => {
                 if let Some(image) = image.upgrade() {
                     // Where this is the image's last holder, it goes here, after the work lock.
                     let held = Held::Texture(image);
                     core.work.release(&core, &held, bytes);
                 }
+                reaper.done();
             }
             Next::Job(Job::Teardown(teardown)) => teardown(&core),
             // SAFETY: the caches are the core's device's.

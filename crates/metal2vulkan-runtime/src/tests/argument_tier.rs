@@ -540,10 +540,11 @@ mod on_device {
     /// Shared block (an allocation of its own) and of a texture at an index drop, holds both.
     /// Nothing reads either. Past twice the idle age the allocation is not freed, the
     /// descriptor-slot gauge counts the index and `releases_waiting` counts what waits; once the
-    /// event is set and the command buffer retires, the allocation is freed, nothing waits and
-    /// the gauge no longer counts the index. The reaper thread is held from before the releases
-    /// until then, so the index's vacating waits on the block-maker thread alone, as
-    /// `releases_waiting` falls only after it vacated the index.
+    /// event is set and the command buffer retires, the allocation is freed and the gauge no
+    /// longer counts the index. The reaper thread is held from before the releases until then, so
+    /// the index's vacating waits on the block-maker thread alone; the texture's image, handed to
+    /// the held reaper, still counts in `releases_waiting`, which falls once the reaper goes on
+    /// and frees it.
     #[test]
     fn every_device_holds_a_release_until_the_work_committed_before_it_retires() {
         use crate::tests::command::on_device::{shared_event, within};
@@ -586,14 +587,17 @@ mod on_device {
             assert_eq!(slots, 1, "{name}: the index under the work");
             within("the releases once the work retired", || {
                 counters.metrics().allocations_freed > freed
-                    && counters.gauges().releases_waiting == 0
+                    && counters.gauges().descriptor_slots == 0
             });
-            assert_eq!(
-                counters.gauges().descriptor_slots,
-                0,
-                "{name}: the index once nothing waits"
+            let unfreed = counters.gauges().releases_waiting;
+            assert!(
+                unfreed >= 1,
+                "{name}: {unfreed} releases waiting with the reaper held"
             );
             drop(resume);
+            within("the reaper's frees", || {
+                counters.gauges().releases_waiting == 0
+            });
             println!("{name}: {waiting} releases held under the work, then gone");
         });
     }

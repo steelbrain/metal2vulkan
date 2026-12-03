@@ -449,8 +449,10 @@ in its memory.
   `texture_own_bytes` textures' allocations of their own, and `import_bytes`, `export_bytes` and
   `surface_import_bytes` the imports', the exports' (exported blocks, and an opaque handle's
   surfaces in place) and the surface plane imports' bytes; `releases_waiting`
-  counts the releases of textures and sampler states that wait for work in flight (Set 1 and
-  index grants). The texture blocks
+  counts the releases not yet done: those of textures and sampler states that wait for work in
+  flight (Set 1 and index grants), then each object until the reaper thread has freed it, and
+  each imported or exported block given back until the block-maker thread has freed it. So once
+  it reads 0 with no command buffer live, every release made before is done. The texture blocks
   and the allocations holding the consumer's Private blocks are counted apart, as nothing moves
   a live texture or block and a block or allocation goes back only once it holds nothing:
   `texture_block_held_bytes` counts the texture blocks whole (the one kept empty among them) and

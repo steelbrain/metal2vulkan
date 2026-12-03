@@ -3985,13 +3985,15 @@ pub struct Gauges {
     /// Bytes of the surface plane imports [`surface_imports`](Self::surface_imports) counts, as
     /// each was allocated.
     pub surface_import_bytes: u64,
-    /// Releases of textures' indices, views and images, texture views' views, sampler states'
-    /// indices and device samplers that wait for the command buffers committed before them to
-    /// retire, which may reach them through set 1 with no handle of them; none where nothing was
-    /// in flight at the release. One stops counting once that work has retired and the
-    /// block-maker thread has taken it: an index vacated, so
-    /// [`descriptor_slots`](Self::descriptor_slots) no longer counts it, an object handed to the
-    /// reaper thread, which frees it next.
+    /// Releases the runtime has not yet done. Textures' indices, views and images, texture views'
+    /// views, sampler states' indices and device samplers wait for the command buffers committed
+    /// before them to retire, which may reach them through set 1 with no handle of them; none
+    /// waits where nothing was in flight at the release. Once that work has retired, an index is
+    /// vacated, so [`descriptor_slots`](Self::descriptor_slots) no longer counts it, and an object
+    /// goes to the reaper thread. An object the reaper thread is given counts until it has freed
+    /// it, and an imported or exported block or memory of its own another object held, given back,
+    /// counts until the block-maker thread has freed it. So once this reads 0 with no command
+    /// buffer live, every release made before is done.
     pub releases_waiting: u64,
     /// Indirect command buffers alive, each with its records' block
     /// ([`Device::new_indirect_command_buffer`](crate::Device::new_indirect_command_buffer)).

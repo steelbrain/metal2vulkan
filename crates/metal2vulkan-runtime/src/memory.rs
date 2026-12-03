@@ -1499,24 +1499,28 @@ impl Pool {
     }
 
     /// Takes back an imported or exported block, for the block-maker thread to free, and then to
-    /// run an import's release.
+    /// run an import's release. It counts as a release waiting until it is freed.
     pub(crate) fn give_back_own(&self, memory: Memory, release: Option<Release>) {
         // Noted under the lock, as a release's ([`release`](Self::release)).
         let mut state = self.lock();
         let wait = self.noted();
+        // Counted under the lock, before the block-maker thread can take it.
+        self.counters.rise(Gauge::ReleasesWaiting);
         state.owned.push_back(((memory, release), wait));
         drop(state);
         self.changed.notify_all();
     }
 
     /// Takes back memory of its own that another thread's object held, for the block-maker
-    /// thread to free ([`Loose`]).
+    /// thread to free ([`Loose`]). It counts as a release waiting until it is freed.
     ///
     /// # Safety
     ///
     /// Nothing uses the memory or the buffer, and nothing will: no GPU work that used them is
     /// pending, and what was bound to the memory but the buffer is destroyed.
     pub(crate) unsafe fn give_back_loose(&self, loose: Loose) {
+        // Counted before the block-maker thread can take it, so the gauge never falls first.
+        self.counters.rise(Gauge::ReleasesWaiting);
         self.lock().loose.push_back(loose);
         self.changed.notify_all();
     }
@@ -1862,6 +1866,7 @@ pub(crate) fn run(core: Arc<Core>) {
         if let Some((memory, release)) = own {
             drop(state);
             free_own(&core, &memory, release);
+            core.counters.fall(Gauge::ReleasesWaiting);
             state = pool.lock();
             continue;
         }
@@ -1869,6 +1874,7 @@ pub(crate) fn run(core: Arc<Core>) {
             drop(state);
             // SAFETY: as given back.
             unsafe { free_loose(&core, loose) };
+            core.counters.fall(Gauge::ReleasesWaiting);
             state = pool.lock();
             continue;
         }
@@ -3022,10 +3028,12 @@ pub(crate) fn free_all(core: &mut Core) {
     };
     for (memory, release) in owned {
         free_own(core, &memory, release);
+        core.counters.fall(Gauge::ReleasesWaiting);
     }
     for loose in loose {
         // SAFETY: as given back.
         unsafe { free_loose(core, loose) };
+        core.counters.fall(Gauge::ReleasesWaiting);
     }
     {
         let state = (core.pool.state.get_mut()).unwrap_or_else(PoisonError::into_inner);

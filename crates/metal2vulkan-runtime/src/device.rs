@@ -889,6 +889,7 @@ impl Device {
             alignment,
         );
         let submit_calls = Arc::new(SubmitCalls::new(counters.clone()));
+        let reaper = Reaper::new(counters.clone());
         let live = instance.teardowns().live();
         let core = Arc::new(Core {
             instance,
@@ -943,7 +944,7 @@ impl Device {
             recorders: Recorders::new(family),
             work,
             done,
-            reaper: Reaper::new(),
+            reaper,
             stamps: StampPools::new(),
             occlusion: OcclusionPools::new(),
             buffer_sets: crate::bound::SetPools::new(),
