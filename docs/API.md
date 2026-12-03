@@ -1972,8 +1972,9 @@ category, and says what makes an operation carry the note and what may differ. E
   macOS 27.0.1: the closest rule 284 of 8,192 samples apart). The conformance crate's probe
   `extended_linear_mip_blends` (the M3 Max, 16,384 lanes per form, filter and shape) puts Metal's
   own two levels' samples, blended by `mix` at the fraction on sixty-fourths, within `0.031` of
-  its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture and within `0.033` of a 3D
-  one's. Measured for the
+  its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture, within `0.033` of a 3D one's,
+  and within `0.0157` of a padded form's 2D one (`R10Unorm_X6`, `RG10Unorm_X12` and their `_sRGB`
+  twins). Measured for the
   bicubic filter by the conformance case `bicubic-texel-classes` (Metal on an Apple M3 Max, macOS
   27.0.1): Metal's results lie on the format's grid, a sixteenth of a code for `RGBA8Unorm`,
   `R8Unorm` and `RGBA8Snorm`, a whole code for `RGBA16Unorm` and an exact `half` for

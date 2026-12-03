@@ -10,11 +10,14 @@
 // (nearest, linear), coordinates up to 0.15 past the edges and levels between two (a quarter on a
 // sixty-fourth, a quarter one `f32` step beside one, the rest random), through a sampler clamping
 // to the edge with a linear mip filter, and at the two levels themselves (the level's integer
-// below and above) through the same sampler with a nearest mip filter. For each lane the line
-// counts the samples equal to the rule (`mix(a, b, w)` as `a * (1 - w) + b * w` in `f32`, no fused
-// multiply-add), within one `f32` step of it, equal to the lower or upper level's sample, and
-// equal to the blend at the unrounded fraction, and gives the largest distance from the rule,
-// absolute and in units of the two samples' difference.
+// below and above) and at the point's own level through the same sampler with a nearest mip
+// filter. For each lane the line counts the samples equal to the rule (`mix(a, b, w)` as
+// `a * (1 - w) + b * w` in `f32`, no fused multiply-add), within one `f32` step of it, equal to
+// the lower or upper level's sample or to the nearest mip filter's at the point's level (where
+// the two levels differ), and equal to the blend at the unrounded fraction, and gives the largest
+// distance from the rule, absolute and in units of the two samples' difference, after the level
+// count of the texture Metal made. A two-plane form (`RGB10A8_2P_XR10` and its twin) is asked
+// only whether a texture of five levels is made.
 //
 //   xcrun clang -fobjc-arc -framework Metal -framework Foundation -o extended_linear_mip_blends \
 //     extended_linear_mip_blends.m
@@ -103,6 +106,18 @@ int main(void) {
         {552, "BGRA10_XR", 8, 1, 1},         {553, "BGRA10_XR_sRGB", 8, 1, 1},
         {554, "BGR10_XR", 4, 3, 0},          {552, "BGRA10_XR", 8, 1, 0},
     };
+    // The two-plane forms: whether a texture of five levels is made.
+    for (NSUInteger raw = 550; raw <= 551; raw++) {
+      MTLTextureDescriptor *td = [MTLTextureDescriptor new];
+      td.pixelFormat = (MTLPixelFormat)raw;
+      td.width = td.height = SIDE;
+      td.mipmapLevelCount = LEVELS;
+      td.usage = MTLTextureUsageShaderRead;
+      td.storageMode = MTLStorageModePrivate;
+      id<MTLTexture> t = [dev newTextureWithDescriptor:td];
+      printf("RESULT two-plane %lu: a texture of %d levels %s\n", (unsigned long)raw, LEVELS,
+             t ? "is made" : "is not made");
+    }
     for (unsigned fi = 0; fi < sizeof forms / sizeof forms[0]; fi++) {
       Form f = forms[fi];
       MTLTextureDescriptor *td = [MTLTextureDescriptor new];
@@ -118,6 +133,8 @@ int main(void) {
         printf("RESULT %s %s: no texture\n", f.name, f.volume ? "3d" : "2d");
         continue;
       }
+      printf("FORM %s %s: a texture of %lu levels\n", f.name, f.volume ? "3d" : "2d",
+             (unsigned long)tex.mipmapLevelCount);
       // Each level's random texels, through a buffer.
       id<MTLCommandBuffer> cb = [q commandBuffer];
       id<MTLBlitCommandEncoder> bl = [cb blitCommandEncoder];
@@ -143,7 +160,7 @@ int main(void) {
       [cb waitUntilCompleted];
       for (int linear = 0; linear < 2; linear++) {
         // The points, and the same points at the level below and above.
-        float *pts = calloc(POINTS * 4 * 3, sizeof(float));
+        float *pts = calloc(POINTS * 4 * 4, sizeof(float));
         for (int i = 0; i < POINTS; i++) {
           float *p = pts + 4 * i;
           for (int c = 0; c < 3; c++) p[c] = unit() * 1.3f - 0.15f;
@@ -162,11 +179,12 @@ int main(void) {
           p[3] = (float)l0 + frac;
           memcpy(pts + 4 * (POINTS + i), p, 16);
           memcpy(pts + 4 * (2 * POINTS + i), p, 16);
+          memcpy(pts + 4 * (3 * POINTS + i), p, 16);
           pts[4 * (POINTS + i) + 3] = (float)l0;
           pts[4 * (2 * POINTS + i) + 3] = (float)(l0 + 1);
         }
-        id<MTLBuffer> pb = [dev newBufferWithBytes:pts length:POINTS * 48 options:MTLResourceStorageModeShared];
-        id<MTLBuffer> ob = [dev newBufferWithLength:POINTS * 48 options:MTLResourceStorageModeShared];
+        id<MTLBuffer> pb = [dev newBufferWithBytes:pts length:POINTS * 64 options:MTLResourceStorageModeShared];
+        id<MTLBuffer> ob = [dev newBufferWithLength:POINTS * 64 options:MTLResourceStorageModeShared];
         id<MTLSamplerState> ss[2];
         for (int mip = 0; mip < 2; mip++) {
           MTLSamplerDescriptor *sd = [MTLSamplerDescriptor new];
@@ -179,7 +197,7 @@ int main(void) {
         id<MTLComputeCommandEncoder> en = [cb computeCommandEncoder];
         [en setComputePipelineState:f.volume ? k3 : k2];
         [en setTexture:tex atIndex:0];
-        for (int part = 0; part < 3; part++) {
+        for (int part = 0; part < 4; part++) {
           [en setSamplerState:ss[part == 0 ? 0 : 1] atIndex:0];
           [en setBuffer:pb offset:part * POINTS * 16 atIndex:0];
           [en setBuffer:ob offset:part * POINTS * 16 atIndex:1];
@@ -193,7 +211,7 @@ int main(void) {
           return 1;
         }
         const float *o = ob.contents;
-        long lanes = 0, rule = 0, ulp = 0, lower = 0, upper = 0, unrounded = 0, flat = 0;
+        long lanes = 0, rule = 0, ulp = 0, lower = 0, upper = 0, unrounded = 0, flat = 0, nearest = 0;
         double maxd = 0, maxrel = 0;
         int shown = 0;
         for (int i = 0; i < POINTS; i++) {
@@ -201,6 +219,7 @@ int main(void) {
           float w = floorf(frac * 64.0f) / 64.0f;
           for (int c = 0; c < 4; c++) {
             float x = o[4 * i + c], a = o[4 * (POINTS + i) + c], b = o[4 * (2 * POINTS + i) + c];
+            nearest += x == o[4 * (3 * POINTS + i) + c] && a != b;
             if (isnan(x) || isnan(a) || isnan(b)) continue;
             lanes++;
             float one = 1.0f - w;
@@ -229,10 +248,10 @@ int main(void) {
           }
         }
         printf("RESULT %s %s %s: %ld lanes (%ld of equal levels); the rule %ld, within an f32 step %ld; "
-               "the lower level %ld, the upper %ld; the unrounded fraction %ld; largest distance %.3g "
-               "(%.4g of the levels' difference)\n",
+               "the lower level %ld, the upper %ld, the nearest mip filter's at the level %ld (of unequal levels); "
+               "the unrounded fraction %ld; largest distance %.3g (%.4g of the levels' difference)\n",
                f.name, f.volume ? "3d" : "2d", linear ? "linear" : "nearest", lanes, flat, rule, ulp, lower,
-               upper, unrounded, maxd, maxrel);
+               upper, nearest, unrounded, maxd, maxrel);
         free(pts);
       }
     }

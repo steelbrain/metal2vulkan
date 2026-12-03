@@ -1319,8 +1319,9 @@ fn select_slot(
 /// constant texel offset or none, no `min_lod_clamp`, and no observed residency, through a
 /// constexpr sampler with one filter for minification and magnification (nearest or linear), no
 /// anisotropy, and no mip filter, a nearest one, or a linear one of a form whose levels' blend is
-/// built (`ExtendedRange::blends_levels`), or through a runtime sampler slot, whose bound sampler
-/// the binder holds to the same (`ResourcePlanner::pair`). Its level is Metal's rule's
+/// built (`ExtendedRange::blends_levels`) or of a bfloat form (its nearest one, as Metal's), or
+/// through a runtime sampler slot, whose bound word no check holds to the same (`extended`'s open
+/// gap). Its level is Metal's rule's
 /// (`extended::Level`): an explicit level or a kernel's bias exactly, a fragment function's
 /// implicit level and explicit gradients by Vulkan's level of detail, recorded
 /// (`PrecisionNote::DeviceSampleLevel`). A bfloat form's sample is nearest under either filter, as
@@ -1334,9 +1335,9 @@ fn select_slot(
 /// `bicubic::check`), and refused there for a bfloat or padded form, a gather, a 2D array, and a
 /// swizzled texture (not measured). Every other sampling of the slot is `NotImplemented(Format)`:
 /// a two-plane form's gather, or a padded form's `half` one, an LOD query, a comparison, a 1D or
-/// cube texture, another form's 3D texture, an anisotropic or mixed filter, a linear mip filter of
-/// another form, a constexpr sampler's level bias of its own or empty clamp,
-/// and a dynamic offset.
+/// cube texture, another form's 3D texture, an anisotropic or mixed filter, a constexpr sampler's
+/// linear mip filter of a two-plane form or of `RGB10A2Unorm_sRGB`, its level bias of its own or
+/// empty clamp, and a dynamic offset.
 fn select_extended(
     cx: &mut SelectCx<'_>,
     call: Call<'_>,

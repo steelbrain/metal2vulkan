@@ -473,14 +473,20 @@ impl ExtendedRange {
         )
     }
 
-    /// Whether Metal's linear mip filter of the form's samples is built, a blend of two levels'
-    /// samples (`lower::sampler::extended`): `BGR10_XR`'s and `BGRA10_XR`'s and their `_sRGB`
-    /// twins', measured on an Apple M3 Max. Another form's sample through a sampler with a linear
-    /// mip filter is refused.
+    /// Whether Metal's linear mip filter of the form's samples is built as a blend of two levels'
+    /// samples (`lower::sampler::extended`), measured on an Apple M3 Max: `BGR10_XR`'s and
+    /// `BGRA10_XR`'s, the padded forms' `R10Unorm_X6` and `RG10Unorm_X12`, and their `_sRGB`
+    /// twins'. A bfloat form's linear mip filter reads the one level its nearest mip filter reads,
+    /// and a two-plane form's and `RGB10A2Unorm_sRGB`'s (not measured) are refused.
     pub(crate) fn blends_levels(self) -> bool {
         matches!(
             self,
-            ExtendedRange::Bgr10 { .. } | ExtendedRange::Bgra10 { .. }
+            ExtendedRange::Bgr10 { .. }
+                | ExtendedRange::Bgra10 { .. }
+                | ExtendedRange::R10X6
+                | ExtendedRange::Rg10X12
+                | ExtendedRange::R10X6Srgb
+                | ExtendedRange::Rg10X12Srgb
         )
     }
 

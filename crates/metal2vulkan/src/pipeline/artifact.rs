@@ -731,8 +731,9 @@ pub enum PrecisionNote {
     /// closest rule 284 of 8,192 samples apart). The conformance crate's probe
     /// `extended_linear_mip_blends` (the M3 Max, 16,384 lanes per form, filter and shape) puts
     /// Metal's own two levels' samples, blended by `mix` at the fraction on sixty-fourths, within
-    /// `0.031` of its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture and within
-    /// `0.033` of a 3D one's. A tap of an 8-bit sRGB texture held as its UNORM twin
+    /// `0.031` of its linear-mip sample of a `BGR10_XR` or `BGRA10_XR` 2D texture, within `0.033`
+    /// of a 3D one's, and within `0.0157` of a padded form's 2D one (`R10Unorm_X6`,
+    /// `RG10Unorm_X12` and their `_sRGB` twins). A tap of an 8-bit sRGB texture held as its UNORM twin
     /// is the device's decode of its code ([`PrecisionNote::SrgbTexelDecode`]). Through a runtime
     /// sampler slot the note is specialized on the word of the sampler bound there
     /// (`SpecKey::BoundSamplerWord`, which the runtime reads at each draw or dispatch): it holds

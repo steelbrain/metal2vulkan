@@ -28,9 +28,10 @@
 //!
 //! **A runtime sampler** reads its slot's `SamplerState` word: the sample is linear where the word
 //! states linear minification and magnification, else nearest; the taps follow the word's address
-//! modes, border color, and coordinates, and its level the word's mip filter (below). The binder
-//! refuses a bound sampler whose word states anything else (`ResourcePlanner::pair`) but a cubic
-//! filter (below).
+//! modes, border color, and coordinates, and its level the word's mip filter (below). No check
+//! refuses a bound word that states anything else but a cubic filter (below): mixed filters sample
+//! as nearest, where Metal's sample is not measured. That is an open gap, which no consumer meets
+//! while the runtime makes no texture of these formats.
 //!
 //! **Levels and layers.** A sample reads the level Metal's rule reads (`level`, the rule measured on
 //! the other formats: the level rounded to `half`, clamped into the sampler's clamp and the
@@ -53,10 +54,24 @@
 //! `PrecisionNote::DeviceSampleLevel` (through a runtime sampler where its word states a mip
 //! filter). A constexpr sampler's clamp bounds are its `half`s; a runtime sampler's are its `f32`s,
 //! which its word states for a nearest mip filter (the levels a nearest mip filter reads at them)
-//! and its slot's `SamplerMinLevel` specialization for a linear one (the minimum on the grid), the
-//! binder holding the maximum past every texture's last level. A linear mip filter is built for the
-//! `BGR10_XR` and `BGRA10_XR` forms and their twins (`ExtendedRange::blends_levels`); another
-//! form's is refused. A gather and a bicubic sample read the base level.
+//! and its slot's `SamplerMinLevel` specialization for a linear one (the minimum on the grid); a
+//! linear one's maximum is not read (the runtime sampler's open gap above). A linear mip filter is
+//! built for the `BGR10_XR` and `BGRA10_XR` forms, the padded forms and their twins
+//! (`ExtendedRange::blends_levels`, below); a bfloat form's is its nearest one, as Metal's; a
+//! two-plane form's and `RGB10A2Unorm_sRGB`'s (not measured) are refused through a constexpr
+//! sampler and read the level a nearest mip filter reads through a runtime one (the same open
+//! gap). A gather and a bicubic sample read the base level.
+//!
+//! **The other forms' linear mip filters** (the conformance crate's probe
+//! `extended_linear_mip_blends`, an Apple M3 Max on macOS 27.0.1: 16,384 lanes per form and filter,
+//! nearest and linear, of a 2D texture of five levels, 16 x 16 down, of random codes, at 4,096
+//! points between two levels through a sampler clamping to the edge). A padded form's blends its
+//! two levels, its sample within 0.0157 of its two levels' samples blended by `mix` at the fraction
+//! truncated onto sixty-fourths, and is built as the other blends are (recorded as
+//! `PrecisionNote::BicubicFilterArithmetic`). A bfloat form's sample is, on every lane whose two
+//! levels' samples differ, its nearest mip filter's at the same level: Metal reads one level.
+//! `RGB10A2Unorm_sRGB`'s blend is not measured: the M3 Max samples its base level at every level
+//! asked for, which documented Metal does not, so its samples read the level Metal's rule names.
 //!
 //! **3D textures** (the XR mip probe: every lane of 8,192 nearest and linear samples of each
 //! `BGR10_XR` and `BGRA10_XR` form and `_sRGB` twin's 3D texture of five levels, 16 x 16 x 16
@@ -285,8 +300,9 @@ pub struct Stated {
 impl Stated {
     /// The mip filter and clamp of constexpr sampler `s`, whose mip filter is nearest or linear,
     /// sampling `form`; `None` where its sample is not built: a linear mip filter of a form whose
-    /// levels' blend is not measured (`ExtendedRange::blends_levels`), a level bias of the
-    /// sampler's own, and an empty or NaN clamp.
+    /// levels' blend is not measured (`ExtendedRange::blends_levels`) but a bfloat one, a level
+    /// bias of the sampler's own, and an empty or NaN clamp. A bfloat form's linear mip filter is
+    /// its nearest one (module docs).
     pub(super) fn of(s: &SamplerState, form: ExtendedRange) -> Option<Stated> {
         let (min, max) = (s.lod_min_clamp.to_f32(), s.lod_max_clamp.to_f32());
         if s.lod_bias.to_f32() != 0.0 || min.is_nan() || max.is_nan() || min > max {
@@ -294,6 +310,7 @@ impl Stated {
         }
         let linear = match s.mip_filter {
             MipFilter::Nearest => false,
+            MipFilter::Linear if form.bfloat() => false,
             MipFilter::Linear if form.blends_levels() => true,
             _ => return None,
         };
@@ -932,14 +949,16 @@ fn levels(
             // leaves.
             let near = super::level::word_level(fb, word, Some(x))?;
             let near = fb.glsl(GlslOp::UMin, &[near, last])?;
+            // A bfloat form's linear one reads that level, as Metal's; a form whose blend is not
+            // measured reads it too (the module docs' open gap).
             if !r.form.blends_levels() {
                 return Ok(Some(Levels {
                     first: near,
                     blend: None,
                 }));
             }
-            // A linear one's: its clamp's minimum on Metal's grid, in sixty-fourths; the binder
-            // holds its maximum past every level (`ResourcePlanner::extended_sampler`).
+            // A linear one's: its clamp's minimum on Metal's grid, in sixty-fourths; its maximum
+            // is not read (the module docs' open gap).
             let Some(min) = cx.decl.families.sampler.min_levels.get(&sampler).copied() else {
                 return Err(cx.fail(format!("sampler slot {sampler} has no minimum level")));
             };

@@ -9,9 +9,11 @@
 //! - A level from gradients is Vulkan's level of detail by Metal's rule, and records
 //!   `DeviceSampleLevel`; a runtime sampler's records it where its word states a mip filter. Its
 //!   texels are not executed (the interpreter models no `Log2`).
-//! - What is not built is refused: a linear mip filter of a form whose levels' blend is not
-//!   measured, by the lowering for a constexpr sampler and by the binder for a runtime one, and a
-//!   runtime sampler with a linear mip filter whose clamp's maximum the function does not read.
+//! - A padded form's linear mip filter blends its two levels, and a bfloat form's reads the level
+//!   its nearest one reads, through a constexpr sampler and through a runtime one (the conformance
+//!   crate's probe `extended_linear_mip_blends`).
+//! - What is not built is refused by the lowering: a constexpr sampler's linear mip filter of a
+//!   form whose levels' blend is not measured.
 
 use super::samples::{form_of, raw_of, Through};
 use super::*;
@@ -425,8 +427,8 @@ fn level_samples_are_metals_bytes() {
         let desc = descriptor(r0.linear, r0.mip, r0.clamp);
         let words = constexpr_words(r0.linear, r0.mip, r0.clamp);
         // A runtime sampler's linear mip filter under a clamp whose maximum a nearest mip filter
-        // reads below the last level is the binder's refusal
-        // (`unmeasured_linear_mip_filters_are_refused`): its constexpr twin alone runs.
+        // reads below the last level: the function does not read that maximum (the open gap in
+        // `lower::sampler::extended`'s docs), so its constexpr twin alone runs.
         let bound = r0.mip != SamplerMipFilter::Linear
             || SamplerWord::of(&desc).0 & SamplerWord::LEVEL_MAX == 0;
         let throughs = [
@@ -541,9 +543,10 @@ fn grad_kernel(through: Through) -> String {
         )
 }
 
-/// A linear mip filter is built for the forms whose levels' blend is measured: the lowering
-/// refuses a constexpr sampler's of another form (a two-plane or padded one),
-/// `NotImplemented(Format)`, and builds its nearest mip filter.
+/// A linear mip filter is built for the forms whose levels' blend is measured, and for a bfloat
+/// form, whose linear mip filter is its nearest one: the lowering refuses a constexpr sampler's of
+/// another form (a two-plane form, and `RGB10A2Unorm_sRGB`), `NotImplemented(Format)`, and builds
+/// its nearest mip filter.
 #[test]
 fn unmeasured_linear_mip_filters_are_refused() {
     let forms = [
@@ -557,6 +560,9 @@ fn unmeasured_linear_mip_filters_are_refused() {
             ExtendedRange::Planes { srgb: false },
         ),
         (PixelFormat::R10UnormX6, ExtendedRange::R10X6),
+        (PixelFormat::RG10UnormX12SRGB, ExtendedRange::Rg10X12Srgb),
+        (PixelFormat::RGB10A2UnormSRGB, ExtendedRange::Rgb10A2Srgb),
+        (PixelFormat::RG16Bfloat, ExtendedRange::Rg16Bfloat),
     ];
     for mip in [SamplerMipFilter::Nearest, SamplerMipFilter::Linear] {
         let words = constexpr_words(true, mip, None);
@@ -570,7 +576,8 @@ fn unmeasured_linear_mip_filters_are_refused() {
             for (_, form) in forms {
                 let mut i = LowerInputs::new();
                 i.extended_range.insert(SOURCE, form);
-                let built = mip == SamplerMipFilter::Nearest || form.blends_levels();
+                let built =
+                    mip == SamplerMipFilter::Nearest || form.blends_levels() || form.bfloat();
                 match (typed_module_with(&bc, "k", &p, &i), built) {
                     (Ok(_), true) => {}
                     (Err(crate::error::Error::Unsupported(u)), false) => {
@@ -581,6 +588,134 @@ fn unmeasured_linear_mip_filters_are_refused() {
                         panic!("{mip:?} {form:?} on {stem}: {:?}", other.map(|_| ()))
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The linear mip filters the conformance crate's probe `extended_linear_mip_blends` measured (an
+/// Apple M3 Max on macOS 27.0.1): a padded form's blends its two levels, and a bfloat form's is its
+/// nearest one (Metal reads one level). Each form's constexpr sampler compiles, valid, under
+/// either mip filter; a padded form's linear one records `BicubicFilterArithmetic` and a bfloat
+/// form's no note. On the CPU interpreter, at 64 levels between two, through a constexpr sampler
+/// and through a runtime one: a padded form's sample lies on every lane between the nearest mip
+/// filter's samples of its two levels, and strictly between them on some; a bfloat form's is its
+/// nearest mip filter's sample at the same level, bit for bit.
+#[test]
+fn measured_linear_mip_filters_blend_or_read_one_level() {
+    let padded = [
+        ExtendedRange::R10X6,
+        ExtendedRange::Rg10X12,
+        ExtendedRange::R10X6Srgb,
+        ExtendedRange::Rg10X12Srgb,
+    ];
+    let bfloat = [
+        ExtendedRange::R16Bfloat,
+        ExtendedRange::Rg16Bfloat,
+        ExtendedRange::Rgba16Bfloat,
+    ];
+    let mut s = 0x2545_f491_4f6c_dd1du64;
+    let mut unit = || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s >> 40) as f32 / (1u64 << 24) as f32
+    };
+    let mut points = Vec::new();
+    for k in 0..64 {
+        let level = (k % 3) as f32 + (1 + k % 63) as f32 / 64.0;
+        points.push([unit(), unit(), level, 0.0]);
+    }
+    let at = |level: fn(f32) -> f32| -> Vec<[f32; 4]> {
+        points
+            .iter()
+            .map(|&[u, v, l, layer]| [u, v, level(l), layer])
+            .collect()
+    };
+    let (below, above) = (at(f32::floor), at(|l| l.floor() + 1.0));
+    let kernel = |through| assemble("mip", &level_kernel(through, false, false, false));
+    let constexpr = |mip| Through::Constexpr(constexpr_words(false, mip, None));
+    let (Some(near_bc), Some(linear_bc), Some(runtime_bc)) = (
+        kernel(constexpr(SamplerMipFilter::Nearest)),
+        kernel(constexpr(SamplerMipFilter::Linear)),
+        kernel(Through::Runtime),
+    ) else {
+        return;
+    };
+    let near_desc = descriptor(false, SamplerMipFilter::Nearest, None);
+    let linear_desc = descriptor(false, SamplerMipFilter::Linear, None);
+    for (stem, p) in profiles() {
+        for form in padded.into_iter().chain(bfloat) {
+            let mut inputs = LowerInputs::new();
+            inputs.extended_range.insert(SOURCE, form);
+            for (bc, linear) in [(&near_bc, false), (&linear_bc, true)] {
+                let what = format!("constexpr linear mip {linear} {form:?} on {stem}");
+                let a = validate_entry(bc, "k", &inputs, &p, &what);
+                let noted = a
+                    .precision
+                    .contains(&PrecisionNote::BicubicFilterArithmetic);
+                assert_eq!(noted, linear && !form.bfloat(), "{what}");
+            }
+            validate(
+                &runtime_bc,
+                &inputs,
+                &p,
+                &format!("runtime {form:?} on {stem}"),
+            );
+            // An `_sRGB` form's decode takes the device's `Pow`, which the interpreter does not
+            // model.
+            if form.srgb() {
+                continue;
+            }
+            let mut levels = probe_texture(form, Shape::Plane, 7);
+            // A bfloat form's codes as normal values.
+            if form.bfloat() {
+                for c in levels.iter_mut().flatten().flatten().flatten() {
+                    *c |= 0x3c00;
+                }
+            }
+            let module = |bc: &[u8], what: &str| {
+                typed_module_with(bc, "k", &p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"))
+            };
+            // The linear mip filter's module and sampler, and the nearest one's.
+            let arms = [
+                ("constexpr", (&linear_bc, None), (&near_bc, None)),
+                (
+                    "runtime",
+                    (&runtime_bc, Some(linear_desc)),
+                    (&runtime_bc, Some(near_desc)),
+                ),
+            ];
+            for (through, (linear, linear_s), (near, near_s)) in arms {
+                let what = format!("{through} linear mip {form:?} on {stem}");
+                let ((lp, lm), (np, nm)) = (module(linear, &what), module(near, &what));
+                let shape = (form, levels.as_slice(), Shape::Plane);
+                let got = run_levels(&lp, &lm, shape, (&points, false, false), linear_s, &what);
+                let nearest = |points: &[[f32; 4]]| {
+                    run_levels(&np, &nm, shape, (points, false, false), near_s, &what)
+                };
+                if form.bfloat() {
+                    assert_eq!(got, nearest(&points), "{what}");
+                    continue;
+                }
+                let (lo, hi) = (nearest(&below), nearest(&above));
+                let mut between = 0;
+                for (k, ((x, a), b)) in got.iter().zip(&lo).zip(&hi).enumerate() {
+                    for (lane, ((&x, &a), &b)) in x.iter().zip(a).zip(b).enumerate() {
+                        let [x, a, b] = [x, a, b].map(f32::from_bits);
+                        let (min, max) = (a.min(b), a.max(b));
+                        assert!(
+                            x >= min - 1e-6 && x <= max + 1e-6,
+                            "{what}: point {:?} lane {lane}: {x} outside [{a}, {b}]",
+                            points[k]
+                        );
+                        between += usize::from(x > min && x < max);
+                    }
+                }
+                assert!(
+                    between > 0,
+                    "{what}: no lane between its two levels' samples"
+                );
             }
         }
     }
