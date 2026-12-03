@@ -8054,11 +8054,13 @@ variant	metal2vulkan-air::intrinsics::MathFn::Log	Log
 variant	metal2vulkan-air::intrinsics::MathFn::Log10	Log10
 variant	metal2vulkan-air::intrinsics::MathFn::Log2	Log2
 variant	metal2vulkan-air::intrinsics::MathFn::Mad	Mad
+variant	metal2vulkan-air::intrinsics::MathFn::Mad24	Mad24(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::MadHi	MadHi(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::MadSat	MadSat(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::Max	Max
 variant	metal2vulkan-air::intrinsics::MathFn::Min	Min
 variant	metal2vulkan-air::intrinsics::MathFn::Mix	Mix
+variant	metal2vulkan-air::intrinsics::MathFn::Mul24	Mul24(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::MulHi	MulHi(Sign)
 variant	metal2vulkan-air::intrinsics::MathFn::Popcount	Popcount
 variant	metal2vulkan-air::intrinsics::MathFn::Pow	Pow

@@ -159,6 +159,11 @@ fn every_math_entry_decodes_and_checks() {
                 if f == MathFn::Dot && !ty.is_vector() {
                     continue;
                 }
+                // `mul24` and `mad24` are of 32-bit lanes alone
+                // (`mul24_and_mad24_decode_on_32_bit_lanes_alone`).
+                if matches!(f, MathFn::Mul24(_) | MathFn::Mad24(_)) && ty.elem != Elem::I32 {
+                    continue;
+                }
                 let name = format!("{prefix}.{}", token(ty));
                 let AirIntrinsic::Math(m) = air(&name) else {
                     panic!("{name}");
