@@ -3087,6 +3087,77 @@ fn a_heap_texture_write_covers_the_buffer_and_texture_it_meets_until_they_are_wr
     );
 }
 
+/// A texture made over a buffer holds that buffer's bytes, so the buffer's cover is the texture's:
+/// a dispatch whose pipeline state writes a heap texture placed over a heap buffer covers each
+/// texture made over the buffer, by each selector that makes one, and a whole write of the buffer
+/// takes the cover off them all.
+#[test]
+fn a_texture_over_a_covered_heap_buffer_is_covered_with_its_buffer() {
+    let mut kept = Kept::default();
+    kept.heap_answers.insert(4, (0x1000, 0x1000));
+    kept.kernel_writes.insert(9, vec![0]);
+    let over_buffer = [
+        "newTextureWithDescriptor:offset:bytesPerRow:",
+        "newTiledTextureWithDescriptor:offset:bytesPerRow:",
+        "newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:",
+    ];
+    let overs = [12, 13, 14].map(Value::Object);
+    let (report, ended) = played(&mut kept, |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        w.call("newHeapWithDescriptor:", 1, 2, &heap_of(0x1_0000, 1), &[])?;
+        let buffer = [Value::Uint(0x1000), Value::Uint(0), Value::Uint(0)];
+        w.call("newBufferWithLength:options:offset:", 2, 3, &buffer, &[])?;
+        w.call("m2v.textureDescriptor", 0, 4, &[map(&[])], &[])?;
+        let texture = [Value::Object(4), Value::Uint(0)];
+        w.call("newTextureWithDescriptor:offset:", 2, 5, &texture, &[])?;
+        // The descriptor, offset, bytes per row and (the linear selector's) bytes per image.
+        let over = [
+            Value::Object(4),
+            Value::Uint(0),
+            Value::Uint(0x40),
+            Value::Uint(0x1000),
+        ];
+        for (made, selector) in (12..).zip(over_buffer) {
+            let args = &over[..selector.matches(':').count()];
+            w.call(selector, 3, made, args, &[])?;
+        }
+        w.call("newCommandQueue", 1, 6, &[], &[])?;
+        w.call("newComputePipelineStateWithFunction:error:", 1, 9, &[], &[])?;
+        w.call("commandBuffer", 6, 20, &[], &[])?;
+        w.call("computeCommandEncoder", 20, 21, &[], &[])?;
+        let state = [Value::Object(9)];
+        w.call("setComputePipelineState:", 21, 0, &state, &[])?;
+        let slot = [Value::Object(5), Value::Uint(0)];
+        w.call("setTexture:atIndex:", 21, 0, &slot, &[])?;
+        let size = map(&[("width", Value::Uint(1)), ("height", Value::Uint(1))]);
+        let groups = [size.clone(), size];
+        let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
+        w.call(dispatch, 21, 0, &groups, &[])?;
+        w.call("endEncoding", 21, 0, &[], &[])?;
+        w.call("commit", 20, 0, &[], &[])?;
+        w.call("m2v.check", 0, 0, &overs, &[])?;
+        let whole = [Value::Uint(0), Value::Bytes(vec![7; 0x1000])];
+        w.call("m2v.write", 3, 0, &whole, &[])?;
+        w.call("m2v.check", 0, 0, &overs, &[])
+    });
+    ended.unwrap();
+    let covered: Vec<(u64, bool)> = (report.checks.iter())
+        .map(|check| (check.object, check.covered))
+        .collect();
+    assert_eq!(
+        covered,
+        [
+            (12, true),
+            (13, true),
+            (14, true),
+            (12, false),
+            (13, false),
+            (14, false)
+        ]
+    );
+    assert_eq!(report.covered, 1, "the write covers the buffer once");
+}
+
 /// A compute encoder's plural residency declarations, and a render encoder's with stages, take
 /// covers off as their single forms do, each of the list (the stream records each C array and its
 /// count as one list, then the usage, then the stages): `useResources:count:usage:` with write
