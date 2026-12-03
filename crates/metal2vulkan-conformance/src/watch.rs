@@ -800,6 +800,15 @@ impl<S: Side, W: Watcher> Side for Watching<S, W> {
         self.inner.empty_command_buffers()
     }
 
+    fn managed_naming(
+        &mut self,
+        way: crate::managed_naming::Way,
+        libraries: crate::managed_naming::Libraries,
+    ) -> Answer<Vec<u8>> {
+        let _span = self.watch("managed_naming");
+        self.inner.managed_naming(way, libraries)
+    }
+
     fn sparse_tile_size_in_bytes(&mut self, page: crate::sparse_query::QueryPage) -> Answer<u64> {
         let _span = self.watch("sparse_tile_size_in_bytes");
         self.inner.sparse_tile_size_in_bytes(page)
