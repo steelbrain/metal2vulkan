@@ -149,7 +149,7 @@ impl RenderPipelineState {
                 function(Some(&descriptor.vertex)),
                 function(descriptor.fragment.as_ref()),
             ],
-            Made::Mesh(descriptor) => [None, function(descriptor.fragment.as_ref())],
+            Made::Mesh => [None, None],
         }
     }
 
@@ -183,8 +183,9 @@ pub(crate) struct RenderInner {
 enum Made {
     /// `newRenderPipelineStateWithDescriptor:error:`'s.
     Vertex(RenderPipelineDescriptor),
-    /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s.
-    Mesh(MeshPipelineDescriptor),
+    /// `newRenderPipelineStateWithMeshDescriptor:options:reflection:error:`'s, of which the state
+    /// keeps nothing: no pass makes its content again.
+    Mesh,
 }
 
 /// The vertex function's index in a draw's tables, and the fragment function's.
@@ -1020,7 +1021,7 @@ impl crate::Device {
             inner: Arc::new(RenderInner {
                 compiled,
                 numbered,
-                descriptor: Made::Mesh(descriptor.clone()),
+                descriptor: Made::Mesh,
                 folded: OnceLock::new(),
             }),
         })
@@ -2714,7 +2715,7 @@ impl RenderPipelineState {
                 false,
                 false,
             ],
-            Made::Mesh(_) => [false; TABLES],
+            Made::Mesh => [false; TABLES],
         }
     }
 

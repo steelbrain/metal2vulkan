@@ -218,8 +218,8 @@ pub(crate) fn records(piece: [u32; 3], pieces: u32) -> Vec<u8> {
 /// The group counts' bytes, as the object function or the launcher reads them.
 pub(crate) fn count_bytes(counts: [u32; 3]) -> [u8; 12] {
     let mut out = [0; 12];
-    for (at, axis) in out.chunks_exact_mut(4).zip(counts) {
-        at.copy_from_slice(&axis.to_le_bytes());
+    for (at, axis) in out.as_chunks_mut::<4>().0.iter_mut().zip(counts) {
+        *at = axis.to_le_bytes();
     }
     out
 }
