@@ -15,8 +15,8 @@
 //! - LLVM `fence` instructions: a system fence is `OpMemoryBarrier`, a single-thread one nothing.
 //! - Coherent accesses take the Vulkan memory model where the profile has it with its device
 //!   scope, and `GLSL450` with `Coherent` storage buffers elsewhere, exact either way.
-//! - A coherent access beside a storage image is `NotImplemented{Lowering(MemoryModel)}` (its
-//!   image accesses would need `NonPrivateTexel` under the Vulkan model).
+//! - A coherent access beside a storage image orders the image's texels: `NonPrivateTexel` under the
+//!   Vulkan model, `Coherent` storage images under `GLSL450`.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -1688,14 +1688,19 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
     )
 }
 
-/// Under the Vulkan memory model a storage image's accesses would need `NonPrivateTexel` to stay
-/// ordered by barriers, which is not emitted, so a function with a coherent access and a storage
-/// image is `NotImplemented{Lowering(MemoryModel)}` on every profile with `vulkanMemoryModel`, and
-/// on the others, whose `GLSL450` form keeps the same rule. The same kernel with a plain store
-/// instead of the coherent one compiles and passes L3 everywhere.
+/// Under the Vulkan memory model a storage image's reads and writes carry `NonPrivateTexel`
+/// (`sync::memory_model::coherence`), so a barrier orders them with other invocations' accesses as
+/// under `GLSL450`, and a function with a coherent access and a storage image compiles on every
+/// profile and passes L3. Where the profile has `vulkanMemoryModel` and its device scope, the
+/// coherent store selects that model, and the texture's every read and write carries
+/// `NonPrivateTexel` and no `MakeTexel*` (the texture has Metal's default threadgroup coherence);
+/// elsewhere the function keeps `GLSL450` and every storage buffer and storage image is `Coherent`
+/// (the interlock's check). The same kernel with a plain store keeps `GLSL450` and plain texel
+/// operands. The runtime's `coherent_texels` test runs such a kernel on each device.
 #[test]
-fn a_coherent_access_beside_a_storage_image_is_refused() {
+fn a_coherent_access_beside_a_storage_image_orders_its_texels() {
     use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
+    use crate::spirv::ir::{Inst, TexelMemory};
     let Some(coherent) = assemble(
         "coherent_image",
         &coherent_image_kernel(
@@ -1730,26 +1735,63 @@ fn a_coherent_access_beside_a_storage_image_is_refused() {
             SPIRV_WORDS,
         )
     };
-    let want = Unsupported::not_implemented(Feature::Lowering(LowerFamily::MemoryModel));
-    let mut modelled = 0;
-    for stem in PROFILES {
-        let prof = p(stem);
-        let a = with(&plain, &prof).unwrap_or_else(|e| panic!("{stem}: plain: {e}"));
-        link_and_validate(&a, &prof).unwrap_or_else(|e| panic!("{stem}: plain: L3: {e}"));
-        let e = with(&coherent, &prof).expect_err("refused");
-        let Error::Unsupported(u) = e else {
-            panic!("{stem}: {e:?}");
-        };
-        assert_eq!(
-            (u.feature, u.needs),
-            (want.feature.clone(), want.needs.clone()),
-            "{stem}"
+    let mut profiles: Vec<(String, DeviceProfile)> =
+        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
+    let model = [
+        VkFeature::VulkanMemoryModel,
+        VkFeature::VulkanMemoryModelDeviceScope,
+    ];
+    profiles.push((
+        "lavapipe without the memory model".into(),
+        without("lavapipe", &model),
+    ));
+    // The texel operands of the function's storage-image reads and writes.
+    let texels = |bc: &[u8], prof: &DeviceProfile| -> Vec<TexelMemory> {
+        let (_, m) = typed_module_with(bc, "coherent_image", prof, &inputs);
+        (m.blocks().iter().flat_map(|b| b.insts.iter()))
+            .filter_map(|n| match &n.inst {
+                Inst::ImageRead { mem, .. } | Inst::ImageWrite { mem, .. } => Some(*mem),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut forms = [0; 2];
+    for (stem, prof) in &profiles {
+        let fields = prof.fields();
+        let vulkan = fields.vulkan_memory_model
+            && fields
+                .enabled
+                .features
+                .contains(&VkFeature::VulkanMemoryModelDeviceScope);
+        forms[usize::from(vulkan)] += 1;
+        let a = with(&plain, prof).unwrap_or_else(|e| panic!("{stem}: plain: {e}"));
+        link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: plain: L3: {e}"));
+        let plain_texels = texels(&plain, prof);
+        assert!(
+            plain_texels.len() >= 2 && plain_texels.iter().all(|m| !m.non_private()),
+            "{stem}: plain: {plain_texels:?}"
         );
-        if prof.fields().vulkan_memory_model {
-            modelled += 1;
+        let a = with(&coherent, prof).unwrap_or_else(|e| panic!("{stem}: coherent: {e}"));
+        let (_, words) =
+            link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{stem}: coherent: L3: {e}"));
+        let coherent_texels = texels(&coherent, prof);
+        assert!(coherent_texels.len() >= 2, "{stem}: {coherent_texels:?}");
+        if vulkan {
+            assert!(
+                (coherent_texels.iter()).all(|m| m.non_private() && m.made_scope().is_none()),
+                "{stem}: {coherent_texels:?}"
+            );
+        } else {
+            assert!(
+                coherent_texels.iter().all(|m| !m.non_private()),
+                "{stem}: {coherent_texels:?}"
+            );
+            let held = crate::pipeline::testing::interlocked_coherence(&words)
+                .unwrap_or_else(|e| panic!("{stem}: {e}"));
+            assert!(!held.vulkan && held.storage_image >= 2, "{stem}: {held:?}");
         }
     }
-    assert!(modelled > 0, "no profile has vulkanMemoryModel");
+    assert!(forms.iter().all(|&n| n > 0), "{forms:?}");
 }
 
 const SPINS: &str = r#"@flag = internal addrspace(3) global i32 undef, align 4

@@ -972,18 +972,17 @@ fn heap_beside_store(storage: bool, coherent: bool) -> String {
         .replace("@@STORE@@", store)
 }
 
-/// For heaps: a heap storage class's reads and writes are storage-image accesses, which the Vulkan
-/// memory model a coherent access selects orders only with `NonPrivateTexel`, which is not emitted.
-/// So a heap texture read and written beside a coherent store is
-/// `NotImplemented{Lowering(MemoryModel)}`, as a storage slot is
-/// (`a_coherent_access_beside_a_storage_image_is_refused`), whether or not the device leaves the
-/// class's out-of-bounds accesses to robustness. Where it does (`robustImageAccess2`), the class is
-/// `Volatile`, and the refusal is the same typed one at selection, never the builder's
-/// `GlobalRule::VolatileTarget`. A sampled heap texture beside the same coherent store, and
-/// either one beside a plain store, compiles and passes L3.
+/// For heaps: a heap storage class's reads and writes are storage-image accesses, which take the
+/// function's coherence as a storage slot's do (`texture::emit::texel_memory`): `NonPrivateTexel`
+/// under the Vulkan memory model a coherent access selects, so a barrier orders them with other
+/// invocations' (`a_coherent_access_beside_a_storage_image_orders_its_texels`). So a heap texture
+/// read and written beside a coherent store compiles and passes L3, whether or not the device
+/// leaves the class's out-of-bounds accesses to robustness (where it does, `robustImageAccess2`,
+/// the class is volatile, and its accesses carry `VolatileTexel`, never the `Volatile` decoration
+/// that model bans), as do a sampled heap texture beside the same coherent store and either one
+/// beside a plain store.
 #[test]
-fn a_coherent_access_beside_a_heap_storage_image_is_refused() {
-    let want = Unsupported::not_implemented(Feature::Lowering(LowerFamily::MemoryModel));
+fn a_coherent_access_beside_a_heap_storage_image_compiles() {
     let profiles = [
         ("moltenvk-m3", m3()),
         (
@@ -999,21 +998,9 @@ fn a_coherent_access_beside_a_heap_storage_image_is_refused() {
                     return;
                 };
                 let what = format!("{stem}: storage {storage}, coherent {coherent}");
-                if storage && coherent {
-                    let u = match compile(&bc, "heap_store", p) {
-                        Ok(_) => panic!("{what}: compiled under the Vulkan memory model"),
-                        Err(e) => unsupported(e),
-                    };
-                    assert_eq!(
-                        (u.feature, u.needs),
-                        (want.feature.clone(), want.needs.clone()),
-                        "{what}"
-                    );
-                } else {
-                    let a = compile(&bc, "heap_store", p)
-                        .unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-                    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-                }
+                let a = compile(&bc, "heap_store", p)
+                    .unwrap_or_else(|e| panic!("{what}: compile: {e}"));
+                link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
             }
         }
     }

@@ -17,6 +17,7 @@ mod buffer_accesses;
 mod cache;
 mod choice;
 mod coherence;
+mod coherent_texels;
 pub(crate) mod command;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod completion_orders;
