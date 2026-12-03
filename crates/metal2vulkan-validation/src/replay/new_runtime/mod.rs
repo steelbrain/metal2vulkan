@@ -3279,6 +3279,8 @@ impl Backend for NewRuntime {
             ("other_barriers", metrics.other_barriers),
             ("bytes_copied", metrics.bytes_copied),
             ("heap_moves", metrics.heap_moves),
+            ("stencil_bit_draws", metrics.stencil_bit_draws),
+            ("sample_copies", metrics.sample_copies),
             ("over_copies", metrics.over_copies),
             ("over_copy_bytes", metrics.over_copy_bytes),
             ("over_copies_imported", metrics.over_copies_imported),

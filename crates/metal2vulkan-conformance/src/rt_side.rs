@@ -20,8 +20,9 @@
 //! block-compressed format ([`metal2vulkan_runtime::Texture::precision_note`]) and a sampler state that
 //! reads an opaque-black border ([`metal2vulkan_runtime::SamplerState::precision_note`]). This side
 //! announces the notes of each state its case dispatched or drew with, of each texture and
-//! sampler state it made, and of each upload into a 32-bit float depth (`upload_note`), by the
-//! codes the suite's allowances name (`metal2vulkan-degrade-<kind>`).
+//! sampler state it made, and of each upload into a 32-bit float depth or a multisample texture's
+//! 16-bit depth (`upload_note`), by the codes the suite's allowances name
+//! (`metal2vulkan-degrade-<kind>`).
 
 use crate::case::{
     Answer, ArgumentSlot, Bindings, Failure, Handle, SamplerSpec, ShaderSource, Side,
@@ -527,9 +528,14 @@ impl<'a> RtSide<'a> {
 
 /// The static note of an upload into `texture` of `option`, where it reaches a 32-bit float depth:
 /// `Depth32Float`'s, or `Depth32Float_Stencil8`'s under its depth option
-/// ([`rt::Texture::FLOAT_DEPTH_UPLOAD_NOTE`]).
+/// ([`rt::Texture::FLOAT_DEPTH_UPLOAD_NOTE`]); or the 16-bit depth of a multisample texture, which
+/// the runtime's own draw writes ([`rt::Texture::SAMPLE_DEPTH_COPY_NOTE`]).
 fn upload_note(texture: &rt::Texture, option: rt::BlitOption) -> Option<rt::PrecisionNote> {
-    let pixel_format = texture.descriptor().pixel_format;
+    let d = texture.descriptor();
+    let pixel_format = d.pixel_format;
+    if pixel_format == PixelFormat::Depth16Unorm && d.sample_count > 1 {
+        return Some(rt::Texture::SAMPLE_DEPTH_COPY_NOTE);
+    }
     let depth = pixel_format == PixelFormat::Depth32Float
         || (pixel_format == PixelFormat::Depth32FloatStencil8
             && option == rt::BlitOption::DepthFromDepthStencil);

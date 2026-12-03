@@ -319,9 +319,9 @@ surface! {
         enum OwnKernel N;
         fn own_draw;
         struct OwnDrawModules N;
-        enum SampleAspect N;
+        enum SampleAspect E;
         struct SampleBytes E;
-        enum SampleWrite N;
+        enum SampleWrite E;
         struct ComputePipeline N;
         struct ComputePipelineMetalInfo N;
         struct CompileReport N;

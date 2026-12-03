@@ -17,7 +17,7 @@ use metal2vulkan::pipeline::{own_draw, own_kernel, OwnKernel, SampleWrite};
 use std::sync::Mutex;
 
 /// What one of the runtime's own draws is made for.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DrawKey {
     pub(crate) write: SampleWrite,
     /// The format of the depth or stencil attachment it renders into.

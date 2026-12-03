@@ -4,7 +4,10 @@
 //! Metal's answer here is a **rule**, not a table — "each copy unit of the buffer lands in its
 //! sample by the layout measured for colour, texel `(x, y)` sample `s` at
 //! `offset + y * bytesPerRow + (x * n + s) * bpp`, the samples outside a region keep the clear, and
-//! the copy back out returns the buffer bit for bit" — measured by a probe on an **Apple M4**.
+//! the copy back out returns the buffer bit for bit" — measured by a probe on an **Apple M3 Max**
+//! under macOS 27.0.1 and on a **Radeon Pro 5300M** and an **Intel UHD Graphics 630** under macOS
+//! 26.7.1, each plainly and under Metal's API validation layer; Apple's documentation of the two
+//! calls says nothing of a multisample texture.
 //! Every call on the path is public: a render pass that clears and draws nothing,
 //! `copyFromBuffer:toTexture:` into the depth or stencil aspect, a dispatch that reads every
 //! sample, and `copyFromTexture:toBuffer:` back. So record mode **runs** these cases on the oracle,
@@ -38,7 +41,9 @@
 //! Nothing here faults a GPU, hangs one or trips a watchdog: one command buffer a row, a clear that
 //! draws nothing, two blits and one dispatch of a thread a sample.
 
+use crate::allowance::Allowance;
 use crate::case::{call, Abort, Case, Input, MetalSource, Side};
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
@@ -124,12 +129,10 @@ const fn part(name: &'static str, format: u32) -> Row {
 /// The rows: the stencil aspect at both sample counts and over a region inside the texture, and
 /// the 16-bit depth aspect at both sample counts.
 ///
-/// The two `Depth16Unorm` rows are **open gaps of ours**, each with a `known-gaps-rt.tsv` row:
-/// Metal copies the buffer into the 16-bit aspect and back, and we refuse the copy in
-/// (`RuntimeGap::MultisampledBufferCopy`, on a device without `maintenance8` or carrying the
-/// measured copy defect). A refusal of something plain Metal does is a bug of ours by the owner's
-/// standing rule, so the rows stay here and stay red in the ledger's own way: the run prints them
-/// as refusals, counts them as refusals, and fails the day either stops refusing.
+/// The runtime copies each row as its own work (the runtime's README, the blit encoder's copies):
+/// a draw into each sample, and a dispatch out of them. Its copy into a 16-bit depth carries the
+/// static note `rounded-sample-depth-copy` (`Texture::SAMPLE_DEPTH_COPY_NOTE`), which the
+/// `Depth16Unorm` rows declare.
 ///
 /// # The four rows this family does not yet hold, and what measuring them found
 ///
@@ -140,12 +143,11 @@ const fn part(name: &'static str, format: u32) -> Row {
 /// - **`Depth32Float`, four rows** (54 x 54 and 80 x 80 at 4 samples, 54 x 54 at 2, and a region
 ///   inside 8 x 8). Metal returns the buffer **bit for bit**, every edge value included: both
 ///   denormals, every NaN payload, both infinities, -1, 1, the float after 1, 2 and the largest
-///   float all come back unchanged, and the samples outside a region keep the clear. Ours differs
-///   at **one element of all four rows** — copy unit 1, the edge value **-0**, which Metal keeps
-///   and we answer as +0. The suite has no way to allow that alone: an
-///   [`Allowance`](crate::allowance::Allowance) covers a **site**, and loosening a 46,656-byte site
-///   to tolerate four bytes would throw away the comparison that makes the row worth having. A
-///   per-element allowance on a bytes site is what these rows are waiting for.
+///   float all come back unchanged, and the samples outside a region keep the clear. The runtime
+///   refuses the copy of a multisample 32-bit float depth (`Gap::TextureBytes` of
+///   `TextureBytesCause::MultisampleFloatDepth`): the draw that would write it takes no value
+///   outside `[0, 1]` through `FragDepth`, and Metal's answer for those values is to be read on a
+///   Mac again first.
 const ROWS: [Row; 5] = [
     whole("buffer-depth-samples-s8-54-4", STENCIL8, 4, 54),
     whole("buffer-depth-samples-s8-54-2", STENCIL8, 2, 54),
@@ -369,6 +371,16 @@ impl Case for BufferDepthSamples {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The runtime's copy into a multisample 16-bit depth carries its static note
+        // (`rounded-sample-depth-copy`), which moves no code on a device that rounds to nearest
+        // or toward zero: one declaration, which loosens the notices site alone.
+        (self.row.format == DEPTH16UNORM)
+            .then(|| crate::replay::notice_allowance(Degradation::RoundedSampleDepthCopy.code()))
+            .into_iter()
+            .collect()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

@@ -39,8 +39,8 @@ use crate::spirv::ir::{
     ImageUsage, IoDir, MemAccess, StorageClass, Type, TypedModule,
 };
 
-/// The aspect a copy moves, and the unit it moves a sample of it as.
-#[non_exhaustive]
+/// The aspect a copy moves, and the unit it moves a sample of it as. Exhaustive: a runtime
+/// handles each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SampleAspect {
     /// A stencil aspect: one byte a sample, the stencil's value.
@@ -60,8 +60,7 @@ impl SampleAspect {
     }
 }
 
-/// How the copy in writes each sample's unit.
-#[non_exhaustive]
+/// How the copy in writes each sample's unit. Exhaustive: a runtime makes a draw of each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SampleWrite {
     /// A 16-bit depth's code `c` as `FragDepth`, `min((c + 1/4) / 65535, 1)`, for a draw that
