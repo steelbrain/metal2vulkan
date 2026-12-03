@@ -576,18 +576,20 @@ impl TilingFeatures {
 }
 
 /// The view-format list of a plane's image in place in `tiling`: each of the plan's `formats`
-/// whose features (`features`) sample, none where fewer than two remain, as a list of one format
-/// is the image's own.
+/// whose features in that tiling (`features`) sample, as a view's format features are its
+/// format's in its image's own tiling (Vulkan 12.6.1: a `LINEAR` image's, the format's
+/// `linearTilingFeatures`; a modifier image's, the format's `drmFormatModifierTilingFeatures` of
+/// the image's modifier); none where fewer than two remain, as a list of one format is the
+/// image's own.
 pub(crate) fn view_list(
     formats: &[vk::Format],
     tiling: InPlaceTiling,
     features: impl Fn(vk::Format) -> TilingFeatures,
 ) -> Vec<vk::Format> {
-    let _ = tiling;
     let list: Vec<vk::Format> = (formats.iter().copied())
         .filter(|&format| {
             features(format)
-                .linear
+                .of(tiling)
                 .contains(vk::FormatFeatureFlags2::SAMPLED_IMAGE)
         })
         .collect();
