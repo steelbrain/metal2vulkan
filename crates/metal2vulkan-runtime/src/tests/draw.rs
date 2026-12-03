@@ -4041,7 +4041,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     /// Vulkan's standard locations are Metal's and the floor requires them
     /// (`standardSampleLocations`).
     /// A state of one sample drawn in the pass is `DrawKind::AttachmentFormats`, and a pass of a
-    /// 4-sample and a 1-sample attachment `RenderPassKind::SampleCounts`.
+    /// 4-sample and a 1-sample attachment `RenderPassKind::SampleCounts`. The device renders each
+    /// of Metal's counts, 1, 2, 4 and 8, that its `framebufferColorSampleCounts`,
+    /// `framebufferDepthSampleCounts` and `framebufferStencilSampleCounts` all hold, and no other
+    /// (`supportsTextureSampleCount:`).
     #[test]
     fn every_device_draws_four_samples_where_metal_places_them() {
         let (Some(library), Some(kernels)) = (
@@ -4062,10 +4065,23 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 device.supports_texture_sample_count(1),
                 "{name}: Vulkan requires 1"
             );
-            for count in [0, 3, 8, 16] {
-                assert!(
-                    !device.supports_texture_sample_count(count),
-                    "{name}: {count}"
+            // Metal's counts (1, 2, 4 and 8) the device renders into a colour, a depth and a
+            // stencil attachment, and nothing else.
+            let raw = device.raw();
+            // SAFETY: the physical device is the instance's.
+            let limits =
+                unsafe { (raw.instance).get_physical_device_properties(raw.physical_device) }
+                    .limits;
+            let renders = (limits.framebuffer_color_sample_counts
+                & limits.framebuffer_depth_sample_counts
+                & limits.framebuffer_stencil_sample_counts)
+                .as_raw();
+            for count in 0..=64 {
+                let metal = matches!(count, 1 | 2 | 4 | 8);
+                assert_eq!(
+                    device.supports_texture_sample_count(count),
+                    metal && renders & count != 0,
+                    "{name}: {count} samples, of the framebuffer counts {renders:#x}"
                 );
             }
             (device.grant_indices(IndexClass::Texture, 1, 1))

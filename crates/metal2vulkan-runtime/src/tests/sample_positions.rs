@@ -40,7 +40,8 @@
 //!   the device's `sampleLocationSampleCounts` lacks, and a pass with a depth attachment, are the
 //!   runtime's gap.
 //! - The standard locations the runtime answers `getDefaultSamplePositions:count:` with are plain
-//!   Metal's answers on an Apple M3 Max at 1, 2 and 4 samples, bit for bit.
+//!   Metal's answers on an Apple M3 Max at 1, 2 and 4 samples, and on an AMD Radeon Pro 5300M at
+//!   8, bit for bit.
 
 /// The placement and the answer's gates, with no device.
 mod placed {
@@ -343,7 +344,7 @@ mod placed {
     /// Plain Metal's answers to `getDefaultSamplePositions:count:` at each count an Apple M3 Max
     /// renders, macOS 27.0.1 (the conformance crate's `probes/default_sample_positions.m`, job
     /// m3-max-78953), sample `i` at `i`.
-    pub(crate) const METAL_DEFAULTS: [(u32, &[[f32; 2]]); 3] = [
+    pub(crate) const METAL_DEFAULTS: [(u32, &[[f32; 2]]); 4] = [
         (1, &[[0.5, 0.5]]),
         (2, &[[0.75, 0.75], [0.25, 0.25]]),
         (
@@ -353,6 +354,21 @@ mod placed {
                 [0.875, 0.375],
                 [0.125, 0.625],
                 [0.625, 0.875],
+            ],
+        ),
+        // An AMD Radeon Pro 5300M's, macOS 26.7.1 (job 82204): the oracle, an Apple M3 Max,
+        // renders no 8 samples.
+        (
+            8,
+            &[
+                [0.5625, 0.3125],
+                [0.4375, 0.6875],
+                [0.8125, 0.5625],
+                [0.3125, 0.1875],
+                [0.1875, 0.8125],
+                [0.0625, 0.4375],
+                [0.6875, 0.9375],
+                [0.9375, 0.0625],
             ],
         ),
     ];

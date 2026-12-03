@@ -521,12 +521,14 @@ fn a_class_measured_nowhere_in_a_stage_names_the_stage() {
 /// No device answers more than an Apple GPU: each answer a vendor's limit could raise past Apple's
 /// is the lower of the two. Every profile below has at least an Apple GPU's limits, and the
 /// profiles of other vendors' GPUs more of some, so each answers exactly the Apple GPU's: 1024
-/// threads, 32 KiB of threadgroup memory, 16384 texels a side, and no sample count above 4.
+/// threads, 32 KiB of threadgroup memory and 16384 texels a side. Its sample counts are Metal's
+/// (1, 2, 4 and 8) that the device renders into a colour, a depth and a stencil attachment.
 #[test]
 fn no_profile_answers_more_than_an_apple_gpu() {
-    let apple = vk::SampleCountFlags::COUNT_1
+    let metal = vk::SampleCountFlags::COUNT_1
         | vk::SampleCountFlags::COUNT_2
-        | vk::SampleCountFlags::COUNT_4;
+        | vk::SampleCountFlags::COUNT_4
+        | vk::SampleCountFlags::COUNT_8;
     // (profile, its own [threads, threadgroup memory, most samples, 2D texture size])
     for (stem, own) in [
         ("nvidia-pascal-linux", [1536, 49152, 8, 32768]),
@@ -562,7 +564,8 @@ fn no_profile_answers_more_than_an_apple_gpu() {
             "{stem}"
         );
         assert_eq!(m.max_threadgroup_memory_length, 32 * 1024, "{stem}");
-        assert_eq!(m.raster_sample_counts, both & apple, "{stem}");
+        let renders = both & l.framebuffer_stencil_sample_counts;
+        assert_eq!(m.raster_sample_counts, renders & metal, "{stem}");
         assert_eq!(m.max_texture_dimension_2d, 16_384, "{stem}");
     }
     let pascal = device("nvidia-pascal-linux");
@@ -573,7 +576,16 @@ fn no_profile_answers_more_than_an_apple_gpu() {
     let lavapipe = device("lavapipe");
     assert_eq!(
         lavapipe.metal_properties().raster_sample_counts,
-        vk::SampleCountFlags::COUNT_1 | vk::SampleCountFlags::COUNT_4
+        vk::SampleCountFlags::COUNT_1
+            | vk::SampleCountFlags::COUNT_4
+            | vk::SampleCountFlags::COUNT_8
+    );
+    let m3 = device("moltenvk-m3");
+    assert_eq!(
+        m3.metal_properties().raster_sample_counts,
+        vk::SampleCountFlags::COUNT_1
+            | vk::SampleCountFlags::COUNT_2
+            | vk::SampleCountFlags::COUNT_4
     );
 }
 
@@ -597,9 +609,11 @@ fn metal_properties_report_d3_d4_values() {
             m.raster_sample_counts,
             l.framebuffer_color_sample_counts
                 & l.framebuffer_depth_sample_counts
+                & l.framebuffer_stencil_sample_counts
                 & (vk::SampleCountFlags::COUNT_1
                     | vk::SampleCountFlags::COUNT_2
-                    | vk::SampleCountFlags::COUNT_4),
+                    | vk::SampleCountFlags::COUNT_4
+                    | vk::SampleCountFlags::COUNT_8),
             "{stem}"
         );
         assert_eq!(
