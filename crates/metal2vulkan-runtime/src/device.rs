@@ -333,6 +333,12 @@ pub(crate) struct Core {
     /// ([`Core::arena_budget`]), so a small dispatch splits.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) arena_budget: std::sync::atomic::AtomicU64,
+    /// For the device tests: the linear image query of a texture over a buffer refuses the image
+    /// extended for its views' storage (`texture::Plan`'s `extended`), as a device whose linear
+    /// tiling or external image query makes the plain image alone does. It exists in device test
+    /// builds alone, and so does its read (`texture::linear_extent`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) extended_linear_refused: AtomicBool,
     /// The private arena's last block (`crate::arena`).
     pub(crate) arena: crate::arena::Last,
     /// For the device tests: nanoseconds added to the host time of each calibration read, as a
@@ -945,6 +951,8 @@ impl Device {
             fail_waits: std::sync::atomic::AtomicU32::new(0),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             arena_budget: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            extended_linear_refused: AtomicBool::new(false),
             arena: Mutex::new(Weak::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             calibration_lateness: std::sync::atomic::AtomicU64::new(0),
@@ -1816,18 +1824,14 @@ impl Core {
 
     /// Whether an allocation of `class` in its own type is to fail as out of device memory: the
     /// device tests' stand-in for a full device, which only they set.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn fails_private(&self, class: MemoryClass) -> bool {
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if class == MemoryClass::Private {
-            let fail = |left: u32| left.checked_sub(1);
-            let ordering = Ordering::Relaxed;
-            return self
-                .fail_private
+        let fail = |left: u32| left.checked_sub(1);
+        let ordering = Ordering::Relaxed;
+        class == MemoryClass::Private
+            && (self.fail_private)
                 .try_update(ordering, ordering, fail)
-                .is_ok();
-        }
-        let _ = class;
-        false
+                .is_ok()
     }
 
     /// Whether Vulkan's device type is integrated or CPU ([`Device::has_unified_memory`]): then a

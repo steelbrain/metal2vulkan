@@ -1878,10 +1878,12 @@ made, with no lock, and never rewritten for layouts.
   (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`), where the device's image format query makes that image
   with every usage, flag and sample count it makes the plain one with; in place over a buffer, its
   linear image too where the linear query makes it and the format's linear tiling holds the
-  storage, else it stays in place plain. Its home is then the general layout, and its own
-  format's views take the usage that format holds. So its view of the stored format has a storage
-  element, and `Metrics::extended_view_dispatches` counts the dispatches that write such a view at
-  a slot; with no such image it has none (`StorageElementCase::Unextended`). An 8-bit sRGB
+  storage, else, where the plain linear image would hold, the texture is the counted copy
+  (`OverCause::ViewStorage`, Known gaps of textures), whose optimal image is extended. Its home is
+  then the general layout, and its own format's views take the usage that format holds. So its
+  view of the stored format has a storage element, and `Metrics::extended_view_dispatches` counts
+  the dispatches that write such a view at a slot; where the optimal query makes no such image it
+  has none (`StorageElementCase::Unextended`), the one query that leaves a view so. An 8-bit sRGB
   texture's own storage element is then its unorm sibling's view (Known gaps of textures).
 - The sampled element's view is the format's, through its component mapping with the
   descriptor's swizzle composed over it; a depth or stencil format's view takes its depth, else
@@ -2102,7 +2104,9 @@ made, with no lock, and never rewritten for layouts.
   holds: the buffer's memory (`over_copies_host_memory`, `_dma_buf`, `_dma_bufs`, `_dedicated`
   for an exported block's, `_surface` for an exported surface's buffer), a spilled block
   (`_spilled`), no linear image of the format, usage and size (`_linear`), a format feature the
-  linear tiling lacks (`_linear_features`), then the linear image as made: its row pitch or
+  linear tiling lacks (`_linear_features`), a linear image made plain alone where the texture's
+  image is extended for its views' storage (`_view_storage`), then the linear image as made: its
+  row pitch or
   start (`_pitch`), a render target's reach (`_render_reach`), the place off its memory
   alignment (`_alignment`) and its other memory requirements (`_image_memory`), each with its
   `over_copy_bytes_` field. A texture in place over host memory's import counts its one restore
@@ -2191,11 +2195,11 @@ made, with no lock, and never rewritten for layouts.
   `None` where it does, else the `OverCause` its copies count under. It takes `new_texture`'s own
   checks and makes the linear image `new_texture` would bind, reads its layout and memory
   requirements and destroys it, never bound, so the answer is the form `new_texture` makes, for the
-  life of the buffer's block. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`
-  and `LinearFeatures` come from the device's queries of the descriptor alone (pixel format, usage
-  and size) and the kind of memory the buffer's bytes lie in: each holds for every buffer of that
-  kind of memory at every place, so a caller may keep it per descriptor and kind of memory and
-  import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach` and
+  life of the buffer's block. `HostMemory`, `DmaBuf`, `DmaBufs`, `Dedicated`, `Surface`, `Linear`,
+  `LinearFeatures` and `ViewStorage` come from the device's queries of the descriptor alone (pixel
+  format, usage and size) and the kind of memory the buffer's bytes lie in: each holds for every
+  buffer of that kind of memory at every place, so a caller may keep it per descriptor and kind of
+  memory and import no further buffer to ask. `Spilled`, `Pitch`, `Alignment`, `RenderReach` and
   `ImageMemory` depend on the buffer and its place. A texture at offset 32 with rows 3648 bytes apart (`R8Unorm` 3648
   wide, or `RGBA8Unorm`, `BGRA8Unorm` or `R32Uint` 912 wide) is in place on the Iris Xe (ANV, Mesa
   26.2.6), which lays those rows at 3648 and aligns their memory to the texel. The RTX 3090
@@ -2555,6 +2559,26 @@ made, with no lock, and never rewritten for layouts.
   (`Error::Vulkan`).
 - A texture over a buffer other than 2D of one level, sample and slice, or of a depth, stencil
   or compressed format, is not made (`Gap::TextureOverBuffer`).
+- A texture over a buffer that shaders write through a view of another format the device stores,
+  whose own format it does not store (`PixelFormatView` with `ShaderWrite`, or an 8-bit sRGB
+  texture with `ShaderWrite` through its unorm sibling), is copied between the buffer and an image
+  of its own where the device's linear image query makes the plain linear image but not the one
+  extended for that view's storage (`VK_IMAGE_CREATE_EXTENDED_USAGE_BIT`, for the buffer's import
+  handle where it has one), or the view format's linear tiling lacks the storage its optimal tiling
+  has: `OverCause::ViewStorage`, counted in `Metrics::over_copies_view_storage` and
+  `Metrics::over_copy_bytes_view_storage` (and in `Metrics::over_copies`). In place, plain, the
+  write through the view would have no storage element and would not land; the copy's optimal
+  image is extended, and the write lands. `Buffer::new_texture_in_place` refuses such a texture
+  (`Refusal::TextureNotInPlace`, `ViewStorage`), and `Buffer::texture_copy_cause` answers the
+  same. No card the runtime's tests ran on answers so for a 2 by 2 `RGBA8Unorm_sRGB` texture
+  written through its `RGBA8Unorm` view, of `PixelFormatView` usage or not: the RTX 3090 and the
+  RTX 2080 (NVIDIA 620.70.06), the RX 7900 XTX, the RX 550 and the Radeon 780M, Phoenix and Hawk
+  Point (RADV, Mesa 26.2.6), the Iris Xe (ANV, Mesa 26.2.6) and lavapipe (Mesa 26.2.6) make its extended linear image
+  over a Shared block of the runtime's, the integrated and CPU devices over host memory's import
+  too, and the Iris Xe and lavapipe over a dma-buf's import too, which the RX 550 and the 780M copy
+  for `DmaBuf` whether or not the image is extended, as the RX 7900 XTX does, and on which NVIDIA's driver takes no memory
+  type for a udmabuf (jobs m3-max-83540, -83541, -83587, -83542, -83545, -83560, -83544 and -83537). The
+  runtime's tests reach the copy through a stand-in for such a query.
 - A texture over a buffer whose pitch, place, memory type or format features the device's
   linear image does not meet is copied between the buffer and an image of its own: the copies
   Metal does not make, counted (`Metrics::over_copies`). A program that rounds its pitch past the

@@ -3322,6 +3322,11 @@ impl Backend for NewRuntime {
                 "over_copy_bytes_linear_features",
                 metrics.over_copy_bytes_linear_features,
             ),
+            ("over_copies_view_storage", metrics.over_copies_view_storage),
+            (
+                "over_copy_bytes_view_storage",
+                metrics.over_copy_bytes_view_storage,
+            ),
             ("over_copies_pitch", metrics.over_copies_pitch),
             ("over_copy_bytes_pitch", metrics.over_copy_bytes_pitch),
             ("over_copies_render_reach", metrics.over_copies_render_reach),

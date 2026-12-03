@@ -674,3 +674,151 @@ fn rgb9e5_words_are_metals_at_either_mode() {
         }
     }
 }
+
+/// A half-float or `RG11B10Float` texel held as words (`texture::written_words`) converts only
+/// values in range. A lane's denormal code is its value times `2^(14 + m)` converted to an integer
+/// (`words::small_float_bits`), which a normal lane of `2^(18 - m)` or more (256 for a half float,
+/// 4096 for an 11-bit float, 8192 for a 10-bit one) takes past `u32` before the select drops it,
+/// and `OpConvertFToU` of a value its result type cannot hold is undefined. On the interpreter,
+/// which traps such a conversion, the words of normal, past-largest, infinite and denormal lanes
+/// are the format's codes: a half float's bits from bit 0 and 16, `RG11B10Float`'s 11-bit floats
+/// from bit 0 and 11 and its 10-bit float from bit 22.
+#[test]
+fn half_and_small_float_words_convert_only_values_in_range() {
+    use crate::metal::PixelFormat;
+    let f4 = vec(float(32), 4);
+    let out = vec(int(32), 2);
+    let two = |e: i32| 2f32.powi(e);
+    // Red and green of RG16Float: 256 and -65504; past the largest, rounded toward zero to the
+    // largest; the infinities; the denormals 16 * 2^-24 and -2^-24.
+    let half: &[([f32; 4], u32)] = &[
+        ([256.0, -65504.0, 0.0, 0.0], 0xfbff_5c00),
+        ([70000.0, -1.0e9, 0.0, 0.0], 0xfbff_7bff),
+        ([f32::INFINITY, f32::NEG_INFINITY, 0.0, 0.0], 0xfc00_7c00),
+        ([two(-20), -two(-24), 0.0, 0.0], 0x8001_0010),
+    ];
+    // RG11B10Float: 4096 and each channel's largest (0x6c0, 0x7bf, 0x3df); past the largest, and
+    // the denormals 32 * 2^-20 and 8 * 2^-19 (0x7bf, 0x020, 0x008).
+    let small: &[([f32; 4], u32)] = &[
+        ([4096.0, 65024.0, 64512.0, 0.0], 0xf7fd_fec0),
+        ([1.0e6, two(-15), two(-16), 0.0], 0x0201_07bf),
+    ];
+    for (pf, texels) in [
+        (PixelFormat::RG16Float, half),
+        (PixelFormat::RG11B10Float, small),
+    ] {
+        let what = format!("{pf:?}");
+        let m = kernel_with(
+            &[f4],
+            out,
+            &|fb, x| {
+                let (lo, hi) = crate::lower::texture::written_words(fb, pf, false, x[0])?;
+                let t = crate::lower::arith::ops::ty(fb, out)?;
+                fb.composite_construct(t, &[lo, hi])
+            },
+            true,
+            false,
+        )
+        .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
+        let cases: Vec<Case> = texels
+            .iter()
+            .map(|(t, _)| vec![t.iter().map(|x| u64::from(x.to_bits())).collect()])
+            .collect();
+        let words = run_module(&what, m, &[f4], out, &cases);
+        for ((t, want), w) in texels.iter().zip(&words) {
+            assert_eq!(
+                (w[0] as u32, w[1] as u32),
+                (*want, 0),
+                "{what} {t:?}: {:#010x}",
+                w[0] as u32
+            );
+        }
+    }
+}
+
+/// A texture buffer's half-float and `RG11B10Float` words (`texture::written_words`) are Metal's
+/// at either `textureWriteRoundingMode`, bit for bit: over the 65,536 texels of the conformance
+/// crate's probe `texture_buffer_write_rounding` (`probe_texels`, the texels of
+/// `texture_write_rounding_storage`), the FNV-1a hash of the words of each texel (its bytes, texel
+/// by texel) is the hash of the texture buffer Metal wrote for the same texels (an Apple M3 Max
+/// under macOS 27.0.1, m3-max-83395): toward zero at the default mode, and at mode 2 (`half_up`,
+/// a fragment function's write) to nearest even, a half-float channel past the largest finite
+/// value to the infinity, an `RG11B10Float` one held at the largest finite value. Metal's texture
+/// buffer was `RGBA16Float`, which no device holds as words: its texel is the words of
+/// `RG16Float`, the half-float format held as words, of red and green and then of blue and alpha.
+/// `RG11B10Float` is held to Metal's words for `float` texels and for texels rounded to `half`; a
+/// `half` texel into a half-float format is exact at either mode.
+#[test]
+fn half_and_small_float_words_are_metals_at_either_mode() {
+    use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
+    use crate::metal::PixelFormat;
+    let texels = probe_texels();
+    let f4 = vec(float(32), 4);
+    let out = vec(int(32), 2);
+    for (pf, bytes, half, metal) in [
+        (
+            PixelFormat::RG16Float,
+            8,
+            false,
+            [0x993d_c604_31a5_6c12, 0x2856_b76a_7020_9910],
+        ),
+        (
+            PixelFormat::RG11B10Float,
+            4,
+            false,
+            [0x80dd_f177_f2da_baa4, 0x34b4_4c03_740e_f405],
+        ),
+        (
+            PixelFormat::RG11B10Float,
+            4,
+            true,
+            [0xf4cf_b84d_0e1a_d021, 0xa8ca_cdd0_49ef_9b26],
+        ),
+    ] {
+        let cases: Vec<Case> = texels
+            .iter()
+            .map(|t| {
+                let t = match half {
+                    true => t.map(|x| f16_bits_to_f32(f32_to_f16_bits(x))),
+                    false => *t,
+                };
+                vec![t.iter().map(|x| u64::from(x.to_bits())).collect()]
+            })
+            .collect();
+        for (half_up, want) in [false, true].into_iter().zip(metal) {
+            let texel = if half { "half" } else { "float" };
+            let what = format!("{pf:?} {texel} texels, half_up {half_up}");
+            let m = kernel_with(
+                &[f4],
+                out,
+                &|fb, x| {
+                    let words = crate::lower::texture::written_words;
+                    let (lo, hi) = match pf {
+                        // RGBA16Float's texel: RG16Float's word of red and green, then of blue
+                        // and alpha.
+                        PixelFormat::RG16Float => {
+                            let ba = fb.vector_shuffle(x[0], x[0], &[2, 3, 0, 1])?;
+                            let (rg, _) = words(fb, pf, half_up, x[0])?;
+                            let (ba, _) = words(fb, pf, half_up, ba)?;
+                            (rg, ba)
+                        }
+                        _ => words(fb, pf, half_up, x[0])?,
+                    };
+                    let t = crate::lower::arith::ops::ty(fb, out)?;
+                    fb.composite_construct(t, &[lo, hi])
+                },
+                true,
+                false,
+            )
+            .unwrap_or_else(|e| panic!("{what}: build: {e:?}"));
+            let words: Vec<u8> = run_module(&what, m, &[f4], out, &cases)
+                .iter()
+                .flat_map(|w| {
+                    let pair = (w[0] as u32 as u64) | ((w[1] as u32 as u64) << 32);
+                    pair.to_le_bytes().into_iter().take(bytes)
+                })
+                .collect();
+            assert_eq!(fnv(FNV0, &words), want, "{what}");
+        }
+    }
+}

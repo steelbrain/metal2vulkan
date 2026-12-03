@@ -965,6 +965,12 @@ fn route(cx: &SelectCx<'_>, id: InstId, inst: &Inst) -> Route {
         }
         InstKind::ICmp { a, .. } if is_ptr(cx, *a) => Route::Family(LowerFamily::Access),
         InstKind::Select { t, .. } if is_ptr(cx, *t) => Route::Family(LowerFamily::Access),
+        // A merge of handle words is a handle's (`access::handle`'s word webs).
+        InstKind::Select { .. } | InstKind::Freeze(_)
+            if access::handle::is_word(&cx.families.access, Value::Inst(id)) =>
+        {
+            Route::Family(LowerFamily::Access)
+        }
         // A field of an intersect result is the ray tracing family's, and so is its primitive-data
         // pointer carried through an aggregate.
         InstKind::ExtractValue { agg, .. }

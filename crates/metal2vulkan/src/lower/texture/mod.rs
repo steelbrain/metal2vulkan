@@ -188,6 +188,8 @@ pub(crate) use emit::{
 pub use emit::{emit, held_texel, to_image};
 pub(crate) use slot::depth_comparison;
 pub use status::StatusUse;
+#[cfg(test)]
+pub(crate) use words::written_words;
 pub(crate) use words::{gate as words_gate, HANDLE_WORD, HANDLE_WORD_SHIFT};
 
 use crate::lower::access::handle::HandleTarget;

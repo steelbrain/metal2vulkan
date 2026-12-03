@@ -4920,11 +4920,12 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
     // external image query that declines the image), or for a cause the device's linear image
     // declines it for, as over #4 (another row pitch than 256, a start off its alignment, a
     // format or usage its linear tiling lacks, memory it cannot bind).
-    const DECLINES: [&str; 11] = [
+    const DECLINES: [&str; 12] = [
         "over_copies_pitch",
         "over_copies_alignment",
         "over_copies_linear",
         "over_copies_linear_features",
+        "over_copies_view_storage",
         "over_copies_render_reach",
         "over_copies_image_memory",
         "over_copies_spilled",

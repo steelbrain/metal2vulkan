@@ -68,6 +68,7 @@ mod engine_gep_index;
 mod engine_global_builtins;
 mod engine_half_hold;
 mod engine_half_moves;
+mod engine_handle_words;
 mod engine_handles;
 mod engine_heap_groups;
 mod engine_heap_storage_reads;

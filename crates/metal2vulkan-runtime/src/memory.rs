@@ -2077,6 +2077,19 @@ pub(crate) unsafe fn allocate_spilling(
         result.as_ref().is_err_and(Error::is_out_of_device_memory)
     };
     let first = info.memory_type_index;
+    #[cfg(not(all(test, any(m2v_gpu, m2v_cpu_icd))))]
+    // SAFETY: the caller's.
+    let mut result = unsafe {
+        allocate(
+            &core.device,
+            &core.counters,
+            core.max_allocations,
+            info,
+            site,
+        )
+    };
+    // The device tests' full device fails the first type before the driver is called.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     let mut result = match core.fails_private(class) {
         true => Err(Error::out_of_device_memory()),
         // SAFETY: the caller's.

@@ -2619,10 +2619,16 @@ category, and says what makes an operation carry the note and what may differ. E
   `unorm4x8_srgb`'s pack; its `float` read and write record the note where the profile holds an
   extended-range format's texture buffers as words, and its write where it holds an 8-bit sRGB
   one's so, the routine converting every format the profile holds as words. Its other
-  conversions are exact: a
-  normalized code to its correctly rounded quotient, a value to the exact product's code rounded
-  to nearest even, a half or small float exactly, and a write's half or small float toward zero,
-  as Metal's kernel writes.
+  conversions are exact: a normalized code to its correctly rounded quotient, a value to the exact
+  product's code rounded to nearest even, a half or small float exactly, and a write's half or
+  small float toward zero, as Metal's kernel writes. A fragment function's write in a pipeline of
+  `TextureWriteRoundingMode::NearestEven` rounds a half or small float to nearest even instead (a
+  half-float channel's finite value past the largest to the infinity, an `RG11B10Float` channel's
+  held at the largest finite value) and an `RGB9E5Float` word's mantissas half up, as Metal's
+  texture buffer stores them at that mode (an Apple M3 Max, macOS 27.0.1, by the conformance
+  crate's probe `texture_buffer_write_rounding`: every channel that is not a NaN, 262,112
+  half-float and 196,583 `RG11B10Float` channels of each texel type, and 65,536 `RGB9E5Float`
+  texels).
 - `metal2vulkan-degrade-device-fragment-runs` (precision). `PrecisionNote::DeviceFragmentRuns`: A
   fragment function that writes memory (`StageInterface::writes_memory`) in a render pipeline of
   more than one sample, which the pipeline's compile records on its fragment stage, decided by the

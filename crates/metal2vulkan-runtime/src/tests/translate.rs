@@ -31,15 +31,16 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, within};
+    use crate::tests::command::on_device::{each_device, each_device_with, finished, within};
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::StageInKind;
     use crate::{
         host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Library, Limit,
-        MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
+        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Instance, Library,
+        Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
         MAX_BUFFER_LENGTH,
     };
+    use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::metal::{AttributeFormat, IndexType, StepFunction};
     use metal2vulkan::pipeline::{
         KernelVariant, RuntimeFact, StageEntries, StageInputAttributeDescriptor,
@@ -6037,6 +6038,154 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i32, i
                  thread's word past a fence at threadgroup and at device scope"
             );
         });
+    }
+
+    /// A kernel whose one load may reach a typed 64-bit atomic's slot or a `uint` slot that
+    /// `air.atomic.global.add` updates, through one pointer select: thread `t` adds `t` to the
+    /// `ulong` `wide[0]` and 1 to `words[0]`, then loads the `uint` at `wide` (its low word) where
+    /// `t` is 0 and at `words` elsewhere, and stores it to `words[t + 2]`, a store at an offset
+    /// that is not a translation-time constant. The translator's `ADDRESSED_AND_VIEWED` fixture
+    /// (`tests::engine_atomics`).
+    const ADDRESSED_AND_VIEWED: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
+target triple = "air64_v28-apple-macosx26.0.0"
+
+define void @addressed_and_viewed(ptr addrspace(1) %wide, ptr addrspace(1) %words, i32 %t) {
+entry:
+  %v = zext i32 %t to i64
+  %o0 = atomicrmw add ptr addrspace(1) %wide, i64 %v monotonic, align 8
+  %o1 = call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %words, i32 1, i32 0, i32 2, i1 true)
+  %c = icmp eq i32 %t, 0
+  %p = select i1 %c, ptr addrspace(1) %wide, ptr addrspace(1) %words
+  %x = load i32, ptr addrspace(1) %p, align 4
+  %i = add i32 %t, 2
+  %q = getelementptr inbounds i32, ptr addrspace(1) %words, i32 %i
+  store i32 %x, ptr addrspace(1) %q, align 4
+  ret void
+}
+
+declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
+
+!air.kernel = !{!0}
+!0 = !{ptr @addressed_and_viewed, !1, !2}
+!1 = !{}
+!2 = !{!3, !4, !5}
+!3 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"ulong", !"air.arg_name", !"wide"}
+!4 = !{i32 1, !"air.buffer", !"air.location_index", i32 1, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"words"}
+!5 = !{i32 2, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
+"#;
+
+    /// A device's description without `pipelineRobustness`: its translator reaches a kernel's
+    /// buffers at their device addresses (`DeviceProfile::binds_kernel_buffers`), the form of a
+    /// device that does not answer the bound form's query.
+    fn address_form() -> DeviceOptions {
+        DeviceOptions {
+            described: Some(|mut d: DeviceDescription| {
+                d.features.remove(&VkFeature::PipelineRobustness);
+                d
+            }),
+            ..DeviceOptions::default()
+        }
+    }
+
+    /// [`ADDRESSED_AND_VIEWED`] in one threadgroup of 64 threads on every device, in the device's
+    /// own form and in the address form ([`address_form`]): `wide[0]` ends at the sum of the
+    /// threads' indices and `words[0]` at 64, each atomic exact; each thread other than 0 stored a
+    /// value of `words[0]` from after its own add, 1 to 64; thread 0 a low word of `wide[0]` no
+    /// larger than the sum; and no word past the last thread's changed. The select's load reads
+    /// inside both buffers, so a checked load there reads the slot's memory, never the zero range.
+    #[test]
+    fn every_device_loads_through_a_select_of_a_typed_atomic_s_slot_and_another() {
+        const SIZE: u32 = 64;
+        const FILL: u32 = 0xEEEE_EEEE;
+        let entry = "addressed_and_viewed";
+        let bitcode = match llvm_assemble_text(ADDRESSED_AND_VIEWED) {
+            Ok(bitcode) => bitcode,
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("{entry}: {error:?}"),
+        };
+        let library = Library::from_air(&bitcode).expect("the library");
+        let function = library.function(entry).expect("the kernel");
+        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+            FunctionDescriptor::new(function),
+        ));
+        let sum: u64 = (0..u64::from(SIZE)).sum();
+        let body = |name: &str, _: &Instance, device: Device| {
+            let form = match device.translator().profile().binds_kernel_buffers() {
+                true => "bound form",
+                false => "address form",
+            };
+            let queue = device.new_command_queue(4).expect("a queue");
+            let state = state(name, &device, &descriptor);
+            let mut buffers = Buffers::new(&device, 1 << 16);
+            let wide = buffers.buffer(8);
+            let count = SIZE as usize + 6;
+            let words_buffer = buffers.buffer(4 * count as u64);
+            write(&wide, 0, &[0; 8]);
+            let mut fill = vec![FILL; count];
+            fill[0] = 0;
+            write(&words_buffer, 0, &le_bytes(&fill));
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            encoder.set_buffer(Some(&wide), 0, 0).expect("a buffer");
+            encoder
+                .set_buffer(Some(&words_buffer), 0, 1)
+                .expect("a buffer");
+            encoder
+                .dispatch_threadgroups([1, 1, 1], [SIZE, 1, 1])
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let w = words(&wide, 0, 2);
+            assert_eq!(
+                u64::from(w[0]) | (u64::from(w[1]) << 32),
+                sum,
+                "{name}: wide[0]"
+            );
+            let got = words(&words_buffer, 0, count);
+            assert_eq!(got[0], SIZE, "{name}: words[0]");
+            assert_eq!(got[1], FILL, "{name}: words[1]");
+            assert!(
+                u64::from(got[2]) <= sum,
+                "{name}: thread 0's low word {}",
+                got[2]
+            );
+            let wrong = (1..SIZE as usize)
+                .find(|&t| !(1..=SIZE).contains(&got[t + 2]))
+                .map(|t| (t, got[t + 2]));
+            assert_eq!(
+                wrong, None,
+                "{name}: the first thread whose words[0] is out of 1..=64"
+            );
+            assert_eq!(
+                &got[SIZE as usize + 2..],
+                [FILL; 4],
+                "{name}: past the last thread"
+            );
+            println!(
+                "{name}: {form}: a load through a select of a typed atomic's slot and another read \
+                 both slots' memory in 64 threads"
+            );
+        };
+        each_device("compute_addressed_and_viewed", body);
+        each_device_with(
+            "compute_addressed_and_viewed_address_form",
+            address_form,
+            |n, i, d| {
+                assert!(
+                    !d.translator().profile().binds_kernel_buffers(),
+                    "{n}: the address form"
+                );
+                body(n, i, d)
+            },
+        );
     }
 
     /// A kernel of 64 threads that observes its threadgroups through two barriers in a loop of four

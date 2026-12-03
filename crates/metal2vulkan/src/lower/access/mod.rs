@@ -713,6 +713,12 @@ pub struct AccessPlan {
     /// ([`note_variable`]): each reads its `PushField::SlotBounds`, and each of those accesses
     /// whose emitted offset is not a constant is checked against its buffer (`emit::prepare`).
     pub variable: BTreeSet<SlotRef>,
+    /// Under the identity domains with containment on ([`identity_contained`]), the buffer slots
+    /// a load, a copy's read or a pulled fetch may reach, at any offset ([`note_variable`]): a
+    /// read of one of `variable` whose emitted offset is not a constant is checked, and where the
+    /// slot is reached by its device address reads `PushField::ZeroAddress` outside its buffer
+    /// (`emit::prepare`, `pulled`), whatever offset its own access proved.
+    pub read: BTreeSet<SlotRef>,
     /// Under the identity domains, a kernel on a device that binds its buffer arguments
     /// (`DeviceProfile::binds_kernel_buffers`): its storage views are its slots' buffers, each
     /// bound over its buffer, and its pipeline's robust buffer access 2 contains them
@@ -727,9 +733,16 @@ pub struct AccessPlan {
     /// The function's index words ([`index`]): planned with the index extensions.
     pub index_words: BTreeSet<InstId>,
     /// The function's handle words ([`handle`]): integer loads of a handle-array element or of an
-    /// argument-buffer member's resource id that only `inttoptr`s back to the handle read, held as
-    /// the handle index.
+    /// argument-buffer member's resource id that only `inttoptr`s back to the handle read, and the
+    /// members of the word webs that hold one class's handles (`memory::provenance::WordWebs`),
+    /// held as the handle index.
     pub handle_words: BTreeMap<InstId, handle::HandleWord>,
+    /// The constant handles ([`handle`]): each `ptrtoint` constant a planned word web merges, and
+    /// each non-null pointer constant a handle phi takes in, with its handle index.
+    pub handle_constants: BTreeMap<crate::air::ir::ConstId, u32>,
+    /// The handle phis whose every constant incoming value is a handle: null, or one of
+    /// `handle_constants` ([`handle`]).
+    pub constant_phis: BTreeSet<InstId>,
     /// The encodings the loads of each pointer-cell slot group read ([`cell`]), by group: planned
     /// before any store is selected ([`cell::plan_reads`]).
     pub cell_reads: BTreeMap<InstId, cell::Reads>,
@@ -1165,17 +1178,48 @@ pub(crate) fn identity_contained(cx: &SelectCx<'_>) -> bool {
 /// An access of buffer slot `slot`, a read where `read`, whose byte offset is a translation-time
 /// constant only where `fixed`. Under the identity domains with containment on
 /// ([`identity_contained`]), a slot an access may reach at another offset is checked
-/// ([`AccessPlan::variable`]): it reads its `PushField::SlotBounds`, and a read of it reads
-/// `PushField::ZeroAddress` outside. An access at a constant offset stays unchecked.
+/// ([`AccessPlan::variable`]) and reads its `PushField::SlotBounds`, and a read is noted at any
+/// offset ([`AccessPlan::read`]): which reads take `PushField::ZeroAddress` is known once the
+/// slots' forms are ([`place_zero_address`]). An access at a constant offset of a slot no other
+/// access reaches at another stays unchecked.
 pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, read: bool) {
-    if fixed || !identity_contained(cx) {
+    if !identity_contained(cx) {
+        return;
+    }
+    if read {
+        cx.families.access.read.insert(slot);
+    }
+    if fixed {
         return;
     }
     cx.families.access.variable.insert(slot);
     cx.push.insert(PushField::SlotBounds(slot));
-    if read {
-        cx.push.insert(PushField::ZeroAddress);
-    }
+}
+
+/// Place `PushField::ZeroAddress` where some read may be checked on a slot reached by its device
+/// address (`emit::prepare`, `pulled`): a slot of `variable` that a read reaches
+/// ([`AccessPlan::read`]), in the device-address form of `lowering` (by memory-plan slot index)
+/// or `own` (a pulled fetch's own source slots); and nowhere else. A read of a storage view
+/// clamps its offset instead, and an atomic outside its buffer runs nothing. A read whose own
+/// offset the memory plan proves one value counts too: emission checks it where its emitted
+/// offset is not a constant (a select or a phi of pointers), which is not known before it, so
+/// where every such read's emitted offset is a constant the field is placed and not read.
+fn place_zero_address(
+    cx: &mut SelectCx<'_>,
+    lowering: &[Option<SlotLowering>],
+    own: &[(SlotRef, SlotLowering)],
+) {
+    let access = &cx.families.access;
+    let checked_read =
+        |slot: &SlotRef| access.variable.contains(slot) && access.read.contains(slot);
+    let shared = (cx.memory.slots.iter().zip(lowering))
+        .any(|(plan, l)| matches!(l, Some(SlotLowering::Psb { .. })) && checked_read(&plan.slot));
+    let pulled =
+        (own.iter()).any(|(s, l)| matches!(l, SlotLowering::Psb { .. }) && checked_read(s));
+    match shared || pulled {
+        true => cx.push.insert(PushField::ZeroAddress),
+        false => cx.push.remove(&PushField::ZeroAddress),
+    };
 }
 
 /// Whether static-root pointer `ptr`'s byte offset from its roots is a translation-time
@@ -1467,12 +1511,8 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     if bound && views {
         cx.families.access.robust_views = true;
         cx.facts.insert(RuntimeFact::RobustStorageBuffers);
-        // A checked load outside its buffer reads the zero range only where a checked slot is
-        // left.
-        if cx.families.access.variable.is_empty() {
-            cx.push.remove(&PushField::ZeroAddress);
-        }
     }
+    place_zero_address(cx, &lowering, &own);
     let counts = census.counts(stage);
     cx.descriptors = cx.descriptors.plus(&counts);
     let window = (crate::lower::push::base(cx), p.push_window());

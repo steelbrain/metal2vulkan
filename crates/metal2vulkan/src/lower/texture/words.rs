@@ -50,10 +50,14 @@
 //! A write converts as Metal writes a kernel's texel: a normalized channel's value clamped (a NaN
 //! 0) times `2^n - 1` (`2^(n-1) - 1` signed), the exact product rounded to nearest even; a half or
 //! small float rounded toward zero, a finite value past the largest to the largest, an infinity
-//! kept, a NaN to the quiet NaN (`color_write::small_float`); `RGB9E5Float` as
-//! `emit::rgb9e5_word`; an integer saturated to its channel. An 8-bit sRGB colour channel is
-//! encoded by the MSL transfer through the device's `Pow` and `PackUnorm4x8`, and an
-//! extended-range texel by `extended_range::encode` (both `PrecisionNote::DevicePackConversion`).
+//! kept, a NaN to the quiet NaN (`color_write::small_float`); `RGB9E5Float` as `emit::rgb9e5_word`;
+//! an integer saturated to its channel. A fragment function's write in a pipeline of
+//! `textureWriteRoundingMode` 2 rounds a half or small float to nearest even instead (a
+//! half-float's finite value past the largest to the infinity, an `RG11B10Float` one's held at the
+//! largest) and an `RGB9E5Float` word's mantissas half up, as Metal's texture buffer does. An 8-bit
+//! sRGB colour channel is encoded by the MSL transfer through the device's `Pow` and
+//! `PackUnorm4x8`, and an extended-range texel by `extended_range::encode` (both
+//! `PrecisionNote::DevicePackConversion`).
 //!
 //! A texel of four or eight bytes is written with plain stores of its words. A texel of one or two
 //! bytes shares its word with its neighbours: the write clears its bits with an atomic AND and
@@ -138,8 +142,9 @@ pub struct WordsPlan {
     /// The codes the profile holds as words, by usage: bit `c` for code `c`
     /// (`metal::format::texel_buffer_word_codes`).
     pub codes: WordCodes,
-    /// Its writes store an `RGB9E5Float` word's mantissas rounded half up (`Write::half_up`: a
-    /// fragment function's, in a pipeline of `textureWriteRoundingMode` 2), else toward zero.
+    /// Its writes round as Metal's mode 2 does (`Write::half_up`: a fragment function's, in a
+    /// pipeline of `textureWriteRoundingMode` 2): a half-float or `RG11B10Float` channel to nearest
+    /// even and an `RGB9E5Float` word's mantissas half up (`write_texel`), else toward zero.
     pub half_up: bool,
 }
 
@@ -1038,9 +1043,45 @@ fn read_texel(
     }
 }
 
+/// `h`, each lane of `v` (a `vec4` of `f32`) rounded to nearest even to a small float, with a lane
+/// that rounded to the infinity from a finite value held at its format's largest finite value
+/// (`largest`): an infinity stays, and a NaN is the quiet NaN still.
+fn held_finite(
+    fb: &mut FunctionBuilder<'_>,
+    v: SValue,
+    h: SValue,
+    largest: [f32; 4],
+) -> BResult<SValue> {
+    let infinity = kf4(fb, [f32::INFINITY; 4])?;
+    let past = fb.binary(BinOp::FOrdEqual, h, infinity)?;
+    let was = fb.unary(UnOp::IsInf, v)?;
+    let finite = fb.unary(UnOp::LogicalNot, was)?;
+    let held = fb.binary(BinOp::LogicalAnd, past, finite)?;
+    let top = kf4(fb, largest)?;
+    fb.select(held, top, h)
+}
+
+/// For the tests: the words `(lo, hi)` a write of `v` (a `vec4` of `f32`) stores in a texel of
+/// `pf`, a format held as words ([`write_texel`]), at `textureWriteRoundingMode` 2 where
+/// `half_up`.
+#[cfg(test)]
+pub(crate) fn written_words(
+    fb: &mut FunctionBuilder<'_>,
+    pf: crate::metal::PixelFormat,
+    half_up: bool,
+    v: SValue,
+) -> BResult<(SValue, SValue)> {
+    let layout = texel_words(pf).expect("a format held as words").layout;
+    write_texel(fb, (layout, half_up), v)
+}
+
 /// The words `(lo, hi)` of the texel of `layout` that a write of `v` (a `vec4` of `f32` for the
-/// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`;
-/// an `RGB9E5Float` word's mantissas rounded half up where `half_up` (`emit::rgb9e5_word`).
+/// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`.
+/// Where `half_up` (a fragment function's write in a pipeline of `textureWriteRoundingMode` 2), a
+/// half-float channel is rounded to nearest even, a finite value past the largest to the infinity,
+/// an `RG11B10Float` channel to nearest even held at the largest finite value, and an
+/// `RGB9E5Float` word's mantissas half up (`emit::rgb9e5_word`), as Metal's texture buffer stores
+/// them (the conformance crate's probe `texture_buffer_write_rounding`).
 fn write_texel(
     fb: &mut FunctionBuilder<'_>,
     (layout, half_up): (WordLayout, bool),
@@ -1086,9 +1127,15 @@ fn write_texel(
                     fb.select(neg, minus, m)?
                 }
                 FieldKind::Half => {
-                    let rule = ChannelWrite::FloatTowardZero {
-                        mantissa: 10,
-                        signed: true,
+                    let rule = match half_up {
+                        true => ChannelWrite::FloatNearestEven {
+                            mantissa: 10,
+                            signed: true,
+                        },
+                        false => ChannelWrite::FloatTowardZero {
+                            mantissa: 10,
+                            signed: true,
+                        },
                     };
                     let h = crate::lower::arith::color_write::small_float(fb, f4, v, rule)?;
                     small_float_bits(fb, h, [10; 4], [true; 4])?
@@ -1118,17 +1165,25 @@ fn write_texel(
             Ok((word, zero))
         }
         WordLayout::SmallFloats => {
-            let eleven = ChannelWrite::FloatTowardZero {
-                mantissa: 6,
-                signed: false,
+            let rule = |mantissa| match half_up {
+                true => ChannelWrite::FloatNearestEven {
+                    mantissa,
+                    signed: false,
+                },
+                false => ChannelWrite::FloatTowardZero {
+                    mantissa,
+                    signed: false,
+                },
             };
-            let ten = ChannelWrite::FloatTowardZero {
-                mantissa: 5,
-                signed: false,
-            };
-            let rg = crate::lower::arith::color_write::small_float(fb, f4, v, eleven)?;
-            let b = crate::lower::arith::color_write::small_float(fb, f4, v, ten)?;
+            let rg = crate::lower::arith::color_write::small_float(fb, f4, v, rule(6))?;
+            let b = crate::lower::arith::color_write::small_float(fb, f4, v, rule(5))?;
             let h = fb.vector_shuffle(rg, b, &[0, 1, 6, 3])?;
+            // Metal's mode 2 holds a finite value past the largest at the largest (65024 for an
+            // 11-bit float, 64512 for a 10-bit one), where nearest even gives the infinity.
+            let h = match half_up {
+                true => held_finite(fb, v, h, [65024.0, 65024.0, 64512.0, 65024.0])?,
+                false => h,
+            };
             let codes = small_float_bits(fb, h, [6, 6, 5, 6], [false; 4])?;
             // Red's bits from bit 0, green's from 11, blue's from 22.
             let field = |shift, bits| {
@@ -1473,13 +1528,17 @@ fn small_float_bits(
     let normal = fb.binary(BinOp::ISub, a, rebias)?;
     let down = ku4(fb, m.map(|m| 23 - m))?;
     let normal = fb.binary(BinOp::ShiftRightLogical, normal, down)?;
-    // A denormal: the value times `2^(14 + m)`, an exact integer.
-    let af = fb.convert(ConvOp::Bitcast, a, fv)?;
+    // A denormal: the value times `2^(14 + m)`, an exact integer below `2^m`. A normal lane (an
+    // infinity and a NaN included) converts zero instead, since its product may be past `u32`,
+    // where `OpConvertFToU` is undefined; the select below drops the code it gives.
+    let smallest = ku4(fb, [113; 4])?;
+    let is_normal = fb.binary(BinOp::UGreaterThanEqual, e, smallest)?;
+    let none = ku4(fb, [0; 4])?;
+    let small = fb.select(is_normal, none, a)?;
+    let af = fb.convert(ConvOp::Bitcast, small, fv)?;
     let scale = kf4(fb, m.map(|m| 2f32.powi(14 + m as i32)))?;
     let den = fb.binary(BinOp::FMul, af, scale)?;
     let den = fb.convert(ConvOp::ConvertFToU, den, uv)?;
-    let smallest = ku4(fb, [113; 4])?;
-    let is_normal = fb.binary(BinOp::UGreaterThanEqual, e, smallest)?;
     let bits = fb.select(is_normal, normal, den)?;
     let fraction = ku4(fb, [0x007f_ffff; 4])?;
     let f = fb.binary(BinOp::BitwiseAnd, a, fraction)?;

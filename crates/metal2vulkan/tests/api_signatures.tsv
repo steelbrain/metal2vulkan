@@ -1598,6 +1598,7 @@ field	metal2vulkan-runtime::Metrics.over_copies_render_reach	pub over_copies_ren
 field	metal2vulkan-runtime::Metrics.over_copies_spilled	pub over_copies_spilled: u64
 field	metal2vulkan-runtime::Metrics.over_copies_surface	pub over_copies_surface: u64
 field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind	pub over_copies_unkept_kind: u64
+field	metal2vulkan-runtime::Metrics.over_copies_view_storage	pub over_copies_view_storage: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes	pub over_copy_bytes: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_alignment	pub over_copy_bytes_alignment: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_dedicated	pub over_copy_bytes_dedicated: u64
@@ -1615,6 +1616,7 @@ field	metal2vulkan-runtime::Metrics.over_copy_bytes_render_reach	pub over_copy_b
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_shared	pub over_copy_bytes_shared: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_spilled	pub over_copy_bytes_spilled: u64
 field	metal2vulkan-runtime::Metrics.over_copy_bytes_surface	pub over_copy_bytes_surface: u64
+field	metal2vulkan-runtime::Metrics.over_copy_bytes_view_storage	pub over_copy_bytes_view_storage: u64
 field	metal2vulkan-runtime::Metrics.overlapping_copies_refused	pub overlapping_copies_refused: u64
 field	metal2vulkan-runtime::Metrics.partial_variant_ragged_grids	pub partial_variant_ragged_grids: u64
 field	metal2vulkan-runtime::Metrics.partial_variant_whole_grids	pub partial_variant_whole_grids: u64
@@ -8709,6 +8711,7 @@ variant	metal2vulkan-runtime::OverCause::Pitch	Pitch
 variant	metal2vulkan-runtime::OverCause::RenderReach	RenderReach
 variant	metal2vulkan-runtime::OverCause::Spilled	Spilled
 variant	metal2vulkan-runtime::OverCause::Surface	Surface
+variant	metal2vulkan-runtime::OverCause::ViewStorage	ViewStorage
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { width: u32 }
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::Translator	Translator
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::VoteWord	VoteWord { static_length: u32, max: u32 }

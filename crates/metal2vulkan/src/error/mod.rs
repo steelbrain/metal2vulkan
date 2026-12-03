@@ -1096,9 +1096,10 @@ pub enum AccessCause {
     /// A `select` of pointers or handles whose condition is a constant.
     ConstantCondition,
     /// A constant operand the lowering does not materialize: a pointer constant other than null
-    /// or a constant global's address, a phi's incoming pointer constant, a constant handle of no
-    /// single candidate, a constant pointer held in a memory cell, an integer cast to a
-    /// threadgroup pointer that is not a literal, or another constant of no lowered form.
+    /// or a constant global's address, a phi's incoming pointer constant other than a handle, a
+    /// constant handle of no single candidate of its class, a constant pointer held in a memory
+    /// cell, an integer cast to a threadgroup pointer that is not a literal, or another constant
+    /// of no lowered form.
     ConstantOperand,
     /// A pointer whose displacement into its object is not one constant where the lowering needs
     /// one: into the constant blob, a typed private or threadgroup object, or an arena.

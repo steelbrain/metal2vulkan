@@ -26,6 +26,19 @@
 //! ab.b`): the load is the member's heap lookup ([`HandleStrategy::Lookup`]), as a pointer load of
 //! the member is, and each `inttoptr` a copy.
 //!
+//! **Handle words merged at a join** (`memory::provenance::WordWebs`). An older frontend spells
+//! `cond ? samplers[i] : constexpr_sampler` by copying each branch's handle as an integer (an
+//! element's as a plain integer load, a handle parameter's or a constexpr sampler's as the
+//! `ptrtoint` of its pointer) and merging the integers in a `phi`, `select`, or `freeze`, whose
+//! every use is another such merge or an `inttoptr` back to a handle. Provenance makes each
+//! `inttoptr` one of the handles the web's sources hold; where every one of them is a handle of
+//! one class, and each constant one with exactly one candidate, the web's loads are their
+//! elements' handle indices, its merges and `ptrtoint`s the handle index of the branch taken
+//! ([`HandleWord::Joined`]), its constants their handles' indices, and each `inttoptr` a copy
+//! ([`plan_words`]). A web with any other use of its integers is no web, and stays refused. A
+//! handle phi itself takes a constant in only where the constant has exactly one candidate of
+//! the phi's class (the null handle, a constexpr sampler), as a handle `select` does.
+//!
 //! **Heap handles** (`memory::handles`). A texture handle loaded from an argument buffer is its
 //! set-1 heap element: the load reads the member's 8-byte guest resource id as two words through
 //! the argument buffer's slot (an ordinary contained leaf access) and searches the stage's handle
@@ -413,9 +426,10 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
         return Ok(None);
     };
     handle_domain(cx, v, class)?;
-    // A phi's incoming constant would need a pointer constant's materialization, which the
-    // emitter's operands do not provide.
-    if super::phis::incoming(cx, v)?.is_some_and(|i| i.constant) {
+    // A phi's incoming constant is a handle only with exactly one candidate of the phi's class
+    // ([`plan_phi_constants`]).
+    let planned = matches!(v, Value::Inst(p) if cx.families.access.constant_phis.contains(&p));
+    if !planned && super::phis::incoming(cx, v)?.is_some_and(|i| i.constant) {
         return Err(refuse(AccessCause::ConstantOperand));
     }
     if identity_sampler(cx, v) {
@@ -493,6 +507,9 @@ pub enum HandleWord {
     Element(HandleClass),
     /// An argument-buffer member's resource id, a heap handle of this class.
     Member(HandleClass),
+    /// A merge of a word web's handle words, or the bits of one of its handles, of this class
+    /// (`memory::provenance::WordWebs`).
+    Joined(HandleClass),
 }
 
 /// Plan the function's handle words before any instruction is selected: each plain load of an
@@ -599,12 +616,271 @@ pub fn plan_words(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     let planned = plan();
     m.release(charged);
     cx.families.access.handle_words = planned?;
+    plan_webs(cx, m)?;
+    plan_phi_constants(cx, m)
+}
+
+/// Plan the word webs (`memory::provenance::WordWebs`, handles copied as integers and merged as
+/// integers) whose every handle is one class's: provenance made each sink one of the handles its
+/// web's sources hold, and here every sink is a handle of that class, every load reads an element
+/// of a handle array of it, every `ptrtoint` converts a handle of it, and every constant
+/// `ptrtoint` a constant handle of it with exactly one candidate. The integers are never
+/// observed, so each load is its element's handle index ([`HandleWord::Element`]), each merge
+/// and `ptrtoint` the handle index of the branch taken ([`HandleWord::Joined`]), each constant
+/// its handle's index (`AccessPlan::handle_constants`), and each sink a copy. Any other web stays
+/// refused where its instructions are selected. One pass reads the sinks, one the other members,
+/// and one the constants.
+fn plan_webs(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    use crate::memory::provenance::{Root, WordMember, WordSource};
+    let memory = cx.memory;
+    let webs = &memory.words;
+    let n = webs.count() as usize;
+    if n == 0 {
+        return Ok(());
+    }
+    // By web: the class every member read so far agrees on, `Err` once one does not.
+    let mut class: Vec<Result<Option<HandleClass>, ()>> = Vec::new();
+    m.reserve(&mut class, n)?;
+    class.resize(n, Ok(None));
+    let bytes = class.capacity() * std::mem::size_of::<Result<Option<HandleClass>, ()>>();
+    let mut constants: Vec<(u32, crate::air::ir::ConstId, u32)> = Vec::new();
+    let mut constant_bytes = 0usize;
+    let planned = (|| {
+        let agree = |slot: &mut Result<Option<HandleClass>, ()>, c: Option<HandleClass>| {
+            *slot = match (*slot, c) {
+                (Ok(None), Some(c)) => Ok(Some(c)),
+                (Ok(Some(k)), Some(c)) if k == c => Ok(Some(k)),
+                _ => Err(()),
+            };
+        };
+        // The sinks name the class: each a handle whose roots provenance read from its sources.
+        for &(id, w, kind) in webs.members() {
+            m.tick(1)?;
+            if kind != WordMember::Sink {
+                continue;
+            }
+            let here = Value::Inst(id);
+            let held = cx
+                .memory
+                .roots_of(here)
+                .is_some_and(|r| !r.contains(&Root::Dynamic));
+            if let Some(slot) = class.get_mut(w as usize) {
+                agree(slot, handle_class(cx, here).filter(|_| held));
+            }
+        }
+        for &(id, w, kind) in webs.members() {
+            m.tick(1)?;
+            let Some(Ok(Some(c))) = class.get(w as usize).copied() else {
+                continue;
+            };
+            let Some(inst) = cx.body.insts.get(id) else {
+                return Err(cx.invariant("a word web member out of range"));
+            };
+            let holds = match (kind, &inst.kind) {
+                (WordMember::Load, InstKind::Load { ptr, .. }) => array_class(cx, *ptr) == Some(c),
+                (WordMember::Bits, InstKind::Cast { v, .. }) => handle_operand(cx, *v, c).is_ok(),
+                (WordMember::Merge | WordMember::Sink, _) => true,
+                _ => false,
+            };
+            if !holds {
+                if let Some(slot) = class.get_mut(w as usize) {
+                    *slot = Err(());
+                }
+            }
+        }
+        for w in 0..webs.count() {
+            for &(_, s) in webs.sources(w) {
+                m.tick(1)?;
+                let WordSource::Bits {
+                    ptr,
+                    expr: Some(expr),
+                } = s
+                else {
+                    continue;
+                };
+                let Some(Ok(Some(c))) = class.get(w as usize).copied() else {
+                    continue;
+                };
+                match handle_operand(cx, ptr, c) {
+                    Ok(HandleOperand::Const(h)) => {
+                        crate::memory::provenance::grow_working(
+                            &mut constants,
+                            1,
+                            &mut constant_bytes,
+                            m,
+                        )?;
+                        constants.push((w, expr, h));
+                    }
+                    _ => {
+                        if let Some(slot) = class.get_mut(w as usize) {
+                            *slot = Err(());
+                        }
+                    }
+                }
+            }
+        }
+        let entry = tree_bytes(1, std::mem::size_of::<(InstId, HandleWord)>());
+        for &(id, w, kind) in webs.members() {
+            m.tick(1)?;
+            let Some(Ok(Some(c))) = class.get(w as usize).copied() else {
+                continue;
+            };
+            let word = match kind {
+                WordMember::Load => HandleWord::Element(c),
+                WordMember::Merge | WordMember::Bits => HandleWord::Joined(c),
+                WordMember::Sink => continue,
+            };
+            if !cx.families.access.handle_words.contains_key(&id) {
+                m.charge(entry)?;
+            }
+            cx.families.access.handle_words.insert(id, word);
+        }
+        let entry = tree_bytes(1, std::mem::size_of::<(crate::air::ir::ConstId, u32)>());
+        for &(w, expr, h) in &constants {
+            m.tick(1)?;
+            if !matches!(class.get(w as usize), Some(Ok(Some(_)))) {
+                continue;
+            }
+            if !cx.families.access.handle_constants.contains_key(&expr) {
+                m.charge(entry)?;
+            }
+            cx.families.access.handle_constants.insert(expr, h);
+        }
+        Ok(())
+    })();
+    m.release(bytes.saturating_add(constant_bytes));
+    planned
+}
+
+/// Plan the constant incoming values of the function's handle phis: a handle phi takes a constant
+/// in only when the constant has exactly one candidate of the phi's class (`memory::handles`'
+/// `value_candidates`), the null handle or a constexpr sampler's; under the identity domains an
+/// argument buffer's sampler, held as its resource ID, takes only the null one, the nil ID. A
+/// phi whose every constant is one is in `AccessPlan::constant_phis`, each non-null constant's
+/// handle index in `AccessPlan::handle_constants`, and the phi's incoming edge materializes it
+/// ([`phi_constant`]); any other phi with a constant incoming value is refused
+/// ([`lowered_pointer`]). One pass over the phis.
+fn plan_phi_constants(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
+    let body = cx.body;
+    let entry = tree_bytes(1, std::mem::size_of::<InstId>());
+    let constant = tree_bytes(1, std::mem::size_of::<(crate::air::ir::ConstId, u32)>());
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let InstKind::Phi { incoming, .. } = &inst.kind else {
+            continue;
+        };
+        let here = Value::Inst(id);
+        if !incoming.iter().any(|(v, _)| matches!(v, Value::Const(_))) {
+            continue;
+        }
+        let Some(class) = handle_class(cx, here) else {
+            continue;
+        };
+        let identity = identity_sampler(cx, here);
+        let mut all = true;
+        for (v, _) in incoming.iter() {
+            m.tick(1)?;
+            let Value::Const(c) = v else { continue };
+            if null_constant(cx, *v) {
+                continue;
+            }
+            let one = match handles::value_candidates(cx.entry, &cx.memory.abi, *v, class) {
+                Some(Ok(cands)) if !identity => match cands.as_slice() {
+                    [k] => Some(k.handle()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match one {
+                Some(h) => {
+                    if !cx.families.access.handle_constants.contains_key(c) {
+                        m.charge(constant)?;
+                    }
+                    cx.families.access.handle_constants.insert(*c, h);
+                }
+                None => all = false,
+            }
+        }
+        if all {
+            m.charge(entry)?;
+            cx.families.access.constant_phis.insert(id);
+        }
+    }
     Ok(())
+}
+
+/// The value phi `phi` (a handle phi, or a handle word's) takes on its incoming edge from constant
+/// `src`, as [`plan_phi_constants`] and [`plan_webs`] planned it: the null handle (the nil
+/// resource ID for an argument buffer's sampler under the identity domains), or a constant
+/// handle's index. `None` for any other phi or incoming value.
+pub fn phi_constant(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    phi: ValueId,
+    src: ValueId,
+) -> BResult<Option<SValue>> {
+    use crate::air::ir::Const;
+    let Some(Value::Const(c)) = cx.plan.values.value(src) else {
+        return Ok(None);
+    };
+    let ty = cx
+        .plan
+        .phis
+        .binary_search_by_key(&phi, |(v, _)| *v)
+        .ok()
+        .and_then(|i| cx.plan.phis.get(i))
+        .map(|(_, t)| t.clone());
+    let null = matches!(
+        cx.entry.module.consts().get(c).map(|k| &k.value),
+        Some(Const::Null | Const::Undef | Const::Poison)
+    );
+    let handle = match cx.plan.families.access.handle_constants.get(&c) {
+        _ if null => NULL_HANDLE,
+        Some(h) => *h,
+        None => return Ok(None),
+    };
+    match ty {
+        Some(DemoteTy::HandleIndex) => Ok(Some(k32(fb, handle)?)),
+        Some(t) if t == IDENTITY_SAMPLER_ID && null => {
+            Ok(Some(HandleOperand::NullId.emit(cx, fb)?))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Whether `v` is a planned handle word ([`plan_words`]): held as its handle index.
 pub fn is_word(plan: &super::AccessPlan, v: Value) -> bool {
     matches!(v, Value::Inst(l) if plan.handle_words.contains_key(&l))
+}
+
+/// The class of the word web planned word `v` merges, or whose handle's bits it is
+/// ([`HandleWord::Joined`]).
+fn joined_word(plan: &super::AccessPlan, v: Value) -> Option<HandleClass> {
+    match v {
+        Value::Inst(l) => match plan.handle_words.get(&l) {
+            Some(HandleWord::Joined(class)) => Some(*class),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Operand `v` of a merge of a planned word web: a handle word's handle index, or a constant
+/// handle's (`AccessPlan::handle_constants`).
+fn word_operand(cx: &SelectCx<'_>, v: Value) -> Result<HandleOperand, Error> {
+    if is_word(&cx.families.access, v) {
+        return Ok(HandleOperand::Value(operand(cx, v)?));
+    }
+    match v {
+        Value::Const(c) => cx
+            .families
+            .access
+            .handle_constants
+            .get(&c)
+            .map(|h| HandleOperand::Const(*h))
+            .ok_or_else(|| refuse(AccessCause::ConstantOperand)),
+        _ => Err(refuse(AccessCause::HandleUse)),
+    }
 }
 
 /// The class of the heap handle planned word `v` is the resource id of ([`HandleWord::Member`]).
@@ -628,7 +904,33 @@ pub fn select(
     let here = Value::Inst(at);
     let result = handle_class(cx, here);
     let array = array_class(cx, here);
+    let joined = joined_word(&cx.families.access, here);
     Ok(Some(match &inst.kind {
+        // A merge of a word web's handle words, or the bits of one of its handles: the handle
+        // index of the branch taken ([`plan_words`]).
+        InstKind::Select { c, t, f, .. } if joined.is_some() => {
+            let c = match c {
+                Value::Const(_) => return Err(refuse(AccessCause::ConstantCondition)),
+                c => operand(cx, *c)?,
+            };
+            HandleStrategy::Select {
+                c,
+                t: word_operand(cx, *t)?,
+                f: word_operand(cx, *f)?,
+            }
+        }
+        InstKind::Freeze(v) if joined.is_some() => HandleStrategy::Copy {
+            of: word_operand(cx, *v)?,
+        },
+        InstKind::Cast {
+            op: CastOp::PtrToInt,
+            v,
+        } if joined.is_some() => {
+            let class = joined.ok_or_else(|| refuse(AccessCause::HandleUse))?;
+            HandleStrategy::Copy {
+                of: handle_operand(cx, *v, class)?,
+            }
+        }
         InstKind::Gep {
             src_ty,
             base,

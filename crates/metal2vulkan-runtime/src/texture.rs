@@ -502,8 +502,11 @@ struct View {
     reads: TextureSwizzleChannels,
     views: Views,
     /// The view is of a format the device stores, which its texture, made for shader writes,
-    /// lists, but the device's image format query made the image without the storage usage for it
-    /// ([`Plan`]'s `extended`): it has no storage element ([`StorageElementCase::Unextended`]).
+    /// lists, but the device's optimal image format query made the image without the storage usage
+    /// for it ([`Plan`]'s `extended`): it has no storage element
+    /// ([`StorageElementCase::Unextended`]). Over a buffer, a linear image the device makes plain
+    /// alone is the counted copy instead ([`OverCause::ViewStorage`]), so only the optimal query
+    /// leaves a view so.
     unextended: bool,
     /// The view has a storage element through the storage usage its image took for the view's
     /// format alone ([`Plan`]'s `extended`): the image holds no storage view of its own format.
@@ -2664,7 +2667,8 @@ fn check_places(
 /// the answer: memory that did not spill, of a block of the runtime's own or a dma-buf's one
 /// import, for a format and usage the device makes linear images of (for that dma-buf, where the
 /// image binds in its memory), with every format feature its optimal image has that the usage
-/// uses. Where the texture is the counted copy, why ([`OverCause`]). Where it lies in place in a
+/// uses, and, where its image is extended for its views' storage (`Plan::extended`), extended
+/// too. Where the texture is the counted copy, why ([`OverCause`]). Where it lies in place in a
 /// block of the runtime's own, whether its linear image takes the colour attachment usage for
 /// a pass's resolves (`Plan::linear_resolves`).
 fn check_over(
@@ -2755,15 +2759,15 @@ fn check_over(
         let features = linear.contains(optimal & kept_features(plan.usage)) && stored;
         (extent, features)
     };
-    let (mut extent, mut features) = held(plan);
-    // A linear image the device makes plain but not extended is made plain, in place: its views
-    // of another format have no storage element, and no copy is made for them.
-    if plan.extended && !(extent && features) {
-        let plain = plan.unextended();
-        if held(&plain) == (true, true) {
-            (extent, features) = (true, true);
-            *plan = plain;
-        }
+    let (extent, features) = held(plan);
+    // An extended plan's linear image the device makes plain but not extended is the counted
+    // copy, whose optimal image the plan's query made extended (`plan`), so that a write through
+    // the view it is extended for lands; plain, in place, that view would have no storage element.
+    if plan.extended && !(extent && features) && held(&plan.unextended()) == (true, true) {
+        return Ok(Err(match spilled {
+            true => OverCause::Spilled,
+            false => OverCause::ViewStorage,
+        }));
     }
     // In place in a block of the runtime's own, its linear image takes the colour attachment
     // usage where the plan resolves, its tiling's features hold the attachment and the query
@@ -2937,6 +2941,11 @@ fn linear_extent(
     plan: &Plan,
     handle: Option<vk::ExternalMemoryHandleTypeFlags>,
 ) -> Option<vk::Extent3D> {
+    // The device tests' stand-in for a device whose linear query makes the plain image alone.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if plan.extended && (core.extended_linear_refused).load(std::sync::atomic::Ordering::Relaxed) {
+        return None;
+    }
     let mut list = plan.format_list();
     let mut linear = vk::PhysicalDeviceImageFormatInfo2::default()
         .format(plan.format)
@@ -6936,7 +6945,11 @@ impl Buffer {
     /// render target whose advertised subresource passes its rows or the buffer, an import the
     /// external query does not take, a dma-buf's on a device without the foreign queue family,
     /// host memory's on a discrete or virtual device, whose shaders would read it across the
-    /// device's link at each use),
+    /// device's link at each use, a texture whose optimal image is extended for its views' storage
+    /// where the linear image is made plain alone ([`OverCause::ViewStorage`]: a texture shaders
+    /// write whose own format the device does not store, through a view of a format it does,
+    /// `PixelFormatView` with `ShaderWrite` or an 8-bit sRGB texture's unorm sibling, which a
+    /// plain image would give no storage element)),
     /// over a buffer in an import over several dma-bufs
     /// (`Device::import_dma_bufs` on Unix, whose buffer is sparse), and over a buffer in an
     /// exported block ([`Device::new_exported_block`], whose memory is dedicated to its buffer), the
@@ -7047,11 +7060,12 @@ impl Buffer {
     /// Err: as [`Buffer::new_texture`], but that `None` is never [`Refusal::TextureIndex`];
     /// [`Refusal::TextureNotInPlace`], naming the cause its copies would count under
     /// ([`OverCause`]), where `new_texture` would make the counted copy: another pitch, an offset
-    /// off the linear image's memory alignment, a format or usage the linear tiling lacks, memory
-    /// that spilled, a render target whose advertised subresource passes its rows or the buffer,
-    /// an import the external query does not take, a dma-buf's on a device without the foreign
-    /// queue family, host memory's on a discrete or virtual device, an import over several
-    /// dma-bufs, and an exported block. Such a refusal makes no texture and counts no copy. In
+    /// off the linear image's memory alignment, a format or usage the linear tiling lacks, a
+    /// linear image made plain alone for a texture whose image is extended for its views' storage
+    /// ([`OverCause::ViewStorage`]), memory that spilled, a render target whose advertised
+    /// subresource passes its rows or the buffer, an import the external query does not take, a
+    /// dma-buf's on a device without the foreign queue family, host memory's on a discrete or
+    /// virtual device, an import over several dma-bufs, and an exported block. Such a refusal makes no texture and counts no copy. In
     /// place over host memory's import, the make runs and waits for its restore as
     /// `new_texture`'s does, refused in a scheduled handler as there.
     pub fn new_texture_in_place(
@@ -7118,10 +7132,10 @@ impl Buffer {
     /// and size) and the kind of memory the buffer's bytes lie in (an import's or export's kind,
     /// or a block of the runtime's own), never from the buffer or its place: [`OverCause::HostMemory`], [`OverCause::DmaBuf`],
     /// [`OverCause::DmaBufs`], [`OverCause::Dedicated`], [`OverCause::Surface`],
-    /// [`OverCause::Linear`] and [`OverCause::LinearFeatures`]. Where one of them is the answer, a
-    /// texture of that descriptor over any buffer of that kind of memory is copied, so a caller may
-    /// keep the answer per descriptor and kind of memory and import no further buffer to ask it
-    /// again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
+    /// [`OverCause::Linear`], [`OverCause::LinearFeatures`] and [`OverCause::ViewStorage`]. Where
+    /// one of them is the answer, a texture of that descriptor over any buffer of that kind of
+    /// memory is copied, so a caller may keep the answer per descriptor and kind of memory and
+    /// import no further buffer to ask it again. [`OverCause::Spilled`], [`OverCause::Pitch`], [`OverCause::Alignment`],
     /// [`OverCause::RenderReach`] and [`OverCause::ImageMemory`] depend on the buffer and its
     /// place.
     ///

@@ -39,6 +39,7 @@ fn parts(m: &rt::Metrics) -> Parts {
         + m.over_copy_bytes_spilled
         + m.over_copy_bytes_linear
         + m.over_copy_bytes_linear_features
+        + m.over_copy_bytes_view_storage
         + m.over_copy_bytes_render_reach
         + m.over_copy_bytes_alignment
         + m.over_copy_bytes_image_memory;
