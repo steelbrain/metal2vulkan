@@ -40,7 +40,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 341 |
 | of those exercised, a case reaching it loosens some site | 221 |
 | case modules | 193 |
-| committed recordings | 1348 |
+| committed recordings | 1351 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
 | ledger rows (a case whose gap is recorded) | 7914 |
@@ -508,13 +508,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 193 |
-| committed recordings | 1348 |
+| committed recordings | 1351 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 904 |
+| cases running a committed shader fixture | 907 |
 | cases whose Metal answer is `metal_run` | 1259 |
-| cases whose Metal answer is `carried` | 85 |
+| cases whose Metal answer is `carried` | 88 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 18 |
 | tolerances in all | 22 |
@@ -529,7 +529,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1814 |
 | distinct selectors the leg sends | 663 |
 | of those, resolved to an item of the coverage map | 656 |
-| oracles the recordings name | `apple-m3-max` ×1348 |
+| oracles the recordings name | `apple-m3-max` ×1351 |
 
 ## By family
 
@@ -671,7 +671,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `rotated_planes` | 20 | 20 | every field | 118 |
 | `rotated_targets` | 14 | 14 | every field | 121 |
 | `sample_fills` | 17 | 0 | every field | 0 |
-| `sample_positions` | 19 | 16 | every field | 119 |
+| `sample_positions` | 22 | 16 | every field | 119 |
 | `sampler_bind_clamps` | 2 | 2 | every field | 153 |
 | `sampler_crossings` | 8 | 8 | every field | 57 |
 | `sampler_filtering` | 15 | 15 | every field | 57 |

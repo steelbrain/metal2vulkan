@@ -2949,11 +2949,14 @@ fn a_carried_answer_taken_on_another_chip_names_it() {
     //   measured to end Metal's process, so a record run may not walk that family.
     // - `managed-named-*`: an AMD Radeon Pro 5300M's answer for which commit takes a Managed
     //   buffer's named range to its second copy, which the oracle, keeping one copy, cannot give.
-    const KNOWN: [&str; 4] = [
+    // - `sample-positions-8x-*`: the 5300M's resolved texels of the sample positions family's pass
+    //   at 8 samples, which the oracle, rendering no 8 samples, cannot give.
+    const KNOWN: [&str; 5] = [
         "texture-fills-",
         crate::cases::compute_threadgroups::PAST_METALS_LIMIT,
         "sample-positions-fewer-",
         "managed-named-",
+        "sample-positions-8x-",
     ];
     for family in KNOWN {
         assert!(
