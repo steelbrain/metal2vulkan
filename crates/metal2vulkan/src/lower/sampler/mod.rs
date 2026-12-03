@@ -277,11 +277,6 @@ pub(crate) const ARRAY_WORDS: u32 = 2 * ELEMENT_WORDS + 3 * 4 + 5 + 4 + 6 + 4;
 /// select with their constants.
 pub(crate) const IDENTITY_ELEMENT_WORDS: u32 = 12 + TABLE_ELEMENT_WORDS;
 
-/// An upper estimate of the SPIR-V words of an argument-buffer sampler's cubic test past its
-/// entry's word: the mask, the test, the selection construct, and the status mark (the push field's
-/// load, the address, the pointer, the bit, and the atomic `OR`).
-pub const CUBIC_REACH_WORDS: u32 = 64;
-
 /// The sampled image a sampling operation reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
@@ -872,15 +867,14 @@ impl Sampling {
             Some(Offset::Dynamic(_, Some(a))) => 24 + 16 + a.arms() * OFFSET_ARM_WORDS,
             _ => 0,
         };
-        // An argument buffer's sampler adds its entry's element, the access chain, and the load;
-        // and its word's cubic test, the selection, and the status mark.
+        // An argument buffer's sampler adds its entry's element, the access chain, and the load.
         let heap = match self.source {
             Source::Combined(_) => 0,
             Source::Heap { .. } => 32,
             Source::HeapArray { pushed, .. } => {
                 32 + ARRAY_WORDS + pushed.saturating_mul(IDENTITY_ELEMENT_WORDS)
             }
-            Source::HeapSampler { .. } => 56 + 2 * ENTRY_FIELD_WORDS + CUBIC_REACH_WORDS,
+            Source::HeapSampler { .. } => 56 + 2 * ENTRY_FIELD_WORDS,
         };
         let residency = if self.residency {
             crate::lower::texture::RESIDENCY_WORDS

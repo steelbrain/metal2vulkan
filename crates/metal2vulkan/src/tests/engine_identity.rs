@@ -1568,9 +1568,8 @@ fn chosen_constexpr_samplers_beside_an_argument_buffer_texture_are_one_sample_wh
 /// sampler's resource ID from the member's 8 bytes as its handle
 /// (`access::handle::emit_identity_sampler`): the sampler is the element of the set-1 sampler array
 /// of its use that the ID's guarded index names, and its word's fields are the ID's high word. No
-/// sampler table, nothing in set 0, no sampler slot's ID, constexpr sampler index or execution
-/// status address pushed, and no cubic test (`RuntimeFact::CubicArgumentSampler`). Each passes L3
-/// on every profile.
+/// sampler table, nothing in set 0, and no sampler slot's ID, constexpr sampler index or execution
+/// status address pushed. Each passes L3 on every profile.
 #[test]
 fn an_argument_buffers_sampler_samples_through_the_identity_arrays_by_its_resource_id() {
     let (Some(samplers), Some(cube)) = (

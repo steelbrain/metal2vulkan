@@ -842,7 +842,8 @@ fn texel_and_word(
     }
 }
 
-/// [`sampling_value`] before an argument buffer's sampler's cubic test.
+/// [`sampling_value`] of a sampling `s` that is not [`Sampling::swizzle`]'s, before a constexpr
+/// sampler array's null select.
 pub(super) fn sampled_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
