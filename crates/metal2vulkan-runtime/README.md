@@ -2109,7 +2109,9 @@ made, with no lock, and never rewritten for layouts.
   would make the counted copy: there it refuses with `Refusal::TextureNotInPlace`, naming the
   `OverCause` the copies would count under, with no texture made and no copy counted. Both calls
   take that decision in the same code, so a consumer that keeps a texture of its own where the
-  runtime would copy gets the runtime's in-place texture everywhere else.
+  runtime would copy gets the runtime's in-place texture everywhere else. With `index` None, for
+  any usage, the texture takes no index of its own and shaders reach it through its views alone,
+  as they reach an image `Device::new_texture_for_views` makes, each view at an index of its own.
 - The staging region is 16 MiB of the Shared type in an allocation of its own, made by the
   block-maker thread as its first work and kept for the device's life, so no copy allocates
   memory. Its bytes are never zeroed:

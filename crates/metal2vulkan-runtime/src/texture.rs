@@ -6907,15 +6907,27 @@ impl Buffer {
     /// consumer that keeps a texture of its own where the runtime would copy asks with this call,
     /// and asks [`Buffer::texture_copy_cause`] for the same answer without making a texture.
     ///
-    /// Err: as [`Buffer::new_texture`]; [`Refusal::TextureNotInPlace`], naming the cause its
-    /// copies would count under ([`OverCause`]), where `new_texture` would make the counted copy:
-    /// another pitch, an offset off the linear image's memory alignment, a format or usage the
-    /// linear tiling lacks, memory that spilled, a render target whose advertised subresource
-    /// passes its rows or the buffer, an import the external query does not take, a dma-buf's on
-    /// a device without the foreign queue family, host memory's on a discrete or virtual device,
-    /// an import over several dma-bufs, and an exported block. Such a refusal makes no texture
-    /// and counts no copy. In place over host memory's import, the make runs and waits for its
-    /// restore as `new_texture`'s does, refused in a scheduled handler as there.
+    /// `index` is the texture's own, given exactly where shaders reach it, as `new_texture` takes
+    /// it; or `None`, for any usage, where shaders reach the texture through its views alone, as
+    /// they reach one [`Device::new_texture_for_views`] makes: each view
+    /// ([`Texture::new_texture_view`]) takes an index and elements of set 1 of its own. Where
+    /// Metal gives every texture made from a buffer a `gpuResourceID` of its own, a texture made
+    /// with `None` has none: its [`Texture::gpu_resource_id`] answers index 0, which a shader reads
+    /// as Metal's nil texture, and where its usage reaches shaders, a bind of it to a function's
+    /// texture slot is refused ([`Refusal::TextureWithoutIndex`]). The consumer answers the
+    /// program through a view at the program's index. A texture buffer made with `None` takes no
+    /// view ([`Gap::TextureView`]), so no shader reaches it.
+    ///
+    /// Err: as [`Buffer::new_texture`], but that `None` is never [`Refusal::TextureIndex`];
+    /// [`Refusal::TextureNotInPlace`], naming the cause its copies would count under
+    /// ([`OverCause`]), where `new_texture` would make the counted copy: another pitch, an offset
+    /// off the linear image's memory alignment, a format or usage the linear tiling lacks, memory
+    /// that spilled, a render target whose advertised subresource passes its rows or the buffer,
+    /// an import the external query does not take, a dma-buf's on a device without the foreign
+    /// queue family, host memory's on a discrete or virtual device, an import over several
+    /// dma-bufs, and an exported block. Such a refusal makes no texture and counts no copy. In
+    /// place over host memory's import, the make runs and waits for its restore as
+    /// `new_texture`'s does, refused in a scheduled handler as there.
     pub fn new_texture_in_place(
         &self,
         descriptor: &TextureDescriptor,
@@ -6923,7 +6935,10 @@ impl Buffer {
         offset: u64,
         bytes_per_row: u64,
     ) -> Result<Texture, Error> {
-        let reach = Reach::Index(index);
+        let reach = match index {
+            Some(_) => Reach::Index(index),
+            None => Reach::Views,
+        };
         self.texture_over(descriptor, reach, (offset, bytes_per_row), Unplaced::Refuse)
     }
 
