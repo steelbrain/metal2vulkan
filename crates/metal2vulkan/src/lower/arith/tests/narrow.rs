@@ -1141,8 +1141,10 @@ fn half_rounding_operands() -> Vec<f32> {
 /// and its widening alone, which the interpreter rounds to nearest even with half denormals kept,
 /// as the Vulkan spec makes it under the controlled form's float controls: over
 /// [`half_rounding_operands`], `round` gives the exactly rounded half on scalars and vectors, with
-/// no `OpQuantizeToF16` and no `RoundEven` in the module. In `Controlled` each conversion is
-/// decorated `NoContraction`, and none in `Converted`. Metal's readings of A1's
+/// no `OpQuantizeToF16` and no `RoundEven` in the module. In both forms each conversion is
+/// decorated `NoContraction`: without it Vulkan assumes `AllowTransform`, under which Mesa's NIR
+/// (`nir_opt_algebraic`'s `~f2f32(f2f(a))`) folds the widening of the narrowing into the `f32` it
+/// started from, so the value is never rounded. Metal's readings of A1's
 /// `half-denormal-results-of-arithmetic-and-conversions` (dd2cb644) and
 /// `half-tanh-under-fast-math-at-every-sixteenth-pattern` (27353187) keep every half denormal a
 /// result rounds to, as this rounding does.
@@ -1191,12 +1193,8 @@ fn converted_half_rounding_is_the_exactly_rounded_half() {
                     _ => None,
                 })
                 .collect();
-            let held = match q {
-                QuantizeForm::Controlled => Contraction::Forbidden,
-                _ => Contraction::Allowed,
-            };
             assert!(
-                conversions.len() >= 2 && conversions.iter().all(|c| *c == held),
+                conversions.len() >= 2 && conversions.iter().all(|c| *c == Contraction::Forbidden),
                 "{name} {q:?}: {conversions:?}"
             );
             let quantizes = crate::lower::arith::narrow::quantizes(&m);
