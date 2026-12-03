@@ -6413,6 +6413,13 @@ pass's end orders its writes before every later command.
   `copyIndirectCommandBuffer:sourceRange:destination:destinationIndex:`, compute commands, and a
   function's draws other than plain or indexed triangles and plain or indexed patch draws, which
   the translator refuses (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
+- Mesh draw commands (`MTLIndirectCommandTypeDrawMeshThreadgroups` and
+  `MTLIndirectCommandTypeDrawMeshThreads`, alone or beside other types) are refused as
+  `CommandTypes`. Two general gaps come before them: the conformance suite's three mesh command
+  cases each set their own pipeline state (`CommandPipelines`) and are encoded by the CPU, which is
+  not built. With both of those built, the mesh types take a command layout of their own (the
+  `VK_INDIRECT_COMMANDS_TOKEN_TYPE_DRAW_MESH_TASKS_EXT` token), with each draw's group counts and
+  threadgroup sizes, as a direct mesh draw pushes them.
 
 ## Presenting
 

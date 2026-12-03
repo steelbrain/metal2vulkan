@@ -1857,8 +1857,12 @@ pub enum IndirectCommandsKind {
     /// Command types other than plain draws alone (`MTLIndirectCommandTypeDraw`), indexed draws
     /// alone (`MTLIndirectCommandTypeDrawIndexed`), patch draws alone
     /// (`MTLIndirectCommandTypeDrawPatches`) or indexed patch draws alone
-    /// (`MTLIndirectCommandTypeDrawIndexedPatches`): mesh draws, or dispatches, which take other
-    /// command layouts; or two draw kinds in one buffer, as a command layout takes
+    /// (`MTLIndirectCommandTypeDrawIndexedPatches`): mesh draws
+    /// (`MTLIndirectCommandTypeDrawMeshThreadgroups`, `MTLIndirectCommandTypeDrawMeshThreads`),
+    /// which wait on commands that set their own pipeline state
+    /// ([`CommandPipelines`](Self::CommandPipelines)) and commands the CPU encodes, and then take a
+    /// command layout of their own; dispatches, which take another command layout; or two draw
+    /// kinds in one buffer, as a command layout takes
     /// one draw token (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11100`) and no form
     /// found draws both kinds in command order at a bounded cost: two executions over the same
     /// records reorder the commands, an execution of each command costs two a command, and indices
