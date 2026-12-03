@@ -49,6 +49,24 @@ const LARGEST_VALUE: u64 = 4096;
 /// The most passes the scan's fixed point takes; an entry that needs more is not scanned.
 const PASSES: usize = 64;
 
+#[cfg(test)]
+thread_local! {
+    /// The values this thread's scans have answered in [`Scan::base`], [`Scan::address`] and
+    /// [`Scan::affine`], and the most a test lets them answer.
+    static VISITS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, u64::MAX)) };
+}
+
+/// Count one value [`Scan::base`], [`Scan::address`] or [`Scan::affine`] answers. A test bounds
+/// how many a scan answers, and past its bound the scan panics rather than walk on.
+fn visit() {
+    #[cfg(test)]
+    VISITS.with(|visits| {
+        let (count, bound) = visits.get();
+        assert!(count < bound, "the scan answered more than {bound} values");
+        visits.set((count + 1, bound));
+    });
+}
+
 /// What one byte of a value is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByteKind {
@@ -544,6 +562,7 @@ impl Scan<'_> {
 
     /// The object `ptr` points into.
     fn base(&self, ptr: Value, depth: usize) -> Base {
+        visit();
         if depth > 64 {
             return Base::Other;
         }
@@ -1177,6 +1196,7 @@ impl Scan<'_> {
 
     /// `ptr`'s byte offset from its buffer argument, affine in a grid component.
     fn address(&self, ptr: Value, depth: usize) -> Option<Affine> {
+        visit();
         if depth > 64 {
             return None;
         }
@@ -1224,6 +1244,7 @@ impl Scan<'_> {
 
     /// The integer `value`, affine in a grid component.
     fn affine(&self, value: Value, depth: usize) -> Option<Affine> {
+        visit();
         if depth > 64 {
             return None;
         }
