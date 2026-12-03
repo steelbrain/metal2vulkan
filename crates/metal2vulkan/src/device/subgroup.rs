@@ -59,7 +59,8 @@ pub enum SimdClass {
     None,
     /// Only per-lane arithmetic on simd builtins (e.g. lane index).
     LaneArithmetic,
-    /// Quad operations. In compute and vertex this is tiered as `CrossLane(QUAD)`.
+    /// Quad operations. In the compute, object, mesh and vertex stages this is tiered as
+    /// `CrossLane(QUAD)`.
     Quad,
     /// Cross-lane operations of these classes.
     CrossLane(OpBits),
@@ -112,17 +113,6 @@ pub struct StageSubgroup {
     pub full_subgroups: bool,
 }
 
-/// The subgroup facts of a stage the profile does not record (an object or a mesh function): no
-/// subgroup support.
-static UNMODELED_STAGE: StageSubgroup = StageSubgroup {
-    supported: false,
-    ops: OpBits::NONE,
-    api_size: 0,
-    sizes: SubgroupSizes { min: 0, max: 0 },
-    pinnable: false,
-    full_subgroups: false,
-};
-
 /// The profile's subgroup model ([`DeviceProfile::subgroups`]).
 ///
 /// [`DeviceProfile::subgroups`]: crate::device::DeviceProfile::subgroups
@@ -132,6 +122,10 @@ pub struct SubgroupModel {
     pub vertex: StageSubgroup,
     pub fragment: StageSubgroup,
     pub kernel: StageSubgroup,
+    /// Metal's object stage, Vulkan's task stage.
+    pub object: StageSubgroup,
+    /// Metal's mesh stage, Vulkan's mesh stage.
+    pub mesh: StageSubgroup,
     /// `shaderMaximalReconvergence`.
     pub maximal_reconvergence: bool,
     /// `shaderSubgroupUniformControlFlow`.
@@ -209,18 +203,17 @@ impl SubgroupModel {
             Stage::Vertex => &self.vertex,
             Stage::Fragment => &self.fragment,
             Stage::Kernel => &self.kernel,
-            // The profile records no task or mesh stage's subgroup facts: an object or mesh
-            // function lowers as on a device without subgroups there.
-            Stage::Object | Stage::Mesh => &UNMODELED_STAGE,
+            Stage::Object => &self.object,
+            Stage::Mesh => &self.mesh,
         }
     }
 
     /// Whether a `stage` function can take Vulkan's quad instructions
     /// (`OpGroupNonUniformQuadBroadcast`, `OpGroupNonUniformQuadSwap`): the stage has subgroups
     /// of the quad class. Without them a constant lane's quad broadcast or shuffle-xor is a
-    /// shuffle, as it is outside kernels (`lower::simd`), so no module needs
-    /// `subgroupQuadOperationsInAllStages`, which Vulkan asks of quad instructions outside the
-    /// fragment and compute stages.
+    /// shuffle, as it is outside kernels (`lower::simd`), object and mesh functions included, so
+    /// no module needs `subgroupQuadOperationsInAllStages`, which Vulkan asks of quad
+    /// instructions outside the fragment and compute stages.
     pub fn quad_instructions(&self, stage: Stage) -> bool {
         let st = self.stage(stage);
         st.supported && st.ops.contains(OpBits::QUAD)
@@ -229,7 +222,14 @@ impl SubgroupModel {
     /// The device's `[minSubgroupSize, maxSubgroupSize]`: the range of a stage that can pin a
     /// size (every such stage has that range), or the kernel's API size where none can.
     pub fn pinnable_sizes(&self) -> SubgroupSizes {
-        [&self.kernel, &self.fragment, &self.vertex]
+        let stages = [
+            &self.kernel,
+            &self.fragment,
+            &self.vertex,
+            &self.object,
+            &self.mesh,
+        ];
+        stages
             .into_iter()
             .find(|s| s.pinnable)
             .unwrap_or(&self.kernel)
@@ -251,7 +251,8 @@ impl StageSubgroup {
 }
 
 /// The operation classes a usage class needs in a stage, and the refused feature if they are
-/// missing. Compute and vertex quads are cross-lane quad operations over consecutive lanes.
+/// missing. Compute, object, mesh and vertex quads are cross-lane quad operations over
+/// consecutive lanes.
 ///
 /// Simdgroup matrices are lowered with shuffles over a 32-lane subgroup (`lower::simd`); the
 /// operation set they need is `BASIC | SHUFFLE` until that lowering names a larger one.
@@ -274,14 +275,16 @@ fn needed_ops(class: &SimdClass) -> (OpBits, Feature) {
 /// - `None` needs nothing; compute `LaneArithmetic` derives lanes from the linear index (`Linear`).
 /// - Every other use needs the stage in `subgroupSupportedStages` and the class's operations
 ///   (`Unsupported{SubgroupOperations | QuadOperations | SimdgroupMatrix}` otherwise).
-/// - Compute (quads included) needs full subgroups and a 32-wide subgroup (`Direct`) or a
-///   64/128-wide one split into 32-lane clusters (`Cluster32`); else `Unsupported{SimdWidth}`.
+/// - Compute, object and mesh functions (quads included) need full subgroups and a 32-wide
+///   subgroup (`Direct`) or a 64/128-wide one split into 32-lane clusters (`Cluster32`); else
+///   `Unsupported{SimdWidth}`.
 /// - Vertex and fragment: 32 → `Direct`; 64/128 → `Cluster32`; narrower → `PartialFragment` (the
 ///   simdgroup is the whole subgroup, upper lanes permanently inactive, which Metal permits for a
 ///   partially occupied simdgroup). Quads need `4 | S`.
 /// - Simdgroup matrices are `Direct` only.
 /// - A kernel that none of these admits is `Emulated`: its simdgroups need no subgroup feature,
-///   only workgroup memory and barriers, which every compute stage has. Whether the function's
+///   only workgroup memory and barriers, which every compute stage has. An object or mesh
+///   function has no emulated tier. Whether the function's
 ///   operations can be emulated exactly (every one in workgroup-uniform control flow) and whether
 ///   the workgroup memory fits are the function's facts, which `select` checks.
 pub fn tier(class: &SimdClass, stage: Stage, model: &SubgroupModel) -> Result<Tier, Unsupported> {
@@ -328,9 +331,12 @@ fn subgroup_tier(
         (SimdClass::LaneArithmetic, Stage::Kernel | Stage::Object | Stage::Mesh) => {
             return Ok(Tier::Linear)
         }
-        // Metal compute and vertex quads are four consecutive linear threads, which Vulkan does
-        // not relate to subgroup lanes: tier them as cross-lane quad operations.
-        (SimdClass::Quad, Stage::Kernel | Stage::Vertex) => SimdClass::CrossLane(OpBits::QUAD),
+        // Metal compute, object, mesh and vertex quads are four consecutive linear threads,
+        // which Vulkan does not relate to subgroup lanes: tier them as cross-lane quad
+        // operations.
+        (SimdClass::Quad, Stage::Kernel | Stage::Object | Stage::Mesh | Stage::Vertex) => {
+            SimdClass::CrossLane(OpBits::QUAD)
+        }
         (c, _) => *c,
     };
     let st = model.stage(stage);
@@ -363,7 +369,7 @@ fn subgroup_tier(
     }
     let matrix = class == SimdClass::Matrix;
     let width = || Unsupported::needs_any_of(Feature::SimdWidth, vec![width_needs(stage, st)]);
-    if stage == Stage::Kernel {
+    if stage.has_workgroup() {
         if !st.full_subgroups {
             return Err(width());
         }
@@ -403,8 +409,8 @@ fn subgroup_tier(
 }
 
 /// What stage `stage` (facts `st`) lacks to run 32-lane subgroups (`Tier::Direct`): a required
-/// subgroup size where the stage takes none, full subgroups for a kernel, and 32 within its
-/// sizes.
+/// subgroup size where the stage takes none, full subgroups for a kernel, object or mesh
+/// function, and 32 within its sizes.
 pub fn width_needs(stage: Stage, st: &StageSubgroup) -> Vec<Capability> {
     let mut needs = Vec::new();
     if !st.pinnable {
@@ -413,7 +419,7 @@ pub fn width_needs(stage: Stage, st: &StageSubgroup) -> Vec<Capability> {
             stage,
         )));
     }
-    if stage == Stage::Kernel && !st.full_subgroups {
+    if stage.has_workgroup() && !st.full_subgroups {
         needs.push(Capability::Feature(VkFeature::ComputeFullSubgroups));
     }
     if st.sizes.max < 32 {
@@ -433,9 +439,10 @@ pub fn width_needs(stage: Stage, st: &StageSubgroup) -> Vec<Capability> {
     needs
 }
 
-/// What a tier asks of the pipeline's subgroup configuration. Compute `Direct`/`Cluster32` need
-/// full subgroups and a local size that is a multiple of the subgroup size; a size is pinned only
-/// where the stage is pinnable (otherwise the API-constant size is the one `tier` accepted).
+/// What a tier asks of the pipeline's subgroup configuration. `Direct`/`Cluster32` in the compute,
+/// object and mesh stages need full subgroups and a local size that is a multiple of the subgroup
+/// size; a size is pinned only where the stage is pinnable (otherwise the API-constant size is the
+/// one `tier` accepted).
 pub fn requirement(t: Tier, stage: Stage, model: &SubgroupModel) -> SubgroupRequirement {
     let st = model.stage(stage);
     let size = match t {
@@ -445,16 +452,17 @@ pub fn requirement(t: Tier, stage: Stage, model: &SubgroupModel) -> SubgroupRequ
         Tier::Direct => 32,
         Tier::Cluster32 => st.cluster_size().unwrap_or(st.api_size),
     };
-    let compute = stage == Stage::Kernel;
+    let workgroup = stage.has_workgroup();
     SubgroupRequirement {
         size: st.pinnable.then_some(size),
-        full_subgroups: compute,
-        local_size_multiple: if compute { size } else { 1 },
+        full_subgroups: workgroup,
+        local_size_multiple: if workgroup { size } else { 1 },
         varying: false,
     }
 }
 
-/// Whether a kernel of class `class` whose every cross-lane operation stays inside its quad
+/// Whether a kernel, object or mesh function of class `class` whose every cross-lane operation
+/// stays inside its quad
 /// (`lower::simd::quad_only`) takes its quads from the subgroup at the size the device gives
 /// (`Tier::Direct` under [`quad_requirement`]): the 32 lanes are needed only by operations that
 /// read outside a quad, so the pin to 32 stays only where 32 is the stage's narrowest size. The
@@ -462,7 +470,7 @@ pub fn requirement(t: Tier, stage: Stage, model: &SubgroupModel) -> SubgroupRequ
 /// every size it runs is a multiple of 4, so a quad is four aligned lanes of one subgroup (Vulkan
 /// 9.27.9). Read from the size range and the operation classes alone.
 pub fn quad_free(class: &SimdClass, stage: Stage, model: &SubgroupModel) -> bool {
-    if stage != Stage::Kernel {
+    if !stage.has_workgroup() {
         return false;
     }
     let class = match class {
@@ -479,7 +487,7 @@ pub fn quad_free(class: &SimdClass, stage: Stage, model: &SubgroupModel) -> bool
         && st.sizes.min < 32
 }
 
-/// The subgroup requirement of a [`quad_free`] kernel: full subgroups, no pinned size, the size
+/// The subgroup requirement of a [`quad_free`] function: full subgroups, no pinned size, the size
 /// varying where the stage can pin one (`subgroupSizeControl`), and a local size that is a
 /// multiple of the largest size the stage may run, the only one that guarantees full subgroups of
 /// a size the device picks (`VUID-VkPipelineShaderStageCreateInfo-flags-02758`); without

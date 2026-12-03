@@ -1179,12 +1179,21 @@ an object function (a mesh draw's pieces take the two draw features). A device w
 them (MoltenVK, older ANV) refuses the pipeline and each of its object and mesh functions
 (`Unsupported{MeshShading}`, naming what it lacks).
 
-An object or mesh function that calls a SIMD-group, quad-group or SIMD-group matrix function is
-refused on every device (`Unsupported{SubgroupOperations}`, `QuadOperations` or `SimdgroupMatrix`,
-naming the stage's `VkProperty::SubgroupStage`), a device that lists the task and mesh stages in
-`subgroupSupportedStages` included: the translator models no subgroup facts for those stages. Metal
-gives both stages `[[thread_index_in_simdgroup]]`, which compiles, the lane derived from the linear
-thread index as a kernel's is.
+An object or mesh function's SIMD groups run on its stage's own subgroups, as a kernel's run on
+the compute stage's, read from Vulkan's task and mesh stage facts: the stage in
+`subgroupSupportedStages` with the operations' classes, full subgroups (`computeFullSubgroups`,
+which Vulkan gives the compute, task and mesh stages), and either 32 lanes pinned (the stage in
+`requiredSubgroupSizeStages` under `subgroupSizeControl`) or 64 or 128 lanes split into 32-lane
+clusters. Its workgroup, the pipeline's stated maximum, is then made a multiple of that size,
+rounded up (`RuntimeFact::LocalSizeConstraint`): the invocations past a draw's threadgroup are
+not live, so a partial SIMD group has Metal's inactive lanes. A function whose only cross-lane operations stay inside their
+quads runs at the size the stage gives, as such a kernel does. Where the stage pins no size and
+runs subgroups below 32 lanes (lavapipe), a SIMD-group function is refused
+(`Unsupported{SimdWidth}`, naming `subgroupSizeControl`, the stage's
+`VkProperty::RequiredSubgroupSizeStage` and its `maxSubgroupSize`): object and mesh functions have
+no emulated tier. A quad operation in either stage is a shuffle, never a quad instruction, so
+neither stage needs `subgroupQuadOperationsInAllStages`. A SIMD-group matrix function in either
+stage is refused as not implemented (`Unsupported{SimdgroupMatrix}`), as outside kernels.
 
 The mesh lowering is only compiled and validated: no mesh draw it makes has been compared with
 Metal on a GPU, and the runtime makes no mesh pipeline (its README's known gaps of render pipeline

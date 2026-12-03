@@ -11,7 +11,13 @@ use crate::error::{Capability, Feature};
 use crate::metal::{ArgumentBuffersTier, ReadWriteTextureTier};
 use crate::pipeline::sym::Stage;
 
-const STAGES: [Stage; 3] = [Stage::Vertex, Stage::Fragment, Stage::Kernel];
+const STAGES: [Stage; 5] = [
+    Stage::Vertex,
+    Stage::Fragment,
+    Stage::Kernel,
+    Stage::Object,
+    Stage::Mesh,
+];
 
 fn classes() -> Vec<(&'static str, SimdClass)> {
     vec![
@@ -44,25 +50,25 @@ fn short(t: &Result<Tier, crate::error::Unsupported>) -> String {
 }
 
 /// The tier of every (class, stage) on every committed profile. Rows: profile; cells per stage
-/// `vertex|fragment|kernel`, classes in `classes()` order. `D` Direct, `C` Cluster32, `P`
-/// PartialFragment, `L` Linear, `E` Emulated, `-` no subgroup; `xW` width refusal, `xO`/`xQ`/`xM`
-/// missing operations (subgroup ops, quads, matrix ops).
+/// `vertex|fragment|kernel|object|mesh`, classes in `classes()` order. `D` Direct, `C`
+/// Cluster32, `P` PartialFragment, `L` Linear, `E` Emulated, `-` no subgroup; `xW` width refusal,
+/// `xO`/`xQ`/`xM` missing operations (subgroup ops, quads, matrix ops).
 const GOLDEN: &str = "\
-amd-780m-hawkpoint-radv: -,C,C,C,C,C,xW | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-amd-780m-radv: -,C,C,C,C,C,xW | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-amd-rdna2-apu-radv: -,C,C,C,C,C,xW | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-gate-lavapipe: -,xO,xO,xO,xO,xO,xM | -,P,P,P,P,P,xW | -,L,E,E,E,E,E
-gate-lavapipe-x86_64: -,xO,xO,xO,xO,xO,xM | -,P,P,P,P,P,xW | -,L,E,E,E,E,E
-intel-arl-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-intel-irisxe-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-intel-irisxe-rplp-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-intel-uhd770-rpls-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-lavapipe: -,xO,xO,xO,xO,xO,xM | -,P,P,P,P,P,xW | -,L,E,E,E,E,E
-moltenvk-m3: -,xO,xO,xO,xO,xO,xM | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-nvidia-pascal-linux: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-nvidia-rtx50-linux: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-nvidia-rtx5080-laptop: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D
-runtime-floor: -,xO,xO,xO,xO,xO,xM | -,xO,xQ,xO,xO,xO,xM | -,L,E,E,E,E,E
+amd-780m-hawkpoint-radv: -,C,C,C,C,C,xW | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D
+amd-780m-radv: -,C,C,C,C,C,xW | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D
+amd-rdna2-apu-radv: -,C,C,C,C,C,xW | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D
+gate-lavapipe: -,xO,xO,xO,xO,xO,xM | -,P,P,P,P,P,xW | -,L,E,E,E,E,E | -,L,xW,xW,xW,xW,xW | -,L,xW,xW,xW,xW,xW
+gate-lavapipe-x86_64: -,xO,xO,xO,xO,xO,xM | -,P,P,P,P,P,xW | -,L,E,E,E,E,E | -,L,xW,xW,xW,xW,xW | -,L,xW,xW,xW,xW,xW
+intel-arl-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D
+intel-irisxe-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,xO,xO,xO,xO,xM | -,L,xO,xO,xO,xO,xM
+intel-irisxe-rplp-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,xO,xO,xO,xO,xM | -,L,xO,xO,xO,xO,xM
+intel-uhd770-rpls-anv: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,xO,xO,xO,xO,xM | -,L,xO,xO,xO,xO,xM
+lavapipe: -,xO,xO,xO,xO,xO,xM | -,P,P,P,P,P,xW | -,L,E,E,E,E,E | -,L,xW,xW,xW,xW,xW | -,L,xW,xW,xW,xW,xW
+moltenvk-m3: -,xO,xO,xO,xO,xO,xM | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,xO,xO,xO,xO,xM | -,L,xO,xO,xO,xO,xM
+nvidia-pascal-linux: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,xO,xO,xO,xO,xM | -,L,xO,xO,xO,xO,xM
+nvidia-rtx50-linux: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D
+nvidia-rtx5080-laptop: -,D,D,D,D,D,D | -,D,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D | -,L,D,D,D,D,D
+runtime-floor: -,xO,xO,xO,xO,xO,xM | -,xO,xQ,xO,xO,xO,xM | -,L,E,E,E,E,E | -,L,xO,xO,xO,xO,xM | -,L,xO,xO,xO,xO,xM
 ";
 
 fn table() -> String {
@@ -104,8 +110,8 @@ fn tier_invariants_on_every_profile() {
                 if t == Ok(Tier::Cluster32) {
                     assert!(st.sizes.min >= 32, "{stem} {stage:?} {name}");
                 }
-                // Compute quads are tiered as cross-lane quad operations.
-                if class == SimdClass::Quad && stage == Stage::Kernel {
+                // Compute, object and mesh quads are tiered as cross-lane quad operations.
+                if class == SimdClass::Quad && stage.has_workgroup() {
                     assert_eq!(
                         t,
                         tier(&SimdClass::CrossLane(OpBits::QUAD), stage, model),
@@ -131,10 +137,11 @@ fn tier_invariants_on_every_profile() {
                 if stage == Stage::Kernel && class != SimdClass::None {
                     assert!(t.is_ok(), "{stem} {name}: every kernel class has a tier");
                 }
-                // Compute Direct/Cluster32 always require full subgroups and a multiple.
+                // Compute, object and mesh Direct/Cluster32 always require full subgroups and a
+                // multiple.
                 if let Ok(t @ (Tier::Direct | Tier::Cluster32)) = t {
                     let r = requirement(t, stage, model);
-                    if stage == Stage::Kernel {
+                    if stage.has_workgroup() {
                         assert!(r.full_subgroups);
                         assert!(r.local_size_multiple >= 32);
                         assert!(st.fits(r.local_size_multiple), "{stem}");
@@ -154,6 +161,14 @@ fn model(stage: StageSubgroup) -> SubgroupModel {
         vertex: stage,
         fragment: stage,
         kernel: StageSubgroup {
+            full_subgroups: true,
+            ..stage
+        },
+        object: StageSubgroup {
+            full_subgroups: true,
+            ..stage
+        },
+        mesh: StageSubgroup {
             full_subgroups: true,
             ..stage
         },
@@ -345,6 +360,18 @@ fn narrow_subgroups_partial_in_graphics_emulated_in_compute() {
         tier(&SimdClass::LaneArithmetic, Stage::Kernel, &m),
         Ok(Tier::Linear)
     );
+    // An object or mesh function has no emulated tier: its simdgroups need a subgroup of 32, or
+    // of 64 or 128 split into 32-lane clusters.
+    for stage in [Stage::Object, Stage::Mesh] {
+        assert_eq!(
+            tier(&vote, stage, &m).unwrap_err().feature,
+            Feature::SimdWidth
+        );
+        assert_eq!(
+            tier(&SimdClass::LaneArithmetic, stage, &m),
+            Ok(Tier::Linear)
+        );
+    }
     // Quads need 4 | S.
     let m = model(fixed(2));
     assert_eq!(
@@ -359,7 +386,8 @@ fn narrow_subgroups_partial_in_graphics_emulated_in_compute() {
 /// kernel stage runs full subgroups of the class's operations and its narrowest size is below 32,
 /// read from the size range alone: 8 to 32 takes it; 32 to 32 and 32 to 64 keep today's pin to 32;
 /// a narrowest size below 4 is excluded by the guard, since a quad is four lanes of one subgroup.
-/// No other stage takes it. A stage that pins no size runs the API's alone, with no varying flag.
+/// Object and mesh functions take it as kernels do, from their own stage's facts; no render stage
+/// takes it. A stage that pins no size runs the API's alone, with no varying flag.
 #[test]
 fn a_quad_only_kernel_reads_the_size_range_alone() {
     let quad = SimdClass::CrossLane(OpBits::QUAD);
@@ -383,6 +411,14 @@ fn a_quad_only_kernel_reads_the_size_range_alone() {
     );
     for stage in [Stage::Vertex, Stage::Fragment] {
         assert!(!quad_free(&quad, stage, &m), "{stage:?}");
+    }
+    for stage in [Stage::Object, Stage::Mesh] {
+        assert!(quad_free(&quad, stage, &m), "{stage:?}");
+        assert_eq!(
+            quad_requirement(stage, &m),
+            quad_requirement(Stage::Kernel, &m),
+            "{stage:?}"
+        );
     }
     for (min, max) in [(4, 4), (8, 8), (16, 64)] {
         assert!(
@@ -469,6 +505,86 @@ fn quad_free_on_the_committed_profiles() {
             "lavapipe 8..8",
         ]
     );
+}
+
+/// The object and mesh stages read Vulkan's task and mesh stages' own facts, each apart from the
+/// other and from the compute stage's: `subgroupSupportedStages`, `requiredSubgroupSizeStages`
+/// (with `subgroupSizeControl`) and `computeFullSubgroups`, which Vulkan gives the compute, task
+/// and mesh stages alone. On the 780M's description, a mesh stage that pins no size runs its API
+/// size of 64 as two 32-lane clusters while the task stage pins 32; without full subgroups
+/// neither runs a simdgroup on its subgroups; without the task stage listed, an object function
+/// is refused naming it while a mesh function keeps its tier.
+#[test]
+fn object_and_mesh_stages_read_their_own_subgroup_facts() {
+    use crate::device::requirements::VkFeature;
+    use crate::error::Needs;
+    use crate::vk::{ShaderStage, ShaderStageFlags};
+    let without = |flags: ShaderStageFlags, bit: ShaderStage| {
+        ShaderStageFlags::from_raw(flags.as_raw() & !bit.flags().as_raw())
+    };
+    let shuffle = SimdClass::CrossLane(OpBits::SHUFFLE);
+    let desc = profile("amd-780m-radv");
+    let dev = Device::from_queries(desc.clone()).expect("device");
+    let m = &dev.profile().fields().subgroup;
+    for stage in [Stage::Object, Stage::Mesh] {
+        assert_eq!(tier(&shuffle, stage, m), Ok(Tier::Direct), "{stage:?}");
+        assert_eq!(
+            requirement(Tier::Direct, stage, m),
+            SubgroupRequirement {
+                size: Some(32),
+                full_subgroups: true,
+                local_size_multiple: 32,
+                varying: false,
+            },
+            "{stage:?}"
+        );
+    }
+
+    let mut d = desc.clone();
+    d.subgroup.required_size_stages =
+        without(d.subgroup.required_size_stages, ShaderStage::MESH_EXT);
+    let dev = Device::from_queries(d).expect("device");
+    let m = &dev.profile().fields().subgroup;
+    assert_eq!(tier(&shuffle, Stage::Object, m), Ok(Tier::Direct));
+    assert_eq!(tier(&shuffle, Stage::Mesh, m), Ok(Tier::Cluster32));
+    assert_eq!(
+        requirement(Tier::Cluster32, Stage::Mesh, m),
+        SubgroupRequirement {
+            size: None,
+            full_subgroups: true,
+            local_size_multiple: 64,
+            varying: false,
+        }
+    );
+
+    let mut d = desc.clone();
+    d.features.remove(&VkFeature::ComputeFullSubgroups);
+    let dev = Device::from_queries(d).expect("device");
+    let m = &dev.profile().fields().subgroup;
+    for stage in [Stage::Object, Stage::Mesh] {
+        let err = tier(&shuffle, stage, m).unwrap_err();
+        assert_eq!(err.feature, Feature::SimdWidth, "{stage:?}");
+        assert_eq!(
+            err.needs,
+            Needs::AnyOf(vec![vec![Capability::Feature(
+                VkFeature::ComputeFullSubgroups
+            )]]),
+            "{stage:?}"
+        );
+    }
+
+    let mut d = desc;
+    d.subgroup.supported_stages = without(d.subgroup.supported_stages, ShaderStage::TASK_EXT);
+    let dev = Device::from_queries(d).expect("device");
+    let m = &dev.profile().fields().subgroup;
+    assert!(!m.object.supported && m.mesh.supported);
+    assert_eq!(
+        tier(&shuffle, Stage::Object, m).unwrap_err().needs,
+        Needs::AnyOf(vec![vec![Capability::Property(VkProperty::SubgroupStage(
+            Stage::Object
+        ))]])
+    );
+    assert_eq!(tier(&shuffle, Stage::Mesh, m), Ok(Tier::Direct));
 }
 
 #[test]
