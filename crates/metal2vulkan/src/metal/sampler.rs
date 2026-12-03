@@ -1089,8 +1089,10 @@ mod tests {
                 }
             }
         }
-        // Each answer is met: two filters, three modes on each axis.
-        assert_eq!(seen[1], 2 * 3 * 3);
+        // Each answer is met: the five pairs of filters that read as one (nearest with nearest or
+        // Metal's raw value 2, which filters as nearest, in either place, and linear with linear),
+        // three modes on each axis.
+        assert_eq!(seen[1], 5 * 3 * 3);
     }
 
     /// Bind-time clamps read as the descriptor's own where each bound held to the levels a sample
