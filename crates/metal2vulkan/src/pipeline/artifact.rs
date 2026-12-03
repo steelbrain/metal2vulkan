@@ -1884,13 +1884,11 @@ pub enum PrecisionNote {
     /// ([`PushField::FetchedColor`](crate::pipeline::PushField::FetchedColor)), and the
     /// consumer orders each fetching draw after the earlier draws of its pass by a barrier between
     /// them. Vulkan orders nothing between the overlapping fragments of one draw, where Metal
-    /// orders them in primitive order: a fragment that covers a pixel an earlier fragment of its
-    /// own draw covered may read the texel from before that fragment's write, and its own write may land
-    /// before that one. Exact for a draw whose primitives do not overlap at a pixel (one
-    /// fullscreen triangle, a rectangle of two triangles, disjoint quads); otherwise each such
-    /// pixel holds the result of some order of the draw's fragments there, not necessarily
-    /// Metal's. A raster order group on the color input, or on a color output of an attachment
-    /// the function reads, takes the same form there, without an interlock.
+    /// orders them in primitive order: a fetch may read the texel from before its draw, so
+    /// overlapping read-modify-writes of one draw may leave one application. Exact for a draw
+    /// whose primitives do not overlap at a pixel (one fullscreen triangle, a rectangle of two
+    /// triangles, disjoint quads). A raster order group on the color input, or on a color output
+    /// of an attachment the function reads, takes the same form there, without an interlock.
     ///
     /// Validation derives no tolerance from it: a difference stays a mismatch for review.
     UnorderedFetchWithinDraw,

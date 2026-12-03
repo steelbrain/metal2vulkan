@@ -1943,11 +1943,10 @@ category, and says what makes an operation carry the note and what may differ. E
   each fetching draw after the earlier draws of its pass by a barrier between them (the runtime's
   `Metrics::attachment_loop_reads`, or its copies into the attachment's shadow on a device without
   the attachment feedback loop). Vulkan orders nothing between the overlapping fragments of one draw
-  there, where Metal orders them in primitive order: a fragment that covers a pixel an earlier
-  fragment of its own draw covered may read the texel from before that fragment's write. Exact for a
-  draw whose primitives do not overlap at a pixel; otherwise each such pixel holds the result of
-  some order of the draw's fragments there. A raster order group on the color input, or on a color
-  output of an attachment the function reads, takes the same form.
+  there, where Metal orders them in primitive order: a fetch may read the texel from before its
+  draw, so overlapping read-modify-writes of one draw may leave one application. Exact for a draw
+  whose primitives do not overlap at a pixel. A raster order group on the color input, or on a
+  color output of an attachment the function reads, takes the same form.
 - `metal2vulkan-degrade-fp8-value` (precision). `PrecisionNote::Fp8Value`: An 8-bit float converts
   to an integer from the format's documented value with Metal's saturating float-to-integer rule,
   where Metal's device here answers otherwise: Metal on Apple M3 compiles these reads but extends

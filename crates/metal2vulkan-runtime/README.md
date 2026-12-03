@@ -5557,10 +5557,11 @@ cache is answered compile-required on both.
   texture is a colour render target of `Private` storage, read from the fragment function; and their
   stepped draws (a WebGL stream's, at rates 2 and 3) are all at base instance 0.
 - A fetch (`[[color(n)]]`) orders the fragments of earlier draws before it, not the fragments of its
-  own draw that cover the same pixel, which Metal orders in primitive order: a fragment may read the
-  texel from before an earlier fragment of its draw wrote it
-  (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not overlap at a
-  pixel. A write the fragment function would compute over its own read of the attachment, where no
+  own draw that cover the same pixel, which Metal orders in primitive order: a fetch may read the
+  texel from before its draw, so overlapping read-modify-writes of one draw may leave one
+  application (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not
+  overlap at a pixel. A write the fragment function would compute over its own read of the
+  attachment, where no
   Vulkan blend, write mask or logic operation gives Metal's, is not built: the translator refuses
   each such state at creation on every device, an `Error::Translation` (the conformance ledger's 22
   such rows). Each is built on the runtime's own fetch form, the attachment's pushed texture
