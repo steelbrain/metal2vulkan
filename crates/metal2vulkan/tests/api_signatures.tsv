@@ -1456,9 +1456,6 @@ field	metal2vulkan-runtime::Metrics.finished_pipelines	pub finished_pipelines: u
 field	metal2vulkan-runtime::Metrics.first_use_line_wait_max_nanos	pub first_use_line_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_line_wait_nanos	pub first_use_line_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_line_waits	pub first_use_line_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_loop_wait_max_nanos	pub first_use_loop_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_loop_wait_nanos	pub first_use_loop_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_loop_waits	pub first_use_loop_waits: u64
 field	metal2vulkan-runtime::Metrics.first_use_point_wait_max_nanos	pub first_use_point_wait_max_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_point_wait_nanos	pub first_use_point_wait_nanos: u64
 field	metal2vulkan-runtime::Metrics.first_use_point_waits	pub first_use_point_waits: u64

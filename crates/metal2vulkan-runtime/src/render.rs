@@ -344,6 +344,19 @@ pub(crate) struct Draws {
     pub(crate) stencil_bit: Option<u32>,
 }
 
+impl Draws {
+    /// Whether a function of the content can read a texture, so that a draw may hand it an
+    /// attachment of its pass to read other than as one: a texture slot a function reads, at any
+    /// stage, a colour attachment the fragment function fetches (`fetched`), or a read beyond its
+    /// slots (`reads_unbound`: an argument buffer's texture, a resource ID), which the structure
+    /// cannot settle.
+    pub(crate) fn reads_textures(&self) -> bool {
+        (self.textures.iter()).any(|&(_, _, access)| access.reads())
+            || !self.fetched.is_empty()
+            || self.reads_unbound
+    }
+}
+
 /// The state Vulkan 1.3 lets a draw set, which every render `VkPipeline` takes as dynamic.
 const DYNAMIC: [vk::DynamicState; 17] = [
     vk::DynamicState::VIEWPORT_WITH_COUNT,
@@ -373,13 +386,15 @@ pub(crate) struct RenderCompiled {
     stages: Vec<Module>,
     /// The fixed-function state every `VkPipeline` of the content takes.
     fixed: Fixed,
-    /// Every `VkPipeline` of the content takes the attachment feedback loop's colour flag
-    /// (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`): device creation enabled the
-    /// loop (`Core::feedback_loop`) and the fragment function reads a colour attachment
-    /// (`[[color(n)]]`, `Draws::fetched`), which each of its draws reads through the loop where
-    /// the attachment's image takes it. Elsewhere only a pipeline made for a draw that reads an
-    /// attachment through a texture takes it ([`Raster`]'s `loops`).
-    fetch_loops: bool,
+    /// The create flags every `VkPipeline` of the content takes: the attachment feedback loop's
+    /// colour flag (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) where device
+    /// creation enabled the loop (`Core::feedback_loop`) and a function of the content can read a
+    /// texture ([`Draws::reads_textures`]), none otherwise. A state is made before any draw binds
+    /// its textures, and which texture a draw binds decides whether it reads an attachment of its
+    /// pass, so every pipeline of a content that can read one takes it from its make, and no draw
+    /// makes a pipeline for the loop; a draw that reads none is valid with it. A content that can
+    /// read no texture never reads an attachment other than as one.
+    pub(crate) flags: vk::PipelineCreateFlags,
     /// The content's main `VkPipeline`: the triangle class's, or a post-tessellation vertex
     /// function's patch class's, its only class, at the default [`Raster`].
     primary: Main,
@@ -389,9 +404,9 @@ pub(crate) struct RenderCompiled {
     named: Option<(vk::PrimitiveTopology, Main)>,
     /// The content's other `VkPipeline`s, each by its class's list topology and its raster state,
     /// each made by the first draw that takes it: the line and the point class's at the default
-    /// raster state where the descriptor names neither, and those under other raster states, the
-    /// feedback loop's flag among them. At most 31: the triangle or patch class's fifteen other
-    /// raster states, and eight of each other class.
+    /// raster state where the descriptor names neither, and those under other raster states. At
+    /// most 15: the triangle or patch class's seven other raster states, and four of each other
+    /// class.
     later: Mutex<Vec<(vk::PrimitiveTopology, Raster, vk::Pipeline)>>,
     /// Whether a draw of points rasterizes them: the vertex function writes `[[point_size]]`, or
     /// the descriptor names the point class, under which Metal draws a point of a function that
@@ -435,10 +450,8 @@ pub(crate) struct RenderCompiled {
 /// What the render encoder sets that a `VkPipeline` bakes: `setDepthClipMode:` and
 /// `setTriangleFillMode:`, in `VkPipelineRasterizationStateCreateInfo`, which only
 /// `VK_EXT_extended_dynamic_state3` makes dynamic, and the floor does not require it, and whether
-/// its pass sets sample positions, which only a pipeline made with `sampleLocationsEnable` takes,
-/// and whether the draw reads an attachment of its pass through the attachment feedback loop,
-/// which only a pipeline made with the loop's colour flag may. The default is Metal's, `Clip` and
-/// `Fill`, at the default positions, reading no attachment.
+/// its pass sets sample positions, which only a pipeline made with `sampleLocationsEnable` takes.
+/// The default is Metal's, `Clip` and `Fill`, at the default positions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Raster {
     /// `MTLDepthClipModeClamp`: `depthClampEnable`.
@@ -450,13 +463,6 @@ pub(crate) struct Raster {
     /// its dynamic state (`VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT`), which the encoder records
     /// before the pass's first draw.
     pub(crate) positions: bool,
-    /// The draw reads an attachment of its pass through the attachment feedback loop, or may
-    /// (`crate::render_encoder`): the pipeline is made with the loop's colour flag,
-    /// `VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`, which Vulkan asks of a draw
-    /// that reads an attachment in the feedback layout other than as an attachment (vkspec
-    /// "Non-Overlapping Access Between Resources"). A content whose every pipeline takes the flag
-    /// ([`RenderCompiled`]'s `fetch_loops`) takes it with or without this.
-    pub(crate) loops: bool,
 }
 
 /// One of a content's main `VkPipeline`s ([`RenderCompiled::primary`],
@@ -1539,7 +1545,10 @@ impl RenderCompiled {
             core: Arc::clone(core),
             stages,
             fixed: Fixed::of(&pipeline),
-            fetch_loops: core.feedback_loop && !draws.fetched.is_empty(),
+            flags: match core.feedback_loop && draws.reads_textures() {
+                true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
+                false => vk::PipelineCreateFlags::empty(),
+            },
             primary: Main::default(),
             named: named.map(|list| (list, Main::default())),
             later: Mutex::new(Vec::new()),
@@ -1640,7 +1649,6 @@ impl RenderCompiled {
             clamp: raster.clamp,
             lines: raster.lines && polygons,
             positions: raster.positions,
-            loops: raster.loops && !self.fetch_loops,
         };
         let counters = &self.core.counters;
         if polygons && raster == Raster::default() {
@@ -1659,7 +1667,6 @@ impl RenderCompiled {
         let made = self.make(class, raster)?;
         later.push((class, raster, made));
         let site = match (class, raster == Raster::default()) {
-            _ if raster.loops => FirstUse::Loop,
             (T::LINE_LIST, true) => FirstUse::Lines,
             (T::POINT_LIST, true) => FirstUse::Points,
             _ => FirstUse::Raster,
@@ -1673,22 +1680,10 @@ impl RenderCompiled {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn made_flags(&self) -> Vec<vk::PipelineCreateFlags> {
         let named = (self.named.as_ref()).and_then(|(_, named)| named.get());
-        let mains = usize::from(self.primary.get().is_some()) + usize::from(named.is_some());
-        let main = self.flags(Raster::default());
-        let later = lock(&self.later);
-        let later = later.iter().map(|&(_, raster, _)| self.flags(raster));
-        std::iter::repeat_n(main, mains).chain(later).collect()
-    }
-
-    /// The create flags of the content's `VkPipeline` under `raster`: the attachment feedback
-    /// loop's colour flag where every pipeline of the content takes it (`fetch_loops`) or the
-    /// draws it is made for read an attachment through the loop ([`Raster`]'s `loops`), none
-    /// otherwise.
-    fn flags(&self, raster: Raster) -> vk::PipelineCreateFlags {
-        match self.fetch_loops || raster.loops {
-            true => vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT,
-            false => vk::PipelineCreateFlags::empty(),
-        }
+        let made = usize::from(self.primary.get().is_some())
+            + usize::from(named.is_some())
+            + lock(&self.later).len();
+        vec![self.flags; made]
     }
 
     /// Whether the content's `VkPipeline`s render into `pass`'s attachments: its colour formats are
@@ -1864,7 +1859,7 @@ impl RenderCompiled {
             .depth_attachment_format(fixed.depth)
             .stencil_attachment_format(fixed.stencil);
         let mut info = vk::GraphicsPipelineCreateInfo::default()
-            .flags(self.flags(raster))
+            .flags(self.flags)
             .push_next(&mut rendering)
             .stages(&stages)
             .vertex_input_state(&vertex_input)

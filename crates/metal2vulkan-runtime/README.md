@@ -3564,9 +3564,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   for a new workgroup size, threadgroup memory lengths, imageblock size or tiles), `first_use_line_waits` (a
   render content's line-class pipeline), `first_use_point_waits` (its point-class pipeline),
   `first_use_raster_waits` (its pipeline under the depth clip mode `Clamp` or the triangle fill
-  mode `Lines`), `first_use_loop_waits` (its pipeline with the attachment feedback loop's colour
-  flag, at its first draw that reads an attachment through the loop) and
-  `first_use_unfinished_waits` (a state's main pipeline, compute or render,
+  mode `Lines`) and `first_use_unfinished_waits` (a state's main pipeline, compute or render,
   before its `finish_pipeline` made it, and the pipeline of a render state drawn without the
   colours its pass lacks, which no `finish_pipeline` makes).
   No dispatch lowers a function. `Counters::variant_makes(from)` answers the kept makes of
@@ -5119,18 +5117,18 @@ cache is answered compile-required on both.
   with the attachment in that layout; the pass's second barrier moves the whole image home. Until then every draw of the
   pass reads the image's textures through their second elements (Set 1), a texture that reaches
   no rendered level among them. A render pipeline takes the feedback loop's colour flag
-  (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) only where a draw reads an
-  attachment through the loop, as Vulkan asks of such a read and of no other draw: the state's
-  pipelines are made without it, and its first draw that reads an attachment through a texture
-  makes the state's pipeline with the flag, which its later reading draws take (Known gaps of
-  render encoders, below). A state whose fragment function fetches a colour (`[[color(n)]]`,
-  below) reads through the loop at every draw, so its pipelines all take the flag from the
-  start; so does an execution of an indirect command buffer, whose commands bind their own
-  slots, and a draw that may read beyond its slots while a read declaration covers an attachment
-  the pass holds out of its home layout. A draw that reads none takes a pipeline without the flag,
-  the attachment in the feedback layout or not, and no draw records a state for the loop. Each
-  draw that reads an attachment through the loop, through a texture or by a fetch (below), counts
-  in `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
+  (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`), which Vulkan asks of a draw that
+  reads an attachment in the feedback layout other than as an attachment, where its state's
+  functions can read a texture: a texture slot a function of any stage reads, a colour the
+  fragment function fetches (`[[color(n)]]`, below), or a read beyond its slots (an argument
+  buffer's texture, a resource ID), which the structure cannot settle. A state is made before any
+  draw binds its textures, and any draw of such a state may be handed an attachment of its pass,
+  so all its pipelines take the flag from the state's make and no draw makes a pipeline for the
+  loop; a draw of it that reads none is valid with the flag, the attachment in the feedback
+  layout or not. A state whose functions read no texture reads no attachment other than as one,
+  and its pipelines take no flag (Known gaps of render encoders, below). Each draw that reads an
+  attachment through the loop, through a texture or by a fetch (below), counts in
+  `Metrics::attachment_loop_reads`, its barriers in `Metrics::barriers`.
 - Through a copy, on a device without the feedback loop, and for a surface plane or a texture in
   place over a buffer whose image took no feedback usage (Exported surfaces; Memory blocks and
   buffers), the draw reads the image's shadow: an image of the same
@@ -5214,15 +5212,12 @@ cache is answered compile-required on both.
 
 ### Known gaps of render encoders
 
-- A state's first draw that reads its pass's attachment through a texture, on a device with the
-  attachment feedback loop, compiles a second `VkPipeline` of the state's content, with the
-  loop's colour flag, on the encoding thread, which waits for it; it is counted in
-  `Metrics::first_use_loop_waits` with its time, and the state's later reading draws take it. A
-  state whose fragment function reads no attachment that way never makes it. The flag stays off
-  every other draw's pipeline for tile-based GPUs, which are a target of the runtime; what the
-  flag costs there is not measured on a tile-based phone GPU (no such device in the lab). This
-  form is not run on an Intel card, and not on the M3 Max under KosmicKrisp, which ignores the
-  pipeline's flag.
+- On a device with the attachment feedback loop, every pipeline of a state whose functions can
+  read a texture takes the loop's colour flag, whether or not a draw hands it an attachment of
+  its pass, and one whose functions read none takes no flag. What the flag costs a draw that reads
+  no attachment, and what leaving it off saves, is not measured on a tile-based phone GPU (no such
+  device in the lab). On the M3 Max under KosmicKrisp the flag has no effect: KosmicKrisp reads no
+  pipeline's feedback-loop state.
 - A draw that reads its own pass's attachment through an argument buffer or a resource ID reads a
   descriptor whose layout differs from the image's, which Vulkan leaves undefined
   (`VUID-vkCmdDraw-imageLayout-00344`); such draws count in
@@ -5995,7 +5990,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_shader_stencil_export` | device, where listed | a fragment function's `[[stencil]]` output as the fragment's stencil reference (`FragStencilRefEXT`); a device without it draws the output by bits (the known gaps); RADV, ANV, lavapipe, KosmicKrisp and the UHD 630's Windows driver list it, NVIDIA's 615 and 620 drivers do not |
 | `VK_KHR_portability_enumeration` | instance, where offered | listing portability devices, each checked against the floor as any other |
 | `VK_KHR_portability_subset` | device, where listed | Vulkan requires it enabled where a device lists it; the device is asked for the portability features below |
-| `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout, with the colour flag the reading draw's pipeline takes (Render encoders) |
+| `VK_EXT_attachment_feedback_loop_layout` | device, with the feedback loop | a draw's read of an attachment of its own pass through a texture, in the feedback layout, with the colour flag the pipelines of a state whose functions can read a texture take (Render encoders) |
 | `VK_KHR_vertex_attribute_divisor` | device, where listed | a vertex layout stepped per instance at a rate above 1, through the step-rate feature below |
 | `VK_EXT_vertex_attribute_divisor` | device, where listed | the same, on a device that lists only this extension, which the KHR was promoted from with the same feature and pipeline structures |
 | `VK_EXT_external_memory_host` | device, where listed | importing host memory by its address (`Device::import_host_memory`) |

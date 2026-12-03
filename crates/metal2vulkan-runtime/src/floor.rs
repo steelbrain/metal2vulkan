@@ -1104,8 +1104,8 @@ pub struct Capabilities {
     pub attachment_reads: bool,
     /// The attachment reads hold, and so does the attachment-read feature, with
     /// [`ATTACHMENT_READ_EXTENSIONS`]: a draw reads an attachment through the attachment feedback
-    /// loop, the feedback layout its image moves to and the colour flag the reading draw's
-    /// pipeline takes.
+    /// loop, the feedback layout its image moves to and the colour flag the pipelines of a state
+    /// whose functions can read a texture take.
     pub feedback_loop: bool,
     /// The features device creation enables: every one the floor requires, each of the optional,
     /// step-rate, min-LOD, fill-mode, alpha-to-one, quad-control, pixel-interlock, linear-attachment
