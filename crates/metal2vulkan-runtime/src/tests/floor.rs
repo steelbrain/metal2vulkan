@@ -1756,19 +1756,14 @@ fn mesh_stages_are_enabled_where_listed_with_all_four_features() {
         .extensions
         .push(ash::ext::mesh_shader::NAME.to_owned());
     assert_eq!(answer(&device), (1, 4), "listed and reported");
-    for lacking in 0..MESH_STAGES.len() {
+    for lacking in MESH_STAGES {
         let mut device = at_the_floor();
         device
             .extensions
             .push(ash::ext::mesh_shader::NAME.to_owned());
         reported(&mut device);
-        *(MESH_STAGES[lacking].field)(&mut device.features) = vk::FALSE;
-        assert_eq!(
-            answer(&device),
-            (0, 0),
-            "without {}",
-            MESH_STAGES[lacking].member
-        );
+        *(lacking.field)(&mut device.features) = vk::FALSE;
+        assert_eq!(answer(&device), (0, 0), "without {}", lacking.member);
     }
 }
 
