@@ -14,7 +14,12 @@
 //! - plain draws (`MTLIndirectCommandTypeDraw`) of `icb_merged_draws`'s `icb_merged_triangles`,
 //!   each command six vertices from vertex `6i`, one instance for an even command and two drawn
 //!   over each other for an odd one, from base instance `i`, each texel its mark, the provoking
-//!   vertex's `vid`, its `iid` and the base instance.
+//!   vertex's `vid`, its `iid` and the base instance;
+//! - patch draws (`MTLIndirectCommandTypeDrawPatches`) of `icb_merged_patches`, each command one
+//!   quad patch of one control point from patch `i`, with no patch index buffer, its factors a
+//!   record of level 1, one instance for an even command and two drawn over each other for an odd
+//!   one, from base instance `i`, the patch a rectangle over the command's rows, each texel its
+//!   mark, the patch index, its `iid` and the base instance.
 //!
 //! | Row | The draws | The range, and what writes it |
 //! |---|---|---|
@@ -22,10 +27,11 @@
 //! | [`PAST_ZERO`] | indexed | commands 5 and 6, a blit's copy before the pass |
 //! | [`DRAWN`] | indexed | commands 2 to 5, an earlier draw of the same pass, behind a memory barrier |
 //! | [`PLAIN`] | plain | commands 1 to 5, a blit's copy before the pass |
+//! | [`PATCHES`] | patches | commands 1 to 5, a blit's copy before the pass |
 //!
-//! Every row is bounded by construction: eight commands of two triangles each (an odd plain
-//! command's two instances, four), one target of 8 by 16, one kernel thread a command, and no
-//! function holds a loop.
+//! Every row is bounded by construction: eight commands of two triangles each (an odd plain or
+//! patch command's two instances, four; a quad patch of level 1 is two triangles), one target of
+//! 8 by 16, one kernel thread a command, and no function holds a loop.
 
 use super::indirect_commands::{fixture_inputs, shaders_of};
 use crate::allowance::Allowance;
@@ -65,6 +71,7 @@ pub const AT_ZERO: &str = "indirect-range-gpu-written-at-zero";
 pub const PAST_ZERO: &str = "indirect-range-gpu-written-past-zero";
 pub const DRAWN: &str = "indirect-range-written-by-an-earlier-draw";
 pub const PLAIN: &str = "indirect-range-gpu-written-plain-draws";
+pub const PATCHES: &str = "indirect-range-gpu-written-patch-draws";
 
 /// The draws a row's commands make.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -73,6 +80,8 @@ enum Draws {
     Indexed,
     /// `icb_merged_draws`'s plain draws.
     Plain,
+    /// `icb_merged_patches`'s patch draws.
+    Patches,
 }
 
 impl Draws {
@@ -81,6 +90,7 @@ impl Draws {
         match self {
             Draws::Indexed => "icb_merged_indexed",
             Draws::Plain => "icb_merged_draws",
+            Draws::Patches => "icb_merged_patches",
         }
     }
 
@@ -97,6 +107,11 @@ impl Draws {
                 "icb_merged_vertex",
                 "icb_merged_fragment",
             ],
+            Draws::Patches => [
+                "icb_merged_patches",
+                "icb_merged_patch_vertex",
+                "icb_merged_patch_fragment",
+            ],
         }
     }
 
@@ -105,6 +120,7 @@ impl Draws {
         match self {
             Draws::Indexed => IndirectCommandType::DRAW_INDEXED,
             Draws::Plain => IndirectCommandType::DRAW,
+            Draws::Patches => IndirectCommandType::DRAW_PATCHES,
         }
     }
 
@@ -113,7 +129,7 @@ impl Draws {
     fn bind_counts(self) -> [u32; 2] {
         match self {
             Draws::Indexed => [3, 1],
-            Draws::Plain => [3, 0],
+            Draws::Plain | Draws::Patches => [3, 0],
         }
     }
 
@@ -125,7 +141,10 @@ impl Draws {
     /// corners of each command's quad, the tints, and two copies of a quad's six 16-bit indices,
     /// command `i` drawing from copy `i % 2`. Plain: each command's draw (vertex start, vertex
     /// count, instances, base instance), the marks, the frame, and the pixel positions of each
-    /// command's six vertices, two triangles over its rows.
+    /// command's six vertices, two triangles over its rows. Patches: each command's draw (patch
+    /// start, patch count, instances, base instance), the marks, the frame, the pixel corners of
+    /// each patch's rectangle (top left, bottom right), and the factors: a quad factor record of
+    /// `half` 1.0 (four edges and two inside factors) for each patch position.
     fn kernel_buffers(self) -> Vec<(&'static str, Vec<u8>)> {
         let marks: Vec<u32> = (0..COMMANDS).map(|i| MARK + i).collect();
         let frame = floats(&[SIZE[0] as f32, SIZE[1] as f32, 0.0, 0.0]);
@@ -175,6 +194,28 @@ impl Draws {
                     ("buffer:xy", floats(&xy)),
                 ]
             }
+            Draws::Patches => {
+                let draws: Vec<u32> = (0..COMMANDS).flat_map(|i| [i, 1, 1 + i % 2, i]).collect();
+                let xy: Vec<f32> = (0..COMMANDS)
+                    .flat_map(|i| {
+                        let (top, bottom) = rows(i);
+                        [0.0, top, 8.0, bottom]
+                    })
+                    .collect();
+                // `half` 1.0 is 0x3c00.
+                let factors: Vec<u8> = [0x3c00u16; 6]
+                    .repeat(COMMANDS as usize)
+                    .iter()
+                    .flat_map(|f| f.to_le_bytes())
+                    .collect();
+                vec![
+                    ("buffer:draws", words(&draws)),
+                    ("buffer:marks", words(&marks)),
+                    ("buffer:frame", frame),
+                    ("buffer:xy", floats(&xy)),
+                    ("buffer:factors", factors),
+                ]
+            }
         }
     }
 
@@ -183,6 +224,7 @@ impl Draws {
         match self {
             Draws::Indexed => "DrawIndexed, inherited state, 3 vertex and 1 fragment buffers",
             Draws::Plain => "Draw, inherited state, 3 vertex and 0 fragment buffers",
+            Draws::Patches => "DrawPatches, inherited state, 3 vertex and 0 fragment buffers",
         }
     }
 }
@@ -277,10 +319,10 @@ impl Case for GpuRange {
     fn allowances(&self) -> Vec<Allowance> {
         // No value is loosened. The plain draws' vertex function writes `[[point_size]]`, so their
         // render state carries the static note `device-point-size` on a device whose largest point
-        // is below Metal's, whatever primitive it draws; that notice is declared. The indexed draws'
-        // vertex function writes none.
+        // is below Metal's, whatever primitive it draws; that notice is declared. The indexed and
+        // the patch draws' vertex functions write none.
         match self.draws {
-            Draws::Indexed => Vec::new(),
+            Draws::Indexed | Draws::Patches => Vec::new(),
             Draws::Plain => vec![crate::replay::notice_allowance(
                 Degradation::DevicePointSize.code(),
             )],
@@ -387,6 +429,7 @@ pub fn boxed() -> Vec<Box<dyn Case>> {
         (PAST_ZERO, Draws::Indexed, [5, 2], false),
         (DRAWN, Draws::Indexed, [2, 4], true),
         (PLAIN, Draws::Plain, [1, 5], false),
+        (PATCHES, Draws::Patches, [1, 5], false),
     ]
     .into_iter()
     .map(|(name, draws, range, drawn)| {
