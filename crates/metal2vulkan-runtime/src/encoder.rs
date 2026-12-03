@@ -99,7 +99,9 @@ pub enum Resource<'a> {
     IndirectCommandBuffer(&'a IndirectCommandBuffer),
 }
 
-/// What a buffer slot holds.
+/// What a buffer slot holds. A binding carries the stride its call bound it with, the low 32 bits
+/// of the `attributeStride` (0 for a plain bind), which a `[[stage_in]]` layout of
+/// `MTLBufferLayoutStrideDynamic` at the slot fetches at ([`FieldValue::StageInStride`]).
 #[derive(Clone, Default)]
 enum Slot {
     #[default]
@@ -107,9 +109,26 @@ enum Slot {
     Buffer {
         buffer: Lent<Buffer>,
         offset: u64,
+        stride: u32,
     },
-    /// Where a `set_bytes` copy lies in the parameter ring, and its length.
-    Bytes(Placed, u32),
+    /// Where a `set_bytes` copy lies in the parameter ring, its length, and its stride.
+    Bytes(Placed, u32, u32),
+}
+
+impl Slot {
+    /// The stride the slot's binding carries, 0 where nothing is bound.
+    fn stride(&self) -> u32 {
+        match self {
+            Slot::Buffer { stride, .. } | Slot::Bytes(_, _, stride) => *stride,
+            Slot::Empty => 0,
+        }
+    }
+}
+
+/// The stride a slot keeps of an `attributeStride` argument: its low 32 bits, as Metal's fetch
+/// reads it, so `MTLAttributeStrideStatic` (`u64::MAX`) is `2^32 - 1`.
+fn attribute_stride(stride: u64) -> u32 {
+    stride as u32
 }
 
 /// [`Refusal::TextureUsageAtSlot`] where a texture of `usage` (its usage as Metal answers it) is
@@ -561,6 +580,8 @@ impl ComputeCommandEncoder {
 
     /// `setBuffer:offset:atIndex:` (`setBuffers:offsets:withRange:` is a loop of it). `None`
     /// unbinds the slot. The command buffer keeps the buffer, and so its block, until it retires.
+    /// The slot's stride is 0, as
+    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::OtherDevice`] for
     /// another device's buffer.
@@ -570,15 +591,57 @@ impl ComputeCommandEncoder {
         offset: u64,
         index: u32,
     ) -> Result<(), Error> {
+        self.bind_buffer(buffer, offset, 0, index)
+    }
+
+    /// `setBuffer:offset:attributeStride:atIndex:` (`setBuffers:offsets:attributeStrides:withRange:`
+    /// is a loop of it): `buffer` bound as [`set_buffer`](Self::set_buffer) binds it, with
+    /// `stride`, at which a kernel's `[[stage_in]]` layout of `MTLBufferLayoutStrideDynamic` whose
+    /// buffer index is `index` fetches its elements, pushed at each later dispatch. The slot keeps
+    /// the stride's low 32 bits, as Metal's fetch reads it: a stride past 32 bits reads as its
+    /// remainder modulo 2^32, and `MTLAttributeStrideStatic` (`u64::MAX`) as 2^32 - 1, which reads
+    /// the element at the bind offset and zeros past it. A layout of a fixed stride reads its own,
+    /// whatever the bind's, as Metal's does.
+    ///
+    /// Metal documents no answer for a plain bind of a slot a dynamic layout reads
+    /// (`setBuffer:offset:atIndex:`, `setBufferOffset:atIndex:` or `setBytes:length:atIndex:`).
+    /// The runtime reads a stride of 0 there, as an M3 Max on macOS 27.0.1 did: every element is
+    /// the one at the bind offset, and a plain bind clears the stride an earlier bind of the slot
+    /// set.
+    ///
+    /// Err: as [`set_buffer`](Self::set_buffer).
+    pub fn set_buffer_with_attribute_stride(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.bind_buffer(buffer, offset, attribute_stride(stride), index)
+    }
+
+    /// Binds `buffer` at `offset` with `stride` at slot `index`
+    /// ([`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride)).
+    fn bind_buffer(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u32,
+        index: u32,
+    ) -> Result<(), Error> {
         let slot = self.slot(index)?;
         let bound = match buffer {
             Some(buffer) => {
+                // The same buffer at the same offset changes no dispatch's facts, whatever its
+                // stride.
                 if let Slot::Buffer {
                     buffer: held,
                     offset: at,
-                } = &self.slots[slot]
+                    stride: kept,
+                } = &mut self.slots[slot]
                 {
                     if held.address() == buffer.address() && *at == offset {
+                        *kept = stride;
                         return Ok(());
                     }
                 }
@@ -591,6 +654,7 @@ impl ComputeCommandEncoder {
                     // buffer commits.
                     buffer: unsafe { building.lend_buffer(buffer) },
                     offset,
+                    stride,
                 }
             }
             None => Slot::Empty,
@@ -763,15 +827,42 @@ impl ComputeCommandEncoder {
         }))
     }
 
-    /// `setBufferOffset:atIndex:`.
+    /// `setBufferOffset:atIndex:`. The slot's stride is 0, as
+    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::NoBufferAtIndex`]
     /// where no buffer is bound there.
     pub fn set_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
+        self.offset_buffer(offset, 0, index)
+    }
+
+    /// `setBufferOffset:attributeStride:atIndex:`: the buffer bound at `index` moved to `offset`,
+    /// as [`set_buffer_offset`](Self::set_buffer_offset) moves it, with `stride` in place of the
+    /// slot's, kept as
+    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) keeps it.
+    ///
+    /// Err: as [`set_buffer_offset`](Self::set_buffer_offset).
+    pub fn set_buffer_offset_with_attribute_stride(
+        &mut self,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.offset_buffer(offset, attribute_stride(stride), index)
+    }
+
+    /// Moves the buffer bound at slot `index` to `offset`, with `stride`
+    /// ([`set_buffer_offset_with_attribute_stride`](Self::set_buffer_offset_with_attribute_stride)).
+    fn offset_buffer(&mut self, offset: u64, stride: u32, index: u32) -> Result<(), Error> {
         let slot = self.slot(index)?;
         match &mut self.slots[slot] {
-            Slot::Buffer { offset: bound, .. } => {
+            Slot::Buffer {
+                offset: bound,
+                stride: kept,
+                ..
+            } => {
                 *bound = offset;
+                *kept = stride;
                 self.changed();
                 Ok(())
             }
@@ -780,13 +871,34 @@ impl ComputeCommandEncoder {
     }
 
     /// `setBytes:length:atIndex:`: the bytes are copied into the parameter ring now, as Metal
-    /// copies them, and the slot's address is the copy's.
+    /// copies them, and the slot's address is the copy's. The slot's stride is 0, as
+    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Limit::BytesLength`] past one
     /// ring chunk (64 KiB; Metal documents the call for data under 4 KB);
     /// [`Limit::MemoryAllocations`] where the ring's next block would take the device past its
     /// allocation count; [`Error::Vulkan`] where the ring cannot grow.
     pub fn set_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error> {
+        self.bind_bytes(bytes, 0, index)
+    }
+
+    /// `setBytes:length:attributeStride:atIndex:`: the bytes copied and bound as
+    /// [`set_bytes`](Self::set_bytes) copies and binds them, with `stride`, kept as
+    /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) keeps it.
+    ///
+    /// Err: as [`set_bytes`](Self::set_bytes).
+    pub fn set_bytes_with_attribute_stride(
+        &mut self,
+        bytes: &[u8],
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        self.bind_bytes(bytes, attribute_stride(stride), index)
+    }
+
+    /// Copies `bytes` and binds the copy with `stride` at slot `index`
+    /// ([`set_bytes_with_attribute_stride`](Self::set_bytes_with_attribute_stride)).
+    fn bind_bytes(&mut self, bytes: &[u8], stride: u32, index: u32) -> Result<(), Error> {
         let slot = self.slot(index)?;
         if bytes.len() as u64 > CHUNK {
             return Err(Error::Limit(Limit::BytesLength {
@@ -803,7 +915,7 @@ impl ComputeCommandEncoder {
             self.changed();
         }
         // At most one chunk, 64 KiB.
-        self.slots[slot] = Slot::Bytes(placed, bytes.len() as u32);
+        self.slots[slot] = Slot::Bytes(placed, bytes.len() as u32, stride);
         Ok(())
     }
 
@@ -1834,7 +1946,7 @@ fn check_alignments(
             _ => continue,
         };
         match slots.get(slot as usize) {
-            Some(Slot::Buffer { buffer, offset }) => {
+            Some(Slot::Buffer { buffer, offset, .. }) => {
                 let at = buffer.gpu_address().wrapping_add(*offset);
                 if words && mask > 3 && at & mask != 0 && at & 3 == 0 {
                     bound |= 1 << slot;
@@ -1904,10 +2016,10 @@ impl Parameters {
             match field.value {
                 FieldValue::BufferAddress { slot, .. } => {
                     let address = match slots.get(slot as usize) {
-                        Some(Slot::Buffer { buffer, offset }) => {
+                        Some(Slot::Buffer { buffer, offset, .. }) => {
                             buffer.gpu_address().wrapping_add(*offset)
                         }
-                        Some(Slot::Bytes(placed, _)) => placed.address,
+                        Some(Slot::Bytes(placed, ..)) => placed.address,
                         Some(Slot::Empty) | None => nil,
                     };
                     let word = address_word(address);
@@ -1919,8 +2031,10 @@ impl Parameters {
                 }
                 FieldValue::BufferBounds(slot) => {
                     let bounds = match slots.get(slot as usize) {
-                        Some(Slot::Buffer { buffer, offset }) => bounds(buffer.length(), *offset),
-                        Some(Slot::Bytes(_, length)) => bounds(u64::from(*length), 0),
+                        Some(Slot::Buffer { buffer, offset, .. }) => {
+                            bounds(buffer.length(), *offset)
+                        }
+                        Some(Slot::Bytes(_, length, _)) => bounds(u64::from(*length), 0),
                         Some(Slot::Empty) | None => [0; 8],
                     };
                     bytes[at..at + 8].copy_from_slice(&bounds);
@@ -1984,6 +2098,10 @@ impl Parameters {
                     if let Some(stage_in) = stage_in {
                         bytes[at..at + 32].copy_from_slice(stage_in);
                     }
+                }
+                FieldValue::StageInStride(slot) => {
+                    let stride = slots.get(slot as usize).map_or(0, Slot::stride);
+                    bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
                 }
                 // A compute content has none of these (`pipeline::interface`).
                 FieldValue::Word(_)
@@ -2056,7 +2174,7 @@ struct Parameters {
 /// - nothing bound, or a buffer or a copy of no bytes: a null descriptor, with 0.
 fn view(slots: &[Slot], slot: u32, align: u64) -> (Descriptor, u32) {
     match slots.get(slot as usize) {
-        Some(Slot::Buffer { buffer, offset }) if buffer.length() > 0 => {
+        Some(Slot::Buffer { buffer, offset, .. }) if buffer.length() > 0 => {
             let (reached, at) = buffer.device_range();
             let start = at & !(align - 1);
             let ahead = at - start;
@@ -2064,7 +2182,7 @@ fn view(slots: &[Slot], slot: u32, align: u64) -> (Descriptor, u32) {
             let word = u32::try_from(ahead + offset).unwrap_or(u32::MAX);
             ((reached, start, ahead + buffer.length()), word)
         }
-        Some(Slot::Bytes(placed, length)) if *length > 0 => {
+        Some(Slot::Bytes(placed, length, _)) if *length > 0 => {
             debug_assert!(placed.address % align == 0);
             ((placed.buffer, placed.offset, u64::from(*length)), 0)
         }

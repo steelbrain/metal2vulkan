@@ -31,13 +31,13 @@ Its limits, measured rather than asserted:
 
 | | |
 |---|---|
-| implemented Metal items | 645 |
+| implemented Metal items | 649 |
 | of those, unreachable: `objc2-metal` binds no name for them | 2 |
-| so reachable by some case | 643 |
-| of the reachable, exercised by the suite's Metal leg | 562 |
+| so reachable by some case | 647 |
+| of the reachable, exercised by the suite's Metal leg | 566 |
 | of the reachable, not exercised | 81 |
 | share of the reachable exercised | 87% |
-| of those exercised, no case reaching it loosens anything | 341 |
+| of those exercised, no case reaching it loosens anything | 345 |
 | of those exercised, a case reaching it loosens some site | 221 |
 | case modules | 197 |
 | committed recordings | 1355 |
@@ -367,7 +367,7 @@ Every container with an implemented item, by how much of it the suite reaches. *
 | `MTLRenderCommandEncoder` | 66 | 0 | 59 | 7 | `alpha_coverage_pairs`, `blend_interactions`, `blend_sweeps`, `blit_indirect_commands`… |
 | `MTLDevice` | 29 | 1 | 22 | 6 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
 | the header's free functions | 5 | 0 | 0 | 5 |  |
-| `MTLComputeCommandEncoder` | 29 | 0 | 26 | 3 | `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`… |
+| `MTLComputeCommandEncoder` | 33 | 0 | 30 | 3 | `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`… |
 | `MTLFunctionConstantValues` | 5 | 0 | 2 | 3 | `function_constants_half3`, `function_facts`, `library_facts` |
 | `MTLLibrary` | 10 | 0 | 7 | 3 | `alpha_coverage_pairs`, `argument_encoder_crossings`, `argument_encoders`, `astc_textures`… |
 | `MTLRasterizationRateSampleArray` | 3 | 0 | 0 | 3 |  |
@@ -459,7 +459,7 @@ A container is one Objective-C type; the SDK header it sits in is the family of 
 | `MTLRenderCommandEncoder.h` | 66 | 59 | 7 |
 | `MTLLibrary.h` | 40 | 35 | 5 |
 | `MTLRenderPipeline.h` | 102 | 97 | 5 |
-| `MTLComputeCommandEncoder.h` | 29 | 26 | 3 |
+| `MTLComputeCommandEncoder.h` | 33 | 30 | 3 |
 | `MTLFunctionConstantValues.h` | 5 | 2 | 3 |
 | `MTLStageInputOutputDescriptor.h` | 21 | 18 | 3 |
 | `MTLVertexDescriptor.h` | 19 | 16 | 3 |
@@ -542,7 +542,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `argument_encoders` | 5 | 5 | every field | 57 |
 | `astc_textures` | 42 | 42 | 1 tolerance(s): `Degradation` | 39 |
 | `attribute_formats` | 2 | 2 | every field | 48 |
-| `attribute_strides` | 4 | 4 | every field | 46 |
+| `attribute_strides` | 4 | 4 | every field | 50 |
 | `bicubic_texel_classes` | 1 | 1 | every field | 31 |
 | `binary_archives` | 6 | 6 | every field | 27 |
 | `blend_interactions` | 4 | 4 | every field | 121 |
@@ -568,7 +568,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `compressed_small_levels` | 2 | 2 | every field | 38 |
 | `compressed_views` | 14 | 14 | every field | 37 |
 | `compute_encoder_commands` | 8 | 8 | every field | 62 |
-| `compute_heap_residency` | 1 | 1 | every field | 44 |
+| `compute_heap_residency` | 1 | 1 | every field | 48 |
 | `compute_pipeline_descriptors` | 3 | 3 | 1 tolerance(s): `AcceptedDifference` | 22 |
 | `compute_render_chains` | 3 | 3 | every field | 145 |
 | `compute_threadgroups` | 2 | 1 | every field | 27 |
@@ -953,6 +953,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setBuffer:offset:atIndex:` | yes | `argument_encoders`, `astc_textures`, `attribute_formats`, `attribute_strides`, `bicubic_texel_classes`, `blit_indirect_commands`, `block_writes_only`, `border_swizzles`, `buffer_bind_off_alignment`, `buffer_depth_samples`, `buffer_tails`, `chroma_pairs`, `compressed_decode`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `compute_threadgroups`, `denormal_word_fetches`, `depth_colour_reads`, `depth_texel_reads`, `etc_textures`, `extended_range_blends`, `extended_range_planes`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `frame_chains`, `function_constants_half3`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `host_page_writes`, `imageblock_sizes`, `indirect_command_depth`, `indirect_commands`, `indirect_ranges`, `level_sizes`, `math_routines`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `pass_bytes`, `pixel_downscales`, `pixel_samplers`, `read_through`, `read_write_tiers`, `resolve_then_load`, `rgb10a2_srgb`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `sparse_status`, `srgb_storage_writes`, `stage_in_regions`, `stage_in_unread`, `swizzled_storage`, `texel_swizzles`, `texture_buffer_tails`, `texture_view_casts`, `threadgroup_start`, `two_plane_samples`, `vector_word_phases`, `visible_tables`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_textures` | 411 |
 | `setBufferOffset:atIndex:` | yes | `compute_encoder_commands`, `compute_heap_residency` | 9 |
 | `setBuffers:offsets:withRange:` | yes | `compute_encoder_commands`, `compute_heap_residency` | 9 |
+| `setBuffer:offset:attributeStride:atIndex:` | yes | `attribute_strides`, `compute_heap_residency` | 5 |
+| `setBuffers:offsets:attributeStrides:withRange:` | yes | `attribute_strides`, `compute_heap_residency` | 5 |
+| `setBufferOffset:attributeStride:atIndex:` | yes | `attribute_strides`, `compute_heap_residency` | 5 |
+| `setBytes:length:attributeStride:atIndex:` | yes | `attribute_strides`, `compute_heap_residency` | 5 |
 | `setVisibleFunctionTable:atBufferIndex:` | yes | `visible_tables` | 18 |
 | `setVisibleFunctionTables:withBufferRange:` | no | — | — |
 | `setTexture:atIndex:` | yes | `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`, `blit_indirect_commands`, `block_writes_only`, `border_swizzles`, `buffer_depth_samples`, `buffer_tails`, `chroma_pairs`, `compressed_decode`, `compute_encoder_commands`, `compute_heap_residency`, `compute_render_chains`, `compute_threadgroups`, `denormal_word_fetches`, `depth_colour_reads`, `depth_texel_reads`, `etc_textures`, `extended_range_blends`, `extended_range_planes`, `extended_range_targets`, `extended_range_two_planes`, `extended_swizzles`, `frame_chains`, `function_constants_half3`, `half_read_nans`, `half_storage_writes`, `half_texel_nans`, `half_write_nans`, `host_page_writes`, `imageblock_slice_past_grid`, `indirect_command_depth`, `indirect_commands`, `level_sizes`, `math_routines`, `nan_integer_conversions`, `nearest_positions`, `norm_storage_writes`, `pass_bytes`, `pixel_downscales`, `pixel_samplers`, `read_through`, `read_write_tiers`, `resolve_then_load`, `rgb10a2_srgb`, `sampler_bind_clamps`, `sampler_crossings`, `sampler_filtering`, `shared_exponent_storage`, `signed_remainders`, `simdgroup_lockstep`, `sparse_status`, `srgb_storage_writes`, `stage_in_regions`, `stage_in_unread`, `swizzled_storage`, `texel_swizzles`, `texture_buffer_tails`, `texture_view_casts`, `two_plane_samples`, `ycbcr_gathers`, `ycbcr_minify`, `ycbcr_textures` | 376 |
@@ -1856,10 +1860,6 @@ An item the suite's Metal leg calls whose coverage-map status is not implemented
 | `MTLCommandQueue` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `command_buffer_facts` |
 | `MTLComputeCommandEncoder` `dispatchType` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `attribute_strides`, `buffer_bind_off_alignment`, `compute_encoder_commands`, `compute_heap_residency`, `imageblock_sizes`, `imageblock_slice_past_grid`, `sampler_bind_clamps`, `threadgroup_start`, `vector_word_phases` |
 | `MTLComputeCommandEncoder` `executeCommandsInBuffer:withRange:` | missing | indirect command buffers past GPU-encoded plain or indexed triangle or patch draws with an inherited pipeline state (`Gap::IndirectCommandBuffers`) | `blit_indirect_commands`, `indirect_command_depth`, `indirect_commands` |
-| `MTLComputeCommandEncoder` `setBuffer:offset:attributeStride:atIndex:` | missing | a bind with a per-bind stride, which stage-in and vertex fetch read | `attribute_strides`, `compute_heap_residency` |
-| `MTLComputeCommandEncoder` `setBufferOffset:attributeStride:atIndex:` | missing | a bind with a per-bind stride, which stage-in and vertex fetch read | `attribute_strides`, `compute_heap_residency` |
-| `MTLComputeCommandEncoder` `setBuffers:offsets:attributeStrides:withRange:` | missing | a bind with a per-bind stride, which stage-in and vertex fetch read | `attribute_strides`, `compute_heap_residency` |
-| `MTLComputeCommandEncoder` `setBytes:length:attributeStride:atIndex:` | missing | a bind with a per-bind stride, which stage-in and vertex fetch read | `attribute_strides`, `compute_heap_residency` |
 | `MTLComputePipelineDescriptor` `binaryArchives` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `binary_archives`, `compute_pipeline_descriptors` |
 | `MTLComputePipelineDescriptor` `label` | out of scope | the consumer's (metal2vulkan-runtime's README, What the consumer implements) | `compute_pipeline_descriptors`, `pipeline_facts`, `pipeline_handlers` |
 | `MTLComputePipelineState` `device` | missing | a query or call metal2vulkan-runtime does not answer | `pipeline_facts`, `pipeline_handlers` |
@@ -2301,10 +2301,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x8-srgb` | The device's own answer (rule 1): ANV's decode of the case's sRGB blocks, read through the device's decode (notes `compressed-texel-decode` and `srgb-texel-deco… |
 | `astc-8x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_sRGB with the usage the case asks, so rt makes no such t… |
-| `attribute-stride-buffer` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every compute pipeline descriptor's stageInputDe… |
-| `attribute-stride-buffer-offset` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every compute pipeline descriptor's stageInputDe… |
-| `attribute-stride-inline-bytes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every compute pipeline descriptor's stageInputDe… |
-| `attribute-stride-plural-buffers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, every compute pipeline descriptor's stageInputDe… |
+| `attribute-stride-buffer` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
+| `attribute-stride-buffer-offset` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
+| `attribute-stride-inline-bytes` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
+| `attribute-stride-plural-buffers` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `attribute-stride-vertex-buffer` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
 | `attribute-stride-vertex-bytes` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
 | `border-swizzles-rgba8unorm` | The device's own answer (rule 1), a known gap of the runtime (its README, Known gaps of textures): a runtime sampler of an opaque-black border, clamp to border … |

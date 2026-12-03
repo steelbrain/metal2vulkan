@@ -1717,7 +1717,9 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
 /// pushed: the dispatch's region, a storage texture's integer channel widths, its level count
 /// and the first element of its levels' run in set 1's storage array (`PushField::TextureLevels`,
 /// `PushField::TextureLevelBase`), the compute
-/// encoder's stage-in region (`PushField::StageInRegion`), the stride of a vertex layout whose
+/// encoder's stage-in region (`PushField::StageInRegion`) and the stride a kernel's stage-in layout
+/// of `MTLBufferLayoutStrideDynamic` reads its buffer's bind at (`PushField::StageInStride`), the
+/// stride of a vertex layout whose
 /// attributes the function pulls (`PushField::VertexBufferStride`): a post-tessellation function's
 /// control points and patches, and a plain vertex function's layouts that the de-indexed and
 /// private list forms and a pipeline made for indirect command buffers pull; the render encoder's alpha test
@@ -1773,6 +1775,7 @@ fn identity_refusal(plan: &Plan) -> Option<(IdentityCause, String)> {
                 | PushField::BicubicTexels(_)
                 | PushField::ConstexprSampler(_)
                 | PushField::StageInRegion
+                | PushField::StageInStride(_)
                 | PushField::VertexBufferStride(_)
                 | PushField::AlphaTestReference
                 | PushField::FetchedColor { .. }

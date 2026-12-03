@@ -65,7 +65,7 @@ use crate::encoder::{
     decide, imageblock_checked, size_checked, threadgroup_memory, Dispatch, Lengths, Module, Sizes,
     BUFFER_SLOTS, TEXTURE_SLOTS,
 };
-use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal, StageInKind};
+use crate::error::{Error, Gap, IndirectCommandsKind, KernelInputKind, Refusal};
 use crate::hazard::Access;
 use crate::kernel_map::KernelKey;
 use crate::reaper::{Free, Job};
@@ -1029,6 +1029,12 @@ pub(crate) enum FieldValue {
     /// The compute encoder's stage-in region (`setStageInRegion:`), 32 bytes read as two
     /// `uvec4`: its origin and its size, each with a zero `w`.
     StageInRegion,
+    /// A `u32`: the stride the buffer at the slot was bound with
+    /// (`setBuffer:offset:attributeStride:atIndex:` and its forms, the low 32 bits), 0 for a
+    /// plain bind and where nothing is bound, which a `[[stage_in]]` layout of
+    /// `MTLBufferLayoutStrideDynamic` there fetches at (the translator's
+    /// `PushField::StageInStride`).
+    StageInStride(u32),
     /// A `u32` the content fixes: a post-tessellation vertex function's pulled layout's stride,
     /// the descriptor's.
     Word(u32),
@@ -1165,9 +1171,7 @@ impl crate::Device {
     /// naming the kernel; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::ComputeCommands`] for a descriptor that sets
     /// `supportIndirectCommandBuffers`; [`Gap::KernelInput`] for a kernel that reads what the
-    /// compute encoder does not supply yet; [`Gap::StageIn`] for a `[[stage_in]]` attribute the
-    /// kernel reads through a layout of a dynamic stride ([`StageInKind::DynamicStride`]);
-    /// [`Refusal::SamplerIds`] where
+    /// compute encoder does not supply yet; [`Refusal::SamplerIds`] where
     /// `sampler_ids` answers another count; [`Refusal::IndicesNotGranted`] for a constexpr
     /// sampler's index; [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers);
     /// [`Error::StageUnfilled`], whose request the consumer's helper fills before it makes the
@@ -1272,9 +1276,6 @@ impl Compiled {
                     translator.kernel_inputs_read(function, &inputs, &budget, entries)
                 })
                 .map_err(Error::translation)?;
-                if let Some(kind) = unbuilt_stage_in(&plain) {
-                    return Err(Error::Unsupported(Gap::StageIn { kind }));
-                }
                 let source = (function, plain.clone());
                 let inputs = plain.kernel_variant(KernelVariant::PartialThreadgroups);
                 let lower =
@@ -1749,29 +1750,6 @@ fn past_stage_bound(error: &Error) -> bool {
     )
 }
 
-/// The form of a kernel's `[[stage_in]]` the runtime does not build ([`Gap::StageIn`]) that
-/// `inputs` fetch by, the first in attribute order: `inputs` are the kernel's narrowed to the
-/// attributes it reads (`kernel_inputs_read`), so an attribute it never reads refuses nothing. A
-/// thread-position layout, plain or indexed, of `MTLBufferLayoutStrideDynamic` is
-/// [`StageInKind::DynamicStride`]. What Metal's pipeline creation stops (a missing layout, a
-/// vertex step, a step rate of 0) is the translator's to refuse, and a constant step reads no
-/// stride.
-fn unbuilt_stage_in(inputs: &LoweringInputs) -> Option<StageInKind> {
-    use metal2vulkan::metal::StepFunction as S;
-    let input = inputs.stage_input.as_ref()?;
-    input.attributes.values().find_map(|attribute| {
-        let layout = input.layouts.get(&attribute.buffer_index)?;
-        let by_position = matches!(
-            layout.step_function,
-            S::ThreadPositionInGridX
-                | S::ThreadPositionInGridY
-                | S::ThreadPositionInGridXIndexed
-                | S::ThreadPositionInGridYIndexed
-        );
-        (by_position && layout.stride.is_none()).then_some(StageInKind::DynamicStride)
-    })
-}
-
 /// The runtime's view of the translator's kernel, or what the kernel reads that the compute
 /// encoder does not supply ([`Gap::KernelInput`] of that kind), the first this finds, on a device
 /// whose push window is `window` bytes (`DeviceProfile::push_window`).
@@ -1864,8 +1842,9 @@ pub(crate) fn interface(
             // buffer access 2 for its storage buffers (`kernel_robustness`), and each binding of
             // set 0 is its slot's buffer (`crate::bound`).
             RuntimeFact::RobustStorageBuffers => {}
-            // The stage-in region, which the encoder pushes (`FieldValue::StageInRegion`).
-            RuntimeFact::StageInRegion => {}
+            // The stage-in region, and the stride a dynamic layout's buffer was bound with, which
+            // the encoder pushes (`FieldValue::StageInRegion`, `FieldValue::StageInStride`).
+            RuntimeFact::StageInRegion | RuntimeFact::StageInStride { .. } => {}
             // What the translator checks against the descriptor when it compiles, and nothing on
             // the device reads; OpenCL mode decides which textures a dispatch takes.
             RuntimeFact::CallStackDepth { .. } => {}
@@ -2008,6 +1987,7 @@ pub(crate) fn interface(
                 }
                 (PushField::DispatchRegion, _) => FieldValue::DispatchRegion,
                 (PushField::StageInRegion, _) => FieldValue::StageInRegion,
+                (PushField::StageInStride(index), _) => FieldValue::StageInStride(index),
                 (
                     PushField::SlotBounds(SlotRef {
                         stage: Stage::Kernel,

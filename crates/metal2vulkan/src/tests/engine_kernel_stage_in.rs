@@ -522,11 +522,13 @@ fn a_kernel_the_stage_in_region_reaches_is_no_replay_variant() {
 
 /// A layout of a fixed stride fetches at it whatever stride the encoder binds its buffer with, so
 /// a kernel whose layouts all have one records no `RuntimeFact::StageInStride`. A layout of
-/// `MTLBufferLayoutStrideDynamic` would read the stride its buffer is bound with, an encoder value
-/// the identity domains do not take: the pipeline is their typed refusal naming the first layout
-/// read (the runtime refuses a dynamic stride when it makes the state).
+/// `MTLBufferLayoutStrideDynamic` that steps by thread position reads the stride its buffer is
+/// bound with, which the encoder pushes: the kernel records `RuntimeFact::StageInStride` of each
+/// such layout it reads, 1 and 2, and none of its constant step's, 3, which reads no stride. Before
+/// the identity domains took that encoder value, the pipeline was their typed refusal naming
+/// `StageInStride(1)`.
 #[test]
-fn a_fixed_layout_records_no_stride_and_a_dynamic_one_is_refused() {
+fn a_fixed_layout_records_no_stride_and_a_dynamic_one_records_its_own() {
     let Some(bc) = fixture() else { return };
     let mut d = fetch_descriptor(
         (StepFunction::ThreadPositionInGridX, 1),
@@ -534,28 +536,24 @@ fn a_fixed_layout_records_no_stride_and_a_dynamic_one_is_refused() {
         IndexType::UInt16,
     );
     let dev = device("moltenvk-m3");
-    let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(&d)).expect("pipeline");
-    assert!(
-        !pipe
-            .dependencies
-            .iter()
-            .any(|f| matches!(f.fact, RuntimeFact::StageInStride { .. })),
-        "fixed strides"
-    );
+    let strides = |pipe: &ComputePipeline| {
+        let mut layouts: Vec<u32> = (pipe.dependencies.iter())
+            .filter_map(|f| match f.fact {
+                RuntimeFact::StageInStride { layout } => Some(layout),
+                _ => None,
+            })
+            .collect();
+        layouts.sort_unstable();
+        layouts.dedup();
+        layouts
+    };
+    let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(&d)).expect("fixed strides");
+    assert!(strides(&pipe).is_empty(), "fixed strides");
     for layout in [1, 2, 3] {
         d.layouts.get_mut(&layout).expect("layout").stride = None;
     }
-    match pipeline(&dev, &bc, "stage_in_fetch", Some(&d)) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::IdentityDomains, "dynamic strides");
-            assert_eq!(
-                u.symbol.map(|s| s.to_string()).as_deref(),
-                Some("an encoder value the function reads as StageInStride(1)"),
-                "dynamic strides"
-            );
-        }
-        other => panic!("dynamic strides: {other:?}"),
-    }
+    let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(&d)).expect("dynamic strides");
+    assert_eq!(strides(&pipe), [1, 2], "dynamic strides");
 }
 
 /// A step by thread position at any rate or through the index buffer reads the stage-in region,

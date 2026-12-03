@@ -176,15 +176,52 @@ impl RtSide<'_> {
             ComputeStep::DispatchThreads { grid, threads } => {
                 (encoder.dispatch_threads(*grid, *threads)).map_err(of_rt)
             }
-            // The attribute-stride setters, the stage-in region and heaps: the runtime has no
-            // counterpart yet.
-            ComputeStep::BufferWithStride { .. }
-            | ComputeStep::BuffersWithStrides { .. }
-            | ComputeStep::BufferOffsetWithStride { .. }
-            | ComputeStep::BytesWithStride { .. }
-            | ComputeStep::StageInRegion { .. }
-            | ComputeStep::UseHeap { .. }
-            | ComputeStep::UseHeaps { .. } => Err(Failure::unavailable(step.call())),
+            ComputeStep::BufferWithStride {
+                buffer,
+                offset,
+                stride,
+                index,
+            } => (encoder.set_buffer_with_attribute_stride(
+                Some(self.held(*buffer)?),
+                *offset,
+                *stride,
+                *index,
+            ))
+            .map_err(of_rt),
+            ComputeStep::BuffersWithStrides { buffers, first } => {
+                for (at, (buffer, offset, stride)) in (*first..).zip(buffers) {
+                    (encoder.set_buffer_with_attribute_stride(
+                        Some(self.held(*buffer)?),
+                        *offset,
+                        *stride,
+                        at,
+                    ))
+                    .map_err(of_rt)?;
+                }
+                Ok(())
+            }
+            ComputeStep::BufferOffsetWithStride {
+                offset,
+                stride,
+                index,
+            } => (encoder.set_buffer_offset_with_attribute_stride(*offset, *stride, *index))
+                .map_err(of_rt),
+            ComputeStep::BytesWithStride {
+                bytes,
+                stride,
+                index,
+            } => (encoder.set_bytes_with_attribute_stride(bytes, *stride, *index)).map_err(of_rt),
+            ComputeStep::StageInRegion { origin, size } => {
+                encoder.set_stage_in_region(rt::Region {
+                    origin: *origin,
+                    size: *size,
+                });
+                Ok(())
+            }
+            // Heaps: the runtime has no counterpart yet.
+            ComputeStep::UseHeap { .. } | ComputeStep::UseHeaps { .. } => {
+                Err(Failure::unavailable(step.call()))
+            }
         }
     }
 

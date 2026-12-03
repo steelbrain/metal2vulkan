@@ -4555,6 +4555,7 @@ fn fill_push(
             // at its address.
             FieldValue::DispatchRegion
             | FieldValue::StageInRegion
+            | FieldValue::StageInStride(_)
             | FieldValue::PrivateArena
             | FieldValue::BindOffset { .. } => {}
         }

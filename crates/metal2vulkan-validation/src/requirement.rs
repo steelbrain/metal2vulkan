@@ -208,10 +208,10 @@ pub enum ToolingRequirement {
     KernelAccelerationStructure,
     /// A compute kernel's `[[stage_in]]` input of a layout of `MTLBufferLayoutStrideDynamic`
     /// (`executor_contract::case_requirements`), whose data the case binds with the stride form.
-    /// The runtime refuses such a layout (`metal2vulkan_runtime::Gap::StageIn` of
-    /// `StageInKind::DynamicStride`): its compute encoder has no
-    /// `setBuffer:offset:attributeStride:atIndex:`, which is its guard. A kernel's stage inputs of
-    /// a fixed stride and its dispatch's stage-in region run through the runtime.
+    /// The runtime builds such a layout (`ComputeCommandEncoder::set_buffer_with_attribute_stride`),
+    /// and the engine's candidate does not yet bind a slot with the stride form, which is its guard.
+    /// A kernel's stage inputs of a fixed stride and its dispatch's stage-in region run through the
+    /// runtime.
     DynamicStageInStride,
     /// A rasterization-rate map (`executor_contract::case_requirements`): a render pass's, or one
     /// whose parameter data a buffer or an argument buffer's buffer holds. The runtime makes no
@@ -453,7 +453,8 @@ impl ToolingRequirement {
     /// [`ToolingRequirement::IndirectDrawTypes`], [`ToolingRequirement::IndirectCommandInheritance`],
     /// [`ToolingRequirement::HostEncodedIndirectCommands`] and
     /// [`ToolingRequirement::ArgumentBufferPipelineState`], which the runtime refuses or does not
-    /// build.
+    /// build, or, for [`ToolingRequirement::DynamicStageInStride`], which the engine's candidate
+    /// does not bind yet.
     pub const fn limit(self) -> Limit {
         match self {
             Self::KernelMinLodClamp => Limit::Metal,

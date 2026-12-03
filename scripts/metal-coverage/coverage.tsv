@@ -916,10 +916,10 @@ MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBytes:length:atInd
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBuffer:offset:atIndex:		I	runtime	ComputeCommandEncoder::set_buffer			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBufferOffset:atIndex:		I	runtime	ComputeCommandEncoder::set_buffer_offset			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBuffers:offsets:withRange:		I	runtime	ComputeCommandEncoder::set_buffer	a loop of it		
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBuffer:offset:attributeStride:atIndex:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBuffers:offsets:attributeStrides:withRange:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBufferOffset:attributeStride:atIndex:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
-MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBytes:length:attributeStride:atIndex:		M			a bind with a per-bind stride, which stage-in and vertex fetch read	M	encoder-calls
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBuffer:offset:attributeStride:atIndex:		I	runtime	ComputeCommandEncoder::set_buffer_with_attribute_stride	the stride's low 32 bits		
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBuffers:offsets:attributeStrides:withRange:		I	runtime	ComputeCommandEncoder::set_buffer_with_attribute_stride	a loop of it		
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBufferOffset:attributeStride:atIndex:		I	runtime	ComputeCommandEncoder::set_buffer_offset_with_attribute_stride	the stride's low 32 bits		
+MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setBytes:length:attributeStride:atIndex:		I	runtime	ComputeCommandEncoder::set_bytes_with_attribute_stride	the stride's low 32 bits		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setVisibleFunctionTable:atBufferIndex:		I	runtime	ComputeCommandEncoder::set_visible_function_table			
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setVisibleFunctionTables:withBufferRange:		I	runtime	ComputeCommandEncoder::set_visible_function_table	a loop of it		
 MTLComputeCommandEncoder.h	MTLComputeCommandEncoder	method	setIntersectionFunctionTable:atBufferIndex:		O			ray tracing		

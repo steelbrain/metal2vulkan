@@ -1337,12 +1337,10 @@ pub enum Gap {
         kind: KernelInputKind,
     },
     /// A form of a kernel's `[[stage_in]]` that is not built, `kind` naming which: a stage-in
-    /// region the GPU reads, or a layout of `MTLBufferLayoutStrideDynamic` a read attribute steps
-    /// through. Metal's counterpart is `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
-    /// and the `setBuffer:offset:attributeStride:atIndex:` family.
+    /// region the GPU reads. Metal's counterpart is
+    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`.
     ///
-    /// Basis: ours (no replay stream makes a compute state with a stage-input descriptor or sets a
-    /// stage-in region indirectly).
+    /// Basis: ours (no replay stream sets a stage-in region indirectly).
     StageIn {
         /// The form, named where the runtime found it.
         kind: StageInKind,
@@ -2060,11 +2058,6 @@ pub enum StageInKind {
     /// ([`ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer`](crate::ComputeCommandEncoder::set_stage_in_region_with_indirect_buffer)).
     /// Metal's counterpart is `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`.
     IndirectRegion,
-    /// An attribute the kernel reads through a layout of `MTLBufferLayoutStrideDynamic` that
-    /// steps by thread position, whose stride the encoder would bind with the buffer. Metal's
-    /// counterpart is the `setBuffer:offset:attributeStride:atIndex:` family, which the compute
-    /// encoder does not have.
-    DynamicStride,
 }
 
 /// Which sample positions a render pass refuses ([`Refusal::SamplePositions`]).

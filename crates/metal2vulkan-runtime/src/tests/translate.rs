@@ -32,10 +32,10 @@ mod on_device {
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::StageInKind;
     use crate::{
-        host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Instance, Library,
-        Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
-        MAX_BUFFER_LENGTH,
+        host_time, Block, Buffer, ComputeCommandEncoder, ComputePipelineDescriptor,
+        ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap,
+        Gauges, Instance, Library, Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote,
+        Refusal, Region, StageSource, MAX_BUFFER_LENGTH,
     };
     use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::metal::{AttributeFormat, IndexType, StepFunction};
@@ -4600,6 +4600,162 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 );
                 println!("{label}: each thread fetched the element its step names");
             }
+        });
+    }
+
+    /// `engine/kernel_stage_in`'s `stage_in_fetch` under [`stage_in_fetch`]'s descriptor of a
+    /// layout of `MTLBufferLayoutStrideDynamic` stepping by thread position at rate 1, under a
+    /// stage-in region at origin 0 and 8 elements long, its buffer at index 1 bound by each setter
+    /// in turn: each thread `x` of a grid of 8 reports the bits of the 40-byte element at
+    /// `offset + x * stride`, at the offset and the stride the slot's last bind gave. A stride
+    /// bind's stride is its low 32 bits, so `2^32 + 40` reads at 40, and `MTLAttributeStrideStatic`
+    /// (`u64::MAX`, 2^32 - 1) reads thread 0's element and zeros past it, as an M3 Max read the
+    /// conformance suite's `attribute-stride-*` cases. A plain bind binds a stride of 0 and clears
+    /// the one an earlier bind of the slot set: after a bind at stride 40, `set_buffer` of the
+    /// buffer and offset the slot holds, `set_buffer_offset` and `set_bytes` each have every
+    /// thread read the element at the bind offset. Metal documents no answer for a plain bind of
+    /// such a slot; this holds the runtime's own. Before the compute encoder pushed a bound stride,
+    /// the state was `Gap::StageIn` of `DynamicStride`.
+    #[test]
+    fn every_device_fetches_a_dynamic_stride_layout_at_the_stride_each_bind_gives() {
+        let Some(plain) = descriptor_of("kernel_stage_in", "stage_in_fetch") else {
+            return;
+        };
+        const THREADS: u32 = 8;
+        const ELEMENTS: u32 = 16;
+        const OFFSET: u64 = 16;
+        let descriptor = stage_in_fetch(&plain, None, StepFunction::ThreadPositionInGridX, 1);
+        // The element each thread reads: `x` at 40, `2x` at 80, the bind offset's at 0, and the
+        // first then nothing at `MTLAttributeStrideStatic`.
+        let packed: fn(u32) -> Option<u32> = Some;
+        let spread: fn(u32) -> Option<u32> = |x| Some(2 * x);
+        let first: fn(u32) -> Option<u32> = |_| Some(0);
+        let second: fn(u32) -> Option<u32> = |_| Some(1);
+        let alone: fn(u32) -> Option<u32> = |x| (x == 0).then_some(0);
+        each_device("compute_stage_in_dynamic_stride", |name, _, device| {
+            let mut buffers = Buffers::new(&device, 8192);
+            let source = buffers.buffer(OFFSET + 40 * u64::from(ELEMENTS));
+            let bytes: Vec<u8> = (0..ELEMENTS)
+                .flat_map(stage_in_element)
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            write(&source, OFFSET, &bytes);
+            let state = state(name, &device, &descriptor);
+            // What a row is called, its binds of index 1, and the element each thread reads.
+            type Row<'a> = (
+                &'a str,
+                &'a dyn Fn(&mut ComputeCommandEncoder) -> Result<(), Error>,
+                fn(u32) -> Option<u32>,
+            );
+            let rows: [Row<'_>; 10] = [
+                (
+                    "set_buffer_with_attribute_stride at 40",
+                    &|e| e.set_buffer_with_attribute_stride(Some(&source), OFFSET, 40, 1),
+                    packed,
+                ),
+                (
+                    "the same buffer and offset at 80",
+                    &|e| e.set_buffer_with_attribute_stride(Some(&source), OFFSET, 80, 1),
+                    spread,
+                ),
+                (
+                    "at 2^32 + 40",
+                    &|e| {
+                        e.set_buffer_with_attribute_stride(Some(&source), OFFSET, (1 << 32) + 40, 1)
+                    },
+                    packed,
+                ),
+                (
+                    "at MTLAttributeStrideStatic",
+                    &|e| e.set_buffer_with_attribute_stride(Some(&source), OFFSET, u64::MAX, 1),
+                    alone,
+                ),
+                (
+                    "at 40, then set_buffer of the same buffer and offset",
+                    &|e| {
+                        e.set_buffer_with_attribute_stride(Some(&source), OFFSET, 40, 1)?;
+                        e.set_buffer(Some(&source), OFFSET, 1)
+                    },
+                    first,
+                ),
+                (
+                    "at 40, then set_buffer_offset one element on",
+                    &|e| {
+                        e.set_buffer_with_attribute_stride(Some(&source), OFFSET, 40, 1)?;
+                        e.set_buffer_offset(OFFSET + 40, 1)
+                    },
+                    second,
+                ),
+                (
+                    "set_buffer_offset_with_attribute_stride back, at 80",
+                    &|e| e.set_buffer_offset_with_attribute_stride(OFFSET, 80, 1),
+                    spread,
+                ),
+                (
+                    "set_bytes_with_attribute_stride at 40",
+                    &|e| e.set_bytes_with_attribute_stride(&bytes, 40, 1),
+                    packed,
+                ),
+                (
+                    "set_bytes_with_attribute_stride at 40, then set_bytes",
+                    &|e| {
+                        e.set_bytes_with_attribute_stride(&bytes, 40, 1)?;
+                        e.set_bytes(&bytes, 1)
+                    },
+                    first,
+                ),
+                (
+                    "set_buffer_with_attribute_stride at 40, then set_bytes",
+                    &|e| {
+                        e.set_buffer_with_attribute_stride(Some(&source), OFFSET, 40, 1)?;
+                        e.set_bytes(&bytes, 1)
+                    },
+                    first,
+                ),
+            ];
+            // Three `uint4`s a thread, and a spare thread's past the grid.
+            let outs: Vec<Buffer> = (0..rows.len())
+                .map(|_| buffers.buffer(48 * u64::from(THREADS + 1)))
+                .collect();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer
+                .compute_command_encoder(DispatchType::Serial)
+                .expect("an encoder");
+            encoder.set_compute_pipeline_state(&state).expect("a state");
+            encoder.set_stage_in_region(Region {
+                origin: [0; 3],
+                size: [THREADS, 1, 1],
+            });
+            for ((what, bind, _), out) in rows.iter().zip(&outs) {
+                encoder.set_buffer(Some(out), 0, 0).expect("a buffer");
+                bind(&mut encoder).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                encoder
+                    .dispatch_threads([THREADS, 1, 1], [4, 1, 1])
+                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+            }
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            for ((what, _, element), out) in rows.iter().zip(&outs) {
+                // Per thread: the `float4`'s bits, the `uint4`, then the `int`'s bits, each
+                // `half`'s and the thread's index; zeros for an element past the reach.
+                let mut expected: Vec<u32> = (0..THREADS)
+                    .flat_map(|x| {
+                        let w = element(x).map_or([0; 10], stage_in_element);
+                        let [front @ .., i, h] = w;
+                        front.into_iter().chain([i, h & 0xffff, h >> 16, x])
+                    })
+                    .collect();
+                expected.extend([0; 12]);
+                assert_eq!(
+                    words(out, 0, 12 * (THREADS as usize + 1)),
+                    expected,
+                    "{name}: {what}: the attributes each thread fetched"
+                );
+            }
+            println!("{name}: each thread fetched at the stride the slot's last bind gave");
         });
     }
 

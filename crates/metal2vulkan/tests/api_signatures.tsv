@@ -6021,7 +6021,10 @@ method	metal2vulkan-runtime::ComputeCommandEncoder::end_encoding	pub fn end_enco
 method	metal2vulkan-runtime::ComputeCommandEncoder::memory_barrier	pub fn memory_barrier(&mut self)
 method	metal2vulkan-runtime::ComputeCommandEncoder::set_buffer	pub fn set_buffer(&mut self, buffer: Option<&Buffer>, offset: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::set_buffer_offset	pub fn set_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::ComputeCommandEncoder::set_buffer_offset_with_attribute_stride	pub fn set_buffer_offset_with_attribute_stride(&mut self, offset: u64, stride: u64, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::ComputeCommandEncoder::set_buffer_with_attribute_stride	pub fn set_buffer_with_attribute_stride(&mut self, buffer: Option<&Buffer>, offset: u64, stride: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::set_bytes	pub fn set_bytes(&mut self, bytes: &[u8], index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::ComputeCommandEncoder::set_bytes_with_attribute_stride	pub fn set_bytes_with_attribute_stride(&mut self, bytes: &[u8], stride: u64, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::set_compute_pipeline_state	pub fn set_compute_pipeline_state(&mut self, state: &ComputePipelineState) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::set_imageblock_size	pub fn set_imageblock_size(&mut self, width: u32, height: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::ComputeCommandEncoder::set_sampler_state	pub fn set_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
@@ -8828,7 +8831,6 @@ variant	metal2vulkan-runtime::StageGap::Breach	Breach(crate::StageBreach)
 variant	metal2vulkan-runtime::StageGap::NoCacheDirectory	NoCacheDirectory
 variant	metal2vulkan-runtime::StageGap::NoPipelineCache	NoPipelineCache
 variant	metal2vulkan-runtime::StageGap::RenderStage	RenderStage
-variant	metal2vulkan-runtime::StageInKind::DynamicStride	DynamicStride
 variant	metal2vulkan-runtime::StageInKind::IndirectRegion	IndirectRegion
 variant	metal2vulkan-runtime::StageSource::Compiled	Compiled(CompiledFunction)
 variant	metal2vulkan-runtime::StageSource::Function	Function(FunctionDescriptor)

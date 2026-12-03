@@ -3376,6 +3376,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the index its index buffer holds at that clamped quotient, as an Apple M3 Max read it at step
   rates 1, 2 and 3. Each fetch keeps its reach check: an
   element past the first 2^32 bytes from its bind offset reads zero.
+  A layout of `MTLBufferLayoutStrideDynamic` fetches at the stride its buffer was bound with:
+  `set_buffer_with_attribute_stride` (`setBuffer:offset:attributeStride:atIndex:`; the range
+  call is a loop of it), `set_buffer_offset_with_attribute_stride` and
+  `set_bytes_with_attribute_stride` keep the stride's low 32 bits with the binding, pushed at
+  each later dispatch, so `MTLAttributeStrideStatic` reads the element at the bind offset and
+  zeros past it, as an Apple M3 Max read it (`attribute-stride-*`). A plain bind of the slot
+  (`set_buffer`, `set_buffer_offset`, `set_bytes`) binds a stride of 0 and clears an earlier
+  one: Metal documents no answer for it, and an Apple M3 Max on macOS 27.0.1 read 0.
 - A kernel whose private memory passes the translator's 16 KiB floor (its arrays a thread
   indexes at run time: Metal holds such a kernel's thread memory itself) keeps it in the runtime's
   device memory, the private arena (`RuntimeFact::PrivateArena`): one slot of the kernel's bytes,
@@ -4727,13 +4735,9 @@ cache is answered compile-required on both.
 - A state whose kernel the consumer compiled (`StageSource::Compiled`) holds no linked functions
   and answers no handle (`function_handle` is `None` for every function), so its tables hold only
   null entries.
-- Two forms of a kernel's `[[stage_in]]` are refused, each as `Gap::StageIn` naming its
-  `StageInKind`: `set_stage_in_region_with_indirect_buffer`
-  (`setStageInRegionWithIndirectBuffer:indirectBufferOffset:`, a region the GPU reads),
-  `IndirectRegion`; and an attribute the kernel reads through a thread-position layout of
-  `MTLBufferLayoutStrideDynamic`, whose stride the `setBuffer:offset:attributeStride:atIndex:`
-  family would bind (the compute encoder has none of it), `DynamicStride`, at the state's
-  creation.
+- A stage-in region the GPU reads, `set_stage_in_region_with_indirect_buffer`
+  (`setStageInRegionWithIndirectBuffer:indirectBufferOffset:`), is refused as `Gap::StageIn` of
+  `StageInKind::IndirectRegion`.
   A kernel that encodes plain or indexed triangle draws or plain or indexed patch draws into an
   indirect command buffer is built (Indirect command buffers, below); one that encodes anything else the translator
   refuses
