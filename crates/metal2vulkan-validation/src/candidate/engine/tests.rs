@@ -910,7 +910,7 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
         ..plain.clone()
     };
     assert!(runs_render_through_runtime(&unrasterized));
-    let patches = |patch_index| RenderCase {
+    let patches = RenderCase {
         assembly: graphics::Assembly::Patches {
             tessellation: metal2vulkan::pipeline::TessellationDescriptor::default(),
             factors: vec![0; 12],
@@ -919,14 +919,14 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
             control_points: 3,
             patch_start: 0,
             patch_count: 1,
-            patch_index,
+            patch_index: None,
             instance_count: 1,
             base_instance: 0,
             control_point_index: None,
         },
         ..plain.clone()
     };
-    assert!(runs_render_through_runtime(&patches(None)));
+    assert!(runs_render_through_runtime(&patches));
     // An attribute buffer's out-of-bounds target draws through the runtime, whose facts refuse or
     // run it (`runtime_bounds::drawn`); no other target does (an index buffer's case carries the
     // runtime's limit, `index_buffer_past_end`, which stops it before either context).
@@ -1077,12 +1077,8 @@ fn a_plain_draw_and_only_one_runs_through_the_runtime() {
             OutOfBoundsResource::IndexBuffer,
             ContainmentForm::IndexBuffer,
         ),
-        patches(Some((
-            metal2vulkan::bind::IndexBufferRef::new(graphics::INDEX_BUFFER_TOKEN, 4),
-            0,
-        ))),
         RenderCase {
-            draw: patches(None).draw,
+            draw: patches.draw,
             ..plain.clone()
         },
     ];

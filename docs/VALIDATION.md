@@ -587,11 +587,10 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   `not_supported{uncontained:unchecked vertex_input}`. A rasterization-disabled vertex case renders
   into the oracle's 1x1 `R8Unorm` attachment, and a fragment case of no attachment into the
   oracle's pass of none: `renderTargetWidth` and `renderTargetHeight` 1, `defaultRasterSampleCount`
-  the case's samples. A depth/stencil attachment of both aspects, a patch draw through a patch or
-  control-point index buffer, or an out-of-bounds target other than an attribute buffer is refused
-  `not_supported{executor_not_implemented}`: the runtime route makes no such draw. A vertex
-  buffer's dynamic stride carries `dynamic_vertex_stride` and a fragment
-  function's imageblock `fragment_imageblock`, each the runtime's limit. An indexed
+  the case's samples. A depth/stencil attachment of both aspects or an out-of-bounds target other
+  than an attribute buffer is refused `not_supported{executor_not_implemented}`: the runtime
+  route makes no such draw. A vertex buffer's dynamic stride carries `dynamic_vertex_stride` and a
+  fragment function's imageblock `fragment_imageblock`, each the runtime's limit. An indexed
   draw past its index buffer, which the runtime refuses as Metal's validation does
   (`Refusal::IndexBufferOffset`), carries `index_buffer_past_end`, and a depth/stencil attachment
   of both aspects, the oracle's two textures, which the runtime renders into in no one pass yet
