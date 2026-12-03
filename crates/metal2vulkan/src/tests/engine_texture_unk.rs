@@ -3,9 +3,10 @@
 //! containment, two profiles without robustness):
 //!
 //! - family A: the 1D-array read and width query, the size queries of multisampled arrays, texture
-//!   buffers, and depth multisampled and cube textures, and the reads of depth cubes, depth cube
-//!   arrays, and depth multisampled arrays (owned fixtures `unk_read_1d_array`,
-//!   `unk_size_queries`, `unk_read_depth_cube`, `unk_read_depth_ms_array`).
+//!   buffers, and depth multisampled and cube textures, and the reads of depth multisampled arrays
+//!   (owned fixtures `unk_read_1d_array`, `unk_size_queries`, `unk_read_depth_ms_array`). A depth
+//!   cube's read by face samples its cube view, which the interpreter does not model:
+//!   `engine_texture`'s cube test compiles `unk_read_depth_cube`.
 //!
 //! Previously each of these kernels was refused `UnknownIntrinsic`, so every test here fails
 //! without it. A profile that lacks a capability a kernel needs (a cube array on `vk12-floor`)

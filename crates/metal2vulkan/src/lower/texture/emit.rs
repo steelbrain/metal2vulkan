@@ -1625,9 +1625,10 @@ fn read(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, r: &Read) -> BResult<
 }
 
 /// [`read`]'s texel ([`ReadTexel`]).
-/// Under the identity domains, read `r` of a sampled cube or cube array slot, whose element `img`
-/// (declared `decl`) is the texture's cube view (`slot::samples_cube_element`): the texel `(x, y)`
-/// of face `f` (of cube `c`) at level `l` is the sample of that view through element 0 of its
+/// Under the identity domains, read `r` of a sampled cube or cube array slot, a depth one's
+/// included, whose element `img` (declared `decl`) is the texture's cube view
+/// (`slot::samples_cube_element`): the texel `(x, y)` of face `f` (of cube `c`) at level `l` is
+/// the sample of that view, a depth one's depth its first component, through element 0 of its
 /// numeric type's sampler array (`slot::face_sampler_use`), the default sampler (nearest, every
 /// level: docs/RESOURCE-ID.md), at the direction of the texel's centre and at the explicit level
 /// `l`. On face `f` the centre is `(sc, tc) = ((2x + 1 − w) / w, (2y + 1 − h) / h)`, inside

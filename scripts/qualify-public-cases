@@ -101,6 +101,9 @@ cases=(
     # fence, a device-scope flag and an acquire fence (engine/coherent_texture_handoff): no read
     # that saw every writer's flag reads the texel's earlier value.
     32697a0895a8dcf85651da45ed7d6139ae86bc80f18f986eb28a72f06eb3b061
+    # Reads of a 3 x 3 depth cube and depth cube array by face (engine/unk_read_depth_cube), at 32-
+    # and 16-bit coordinates: every texel of every face and cube.
+    6bcb5f4b1eff579886ef9a22e53f950a74032d334f97705a7c07515f064e0b4c
 )
 
 for case_id in "${cases[@]}"; do

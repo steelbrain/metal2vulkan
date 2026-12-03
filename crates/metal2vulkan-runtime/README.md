@@ -4530,11 +4530,11 @@ cache is answered compile-required on both.
     through its device address"): no test yet;
   - a texture argument of a type the identity arrays hold no element of, or whose bound texture's
     state beyond its resource ID the function reads ("texture argument S: a type the identity
-    arrays hold no element of, or state of the bound texture beyond its resource ID"), a depth
-    cube read by face among them: no test yet. A sampled cube or cube array read by face through
-    `access::read` or `access::sample` is lowered, a sample of its cube view through element 0 of
-    the sampler arrays (the default sampler, every level reached) at the texel's centre: the
-    device test `tests::cube_reads` and the validation case
+    arrays hold no element of, or state of the bound texture beyond its resource ID"): no test
+    yet. A sampled cube or cube array read by face through `access::read` or `access::sample`, a
+    depth cube's and depth cube array's included, is lowered, a sample of its cube view through
+    element 0 of the sampler arrays (the default sampler, every level reached) at the texel's
+    centre: the device test `tests::cube_reads` and the validation case
     `cube_and_cube_array_face_reads_read_their_faces_under_the_identity_domains`. A storage cube
     written or read by face is lowered: the translator test
     `a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces`;

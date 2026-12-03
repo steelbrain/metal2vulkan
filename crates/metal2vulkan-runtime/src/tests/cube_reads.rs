@@ -9,10 +9,13 @@
 //! and column among them; `cr_int` reads an `R32Sint` cube array of two cubes and two levels at
 //! every texel of every face, cube and level. Each read is the texel uploaded there. `cr_float`
 //! over an `RGBA8Unorm_sRGB` cube is compared with `cr_ref`'s read of a 2D array of six slices
-//! holding the same bytes at the same levels: the device's sRGB decode, through a fetch. Each
-//! kernel also reads past the level's extent on each axis (inside level 0's), at face 6 and past,
-//! at the level count and past, at the cube count and past, and at `u32::MAX` on each operand:
-//! each Metal's out-of-bounds texel, zero with alpha 1 for a format without alpha.
+//! holding the same bytes at the same levels: the device's sRGB decode, through a fetch.
+//! `cr_depth` reads a `Depth32Float` depth cube of three levels and `cr_depth_array` a depth cube
+//! array of two cubes and two levels (`depthcube<float, access::read>`,
+//! `depthcube_array<float, access::read>`), each read the depth uploaded there. Each kernel also
+//! reads past the level's extent on each axis (inside level 0's), at face 6 and past, at the level
+//! count and past, at the cube count and past, and at `u32::MAX` on each operand: each Metal's
+//! out-of-bounds texel, zero with alpha 1 for a format without alpha, and zero for a depth.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -112,13 +115,53 @@ define void @cr_ref(ptr addrspace(1) %t, ptr addrspace(1) noundef %at, ptr addrs
   ret void
 }
 
+define void @cr_depth(ptr addrspace(1) %t, ptr addrspace(1) noundef %at, ptr addrspace(1) noundef %out, i32 noundef %gid) {
+  %s = tail call ptr addrspace(2) @air.get_read_sampler()
+  %z = zext i32 %gid to i64
+  %i = shl i64 %z, 1
+  %pa = getelementptr inbounds <4 x i32>, ptr addrspace(1) %at, i64 %i
+  %a = load <4 x i32>, ptr addrspace(1) %pa, align 16
+  %xy = shufflevector <4 x i32> %a, <4 x i32> poison, <2 x i32> <i32 0, i32 1>
+  %f = extractelement <4 x i32> %a, i64 2
+  %l = extractelement <4 x i32> %a, i64 3
+  %r = tail call { float, i8 } @air.read_depth_cube.f32(ptr addrspace(1) %t, ptr addrspace(2) %s, i32 1, <2 x i32> %xy, i32 %f, i32 %l, i32 1)
+  %d = extractvalue { float, i8 } %r, 0
+  %v = insertelement <4 x float> zeroinitializer, float %d, i64 0
+  %po = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i64 %z
+  store <4 x float> %v, ptr addrspace(1) %po, align 16
+  ret void
+}
+
+define void @cr_depth_array(ptr addrspace(1) %t, ptr addrspace(1) noundef %at, ptr addrspace(1) noundef %out, i32 noundef %gid) {
+  %s = tail call ptr addrspace(2) @air.get_read_sampler()
+  %z = zext i32 %gid to i64
+  %i = shl i64 %z, 1
+  %pa = getelementptr inbounds <4 x i32>, ptr addrspace(1) %at, i64 %i
+  %a = load <4 x i32>, ptr addrspace(1) %pa, align 16
+  %j = or i64 %i, 1
+  %pb = getelementptr inbounds <4 x i32>, ptr addrspace(1) %at, i64 %j
+  %b = load <4 x i32>, ptr addrspace(1) %pb, align 16
+  %xy = shufflevector <4 x i32> %a, <4 x i32> poison, <2 x i32> <i32 0, i32 1>
+  %f = extractelement <4 x i32> %a, i64 2
+  %l = extractelement <4 x i32> %a, i64 3
+  %c = extractelement <4 x i32> %b, i64 0
+  %r = tail call { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1) %t, ptr addrspace(2) %s, i32 1, <2 x i32> %xy, i32 %f, i32 %c, i32 %l, i32 1)
+  %d = extractvalue { float, i8 } %r, 0
+  %v = insertelement <4 x float> zeroinitializer, float %d, i64 0
+  %po = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i64 %z
+  store <4 x float> %v, ptr addrspace(1) %po, align 16
+  ret void
+}
+
 declare ptr addrspace(2) @air.get_read_sampler()
 declare { <4 x float>, i8 } @air.read_texture_cube.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, i32, i32)
 declare { <4 x i32>, i8 } @air.read_texture_cube.u.v4i32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, i32, i32)
 declare { <4 x i32>, i8 } @air.read_texture_cube_array.s.v4i32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, i32, i32, i32)
 declare { <4 x float>, i8 } @air.read_texture_2d_array.v4f32(ptr addrspace(1), ptr addrspace(2), <2 x i32>, i32, <2 x i32>, i32, i32)
+declare { float, i8 } @air.read_depth_cube.f32(ptr addrspace(1), ptr addrspace(2), i32, <2 x i32>, i32, i32, i32)
+declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrspace(2), i32, <2 x i32>, i32, i32, i32, i32)
 
-!air.kernel = !{!0, !10, !20, !30}
+!air.kernel = !{!0, !10, !20, !30, !40, !50}
 !air.version = !{!8}
 !air.language_version = !{!9}
 !0 = !{ptr @cr_float, !1, !2}
@@ -141,6 +184,12 @@ declare { <4 x float>, i8 } @air.read_texture_2d_array.v4f32(ptr addrspace(1), p
 !30 = !{ptr @cr_ref, !1, !31}
 !31 = !{!32, !4, !5, !6}
 !32 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture2d_array<float, read>", !"air.arg_name", !"t"}
+!40 = !{ptr @cr_depth, !1, !41}
+!41 = !{!42, !4, !5, !6}
+!42 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"depthcube<float, read>", !"air.arg_name", !"t"}
+!50 = !{ptr @cr_depth_array, !1, !51}
+!51 = !{!52, !4, !5, !6}
+!52 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"depthcube_array<float, read>", !"air.arg_name", !"t"}
 "#;
 
     /// A texture's bytes and the words a read of each texel answers.
@@ -219,6 +268,21 @@ declare { <4 x float>, i8 } @air.read_texture_2d_array.v4f32(ptr addrspace(1), p
         bytes: |layer, level, x, y| int_texel(layer, level, x, y).to_le_bytes().to_vec(),
         read: |layer, level, x, y| [int_texel(layer, level, x, y) as u32, 0, 0, 1],
         outside: [0, 0, 0, 1],
+    };
+
+    /// The depth of texel `(x, y)` of level `level` of layer `layer`: distinct, inside [0, 1], and
+    /// exact in `float`.
+    fn depth(layer: u32, level: u32, x: u32, y: u32) -> f32 {
+        (64 * layer + 16 * level + 4 * y + x + 1) as f32 / 1024.0
+    }
+
+    /// A depth read answers the depth in its first word; the kernels store zero in the others.
+    const DEPTH: Texels = Texels {
+        format: PixelFormat::Depth32Float,
+        size: 4,
+        bytes: |layer, level, x, y| depth(layer, level, x, y).to_le_bytes().to_vec(),
+        read: |layer, level, x, y| [depth(layer, level, x, y).to_bits(), 0, 0, 0],
+        outside: [0; 4],
     };
 
     /// The sRGB texture's reads are compared with the 2D array's, not with these words.
@@ -395,7 +459,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d_array.v4f32(ptr addrspace(1), p
         };
         let library = Library::from_air(&bitcode).expect("the library");
         each_device("cube_reads", |name, _, device| {
-            let _textures = (device.grant_indices(IndexClass::Texture, 1, 5))
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 7))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut buffers = Buffers::sized(&device, 1 << 20);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -404,6 +468,8 @@ declare { <4 x float>, i8 } @air.read_texture_2d_array.v4f32(ptr addrspace(1), p
                 (1, "cr_float", TextureType::Cube, &FLOAT, 3, 1),
                 (2, "cr_uint", TextureType::Cube, &UINT, 3, 1),
                 (3, "cr_int", TextureType::CubeArray, &INT, 2, 2),
+                (6, "cr_depth", TextureType::Cube, &DEPTH, 3, 1),
+                (7, "cr_depth_array", TextureType::CubeArray, &DEPTH, 2, 2),
             ] {
                 let shape = (texture_type, texels, levels, 6 * cubes);
                 let t = texture(name, &device, shape, index);

@@ -398,66 +398,75 @@ fn a_constant_texel_without_a_nan_records_no_nan_encoding() {
 
 /// Under the identity domains a sampled cube or cube array read by face is its cube element, the
 /// texture's cube view, which the read samples at the texel's centre through element 0 of the
-/// plain sampler array (`emit::cube_face_texel`): `cube_faces` compiles and passes L3 on every
-/// profile the identity domains derive, states no `ImageViewShape`, takes its two textures from
-/// the sampled float cube and cube-array classes and its sampler from the plain array, and samples
-/// at an explicit level where it fetches nothing. The texels it reads are a device's (the runtime's
-/// `tests::cube_reads`, and the validation case of `cube_faces`): the CPU interpreter models no
-/// sampler.
+/// plain sampler array (`emit::cube_face_texel`), a depth cube's and depth cube array's as any
+/// other's: `cube_faces` and `unk_read_depth_cube` compile and pass L3 on every profile the
+/// identity domains derive, state no `ImageViewShape`, take their two textures from the sampled
+/// float cube and cube-array classes (the depth ones' for the depth fixture) and their sampler
+/// from the plain array, and sample at an explicit level where they fetch nothing. The texels they
+/// read are a device's (the runtime's `tests::cube_reads`, and the validation case of
+/// `cube_faces`): the CPU interpreter models no sampler.
 #[test]
 fn an_identity_cube_read_by_face_samples_its_cube_element() {
-    let Some(bc) = fixture("texture_ops") else {
-        return;
-    };
     let profiles = identity_profiles();
     assert!(
         !profiles.is_empty(),
         "no profile the identity domains derive"
     );
-    let cube = |arrayed| {
+    let cube = |arrayed, depth_compare| {
         ResourceKind::Heap(HandleClass::Image(ImageHandleClass {
             dim: ImageDim::Cube,
             arrayed,
             multisampled: false,
             sampled_type: SampledType::Float,
-            depth_compare: false,
+            depth_compare,
             access: ImageAccess::Sampled,
             format: StorageFormatClass::NotStorage,
         }))
     };
-    for (stem, p) in profiles {
-        let (a, plan, _) =
-            compile_kept(&bc, "cube_faces", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        assert!(
-            !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::ImageViewShape { .. })),
-            "{stem}: {:?}",
-            plan.facts
-        );
-        let linked =
-            link(&[&a], &LinkInputs::standalone(), &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let at = |binding: (u32, u32)| -> Vec<ResourceKind> {
-            let mut kinds: Vec<ResourceKind> = (linked.table.bindings.iter())
-                .filter(|(_, b)| **b == binding)
-                .map(|(s, _)| s.kind)
-                .collect();
-            kinds.sort();
-            kinds
+    for (name, entry, depth) in [
+        ("texture_ops", "cube_faces", false),
+        ("unk_read_depth_cube", "unk_read_depth_cube", true),
+    ] {
+        let Some(bc) = fixture(name) else {
+            return;
         };
-        let mut want = vec![cube(false), cube(true)];
-        want.sort();
-        assert_eq!(at((1, 0)), want, "{stem}: the sampled classes");
-        assert_eq!(
-            at((1, 2)),
-            vec![ResourceKind::Heap(HandleClass::Sampler {
-                compare: false,
-                integer: false
-            })],
-            "{stem}: the sampler arrays"
-        );
-        let ops = opcodes(&a.module.words);
-        assert!(ops.contains(&OP_IMAGE_SAMPLE_EXPLICIT_LOD), "{stem}");
-        assert!(!ops.contains(&OP_IMAGE_FETCH), "{stem}");
+        for (stem, p) in &profiles {
+            let (a, plan, _) =
+                compile_kept(&bc, entry, p).unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
+            assert!(
+                !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::ImageViewShape { .. })),
+                "{stem}: {entry}: {:?}",
+                plan.facts
+            );
+            let linked = link(&[&a], &LinkInputs::standalone(), p)
+                .unwrap_or_else(|e| panic!("{stem}: {entry}: {e}"));
+            let at = |binding: (u32, u32)| -> Vec<ResourceKind> {
+                let mut kinds: Vec<ResourceKind> = (linked.table.bindings.iter())
+                    .filter(|(_, b)| **b == binding)
+                    .map(|(s, _)| s.kind)
+                    .collect();
+                kinds.sort();
+                kinds
+            };
+            let mut want = vec![cube(false, depth), cube(true, depth)];
+            want.sort();
+            assert_eq!(at((1, 0)), want, "{stem}: {entry}: the sampled classes");
+            assert_eq!(
+                at((1, 2)),
+                vec![ResourceKind::Heap(HandleClass::Sampler {
+                    compare: false,
+                    integer: false
+                })],
+                "{stem}: {entry}: the sampler arrays"
+            );
+            let ops = opcodes(&a.module.words);
+            assert!(
+                ops.contains(&OP_IMAGE_SAMPLE_EXPLICIT_LOD),
+                "{stem}: {entry}"
+            );
+            assert!(!ops.contains(&OP_IMAGE_FETCH), "{stem}: {entry}");
+        }
     }
 }
 

@@ -111,15 +111,16 @@ included); a min or mag filter of `Cubic`, Metal's undeclared raw value 2, is ma
 push field, samples through the element its low word indexes, and reads the word's fields where a
 sample depends on them (pixel coordinates, a nearest pixel sampler).
 
-A sampled cube's or cube array's element is its cube view, whose texels no fetch addresses, so a
-`read` of it by face (`read(coord, face, lod)`, and with the cube index for a cube array) samples
-that view through element 0 of binding 2, or of binding 4 for an integer texture, which no ID
-reaches: the default sampler, nearest with every level reached. It samples at the direction of
-the texel's centre on the face and at the read's level as an explicit level, which reads exactly
-that texel; the shader tests the coordinate against the level's extent, the face against 6, the
-cube index against the cube count and the level against the level count itself, and reads
-Metal's out-of-bounds texel (its alpha from the word) outside them. A consumer that lays the
-arrays out itself places that default sampler at element 0 of both.
+A sampled cube's or cube array's element, a depth cube's or depth cube array's included, is its cube
+view, whose texels no fetch addresses, so a `read` of it by face (`read(coord, face, lod)`, and with
+the cube index for a cube array; a depth read answers the sample's first component) samples that
+view through element 0 of binding 2, or of binding 4 for an integer texture, which no ID reaches:
+the default sampler, nearest with every level reached. It samples at the direction of the texel's
+centre on the face and at the read's level as an explicit level, which reads exactly that texel; the
+shader tests the coordinate against the level's extent, the face against 6, the cube index against
+the cube count and the level against the level count itself, and reads Metal's out-of-bounds texel
+(its alpha from the word) outside them. A consumer that lays the arrays out itself places that
+default sampler at element 0 of both.
 
 A constexpr sampler has no ID: the consumer places a device sampler of it (the function's
 `PushField::ConstexprSampler` names it and its use, and `CombinedSampler::constexpr_sampler`

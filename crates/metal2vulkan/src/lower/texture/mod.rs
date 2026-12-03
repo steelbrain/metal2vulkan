@@ -30,10 +30,11 @@
 //! `OpTypeImage` derived from the typed operand positions of the intrinsics that use it (the ABI
 //! spells no shape, `air::abi`) and the parameter's declared access: `sample`/`read` textures are
 //! sampled images (`Sampled = 1`, format `Unknown`), `write`/`read_write` textures storage images
-//! (`Sampled = 2`) whose format is the slot's `StorageImageChoice` (`LowerInputs`). A cube texture
-//! that is read or written, and every storage cube, is declared as the 2D array the binder views it
-//! as (layer = face + 6 · cube, `RuntimeFact::ImageViewShape`), because Vulkan fetches no cube by
-//! face. Texture buffers are texel buffers, elements of set 1's texel-buffer arrays.
+//! (`Sampled = 2`) whose format is the slot's `StorageImageChoice` (`LowerInputs`). A storage cube
+//! is declared as the 2D array of its faces (layer = face + 6 · cube), because Vulkan fetches no
+//! cube by face; a sampled cube's read by face, a depth cube's included, samples its cube view at
+//! the texel's centre (`slot::samples_cube_element`). Texture buffers are texel buffers, elements
+//! of set 1's texel-buffer arrays.
 //!
 //! **Operations.** `read` is `OpImageFetch` on a sampled image and `OpImageRead` on a storage
 //! image; `write` is `OpImageWrite`; `get_*` are `OpImageQuery*`; `fence` is an image memory

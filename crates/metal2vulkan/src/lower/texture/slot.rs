@@ -541,14 +541,14 @@ pub enum ReadCheck {
 }
 
 /// Whether a read of a texture slot of shape `shape` (`storage`: a storage slot) is a sample of
-/// its cube element: a sampled cube's or cube
-/// array's element is its cube view, whose texels no fetch addresses (SPIR-V's `OpImageFetch`
-/// takes no cube), so the read samples it through element 0 of its sampler array
-/// ([`SlotPlan::face_sampler`]) at the texel's centre (`emit::cube_face_texel`). A sample clamps
-/// each operand, so such a read is checked in the shader on every device ([`ReadCheck::Shader`]).
-/// A depth cube's read keeps the 2D-array view.
+/// its cube element: a sampled cube's or cube array's element, a depth one's included, is its
+/// cube view, whose texels no fetch addresses (SPIR-V's `OpImageFetch` takes no cube), so the
+/// read samples it through element 0 of its sampler array ([`SlotPlan::face_sampler`]) at the
+/// texel's centre (`emit::cube_face_texel`). A depth cube's element is its depth view, which the
+/// plain float sampler samples as any other, its depth the first component. A sample clamps each
+/// operand, so such a read is checked in the shader on every device ([`ReadCheck::Shader`]).
 pub(super) fn samples_cube_element(storage: bool, shape: ImageShape) -> bool {
-    shape.dim == ImageDim::Cube && !storage && !shape.depth
+    shape.dim == ImageDim::Cube && !storage
 }
 
 /// The sampler use of a read of a slot declared `decl`, a sampled cube or cube array
@@ -1277,11 +1277,10 @@ impl SlotPlan {
 /// elements of the same array, the run its `PushField::TextureLevelBase` names. A sampled cube or
 /// cube array, read by face or not, is its cube view's ([`samples_cube_element`]). `None` for a
 /// declaration the identity arrays hold no element of yet: a sampled cube viewed as an array (a
-/// depth cube read by face, or a cube whose faces an emulated filter fetches), a
-/// texture buffer's parts, an extended-range or RGBX form, or a storage image with another format
-/// or a conversion. A storage image without a format whose class converts 8-bit sRGB codes
-/// (`SrgbEncode`, `LoweringInputs::srgb_storage`) is an element of the array without a format: the
-/// runtime holds such a texture's UNORM twin there.
+/// cube whose faces an emulated filter fetches), a texture buffer's parts, an extended-range or
+/// RGBX form, or a storage image with another format or a conversion. A storage image without a
+/// format whose class converts 8-bit sRGB codes (`SrgbEncode`, `LoweringInputs::srgb_storage`) is
+/// an element of the array without a format: the runtime holds such a texture's UNORM twin there.
 pub(crate) fn identity_class(decl: &ImageDecl) -> Option<ImageHandleClass> {
     let storage = decl.usage == ImageUsage::Storage;
     let srgb = storage
