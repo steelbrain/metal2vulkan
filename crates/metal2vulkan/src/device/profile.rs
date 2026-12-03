@@ -322,13 +322,13 @@ fn note_fingerprint_derived() {
 #[cfg(not(test))]
 fn note_fingerprint_derived() {}
 
-/// The profile fingerprints derived on this thread, which `tests::profile_fingerprint_derived`'s
-/// count reads: a device's compiles must add none to what its own making derived. Per thread,
-/// because a test harness that runs tests as threads of one process runs others beside it, and
-/// their devices derive fingerprints of their own; the device's making and its compiles run on
-/// the test's thread.
 #[cfg(test)]
 thread_local! {
+    /// The profile fingerprints derived on this thread, which `tests::profile_fingerprint_derived`'s
+    /// count reads: a device's compiles must add none to what its own making derived. Per thread,
+    /// because a test harness that runs tests as threads of one process runs others beside it,
+    /// and their devices derive fingerprints of their own; the device's making and its compiles
+    /// run on the test's thread.
     static FINGERPRINTS_DERIVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
