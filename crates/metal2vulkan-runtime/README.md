@@ -1340,6 +1340,19 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   an exported block that a command buffer reaches only through an address, never bound, declared
   or kept, gives its submission nothing to hand over: its part neither acquires nor releases the
   block (The hand-over contract).
+- On a discrete device, Shared memory is the host's, so a kernel's reads of a Shared buffer cross
+  the bus at every dispatch. On the Radeon RX 7900 XTX (RADV, Mesa 26.2.6) the Shared type
+  (host-visible, host-coherent and host-cached) lies in the host's 14.58 GiB heap, not the card's
+  23.98 GiB one, and a half-precision sum reduction that reads 512 KiB of a Shared buffer a
+  dispatch, and writes its threadgroups' sums back into it, took 75 µs a dispatch, against 2.4 µs
+  with the same buffer Private, at the card's full shader clock in both, alternated three times (job
+  m3-max-84013). Shared keeps that type (Shared memory's coherence) because it is the memory the
+  program's CPU reads and writes directly: the card's device-local, host-visible types (3, 4 and 9
+  there) are not host-cached, so each of the CPU's reads of a Shared buffer in one would be an
+  uncached read, which costs more and comes more often than a kernel's reads over the bus. Metal's
+  Shared memory is likewise one memory the CPU and the device both use (`MTLStorageModeShared`), on
+  a discrete Mac too; a program that wants a kernel's reads at the card's own speed keeps its data
+  Private or Managed, there and here.
 - On the Radeon 780M (RADV of Mesa 26.2.6) a texture over a buffer in a dma-buf's one import is
   the counted copy (`over_copies_dma_buf`). The external image query refuses the dma-buf handle
   with `LINEAR` tiling (`VK_ERROR_FORMAT_NOT_SUPPORTED`) for RGBA8Unorm and RGBA8Uint, for every
