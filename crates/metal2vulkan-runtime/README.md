@@ -2380,7 +2380,7 @@ made, with no lock, and never rewritten for layouts.
   each write there by the Metal Shading Language's transfer (8.7.7, alpha linear) through the
   device's conversion, under the static note `PrecisionNote::DevicePackConversion`, which a
   compute state whose kernel, or a render state whose vertex or fragment function, is a function
-  writing a texture slot it does not read announces from its creation. A function the consumer
+  writing a texture slot it does not read records from its creation. A function the consumer
   compiled has no variant, and its write there is `Gap::StorageElement`. Its other uses:
   - a draw or dispatch that reads it at a slot through its storage image (`access::read_write`;
     Metal's read-write tiers list no sRGB format) is `Gap::StorageElement`, and so is, with no

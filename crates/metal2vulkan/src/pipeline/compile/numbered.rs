@@ -42,7 +42,7 @@
 //! array order, the names, nor the functions' hashes, and differed between two M4 minis for the
 //! same program (sid15 to sid18). So the module numbers them in linking's order and records
 //! [`PrecisionNote::LinkedSamplerNumbering`](crate::pipeline::PrecisionNote::LinkedSamplerNumbering)
-//! (the runtime announces it once), as it does where a linked function may bring samplers the
+//! (the runtime's state records it), as it does where a linked function may bring samplers the
 //! groups lack (`Entry::unnumbered_linked_samplers`: an unimported function a table can hold
 //! could not be planned), and where a dynamic library's symbol, a binary function, or a
 //! function-pointer group's function brings them, whose numbering was not measured.

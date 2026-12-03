@@ -258,9 +258,9 @@ pub enum AnswerGap {
     /// fragment stage (`[minSubgroupSize, maxSubgroupSize]` is `[4, 4]` on arm64 lavapipe, the
     /// measured one), so no required size reaches 32 lanes, and nothing relates the invocations
     /// of two subgroups. A function whose answer reads the simdgroup's members records
-    /// `PrecisionNote::FragmentSimdgroupGrouping`, which the runtime announces
+    /// `PrecisionNote::FragmentSimdgroupGrouping`, which the runtime records with the state
     /// (`metal2vulkan-degrade-fragment-simdgroup-grouping`): every device takes that note, so the
-    /// gap's answer is always announced.
+    /// gap's answer always carries it.
     FragmentSubgroupUnderTwoQuads,
     /// Apple's rasterizer draws a triangle it clips as pieces, and a pixel a shared edge crosses
     /// runs its fragments once per piece, each reading that piece's coverage as `[[sample_mask]]`

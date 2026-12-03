@@ -466,7 +466,7 @@ pub enum RuntimeFact {
     /// depth, stencil, extended-range or two-plane one), since the group's reads and queries
     /// read every other one in its own class (`metal::texel_format::heap_numeric_base`). The
     /// planner reports each such member the stage reaches there
-    /// (`PlanDiagnostic::CrossClassHeapNeutral`), which the runtime announces.
+    /// (`PlanDiagnostic::CrossClassHeapNeutral`).
     HeapCrossClassNeutral {
         stage: Stage,
         class: ImageHandleClass,

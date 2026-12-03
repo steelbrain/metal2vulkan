@@ -146,7 +146,7 @@ const STAGE_MODULE: &[(&str, Verdict)] = &[
     ),
     (
         "specialized_notes",
-        Fact("the runtime announces every note of precision_notes, these among them"),
+        Fact("the runtime records every note of precision_notes at creation, these among them"),
     ),
     ("own_pixel_textures", Applied),
     (

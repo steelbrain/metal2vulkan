@@ -81,7 +81,7 @@
 //! every corner, the primitive's provoking vertex. What Metal's line bands' fragments read is not
 //! measured. A triangle's band is drawn with the draw's depth bias, which the device computes
 //! from each band triangle's slope and depths, where Metal biases a triangle's edges by the
-//! triangle's slope and its largest depth's exponent (the runtime announces the difference).
+//! triangle's slope and its largest depth's exponent (the runtime records the difference).
 //!
 //! Refused (`Unsupported{WideLines}`): a device without `tessellationShader` (needing it), and as
 //! not implemented a post-tessellation vertex function, a vertex function that writes

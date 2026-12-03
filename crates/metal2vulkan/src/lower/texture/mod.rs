@@ -1607,9 +1607,8 @@ pub(crate) fn constexpr_address_map(
 ///
 /// Elsewhere the access reads the device's own decode through the slot's view, an sRGB format's
 /// sRGB view: the module records `PrecisionNote::SrgbTexelDecode` where the bound format's class
-/// is an sRGB one (`BicubicTexels::SRGB`, a test of the bound format that the runtime announces at
-/// a draw or dispatch binding such a texture), and outright for a heap element, whose format is
-/// never known.
+/// is an sRGB one (`BicubicTexels::SRGB`, a test of the bound format), and outright for a heap
+/// element, whose format is never known.
 pub(crate) fn srgb_texels(
     cx: &mut SelectCx<'_>,
     image: ImageRef,
@@ -1979,8 +1978,7 @@ pub const HEAP_CLASS_CENSUS: &str = "sampler.heap.texel_class";
 /// texel that holds no NaN (`nans` false: a constant none of whose lanes is one) records neither
 /// NaN's note. A slot declared without a format records each note under the format bound there, and
 /// a heap element under the families of the textures the stage's handles can name
-/// (`SpecKey::HeapNanFamilies`) (`m` charged for the clauses), which the runtime announces at a
-/// draw or dispatch that binds or makes resident such a texture.
+/// (`SpecKey::HeapNanFamilies`) (`m` charged for the clauses).
 pub(super) fn half_storage_facts(
     cx: &mut SelectCx<'_>,
     image: ImageRef,
@@ -2032,8 +2030,7 @@ fn small_float_storage(cx: &SelectCx<'_>, image: ImageRef) -> Result<Vec<NoteCla
 /// `bound` accept); for a slot whose storage choice declares a format, always where `declared`
 /// accepts it, else never (no clause); and for a slot declared without a format (a formatless
 /// choice, or a variant that states no choice, which `slot::storage_format` declares formatless),
-/// where the format bound there passes `bound`'s test of its class (`NoteOn::Bound`). The runtime
-/// reads a heap's or a bound format's clause at each draw or dispatch.
+/// where the format bound there passes `bound`'s test of its class (`NoteOn::Bound`).
 fn stored_where(
     cx: &SelectCx<'_>,
     image: ImageRef,
@@ -2079,9 +2076,8 @@ const NAN_FAMILIES: [u32; 4] = {
 /// every float channel's (a format that may hold a NaN). A slot whose choice declares no format (or
 /// a variant that states none) records it under the format bound there (`m` charged for the
 /// clauses), and a heap element's under the families of the textures the stage's handles can name
-/// (`SpecKey::HeapNanFamilies`, `bind::heap::nan_family`), which the runtime announces at a draw or
-/// dispatch that binds or makes resident such a texture. A normalized or integer channel stores no
-/// NaN.
+/// (`SpecKey::HeapNanFamilies`, `bind::heap::nan_family`). A normalized or integer channel stores
+/// no NaN.
 pub(super) fn half_write_nans(
     cx: &mut SelectCx<'_>,
     image: ImageRef,

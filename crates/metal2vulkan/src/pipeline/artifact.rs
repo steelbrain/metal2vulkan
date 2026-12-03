@@ -764,7 +764,7 @@ pub enum PrecisionNote {
     /// unbound texel), and its lanes
     /// that are no constants over a texel in a block of a sparse image that holds no mapped tile
     /// are the device's non-resident value (zero on a device with `residencyNonResidentStrict`;
-    /// any value elsewhere, which the runtime announces as `non-strict-residency`). Where the
+    /// any value elsewhere). Where the
     /// profile does not enable `shaderResourceResidency` the device has no residency of its own and
     /// nothing is noted: the bound image holds Metal's unmapped value, and the slot's tile map
     /// answers the word, by Metal's measured footprint rule for a sample or gather through a
@@ -787,12 +787,11 @@ pub enum PrecisionNote {
     /// computed to such an attachment, where the device is not measured to store Metal's NaN there:
     /// Metal stores every NaN as its canonical one, and RADV and NVIDIA keep a NaN's payload bits
     /// (lavapipe stores `0xffc00000` as `0xfe00`, ANV every NaN). Where the write's texture slot is
-    /// declared without a format, the note is recorded under the format bound there (a
-    /// [`SpecializedNote`] of `SpecKey::BoundTexelFormat`), which the runtime announces at a draw
-    /// or dispatch that binds such a texture; a `half` write to a heap element, under the families
-    /// of the textures the stage's handles can name (`SpecKey::HeapNanFamilies`), which the runtime
-    /// announces at a draw or dispatch whose command can name one of a family whose stored NaN is
-    /// the device's on that profile.
+    /// declared without a format, the note holds under the format bound there (a
+    /// [`SpecializedNote`] of `SpecKey::BoundTexelFormat`); a `half` write's to a heap element,
+    /// under the families of the textures the stage's handles can name
+    /// (`SpecKey::HeapNanFamilies`). Either is among the stage's `precision_notes`, which
+    /// `metal2vulkan-runtime` records whole at the state's creation.
     /// Also recorded on a render pipeline's vertex stage where its vertex descriptor gives a float
     /// format narrower than 32 bits (a `half` format, `FloatRG11B10`) to an attribute that
     /// fixed-function vertex input fetches and the function reads as `float`
@@ -801,7 +800,7 @@ pub enum PrecisionNote {
     /// function's, a kernel's `[[stage_in]]` attribute's, a post-tessellation function's). Also
     /// recorded by a `float` read of a heap's texture buffer on a device without
     /// Metal's sampler: Metal hands back a half-float texel's NaN as `0x7fc00000`, and the handle
-    /// carries no class to convert it by. The runtime announces it too for a GPU blit through an
+    /// carries no class to convert it by. The runtime records it too for a GPU blit through an
     /// `RG11B10Float` texture Metal keeps losslessly compressed: Metal's compression makes a NaN
     /// field the quiet NaN (`0x7e0`, `0x3f0`), and the device's copy keeps its bits. And for a
     /// plain color fill to a NaN of a half or small-float texture the device's clear writes: the
@@ -884,8 +883,8 @@ pub enum PrecisionNote {
     /// compressed format), and a read, sample, gather, bicubic tap or input-attachment read takes
     /// the device's value, Vulkan's sRGB EOTF applied before filtering (the specification sets no
     /// precision for it). Recorded under the bound format's class (`BicubicTexels::SRGB`, a test
-    /// of `SpecKey::BoundTexelFormat` the runtime reads at a draw or dispatch binding such a
-    /// texture), outright for an argument-buffer (heap) element, whose format is never known,
+    /// of `SpecKey::BoundTexelFormat`), outright for an argument-buffer (heap) element, whose
+    /// format is never known,
     /// and at the pipeline for a `float` input attachment whose color attachment is an sRGB format
     /// (`StageIo::decoded_fetches`). Measured over every code of `RGBA8Unorm_sRGB`:
     /// MoltenVK on an Apple M3 Max decodes each as Metal does, bit
@@ -1015,7 +1014,7 @@ pub enum PrecisionNote {
     /// than Metal (3,527 of 94,732,288 channels measured a code apart, none further). `RGBA8Unorm`
     /// and `RGB10A2Unorm` hold their codes there, as the device does.
     ///
-    /// Also (the runtime announces it): a render pass clears a normalized, sRGB, packed 16-bit,
+    /// Also (the runtime records it): a render pass clears a normalized, sRGB, packed 16-bit,
     /// half or small-float color attachment to a color whose conversion is in question. The device
     /// converts the clear color, which Vulkan lets store either of the two codes closest to a
     /// normalized channel's scaled value (asking for the nearest), leaving an sRGB encode and a
@@ -1024,7 +1023,7 @@ pub enum PrecisionNote {
     /// mantissas. A normalized channel lies off a whole code there, and stores one of the two
     /// closest.
     ///
-    /// Also (the runtime announces it): a plain color fill (`fillTexture…color:` without
+    /// Also (the runtime records it): a plain color fill (`fillTexture…color:` without
     /// `pixelFormat:`) of a texture of such a format the device renders, which the device's clear
     /// of the color writes, to a color whose conversion is in question against Metal's fill
     /// packing, which rounds a normalized tie half up and takes the sRGB code whose decoded value
@@ -1139,11 +1138,10 @@ pub enum PrecisionNote {
     /// (`SamplerWord::nearest_pixel`) hands the device its texel's centre instead, where the device
     /// reads exactly Metal's texel but at a negative subnormal coordinate, which the centre's
     /// `floor` reads by the device's float controls where Metal's sampler reads texel -1
-    /// ([`PrecisionNote::DeviceDenormals`]'s reading, which this note records for such a sampler,
-    /// the runtime announcing it only while a pixel state lives). It is its own note, apart from
-    /// [`PrecisionNote::PixelSamplerScaling`], because only the bound states decide it: the runtime
-    /// announces it at the first draw or dispatch of a pipeline that records it while the device
-    /// lists a sampler state of pixel coordinates, never at the pipeline's making.
+    /// ([`PrecisionNote::DeviceDenormals`]'s reading, which this note records for such a sampler).
+    /// It is its own note, apart from [`PrecisionNote::PixelSamplerScaling`], because only the
+    /// bound states decide whether an access takes it. `metal2vulkan-runtime` records it, as every
+    /// note of the stage, at the state's creation.
     ///
     /// Validation derives no tolerance from it: at an edge the value is the neighbouring pair's,
     /// block's or step's, whatever it holds.

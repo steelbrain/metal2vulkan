@@ -453,8 +453,8 @@ pub struct DepthBias {
 /// an M4, plain and validated, and on the M3 Max under macOS 27.0.1 with slopes too): wherever the
 /// constant `c` (finite) or the slope factor is nonzero, by `c + 1` units of 1/65535 for `c` of 0
 /// or more and `c - 1` below, as `float` (so a slope alone brings one unit), added to the depth
-/// rounded toward zero, and the sum stored rounded to nearest. The runtime announces the device's
-/// bias there (`unorm-depth-bias`).
+/// rounded toward zero, and the sum stored rounded to nearest. The runtime's render encoder
+/// records the device's bias there (`PrecisionNote::DeviceDepthBias`).
 pub fn depth_bias(
     topology: vk::PrimitiveTopology,
     depth_bias: f32,

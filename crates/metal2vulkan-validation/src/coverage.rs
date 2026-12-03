@@ -144,10 +144,9 @@ pub struct ModuleCensus {
     /// under the names the translator's census gives them
     /// (`check::interface::float_reductions`): what its comparison class is derived from.
     pub strategies: BTreeSet<String>,
-    /// The module's precision notes: with `strategies`, what its observations' comparison class
-    /// is derived from. An executed module's are its notes under the specialization it ran with and
-    /// the values its plan pushed (`StageModule::precision_notes_bound`), a compiled one's every
-    /// note it records.
+    /// The module's precision notes, every note it records (`StageModule::precision_notes`, as
+    /// the runtime's states carry them): with `strategies`, what its observations' comparison
+    /// class is derived from.
     pub precision: BTreeSet<PrecisionNote>,
     /// The containment encodings it compiled under. A row recorded before executors recorded them
     /// (executor ABI v33 and earlier) has none, and is evidence for no row.
