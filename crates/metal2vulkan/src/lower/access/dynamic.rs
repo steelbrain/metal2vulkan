@@ -1,65 +1,39 @@
 //! Dynamic buffer roots and stored pointers.
 //!
 //! **Wide pointers.** A buffer pointer whose root set meets the component of the dynamic root
-//! (`memory::roots`) is the wide fat pointer `u64vec4(root, at, host, size)`: `root` indexes the
-//! root table (0 null or a resident-set miss, `2 + n` for `[[buffer(n)]]`, `R0 + k` for resident
-//! entry `k`), `at` is the Metal displacement from the allocation's start (the entry's
-//! `bind_offset` plus the displacement from it) in wrapping 64-bit arithmetic (exact, unlike a
-//! static pointer's `u32` offset), and `host` and `size` are the entry's, read once where the
-//! pointer is formed, so no access reads the root table: a driver that cannot prove a store
-//! leaves the table alone would read it again after every store. A parameter is `(2 + n,
-//! bind_offset, host, size)` of its entry, read in the function's first block ([`emit_entry`]); a
-//! GEP adds its 64-bit datalayout offset to `at` (`access::gep_offset_wide`, reading indices
-//! through the index-extension rule, and extending each by its [`IndexForm`]); casts and `freeze`
-//! copy the vector and `select` selects it. The root table is read-only to the dispatch: the binder
-//! writes it before submission and no lowering stores to it, so a field read where the pointer is
-//! formed is the field an access would read.
+//! (`memory::roots`) is a wide pointer: the device address of the byte it names, a `u64`
+//! (`DemoteTy::Address`), which is also its Metal address. A wide buffer parameter is its slot's
+//! address (`SlotGuestBase`, the bias added back), read where it is needed ([`param_value`]); a
+//! GEP adds its 64-bit datalayout offset to the address in wrapping arithmetic
+//! (`access::gep_offset_wide`, reading indices through the index-extension rule, and extending
+//! each by its [`IndexForm`]); casts and `freeze` copy it and `select` selects it.
 //!
 //! **Where dynamic roots come from.** A load of a device or constant pointer from memory reads
-//! its 8-byte guest address (stored pointers are guest addresses): from a buffer through a static
+//! its 8-byte Metal address (stored pointers are Metal addresses): from a buffer through a static
 //! or a wide pointer, or from a **pointer cell** in the threadgroup arena or an open one in the
 //! private arena (an alloca holding a pointer is an arena object, never typed; a closed private
-//! cell forwards its pointers instead, `access::cell`); and `inttoptr` takes one from an `i64`. The
-//! resident-set search (`memory::roots::resolve_wide`) turns the address into `(root, i − guest,
-//! host, size)` of the entry that holds it, a miss into `(0, i, 0, 0)` (the null root's fields).
+//! cell forwards its pointers instead, `access::cell`); and `inttoptr` takes one from an `i64`.
+//! The loaded word or the `inttoptr` operand is the pointer itself, with no search.
 //!
 //! **Stored and converted pointers**. A buffer pointer stored as a value (into a buffer, a wide
-//! pointer's allocation, or a pointer cell) is its guest address, an 8-byte leaf, and `ptrtoint` is
-//! the same address truncated to the integer's width: `guest + at` of its root entry, 0 for the
-//! null constant. The memory plan puts every buffer root whose pointer escapes
-//! this way in the dynamic component (`memory::plan`), so such a pointer is wide, its 64-bit offset
-//! exact, and its slot's root entry written (a slot that is only stored has the window `Whole`:
-//! pointers recovered from its address may reach any byte). Profile F has no root entries, so its
-//! escaping roots stay static and a stored or converted static pointer is `SlotGuestBase` plus its
-//! displacement (`access::pointer`). A pointer into the constant blob has no guest address (the
-//! blob is no resident allocation) and is refused.
+//! pointer's memory, or a pointer cell) is its Metal address, an 8-byte leaf, and `ptrtoint` is
+//! the same address truncated to the integer's width, 0 for the null constant. A slot root whose
+//! pointer escapes this way stays static (`memory::plan`), so a stored or converted slot pointer
+//! is `SlotGuestBase` plus its displacement (`access::pointer`). A pointer into the constant blob
+//! has no Metal address and is refused.
 //!
-//! **Accesses** through a wide pointer compute from the fields it carries (no switch: every
-//! candidate, static or resident, is one code path): the leaf's words at `host + (at & ~3)`, and
-//! the sink's address, read once in the function's first block. Every such access is bounded
-//! (robustness does not cover device addresses): the normative check `size ≥ n ∧ at ≤ size − n` in
-//! `u64`, the access at `select(inb, address, sink)`, and a load's value `select(inb, v, 0)`; an
-//! out-of-bounds store lands in the write-only sink. Every static slot a wide access may reach
-//! becomes `BufferForm::Psb` (`access::finish_slots`), so the binder writes its root entry.
-//!
-//! **Under the identity domains** there is no root table: a pointer is the device address of the
-//! byte it names, so a loaded word or an `inttoptr` operand is the pointer itself, with no search.
-//! A wide pointer there is its address `a` alone, a `u64` (`DemoteTy::Address`): the `at` of a
-//! miss's fields `(0, a, 0, 0)`, whose Metal address is `at` and whose accesses are at `host + at`,
-//! with no field but `at` held, extracted or rebuilt (a GEP is the address's own arithmetic). A
-//! wide buffer parameter is its slot's address (`SlotGuestBase`, the bias added back). No access
-//! through a wide pointer is contained or counted: a stored address is used as it is, unchecked,
-//! and no resident set exists to miss. No root table is read and no `RootTableAddress` pushed. An
-//! escaping slot root stays static there (`memory::plan`), so a converted or stored slot pointer is
-//! `access::pointer`'s.
+//! **Accesses** through a wide pointer are at the address it holds: the leaf's words from the
+//! 4-aligned address below it ([`wide_at`]). No access through a wide pointer is checked or
+//! counted: a loaded address is used as it is. Every slot a wide pointer may reach is reached by
+//! its device address (`BufferForm::Psb`, `access::finish_slots`), on a device that binds a
+//! kernel's buffers too.
 //!
 //! **Compares.** `icmp` of wide pointers, or of a wide pointer and the null constant, compares
-//! their Metal addresses: `guest + at` of each pointer's root entry, the null root's fields being
-//! 0 (so a miss `(0, i, 0, 0)` is address `i`, and null is 0). A compare of a wide
-//! pointer with a static one is `access::pointer`'s.
+//! the addresses they hold, null being 0. A compare of a wide pointer with a static one is
+//! `access::pointer`'s.
 //!
-//! **Null constants** (`null`, `undef`, `poison`) are the null root: `(0, 0, 0, 0)` as a `select`
-//! side or a phi's incoming value.
+//! **Null constants** (`null`, `undef`, `poison`) are address 0 as a `select` side or a phi's
+//! incoming value.
 //!
 //! **Coherent accesses** (`air.{load,store}.{device,system}_coherent`) through a wide pointer are
 //! the wide leaf access with `NonPrivatePointer` and `MakePointerVisible` (a load) or
@@ -67,13 +41,12 @@
 //! through a static-root pointer.
 //!
 //! **Atomics** through a wide pointer are `access::atomic`'s, at the device address
-//! `atomic_address` computes from the root entry, contained and counted like a leaf access.
+//! [`atomic_address`] computes from the address the pointer holds, unchecked as a leaf access is.
 //!
-//! **Memory intrinsics** (`access::copy`) resolve a wide endpoint once (`wide_base`: the root
-//! entry's fields, and the miss counted when the length is nonzero) and access each unit at its
-//! displacement from it (`wide_at`), contained like a leaf access. A `memmove` that may alias
-//! compares the endpoints' Metal addresses: a wide pointer's `guest_address`, and a static-root
-//! pointer's `static_guest_address` (`SlotGuestBase` plus its displacement).
+//! **Memory intrinsics** (`access::copy`) take a wide endpoint's address once ([`wide_base`]) and
+//! access each unit at its displacement from it ([`wide_at`]), unchecked as a leaf access is. A
+//! `memmove` that may alias compares the endpoints' Metal addresses: a wide pointer's address, and
+//! a static-root pointer's `static_guest_address` (`SlotGuestBase` plus its displacement).
 //!
 //! A volatile access (a leaf, or a pointer's guest address) is the same access whose words carry
 //! `Volatile` (`access::volatile_form`).
@@ -447,10 +420,8 @@ fn param_slot(entry: &crate::air::Entry, b: &ParamBinding) -> Option<SlotRef> {
     }
 }
 
-/// The value of a wide buffer parameter, `[2 + n, bind_offset, host, size]` of its root entry
-/// (read where the value is first needed: [`emit_entry`] holds it from the function's first
-/// block), or `None` when `b` is not one. Under the identity domains it is its slot's address,
-/// read where it is needed.
+/// The value of a wide buffer parameter, its slot's address (`pointer::slot_address`), read where
+/// it is needed, or `None` when `b` is not one.
 pub fn param_value(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,

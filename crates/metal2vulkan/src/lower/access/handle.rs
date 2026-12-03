@@ -40,27 +40,24 @@
 //! the phi's class (the null handle, a constexpr sampler), as a handle `select` does.
 //!
 //! **Heap handles** (`memory::handles`). A texture handle loaded from an argument buffer is its
-//! set-1 heap element: the load reads the member's 8-byte guest resource id as two words through
-//! the argument buffer's slot (an ordinary contained leaf access) and searches the stage's handle
-//! table for it ([`HandleStrategy::Lookup`], `access.handle.lookup`) by calling the module's one
-//! search function ([`HandleTable::lookup`]); a miss is the neutral element 0, the null handle.
-//! Merges of heap handles are the integer operations above; a texture operation on one indexes its
-//! group's heap array ([`heap_target`], the texture family). The function then reads the handle
-//! table, one more storage descriptor of the stage. Where a shader-checked heap read observes its
-//! alpha, the search also carries the entry's out-of-bounds-alpha flag in the handle's bit 31,
-//! where a heap access reads its texel class the class's index in bits 16 to 28, and where a heap
-//! storage access converts by its red-blue order that flag in bit 30
-//! (`memory::handles::Lookup::Flagged`); where a heap read through a sampler may hand back its
-//! border texels, the search carries the entry's index in bits 16 to 31 instead, and every use
-//! reads the entry's flags it needs from the table (`memory::handles::Lookup::Indexed`).
+//! set-1 array element: the load reads the member's 8-byte resource ID (`docs/RESOURCE-ID.md`) as
+//! two words through the argument buffer's slot, an ordinary leaf access
+//! ([`HandleStrategy::Lookup`], `access.handle.lookup`), and the handle is the ID's index masked
+//! below the arrays' length (`pipeline::link::IDENTITY_TEXTURES`), no table searched
+//! (`emit_identity_handle`). Where a shader-checked heap read observes its alpha, the handle also
+//! carries the texture word's out-of-bounds-alpha flag in `HANDLE_ALPHA_ONE` (bit 31,
+//! `memory::handles::Lookup::Flagged`), and where the function reaches an argument buffer's
+//! texture buffer held as words, the word's low bits above the index while the stage's
+//! `SpecKey::TexelBufferWords` holds (`lower::texture`'s `HANDLE_WORD`). Merges of heap handles
+//! are the integer operations above; a texture operation on one indexes its group's array
+//! ([`heap_target`], the texture family).
 //!
-//! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is
-//! searched the same way in the stage's sampler table ([`HandleStrategy::SamplerLookup`],
-//! `access.handle.sampler_lookup`), the handle table's layout over the argument buffers' samplers,
-//! by the module's one search of it, in its entry form: the handle is the index of the sampler's
-//! table entry, 0 (the null entry) for a miss (`memory::handles::Lookup::Entry`). The sampler
-//! family reads the entry's element, which indexes the sampler array of each sampling's use, and
-//! its state word (`metal::sampler::SamplerWord`) where the sampling reads the sampler's state.
+//! **Heap samplers** (the sampler half). A sampler handle loaded from an argument buffer is its
+//! resource ID itself, a `uvec2` read the same way ([`HandleStrategy::SamplerLookup`],
+//! `access.handle.sampler_lookup`): its index replaced by 0, the default sampler, where it is not
+//! below the set-1 sampler arrays' length (`pipeline::link::IDENTITY_SAMPLERS`), and its word, the
+//! sampler's state (`metal::sampler::SamplerWord`), as the program wrote it
+//! (`emit_identity_sampler`).
 //!
 //! Every other use of a handle value here (a store, a compare, `ptrtoint`, a load through a handle)
 //! is refused. A static handle parked in a forwarding private cell is its index there, and a heap

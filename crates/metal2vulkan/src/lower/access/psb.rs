@@ -134,8 +134,9 @@ pub struct PsbAccess {
 /// How a device-address memory reaches its units.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Reach {
-    /// From the 4-aligned device address below one access ([`prepare`]): each unit at that
-    /// address plus its index times its size, in 64 bits.
+    /// From a 4-aligned `u64` device address ([`PsbMem::at`]): the word below one access through
+    /// a wide pointer (`dynamic::wide_at`), or a function table's entry (`function_table`). Each
+    /// unit is at that address plus its index times its size, in 64 bits.
     Rounded,
     /// From the 4-aligned device address below one access of a slot under the identity domains
     /// ([`prepare_at`]): each unit at that address plus its index times its size, the product in

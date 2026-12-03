@@ -1355,8 +1355,8 @@ fn held_lane(
 /// `texel`, a four-lane held texel of `form` read from a storage slot of
 /// `LoweringInputs::swizzled_storage`, swizzled by `word` (the slot's `TextureSwizzle`
 /// specialization) as plain Metal swizzles a storage read of a swizzled texture: each lane `c` is
-/// the source its three bits at `3c` name, as [`swizzled`] takes it, of the texel as the slot
-/// converts it, the out-of-bounds texel included.
+/// the source its three bits at `3c` name ([`swizzle_lanes`]), of the texel as the slot converts
+/// it, the out-of-bounds texel included.
 fn swizzled_texel(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1409,7 +1409,7 @@ fn unswizzled(
 /// `texel`, a `vec4` of `f32` an extended-range sampled slot of
 /// `LoweringInputs::swizzled_storage` decodes for a sample or a gather tap (a border texel
 /// included), swizzled by `word` (the slot's `TextureSwizzle` specialization) as plain Metal
-/// swizzles a sampled texture's decoded texels ([`swizzled`]).
+/// swizzles a sampled texture's decoded texels ([`swizzle_lanes`]).
 pub(crate) fn swizzled_float(
     fb: &mut FunctionBuilder<'_>,
     texel: SValue,
@@ -1443,7 +1443,7 @@ fn sampled_lane(
 /// `texel`, the four-lane held texel a sample of a packed normalized slot of
 /// `LoweringInputs::swizzled_storage` converts by its class, swizzled by `word` (the slot's
 /// `TextureSwizzle` specialization) as plain Metal swizzles a sampled texture's texels
-/// ([`swizzled`]).
+/// ([`swizzle_lanes`]).
 pub(crate) fn swizzled_held(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1486,7 +1486,10 @@ pub(crate) fn swizzled_gather(
     Ok(out)
 }
 
-/// `texel`, a `vec4` of `elem` (one: the bits of its 1), swizzled by `word` ([`swizzled`]).
+/// `texel`, a `vec4` of `elem` (`one`: the bits of its 1), swizzled by `word` (a slot's
+/// `TextureSwizzle` specialization): each lane `c` is the source its three bits at `3c` name,
+/// `MTLTextureSwizzle`'s raw value: 0 zero, 1 one, 2 to 5 the texel's red, green, blue, or alpha.
+/// Selects on the word's fields, so one module serves every swizzle.
 fn swizzle_lanes(
     fb: &mut FunctionBuilder<'_>,
     (elem, one): (TypeId, u64),
