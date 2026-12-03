@@ -1090,7 +1090,13 @@ pub enum Refusal {
     /// slice, or the last of the slices a layered pass renders from it
     /// (`renderTargetArrayLength`); or a 3D texture's depth plane past its level's depth.
     ///
-    /// Basis: ours (no texel of the texture is there to render into).
+    /// Basis: metal-measured (an Apple M3 Max, macOS 27.0.1, probe `resolve_depth_planes.m` in the
+    /// conformance crate, job m3-max-73495: Metal's validation layer ends the process at the
+    /// encoder for a resolve into slice 3 of a 2D texture, `Slice is 3, but the texture has only 1
+    /// slices`, and for a resolve at depth plane 3 of one, `depth plane is 3, but the texture has
+    /// a depth of 1 at mip level 0`; with the layer off, plain Metal writes slice and plane 0
+    /// instead. A level past the texture's was not run: that part is ours, as no texel of the
+    /// texture is there to render into).
     AttachmentPlace {
         /// The level asked for.
         level: u32,

@@ -88,7 +88,7 @@ impl Refusal {
             Refusal::AttachmentUsage { .. } => RefusalBasis::MetalDocumented,
             Refusal::ResolveTexture => RefusalBasis::MetalDocumented,
             Refusal::ResolveFormat { .. } => RefusalBasis::MetalDocumented,
-            Refusal::AttachmentPlace { .. } => RefusalBasis::Ours,
+            Refusal::AttachmentPlace { .. } => RefusalBasis::MetalMeasured,
             Refusal::AttachmentFormat { .. } => RefusalBasis::MetalDocumented,
             Refusal::NoAttachmentPass { .. } => RefusalBasis::MetalMeasured,
             Refusal::SamplePositions { .. } => RefusalBasis::MetalDocumented,
