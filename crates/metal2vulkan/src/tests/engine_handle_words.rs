@@ -229,6 +229,94 @@ fn an_observed_handle_word_is_refused() {
     }
 }
 
+/// One instruction that observes the integers of two webs of one class (a compare of the two
+/// words, either way round, or their difference) makes neither a web: both are the guest's bits of
+/// a handle, so the element loads stay refused. So does a compare of one web's word with a raw
+/// resource ID. Each web has a live sink (each sampler samples), and the same two webs with no
+/// instruction observing them compile, so the refusals are the observation's.
+#[test]
+fn every_handle_web_an_instruction_observes_is_refused() {
+    let at = "%s = inttoptr i64 %bits to ptr addrspace(2)";
+    let second = format!(
+        "{at}\n  %word2 = load i64, ptr %elemp, align 8\n  %bits2 = select i1 %pick, i64 ptrtoint (ptr addrspace(2) @__air_sampler_state to i64), i64 %word2\n  %s2 = inttoptr i64 %bits2 to ptr addrspace(2)"
+    );
+    // The second web's sink: a second sample through its sampler, stored beside the first.
+    let first_sample = "%v = extractvalue { <4 x float>, i8 } %r, 0";
+    let second_sample = format!(
+        "{first_sample}\n  %r2 = tail call {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1) readonly captures(none) %t, ptr addrspace(2) readonly captures(none) %s2, <2 x float> %c, i1 true, <2 x i32> zeroinitializer, i1 true, float 0.000000e+00, float 0.000000e+00, i32 0) #2\n  %v2 = extractvalue {{ <4 x float>, i8 }} %r2, 0\n  %outp2 = getelementptr inbounds <4 x float>, ptr addrspace(1) %out, i64 2\n  store <4 x float> %v2, ptr addrspace(1) %outp2, align 16"
+    );
+    let stored = |value: &str, ty: &str| {
+        format!(
+            "\n  %flagp = getelementptr inbounds {ty}, ptr addrspace(1) %out, i64 1\n  store {ty} {value}, ptr addrspace(1) %flagp, align 4"
+        )
+    };
+    let compare = |a: &str, b: &str| {
+        format!(
+            "{second}\n  %same = icmp eq i64 {a}, {b}\n  %flag = zext i1 %same to i32{}",
+            stored("%flag", "i32")
+        )
+    };
+    let difference = format!(
+        "{second}\n  %d = sub i64 %bits, %bits2{}",
+        stored("%d", "i64")
+    );
+    let raw = format!(
+        "{at}\n  %same = icmp eq i64 %bits, 4294967297\n  %flag = zext i1 %same to i32{}",
+        stored("%flag", "i32")
+    );
+    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let want = (
+        Feature::Lowering(LowerFamily::Access),
+        Some(Cause::Access(AccessCause::HandleUse)),
+    );
+    // Every form is compiled and every wrong answer named, so one run says which forms the
+    // translator took.
+    let mut wrong = Vec::new();
+    let Some(bc) = variant(
+        "sampler_word_select",
+        &[(at, &second), (first_sample, &second_sample)],
+    ) else {
+        return;
+    };
+    if let Err(error) = compile(&bc, "sampler_word_select", &p) {
+        wrong.push(format!(
+            "two webs no instruction observes: refused: {error}"
+        ));
+    }
+    for (what, edits) in [
+        (
+            "two webs compared",
+            vec![
+                (at, compare("%bits", "%bits2")),
+                (first_sample, second_sample.clone()),
+            ],
+        ),
+        (
+            "two webs compared the other way round",
+            vec![
+                (at, compare("%bits2", "%bits")),
+                (first_sample, second_sample.clone()),
+            ],
+        ),
+        (
+            "the difference of two webs",
+            vec![(at, difference), (first_sample, second_sample.clone())],
+        ),
+        ("one web compared with a raw resource ID", vec![(at, raw)]),
+    ] {
+        let edits: Vec<(&str, &str)> = edits.iter().map(|(a, e)| (*a, e.as_str())).collect();
+        let Some(bc) = variant("sampler_word_select", &edits) else {
+            return;
+        };
+        match compile(&bc, "sampler_word_select", &p) {
+            Err(Error::Unsupported(u)) if (&u.feature, &u.cause) == (&want.0, &want.1) => {}
+            Err(other) => wrong.push(format!("{what}: another answer: {other}")),
+            Ok(_) => wrong.push(format!("{what}: compiled")),
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// A web that merges a sampler's bits with a texture's, or whose `inttoptr` makes a texture of a
 /// sampler's bits, mixes two classes in one handle: refused, never guessed.
 #[test]

@@ -308,7 +308,9 @@ impl Search<'_> {
             return Ok(());
         }
         // Every use: a merge's of the integers it reads, or an `inttoptr` to a pointer as wide,
-        // which is a sink. Any other use of a member makes its web no web.
+        // which is a sink. Any other use of a member makes its web no web: every web the
+        // instruction reads, so one that reads two (a compare of two words) spoils both.
+        let mut observed: Vec<u32> = Vec::new();
         for (id, inst) in body.insts.iter() {
             m.tick(1)?;
             let merge = matches!(self.found.get(&id), Some((_, Member::Merge)));
@@ -341,17 +343,20 @@ impl Search<'_> {
                     continue;
                 }
             }
-            let mut observed: Option<u32> = None;
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(x) = v {
-                    if let Some((i, Member::Merge | Member::Load | Member::Bits)) =
-                        self.found.get(&x)
-                    {
-                        observed = Some(*i);
-                    }
-                }
-            });
-            if let Some(i) = observed {
+            let read = |v: Value| match v {
+                Value::Inst(x) => match self.found.get(&x) {
+                    Some(&(i, Member::Merge | Member::Load | Member::Bits)) => Some(i),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let mut n = 0usize;
+            inst.kind
+                .for_each_value(|v| n += usize::from(read(v).is_some()));
+            observed.clear();
+            grow_working(&mut observed, n, &mut self.charged, m)?;
+            inst.kind.for_each_value(|v| observed.extend(read(v)));
+            for &i in &observed {
                 self.spoil(i, m)?;
             }
         }
