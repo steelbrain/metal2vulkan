@@ -45,7 +45,9 @@ use crate::air::ir::{
 };
 use crate::air::Entry;
 use crate::budget::Meter;
-use crate::error::{AccessCause, Error, Feature, InternalError, InternalKind, Unsupported};
+use crate::error::{
+    AccessCause, Error, Feature, ImageblockCause, InternalError, InternalKind, Unsupported,
+};
 use crate::memory::abi_index::AbiIndex;
 use crate::memory::alloca::{self, Strides};
 use crate::memory::union_find::UnionFind;
@@ -719,6 +721,66 @@ fn not_lowered(cause: AccessCause) -> Error {
     Unsupported::access(cause).into()
 }
 
+/// Whether argument `a` is the entry's imageblock parameter, by its ABI role: its value (a struct
+/// holding the imageblock's opaque base) has no lowered form, as a kernel reaches the imageblock
+/// only through its intrinsics.
+fn is_imageblock_param(e: &Entry, a: crate::air::ir::ArgIdx) -> bool {
+    (e.ep.params.iter()).any(|b| b.param == a.raw() && matches!(b.role, ParamRole::Imageblock(_)))
+}
+
+/// The refusal of a pointer read out of argument `a`'s aggregate value: the imageblock
+/// parameter's value names its own cause; another argument's is a pointer source not modelled.
+fn aggregate_argument(e: &Entry, a: crate::air::ir::ArgIdx) -> Error {
+    match is_imageblock_param(e, a) {
+        true => Unsupported::imageblocks(ImageblockCause::ParameterValue).into(),
+        false => not_lowered(AccessCause::PointerSource),
+    }
+}
+
+/// The refusal of a store of `val`, an aggregate that holds a pointer: the imageblock parameter's
+/// value when `val` is built from it (through `insertvalue`, `extractvalue`, `freeze`, `select`
+/// and `phi`), else a pointer store not modelled. Each value is visited once.
+fn aggregate_store(e: &Entry, val: Value, m: &mut Meter) -> Result<Error, Error> {
+    let store = || not_lowered(AccessCause::PointerStore);
+    let Some(body) = e.module.func(e.func).and_then(|f| f.body.as_ref()) else {
+        return Ok(store());
+    };
+    let entry = map_entry_bytes::<Value, ()>();
+    let mut seen: std::collections::HashSet<Value> = std::collections::HashSet::new();
+    let mut work = vec![val];
+    let mut charged = 0usize;
+    let found = (|| -> Result<bool, Error> {
+        while let Some(v) = work.pop() {
+            m.tick(1)?;
+            m.charge(entry)?;
+            charged = charged.saturating_add(entry);
+            if !seen.insert(v) {
+                continue;
+            }
+            match v {
+                Value::Arg(a) if is_imageblock_param(e, a) => return Ok(true),
+                Value::Inst(id) => match body.insts.get(id).map(|i| &i.kind) {
+                    Some(InstKind::InsertValue { agg, val, .. }) => work.extend([*agg, *val]),
+                    Some(InstKind::ExtractValue { agg, .. }) => work.push(*agg),
+                    Some(InstKind::Freeze(v)) => work.push(*v),
+                    Some(InstKind::Select { t, f, .. }) => work.extend([*t, *f]),
+                    Some(InstKind::Phi { incoming, .. }) => {
+                        work.extend(incoming.iter().map(|(v, _)| *v));
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        Ok(false)
+    })();
+    m.release(charged);
+    Ok(match found? {
+        true => Unsupported::imageblocks(ImageblockCause::ParameterValue).into(),
+        false => store(),
+    })
+}
+
 /// Constant integer index `v` of `e`'s module, sign-extended from its width; `None` when not
 /// constant.
 fn const_index(e: &Entry, v: Value) -> Option<i64> {
@@ -1269,7 +1331,7 @@ fn resolve_walk(
                 }
                 _ => return Err(not_lowered(AccessCause::PointerSource)),
             },
-            Value::Arg(_) => return Err(not_lowered(AccessCause::PointerSource)),
+            Value::Arg(a) => return Err(aggregate_argument(e, a)),
             Value::Inst(id) => {
                 let inst = body
                     .insts
@@ -3322,7 +3384,7 @@ impl Walk<'_, '_> {
                         .value_ty(*val)
                         .is_some_and(|t| self.cx.e.module.types().holds_pointer(t)) =>
             {
-                return Err(not_lowered(AccessCause::PointerStore));
+                return Err(aggregate_store(self.cx.e, *val, m)?);
             }
             InstKind::Store { val, ptr, .. } => {
                 let n = size(self.cx, *val);

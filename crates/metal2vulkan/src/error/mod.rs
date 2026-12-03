@@ -1231,10 +1231,12 @@ pub enum AccessCause {
     /// A pointer that comes from an operation the memory model does not follow: a call other than
     /// an intrinsic's result, an element of an aggregate or a vector, a cast between address
     /// spaces, a constant expression other than an address computation or a cast, an argument's
-    /// aggregate, or a value that is not a pointer on a pointer's path.
+    /// aggregate (but the imageblock parameter's, [`ImageblockCause::ParameterValue`]), or a
+    /// value that is not a pointer on a pointer's path.
     PointerSource,
     /// A store of a pointer, or of a value holding one, into memory: through a buffer pointer,
-    /// into private or threadgroup memory, or through a wide (64-bit address) pointer.
+    /// into private or threadgroup memory, or through a wide (64-bit address) pointer. A value
+    /// built from the imageblock parameter's is [`ImageblockCause::ParameterValue`].
     PointerStore,
     /// A private variable (`alloca`) of a type the typed form does not hold: nested past the
     /// depth bound, an array of no elements, a matrix with no fragment form, a type with no
@@ -1334,7 +1336,8 @@ pub enum ImageblockCause {
     MultisampleOperation,
     /// The imageblock parameter's value used other than through its intrinsics: a kernel reaches
     /// its explicit imageblock only through `air.imageblock_data`, the extent queries and slice
-    /// writes.
+    /// writes. The memory planner names it for a pointer read out of that value and for a store
+    /// of a value built from it, by the parameter's ABI role.
     ParameterValue,
     /// A slice write of the imageblock to a texture (`write_imageblock_slice`) of a shape not
     /// modelled: its origin operand not the constant zero, its trailing flag not the constant
