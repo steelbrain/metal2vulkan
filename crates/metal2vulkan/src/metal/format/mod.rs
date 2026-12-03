@@ -309,8 +309,11 @@ impl FormatEmulation {
 }
 
 /// One of Apple's extended-range pixel formats, as a texture slot bound in it reads and writes
-/// its raw texels. Metal's answers, measured on an Apple M3 Max (macOS 26.7) and an Apple M4 (macOS
-/// 27.0.1) alike, every code and channel:
+/// its raw texels. A texture of `BGR10_XR` or `BGRA10_XR` is not held so but as the UNORM codes
+/// of its bits ([`FormatEmulation::ExtendedRangeUnorm`]); their forms here are a texture buffer's
+/// words (`texel_words`) and a color attachment's raw texels
+/// (`ExtendedRange::of_attachment`). Metal's answers, measured on an Apple M3 Max (macOS
+/// 26.7) and an Apple M4 (macOS 27.0.1) alike, every code and channel:
 ///
 /// - **Codes.** A channel's 10-bit code `c` is the value `(c - 384) / 510` correctly rounded to
 ///   `f32`, `[-0.752941, 1.252941]`; an `_sRGB` format's color channel is that value through the
@@ -328,12 +331,14 @@ impl FormatEmulation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ExtendedRange {
-    /// `BGR10_XR`, or `BGR10_XR_sRGB` where `srgb`: held as `R32_UINT`.
+    /// `BGR10_XR_sRGB` where `srgb`, held as `R32_UINT`; `BGR10_XR` (not `srgb`) as a texture
+    /// buffer's words and a color attachment's raw texels alone.
     Bgr10 {
         /// The `_sRGB` twin.
         srgb: bool,
     },
-    /// `BGRA10_XR`, or `BGRA10_XR_sRGB` where `srgb`: held as `R16G16B16A16_UINT`.
+    /// `BGRA10_XR_sRGB` where `srgb`, held as `R16G16B16A16_UINT`; `BGRA10_XR` (not `srgb`) as a
+    /// texture buffer's words and a color attachment's raw texels alone.
     Bgra10 {
         /// The `_sRGB` twin.
         srgb: bool,
@@ -400,12 +405,12 @@ pub enum ExtendedRange {
 }
 
 impl ExtendedRange {
-    /// The extended-range format `pf` is, if it is one held in one image.
+    /// The extended-range format `pf` is, if it is one held raw in one image: `None` for
+    /// `BGR10_XR` and `BGRA10_XR`, held as the UNORM codes of their bits
+    /// ([`FormatEmulation::ExtendedRangeUnorm`]).
     pub fn of(pf: PixelFormat) -> Option<ExtendedRange> {
         match pf {
-            PixelFormat::BGR10XR => Some(ExtendedRange::Bgr10 { srgb: false }),
             PixelFormat::BGR10XRSRGB => Some(ExtendedRange::Bgr10 { srgb: true }),
-            PixelFormat::BGRA10XR => Some(ExtendedRange::Bgra10 { srgb: false }),
             PixelFormat::BGRA10XRSRGB => Some(ExtendedRange::Bgra10 { srgb: true }),
             PixelFormat::RGB10A82PXR10 => Some(ExtendedRange::Planes { srgb: false }),
             PixelFormat::RGB10A82PXR10SRGB => Some(ExtendedRange::Planes { srgb: true }),
@@ -418,6 +423,20 @@ impl ExtendedRange {
             PixelFormat::RG16Bfloat => Some(ExtendedRange::Rg16Bfloat),
             PixelFormat::RGBA16Bfloat => Some(ExtendedRange::Rgba16Bfloat),
             _ => None,
+        }
+    }
+
+    /// The form a render pipeline's color attachment of `pf` is held in: [`of`](Self::of)'s, and
+    /// `BGR10_XR`'s and `BGRA10_XR`'s raw texels (`Bgr10` and `Bgra10`, not `srgb`, through their
+    /// formats' second candidate). Such a pipeline is made, its function writing the raw texels;
+    /// a texture of either format is held as the UNORM codes of its bits
+    /// ([`FormatEmulation::ExtendedRangeUnorm`]), whose render targets are not built: one made
+    /// with `RenderTarget` usage is refused, so no pass draws into one.
+    pub(crate) fn of_attachment(pf: PixelFormat) -> Option<ExtendedRange> {
+        match pf {
+            PixelFormat::BGR10XR => Some(ExtendedRange::Bgr10 { srgb: false }),
+            PixelFormat::BGRA10XR => Some(ExtendedRange::Bgra10 { srgb: false }),
+            _ => ExtendedRange::of(pf),
         }
     }
 
@@ -489,8 +508,8 @@ impl ExtendedRange {
     }
 
     /// Whether Metal's linear mip filter of the form's samples is built as a blend of two levels'
-    /// samples (`lower::sampler::extended`), measured on an Apple M3 Max: `BGR10_XR`'s and
-    /// `BGRA10_XR`'s, the padded forms' `R10Unorm_X6` and `RG10Unorm_X12`, and their `_sRGB`
+    /// samples (`lower::sampler::extended`), measured on an Apple M3 Max: `BGR10_XR_sRGB`'s and
+    /// `BGRA10_XR_sRGB`'s, the padded forms' `R10Unorm_X6` and `RG10Unorm_X12`, and their `_sRGB`
     /// twins'. A bfloat form's linear mip filter reads the one level its nearest mip filter reads,
     /// and a two-plane form's and `RGB10A2Unorm_sRGB`'s (not measured) are refused.
     pub(crate) fn blends_levels(self) -> bool {
@@ -509,10 +528,9 @@ impl ExtendedRange {
     /// class indices follow (`metal::texel_format::heap_extended_base`): a function decodes such a
     /// texture's raw texels, read through the heap's unsigned integer array. A heap holds no
     /// `_sRGB` form (their heap classes are not built) and no two-plane form, which is held in two
-    /// planes.
-    pub const HEAP_READ: [ExtendedRange; 7] = [
-        ExtendedRange::Bgr10 { srgb: false },
-        ExtendedRange::Bgra10 { srgb: false },
+    /// planes. A `BGR10_XR` or `BGRA10_XR` texture is an element of the heap's sampled float class
+    /// ([`FormatEmulation::ExtendedRangeUnorm`]).
+    pub const HEAP_READ: [ExtendedRange; 5] = [
         ExtendedRange::R10X6,
         ExtendedRange::Rg10X12,
         ExtendedRange::R16Bfloat,
@@ -1361,7 +1379,8 @@ fn make_repr(pf: PixelFormat) -> Repr {
         // held raw in the integer format of their bytes.
         // `BGR10_XR` and `BGRA10_XR` in the UNORM format of their bits, whose fields a function
         // maps to Metal's values ([`FormatEmulation::ExtendedRangeUnorm`]); a color attachment of
-        // either in its bytes' integer format, raw, as before (their render targets are not built).
+        // either in its bytes' integer format, raw ([`ExtendedRange::of_attachment`]): their
+        // render targets are not built.
         P::BGR10XR => color(vec![
             Candidate {
                 format: F::A2R10G10B10_UNORM_PACK32,
@@ -1901,6 +1920,18 @@ pub fn ycbcr(pf: PixelFormat) -> bool {
     )
 }
 
+/// Whether `pf` is held as the UNORM codes of its bits
+/// ([`FormatEmulation::ExtendedRangeUnorm`]): `BGR10_XR` and `BGRA10_XR`, Apple's extended-range
+/// formats that [`ExtendedRange::of`] does not name, whose storage elements and reads in another
+/// numeric class are refused as a raw-held form's are.
+pub(crate) fn extended_unorm(pf: PixelFormat) -> bool {
+    matches!(
+        repr(pf),
+        Repr::Candidates(_, c)
+            if c.first().is_some_and(|c| c.emulation == FormatEmulation::ExtendedRangeUnorm)
+    )
+}
+
 /// Whether Metal completes a function's writes to a texture of `pf` and stores nothing: the
 /// 4:2:2 formats, the YCbCr formats ([`ycbcr`]) whose chroma is subsampled, 4:2:0 and 4:2:2 (a
 /// kernel's write leaves both planes' bytes as they were, and Metal's validation stops the
@@ -2196,7 +2227,7 @@ pub(crate) fn write_conversion(pf: PixelFormat) -> Option<WriteConversion> {
     let h = f(10, true);
     let hu = |bits| Some(C::HalfUnorm { bits });
     let srgb = Some(C::Srgb);
-    if ExtendedRange::of(pf).is_some() {
+    if ExtendedRange::of_attachment(pf).is_some() {
         return Some(WriteConversion::Encoded);
     }
     // A two-plane YCbCr attachment a pass renders holds the function's floats

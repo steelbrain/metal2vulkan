@@ -74,7 +74,8 @@ pub enum WordLayout {
     /// unsigned 10-bit float from bit 22, each of a five-bit exponent; alpha reads 1.
     SmallFloats,
     /// One of Apple's extended-range formats held in one texel (`ExtendedRange::Bgr10` or
-    /// `ExtendedRange::Bgra10`), whose codes `metal::format::ExtendedRange` describes.
+    /// `ExtendedRange::Bgra10`, `BGR10_XR` and `BGRA10_XR` as the forms not `srgb`), whose codes
+    /// `metal::format::ExtendedRange` describes.
     Extended(ExtendedRange),
 }
 
@@ -427,14 +428,13 @@ fn layout(pf: PixelFormat) -> Option<(u32, WordLayout)> {
         P::RGB9E5Float => (4, WordLayout::SharedExponent),
         P::RGBA16Unorm => fields(8, [f(0, 16), f(16, 16), f(32, 16), f(48, 16)], Unorm),
         P::RGBA16Snorm => fields(8, [f(0, 16), f(16, 16), f(32, 16), f(48, 16)], Snorm),
-        P::BGR10XR | P::BGR10XRSRGB | P::BGRA10XR | P::BGRA10XRSRGB => {
-            let range = ExtendedRange::of(pf)?;
-            let bytes = match range {
-                ExtendedRange::Bgr10 { .. } => 4,
-                ExtendedRange::Bgra10 { .. } => 8,
-                _ => return None,
-            };
-            (bytes, WordLayout::Extended(range))
+        P::BGR10XR | P::BGR10XRSRGB => {
+            let srgb = pf == P::BGR10XRSRGB;
+            (4, WordLayout::Extended(ExtendedRange::Bgr10 { srgb }))
+        }
+        P::BGRA10XR | P::BGRA10XRSRGB => {
+            let srgb = pf == P::BGRA10XRSRGB;
+            (8, WordLayout::Extended(ExtendedRange::Bgra10 { srgb }))
         }
         _ => return None,
     })

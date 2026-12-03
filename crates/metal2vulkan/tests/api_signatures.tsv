@@ -79,7 +79,7 @@ assoc-const	metal2vulkan::device::OpBits::VOTE	pub const VOTE: OpBits
 assoc-const	metal2vulkan::device::ResolveMode::ALL	pub const ALL: [ResolveMode; 4]
 assoc-const	metal2vulkan::metal::DataType::ALL	pub const ALL: [DataType; 17]
 assoc-const	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	pub const DEFAULT: TextureSwizzleChannels
-assoc-const	metal2vulkan::metal::format::ExtendedRange::HEAP_READ	pub const HEAP_READ: [ExtendedRange; 7]
+assoc-const	metal2vulkan::metal::format::ExtendedRange::HEAP_READ	pub const HEAP_READ: [ExtendedRange; 5]
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	pub const BORDER_TEXELS: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	pub const OUT_OF_BOUNDS_ALPHA_ONE: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	pub const PIXEL_FORMAT: u32
@@ -247,7 +247,7 @@ assoc-const-value	metal2vulkan::device::OpBits::VOTE	OpBits(1 <<1)
 assoc-const-value	metal2vulkan::device::ResolveMode::ALL	[ResolveMode::SampleZero, ResolveMode::Average, ResolveMode::Min, ResolveMode::Max]
 assoc-const-value	metal2vulkan::metal::DataType::ALL	[DataType::Float32, DataType::Float16, DataType::BFloat16, DataType::Int2, DataType::Int4, DataType::Int8, DataType::Int16, DataType::Int32, DataType::UInt2, DataType::UInt4, DataType::UInt8, DataType::UInt16, DataType::UInt32, DataType::Fp4E2M1, DataType::Fp8E4M3, DataType::Fp8E5M2, DataType::Fp8UE8M0]
 assoc-const-value	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	TextureSwizzleChannels
-assoc-const-value	metal2vulkan::metal::format::ExtendedRange::HEAP_READ	[ExtendedRange::Bgr10 { srgb: false }, ExtendedRange::Bgra10 { srgb: false }, ExtendedRange::R10X6, ExtendedRange::Rg10X12, ExtendedRange::R16Bfloat, ExtendedRange::Rg16Bfloat, ExtendedRange::Rgba16Bfloat]
+assoc-const-value	metal2vulkan::metal::format::ExtendedRange::HEAP_READ	[ExtendedRange::R10X6, ExtendedRange::Rg10X12, ExtendedRange::R16Bfloat, ExtendedRange::Rg16Bfloat, ExtendedRange::Rgba16Bfloat]
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	0xfff
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	1 <<12
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::PIXEL_FORMAT	0xffff <<Self::PIXEL_FORMAT_SHIFT

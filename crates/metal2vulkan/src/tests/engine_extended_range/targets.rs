@@ -97,9 +97,9 @@ fn pipeline_of(pf: PixelFormat, mask: ColorWriteMask, blended: bool) -> RenderLi
     r
 }
 
-/// The form `pf` is held in.
+/// The form an attachment of `pf` is held in.
 fn form_of(pf: PixelFormat) -> ExtendedRange {
-    ExtendedRange::of(pf).expect("an extended-range format")
+    ExtendedRange::of_attachment(pf).expect("an extended-range format")
 }
 
 fn render(r: &RenderLinkInputs) -> LinkInputs {

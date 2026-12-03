@@ -13,7 +13,11 @@
 //! - a gather of each component answers its four texels' values, and through the swizzled view
 //!   the component the swizzle names, a `Zero` or `One` lane its constant;
 //! - a linear sample between four texels answers the value of their codes' mean, within the
-//!   device's filter.
+//!   device's filter;
+//! - through an argument buffer (`examples/heap_samples`' `hs_sample`, a 2 by 2 `BGRA10_XR` texture
+//!   at its `half` member and a `BGR10_XR` one at its `float` member), a nearest sample at each
+//!   texel's centre through a constexpr sampler and through the sampler at slot 0 answers the
+//!   texel's value, a `half` one within a `half` step.
 //!
 //! `llvm-as` assembles the kernels; without it the test skips visibly.
 
@@ -22,11 +26,11 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, Arena};
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
-        HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture, TextureDescriptor,
-        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        HostBytes, IndexClass, Library, PixelFormat, Region, Resource, ResourceUsage,
+        SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
 
     /// The texture's width and height.
     const W: u32 = 4;
@@ -97,7 +101,12 @@ mod on_device {
     /// `BGRA10_XR`'s four 16-bit fields (blue, green, red, alpha from the lowest, each code in the
     /// top 10 bits) with low bits.
     fn bytes(format: PixelFormat) -> Vec<u8> {
-        (CODES.iter().enumerate())
+        bytes_of(format, &CODES)
+    }
+
+    /// [`bytes`] of the texels `codes`.
+    fn bytes_of(format: PixelFormat, codes: &[[u32; 4]]) -> Vec<u8> {
+        (codes.iter().enumerate())
             .flat_map(|(i, &[r, g, b, a])| {
                 let odd = i % 2 == 1;
                 match format {
@@ -120,13 +129,18 @@ mod on_device {
 
     /// The fixture's library, or None where `llvm-as` is missing.
     fn library() -> Option<Library> {
-        match llvm_assemble(&engine_dir().join("fpv_swizzled_reads.ll")) {
+        library_at(&engine_dir().join("fpv_swizzled_reads.ll"))
+    }
+
+    /// The library of the fixture at `path`, or None where `llvm-as` is missing.
+    fn library_at(path: &std::path::Path) -> Option<Library> {
+        match llvm_assemble(path) {
             Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
             Err(AssembleError::Missing(why)) => {
                 eprintln!("SKIPPED: {why}");
                 None
             }
-            Err(error) => panic!("fpv_swizzled_reads.ll: {error:?}"),
+            Err(error) => panic!("{}: {error:?}", path.display()),
         }
     }
 
@@ -362,6 +376,115 @@ mod on_device {
             println!(
                 "{name}: extended-range textures read, sampled and gathered as Metal's values"
             );
+        });
+    }
+
+    /// `hs_sample` over a `BGRA10_XR` texture at its argument buffer's `half` member and a
+    /// `BGR10_XR` one at its `float` member, each 2 by 2 of [`CODES`]' first four texels: each
+    /// thread samples its texel's centre through the constexpr nearest sampler and through the
+    /// nearest sampler at slot 0. A `float` answer is the texel's value (lavapipe's
+    /// [`lavapipe_sample`]), a `half` one within a `half` step of it (the member's handle names the
+    /// format, `lower::texture::extended_unorm`).
+    #[test]
+    fn every_device_samples_extended_range_textures_through_an_argument_buffer() {
+        let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
+            return;
+        };
+        each_device("extended-range argument buffer", |name, _, device| {
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let function = library.function("hs_sample").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            // The constexpr sampler at index 2, beside the slot's sampler at 1.
+            let state = (device
+                .new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![2; samplers.len()])))
+            .unwrap_or_else(|error| panic!("{name}: hs_sample: {error}"));
+            let codes = &CODES[..4];
+            let made = |format: PixelFormat, index: u32| {
+                let texel_bytes = if format == PixelFormat::BGR10XR { 4 } else { 8 };
+                let mut d = TextureDescriptor::new(TextureType::Type2D, format, 2, 2);
+                d.usage = TextureUsage::SHADER_READ;
+                let texture = (device.new_texture(&d, Some(index)))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let whole = Region {
+                    origin: [0; 3],
+                    size: [2, 2, 1],
+                };
+                let written = bytes_of(format, codes);
+                let row = 2 * texel_bytes;
+                (texture.replace_region(whole, 0, 0, HostBytes::from(&written[..]), row, row * 2))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                texture
+            };
+            let h = made(PixelFormat::BGRA10XR, 1);
+            let f = made(PixelFormat::BGR10XR, 2);
+            let mut arena = Arena::new(&device);
+            let held = arena.buffer();
+            let out = arena.buffer();
+            let ids: Vec<u8> = [&h, &f]
+                .iter()
+                .flat_map(|t| t.gpu_resource_id().to_bits().to_le_bytes())
+                .collect();
+            let contents = held.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds 256 bytes, at least the 16 written, and no work is pending.
+            unsafe { (ids.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), ids.len()) };
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder =
+                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            encoder
+                .set_compute_pipeline_state(&state)
+                .expect("the state");
+            encoder
+                .set_buffer(Some(&held), 0, 0)
+                .expect("the argument buffer");
+            encoder.set_buffer(Some(&out), 0, 1).expect("the output");
+            (encoder.set_sampler_state(Some(&nearest), 0)).expect("the sampler");
+            for texture in [&h, &f] {
+                (encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ))
+                    .expect("a texture");
+            }
+            (encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            encoder.end_encoding();
+            command_buffer.commit().expect("a commit");
+            finished(name, &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
+            // the buffer holds 256 bytes, the 16 float4s written.
+            let floats = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 64) };
+            for (i, &c) in codes.iter().enumerate() {
+                let half = texel(PixelFormat::BGRA10XR, c);
+                let float = texel(PixelFormat::BGR10XR, c);
+                let at =
+                    |k: usize| -> [f32; 4] { std::array::from_fn(|j| floats[16 * i + 4 * k + j]) };
+                for (k, through) in [(0, "constexpr"), (2, "slot")] {
+                    let got = at(k);
+                    // A `half` step, and an odd texel's low bits (`bytes_of`).
+                    let low = if i % 2 == 1 { LOW_BITS } else { 0.0 };
+                    let near = (0..4).all(|j| (got[j] - half[j]).abs() <= 1.0 / 1024.0 + low);
+                    assert!(
+                        near,
+                        "{name}: BGRA10_XR half {through} {i}: {got:?} for {half:?}"
+                    );
+                    // Lavapipe's conversion of the field (`lavapipe_sample`).
+                    let float = match cfg!(m2v_cpu_icd) {
+                        true => lavapipe_sample(PixelFormat::BGR10XR, c),
+                        false => float,
+                    };
+                    let got = at(k + 1);
+                    assert_eq!(bits(got), bits(float), "{name}: BGR10_XR {through} {i}");
+                }
+            }
+            drop((command_buffer, queue, state, nearest, h, f));
+            println!("{name}: extended-range textures sampled through an argument buffer");
         });
     }
 }

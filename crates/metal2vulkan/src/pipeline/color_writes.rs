@@ -318,7 +318,7 @@ pub(crate) fn extended_range_colors(
         .enumerate()
         .filter_map(|(i, c)| {
             let c = c.as_ref()?;
-            let form = metal::format::ExtendedRange::of(c.pixel_format)?;
+            let form = metal::format::ExtendedRange::of_attachment(c.pixel_format)?;
             let write = ExtendedRangeColor::new(form, c.blending_enabled).with_rounding(rounding);
             Some((i as u32, write))
         })
@@ -343,7 +343,10 @@ pub(crate) fn merges_extended(
 ) -> bool {
     use metal::format::ExtendedRange as X;
     use metal::ColorWriteMask as M;
-    let word = matches!(X::of(pf), Some(X::Bgr10 { .. } | X::Planes { .. }));
+    let word = matches!(
+        X::of_attachment(pf),
+        Some(X::Bgr10 { .. } | X::Planes { .. })
+    );
     let rgb = M::RED.union(M::GREEN).union(M::BLUE);
     let color = mask & rgb;
     word && !blended && !color.is_empty() && color != rgb

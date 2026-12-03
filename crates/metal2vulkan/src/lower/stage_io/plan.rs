@@ -1020,7 +1020,7 @@ fn zeroed_output(
     }
     // What Metal stores into an extended-range attachment the pipeline lacks is unmeasured (its
     // tile holds decoded values, not the raw texel's bytes).
-    if crate::metal::format::ExtendedRange::of(format).is_some() {
+    if crate::metal::format::ExtendedRange::of_attachment(format).is_some() {
         return Err(Unsupported::not_implemented(Feature::Format).into());
     }
     cx.facts.insert(RuntimeFact::ZeroedColor { color, format });

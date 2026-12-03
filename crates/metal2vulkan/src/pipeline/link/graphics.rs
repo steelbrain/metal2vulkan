@@ -222,7 +222,7 @@ fn textured_fetches(r: &RenderLinkInputs, fs: Option<&StageInterface>) -> Result
         if metal::format::rotated_channels(pf)
             || metal::format::ycbcr_renders(pf)
             || metal::format::ycbcr_pass_refused(pf)
-            || ExtendedRange::of(pf).is_some()
+            || ExtendedRange::of_attachment(pf).is_some()
         {
             let refused = Unsupported::not_implemented(Feature::Format);
             return Err(refused.at_attachment(Attachment::Color(color)).into());
@@ -351,7 +351,7 @@ pub fn graphics_state(
     let unblendable = r.color_attachments.iter().position(|a| {
         a.is_some_and(|a| {
             a.blending_enabled
-                && ExtendedRange::of(a.pixel_format).is_some_and(ExtendedRange::bfloat)
+                && ExtendedRange::of_attachment(a.pixel_format).is_some_and(ExtendedRange::bfloat)
         })
     });
     if let Some(index) = unblendable {
@@ -423,7 +423,7 @@ pub fn graphics_state(
                     // unwritten attachment (the module docs), so its blend changes nothing: it
                     // takes none, nor the blend usage its raw unsigned format lacks (a padded
                     // one's too; a bfloat one's blend is refused above).
-                    let extended = ExtendedRange::of(a.pixel_format);
+                    let extended = ExtendedRange::of_attachment(a.pixel_format);
                     let written_here = written.contains(&(index as u32));
                     let unwritten_extended = !written_here && extended.is_some();
                     // An attachment held with its channels rotated takes the function's rotated
@@ -864,7 +864,9 @@ fn reads_alpha_to_coverage(
     }
     // An extended-range attachment 0 is written as raw texels, whose alpha the coverage cannot
     // read: what Metal's coverage is there is unmeasured.
-    if r.color_attachments[0].is_some_and(|a| ExtendedRange::of(a.pixel_format).is_some()) {
+    if r.color_attachments[0]
+        .is_some_and(|a| ExtendedRange::of_attachment(a.pixel_format).is_some())
+    {
         let refused = Unsupported::not_implemented(Feature::Format);
         return Err(refused.at_attachment(Attachment::Color(0)).into());
     }

@@ -1910,7 +1910,7 @@ category, and says what makes an operation carry the note and what may differ. E
   that take the arm where Metal's answers over the block's. A branch Metal was measured to
   speculate is speculated, and one it was measured to keep is kept, with no note.
 - `metal2vulkan-degrade-device-sample-level` (precision). `PrecisionNote::DeviceSampleLevel`: An
-  extended-range texture's (`BGR10_XR`, `BGRA10_XR` and their sRGB twins) fragment sample at an
+  extended-range texture's (`BGR10_XR_sRGB` and `BGRA10_XR_sRGB`) fragment sample at an
   implicit level, or with explicit gradients, on every device: its texels are read in the shader, at
   Vulkan's level of detail computed there and Metal's level rule, where a constexpr sampler states a
   mip filter or a runtime sampler's word does. The device takes the level of detail by Vulkan's
@@ -1985,8 +1985,7 @@ category, and says what makes an operation carry the note and what may differ. E
   bound sampler filters (a linear minification or magnification filter, anisotropy or a linear
   mip filter): a nearest sampler's sample is the decoded texel at Metal's position.
   Through an argument buffer it holds only where the command can name a texture held by its raw
-  texels in a form the function filters (`BGR10_XR`, `BGRA10_XR`, the padded forms; not a bfloat
-  one).
+  texels in a form the function filters (the padded forms; not a bfloat one).
 - `metal2vulkan-degrade-device-nan-encoding` (precision). `PrecisionNote::DeviceNanEncoding`: A
   `float` NaN result's bit pattern follows the device: Metal answers the canonical `0x7fc00000` for
   the NaN results of its float arithmetic and functions, and Vulkan states no encoding, so a device

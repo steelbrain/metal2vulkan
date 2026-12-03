@@ -596,13 +596,16 @@ fn heap_layout() -> &'static HeapLayout {
 /// texture under its cross-class variant, and a heap group's
 /// read of another class reads it in its own class ([`heap_numeric`]).
 pub fn crosses_classes(pf: PixelFormat) -> bool {
-    use crate::metal::format::{is_depth_stencil, sampled_type, ycbcr_format, ExtendedRange};
+    use crate::metal::format::{
+        extended_unorm, is_depth_stencil, sampled_type, ycbcr_format, ExtendedRange,
+    };
     use crate::pipeline::sym::SampledType;
     matches!(
         sampled_type(pf),
         Some(SampledType::Float | SampledType::Sint | SampledType::Uint)
     ) && !is_depth_stencil(pf)
         && ExtendedRange::of(pf).is_none()
+        && !extended_unorm(pf)
         && ycbcr_format(pf).is_none()
 }
 

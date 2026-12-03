@@ -556,9 +556,9 @@ pub enum PrecisionNote {
     MultisamplePosition,
     /// A filter the module emulates by fetches sums its taps in the device's arithmetic, where
     /// Metal's sampler has its own datapath: Metal's bicubic filter (every format), and an
-    /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGR10_XR`,
-    /// `BGRA10_XR`, `RGB10A8_2P_XR10` and their `_sRGB` twins, the padded forms; read through the
-    /// slot's `extended_range` variant). The footprint, the
+    /// extended-range texture's linear, 3D and linear-mip-filter samples (`BGR10_XR_sRGB`,
+    /// `BGRA10_XR_sRGB`, `RGB10A8_2P_XR10` and its `_sRGB` twin, the padded forms; read through
+    /// the slot's `extended_range` variant). The footprint, the
     /// fraction (`1/256` of a texel), the addressing of each tap, the filter each format selects
     /// (a 32-bit float format's bicubic sample and a level under four texels bilinear), the level
     /// a mip filter reads, and each format's clamp are Metal's; the arithmetic is the device's:
@@ -1540,7 +1540,7 @@ pub enum PrecisionNote {
     /// stage changes. Validation derives no tolerance from it.
     UnmeasuredGroupSpeculation,
     /// An extended-range texture's fragment sample at an implicit level and its sample with
-    /// explicit gradients (`BGR10_XR`, `BGRA10_XR` and their sRGB twins), which read texels in the
+    /// explicit gradients (`BGR10_XR_sRGB` and `BGRA10_XR_sRGB`), which read texels in the
     /// shader on every device: they take Vulkan's level of detail computed in the shader and then
     /// Metal's level rule (`lower::sampler::level`). Vulkan's level of detail, whose scale factor
     /// may be approximated, is not Metal's, which is not measured from derivatives. Recorded through

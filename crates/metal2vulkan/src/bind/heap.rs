@@ -246,7 +246,9 @@ fn member_storage_format(
     shape: &TextureShape,
 ) -> Result<vk::Format, BindError> {
     let TextureShape::Texture { pixel_format, .. } = *shape;
-    if crate::metal::format::ExtendedRange::of(pixel_format).is_some() {
+    if crate::metal::format::ExtendedRange::of(pixel_format).is_some()
+        || crate::metal::format::extended_unorm(pixel_format)
+    {
         return Err(BindError::Unsupported(Unsupported::not_implemented(
             Feature::ArgumentBufferTextures,
         )));
