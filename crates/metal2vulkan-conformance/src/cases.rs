@@ -72,6 +72,7 @@ pub mod compute_render_chains;
 pub mod compute_threadgroups;
 pub mod copy_out_strides;
 pub mod denormal_word_fetches;
+pub mod depth_colour_reads;
 pub mod depth_resolve_pairs;
 pub mod depth_stencil_copies;
 pub mod depth_stencil_space;
@@ -385,6 +386,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         cases.push(Box::new(case));
     }
     for case in depth_texel_reads::all() {
+        cases.push(Box::new(case));
+    }
+    for case in depth_colour_reads::all() {
         cases.push(Box::new(case));
     }
     for case in extended_range_two_planes::all() {

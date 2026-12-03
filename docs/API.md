@@ -3025,6 +3025,31 @@ named states the rule in full.
   under a linear mip filter with an `lodMinClamp` between whole levels, where they answer the
   clamp truncated onto sixty-fourths of a level (0.3 reads 19/64).
 
+**Textures**
+
+- **A depth texture read through a colour texture slot reads (d, 0, 0, 1)**, where `d` is the
+  depth: Vulkan's answer for a view of the depth aspect (its conversion to RGBA and component
+  substitution). Metal states no channels for a depth texture bound to a `texture2d<float>`
+  argument, and its GPU families answer three ways; the red channel is the depth on every Mac.
+  Measured with the owned fixture `dvw_depth_views` on a `Depth32Float` and a `Depth16Unorm`
+  texture (an Apple M3 Max under macOS 27.0.1; an AMD Radeon Pro 5300M and an Intel UHD Graphics
+  630 under macOS 26.7.1; the conformance case `depth-colour-reads`):
+
+  | Read | M3 Max | Radeon Pro 5300M | UHD Graphics 630 | Runtime |
+  |---|---|---|---|---|
+  | a sample | `(d, d, d, 1)` | `(d, d, d, d)` | `(d, 0, 0, 1)` | `(d, 0, 0, 1)` |
+  | a sample past the edge, opaque white border | `(1, 1, 1, 1)` | `(1, 1, 1, 1)` | `(1, 0, 0, 1)` | BORDER-PENDING |
+  | a gather of green | `d` | `d` | `0` | `0` |
+  | a gather of alpha | `1` | `d` | `1` | `1` |
+
+  Each composes a view's swizzle over its own answer, as the runtime does: through a view
+  swizzled `(Green, Red, One, Zero)` a sample reads `(d, d, 1, 0)` on the M3 Max and the 5300M and
+  `(0, d, 1, 0)` on the 630. A `depth2d` sample and comparison of the same texture answer alike on
+  all three and on the runtime. No one answer is every Mac's (the 5300M's alpha is the depth, the
+  others' 1), and another base mapping of a depth view would be a non-identity component mapping,
+  whose opaque black border Vulkan defines only with `borderColorSwizzle`, outside the runtime's
+  floor.
+
 **Thread memory**
 
 - **An index past the end of an array field of a local struct does not reach its neighbouring
