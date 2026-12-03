@@ -917,6 +917,89 @@ fn a_select_of_threadgroup_globals_selects_their_offsets() {
     }
 }
 
+/// The two constant globals the blob-select kernels read: `@a` holds 1 to 8, `@b` 0x11 to 0x18.
+/// A `select` between their addresses merges them, so both are in the blob.
+const BLOB_PAIR: &str = "@a = internal addrspace(2) constant [8 x i8] c\"\\01\\02\\03\\04\\05\\06\\07\\08\", align 1\n\
+                         @b = internal addrspace(2) constant [8 x i8] c\"\\11\\12\\13\\14\\15\\16\\17\\18\", align 1";
+
+/// Byte `i` of `@a` (`BLOB_PAIR`).
+fn blob_a(i: u32) -> u32 {
+    i + 1
+}
+
+/// Byte `i` of `@b` (`BLOB_PAIR`).
+fn blob_b(i: u32) -> u32 {
+    i + 0x11
+}
+
+/// Runs a blob-select kernel on every committed profile: the census holds a `select` of blob
+/// pointers, and each thread `t` writes `want(t)`.
+fn run_blob_select(name: &str, body: &str, want: impl Fn(u32) -> [u32; 2]) {
+    let Some(bc) = assemble(name, &two_word_kernel(name, BLOB_PAIR, body)) else {
+        return;
+    };
+    let want: Vec<u32> = (0..16u32).flat_map(&want).collect();
+    for stem in PROFILES {
+        let prof = p(stem);
+        l3(&bc, name, &prof, stem);
+        let (plan, m) = typed_module(&bc, name, &prof).expect("module");
+        assert!(
+            plan.census().contains_key("access.blob.pointer_select"),
+            "{stem}: {:?}",
+            plan.census()
+        );
+        assert!(plan.families.access.blob.is_some(), "{stem}: a blob");
+        let res = resources(&plan, 0, 32, 16, &[]);
+        assert_eq!(run_both(&m, &res).expect("run"), want, "{stem}");
+    }
+}
+
+/// A `select` between two constant globals' addresses, each in the blob, selects their blob
+/// offsets: a dynamic byte read through the result reads the selected global.
+#[test]
+fn a_select_of_blob_globals_selects_their_blob_offsets() {
+    let body = r#"  %odd = trunc i32 %t to i1
+  %i = and i32 %t, 7
+  %s0 = select i1 %odd, ptr addrspace(2) @a, ptr addrspace(2) @b
+  %p0 = getelementptr inbounds i8, ptr addrspace(2) %s0, i32 %i
+  %b0 = load i8, ptr addrspace(2) %p0, align 1
+  %v0 = zext i8 %b0 to i32
+  %s1 = select i1 %odd, ptr addrspace(2) @b, ptr addrspace(2) @a
+  %p1 = getelementptr inbounds i8, ptr addrspace(2) %s1, i32 %i
+  %b1 = load i8, ptr addrspace(2) %p1, align 1
+  %v1 = zext i8 %b1 to i32"#;
+    run_blob_select("blob_select", body, |t| {
+        let i = t & 7;
+        match t % 2 {
+            1 => [blob_a(i), blob_b(i)],
+            _ => [blob_b(i), blob_a(i)],
+        }
+    });
+}
+
+/// A constant `getelementptr` into a blob global, as a `select`'s arm and as a `getelementptr`'s
+/// base, is the global's blob offset plus its exact displacement.
+#[test]
+fn a_constant_getelementptr_into_a_blob_global_is_its_blob_offset_and_displacement() {
+    let body = r#"  %odd = trunc i32 %t to i1
+  %i = and i32 %t, 3
+  %s0 = select i1 %odd, ptr addrspace(2) getelementptr inbounds ([8 x i8], ptr addrspace(2) @a, i32 0, i32 4), ptr addrspace(2) @b
+  %p0 = getelementptr inbounds i8, ptr addrspace(2) %s0, i32 %i
+  %b0 = load i8, ptr addrspace(2) %p0, align 1
+  %v0 = zext i8 %b0 to i32
+  %p1 = getelementptr inbounds i8, ptr addrspace(2) getelementptr inbounds ([8 x i8], ptr addrspace(2) @b, i32 0, i32 2), i32 %i
+  %b1 = load i8, ptr addrspace(2) %p1, align 1
+  %v1 = zext i8 %b1 to i32"#;
+    run_blob_select("blob_const_gep", body, |t| {
+        let i = t & 3;
+        let v0 = match t % 2 {
+            1 => blob_a(4 + i),
+            _ => blob_b(i),
+        };
+        [v0, blob_b(2 + i)]
+    });
+}
+
 /// Constant `getelementptr`s address their exact displacement from their global: into a threadgroup
 /// global placed before a second one (in the arena, where a byte read of its words keeps it),
 /// through a nested aggregate, with a negative index, and into a closed constant global in its
