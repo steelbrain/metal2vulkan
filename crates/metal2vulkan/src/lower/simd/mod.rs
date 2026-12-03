@@ -103,16 +103,16 @@
 //! simdgroup or quad shuffle, shuffle-xor, relative shuffle, rotation, broadcast by lane, or fill,
 //! [`group::reads_lanes`]) where some lane of its group may not take part ([`partly_live`]) takes
 //! the ballot of the lanes executing it and reads a lane whose bit is clear through the calling
-//! lane (a `half` simdgroup sum's or product's rounds read only lanes whose bit is set,
-//! `group::half_tree`), so no shuffle names an invocation outside the shuffle's tangle: SPIR-V
-//! makes such a shuffle's result poison, and a branch or an index that consumes poison is undefined
-//! behavior. What a lane reads in place of one that takes no part is unspecified: a thread reads
-//! only from an active thread (MSL 4.1 section 6.10.2), so the value is not promised. A kernel's
-//! simdgroups are whole there (`subgroup::requirement`), so in a uniform block every lane takes
-//! part and the plain shuffles stand. Outside kernels every such operation takes that form but a
-//! fragment's read within its quad (**Helpers**, below), and on `PartialFragment` a source at or
-//! above the subgroup's size, a permanently inactive Metal lane, is read through the calling lane
-//! without the ballot's bit extract or a shuffle naming it.
+//! lane (a `half` simdgroup sum's or product's rounds are clustered reductions, each block's first
+//! lane found by the ballot, `group::half_tree`), so no shuffle names an invocation outside the
+//! shuffle's tangle: SPIR-V makes such a shuffle's result poison, and a branch or an index that
+//! consumes poison is undefined behavior. What a lane reads in place of one that takes no part is
+//! unspecified: a thread reads only from an active thread (MSL 4.1 section 6.10.2), so the value is
+//! not promised. A kernel's simdgroups are whole there (`subgroup::requirement`), so in a uniform
+//! block every lane takes part and the plain shuffles stand. Outside kernels every such operation
+//! takes that form but a fragment's read within its quad (**Helpers**, below), and on
+//! `PartialFragment` a source at or above the subgroup's size, a permanently inactive Metal lane,
+//! is read through the calling lane without the ballot's bit extract or a shuffle naming it.
 //!
 //! **Helpers**. A fragment function whose group operations read, combine, or count other lanes
 //! declares `RequireFullQuadsKHR`, so each quad starts with its four invocations, as Metal runs the

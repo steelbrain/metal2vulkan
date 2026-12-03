@@ -252,16 +252,17 @@ fn operation_classes_follow_the_tier() {
     }
 }
 
-/// A `half` simdgroup sum or product is Metal's tree by shuffles on the subgroup tiers
-/// (`group::half_fold`): the shuffle class in both, and a lane read where its group may be partly
-/// live. A `float` sum, a `half` prefix sum and a quad's `half` sum stay as they were.
+/// A `half` simdgroup sum or product is Metal's tree by clustered reductions on the subgroup tiers
+/// (`group::half_fold`): the clustered class in both, and a lane read where its group may be
+/// partly live (its rounds find each block's first active lane by the ballot). A `float` sum, a
+/// `half` prefix sum and a quad's `half` sum stay as they were.
 #[test]
-fn half_sums_and_products_are_shuffle_trees() {
+fn half_sums_and_products_are_clustered_trees() {
     for op in [G::Sum, G::Product] {
         let g = plan(S::Simdgroup, op, HALF, None);
         assert!(super::group::half_tree(&g), "{g:?}");
-        assert_eq!(direct_ops(&g), OpBits::SHUFFLE, "{g:?}");
-        assert_eq!(cluster_ops(&g), OpBits::SHUFFLE, "{g:?}");
+        assert_eq!(direct_ops(&g), OpBits::CLUSTERED, "{g:?}");
+        assert_eq!(cluster_ops(&g), OpBits::CLUSTERED, "{g:?}");
         assert!(super::group::reads_lanes(&g), "{g:?}");
     }
     for g in [

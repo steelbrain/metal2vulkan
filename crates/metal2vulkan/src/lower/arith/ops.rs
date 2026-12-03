@@ -315,31 +315,17 @@ pub fn f16_binary(
     let (h, w) = (float_ty(fb, lanes, 16)?, float_ty(fb, lanes, 32)?);
     let x = fb.convert(ConvOp::FConvert, a, h)?;
     let y = fb.convert(ConvOp::FConvert, b, h)?;
-    let r = f16_instruction(fb, op, lanes, contract, x, y)?;
-    fb.convert(ConvOp::FConvert, r, w)
-}
-
-/// The device's 16-bit `fadd`, `fsub` or `fmul` of `x` and `y`, 16-bit floats of `lanes` lanes,
-/// kept apart as [`f16_binary`] keeps it: the instruction [`f16_binary`] puts between its
-/// conversions, for a caller that holds its `half` values at 16 bits.
-pub fn f16_instruction(
-    fb: &mut FunctionBuilder<'_>,
-    op: AirBin,
-    lanes: u8,
-    contract: Contraction,
-    x: Value,
-    y: Value,
-) -> BResult<Value> {
-    match (op, contract) {
-        (AirBin::FAdd, _) => fb.binary_with(BinOp::FAdd, x, y, contract),
-        (AirBin::FSub, _) => fb.binary_with(BinOp::FSub, x, y, contract),
-        (AirBin::FMul, Contraction::Allowed) => fb.binary(BinOp::FMul, x, y),
+    let r = match (op, contract) {
+        (AirBin::FAdd, _) => fb.binary_with(BinOp::FAdd, x, y, contract)?,
+        (AirBin::FSub, _) => fb.binary_with(BinOp::FSub, x, y, contract)?,
+        (AirBin::FMul, Contraction::Allowed) => fb.binary(BinOp::FMul, x, y)?,
         (AirBin::FMul, Contraction::Forbidden) => {
             let z = f16_splat(fb, lanes, 0x8000)?;
-            fb.glsl_with(GlslOp::Fma, &[x, y, z], Contraction::Forbidden)
+            fb.glsl_with(GlslOp::Fma, &[x, y, z], Contraction::Forbidden)?
         }
-        _ => Err(BuildError::Type(TypeRule::ScalarWidth)),
-    }
+        _ => return Err(BuildError::Type(TypeRule::ScalarWidth)),
+    };
+    fb.convert(ConvOp::FConvert, r, w)
 }
 
 /// The float type of `width` bits on `lanes` lanes: the scalar for one lane, its vector otherwise.
