@@ -3476,7 +3476,8 @@ fn surviving_calls_are_refused_by_family_naming_the_callee() {
     assert_eq!(u.location, Some(at.clone()));
     assert_eq!(u.symbol, Some(DiagName::new("air.some_future_op")));
 
-    // An undefined external function (the shape of the tensor-ops library calls) needs linking.
+    // An undefined external function needs linking, one named as the tensor-ops library's included
+    // where it is not in that library's section, `air.externally_defined`.
     let u = refusal(specialize_call(|m, fty| {
         Callee::Direct(m.declare("__tensorops_impl_matmul2d_op_cooperative_tensor_init", fty))
     }));
@@ -3500,6 +3501,73 @@ fn surviving_calls_are_refused_by_family_naming_the_callee() {
     assert_eq!(u.feature, Feature::DynamicCall);
     assert_eq!(u.location, Some(at));
     assert_eq!(u.symbol, None);
+}
+
+/// Marks `d` as declared in `air.externally_defined`, the tensor-ops library's section.
+fn externally_defined(m: &mut ModuleBuilder, d: FuncId) {
+    let s = m.sym("air.externally_defined");
+    m.func_mut(d).unwrap().section = Some(Section::Other(s));
+}
+
+/// A body-less declaration of a family of Metal's runtime-library routines that nothing models is
+/// refused at its call as its family, naming it: a `___metal_*` routine the math family does not
+/// model is an unknown intrinsic, and a `__tensorops_impl_*` function in `air.externally_defined`
+/// outside the `matmul2d` ABI is tensors, as an unmodeled function of that ABI is (the `matmul2d`
+/// lowering's refusal). Outside the section a `__tensorops_impl_*` name is no member, and needs
+/// linking like any other undefined function.
+#[test]
+fn an_unknown_runtime_library_routine_is_refused_as_its_family() {
+    let at = Location::function(DiagName::new("k"), Some(0), Some(0));
+    let declared = |name: &'static str, external: bool| {
+        refusal(specialize_call(move |m, fty| {
+            let d = m.declare(name, fty);
+            if external {
+                externally_defined(m, d);
+            }
+            Callee::Direct(d)
+        }))
+    };
+    for (name, external, feature) in [
+        ("___metal_ldexp_float", false, Feature::UnknownIntrinsic),
+        (
+            "___metal_frexp_float_pthreadv2int32",
+            false,
+            Feature::UnknownIntrinsic,
+        ),
+        ("__tensorops_impl_conv2d_op_run", true, Feature::Tensors),
+        ("__tensorops_impl_conv2d_op_run", false, Feature::Linking),
+    ] {
+        let u = declared(name, external);
+        assert_eq!(u.feature, feature, "{name} external {external}");
+        assert_eq!(u.location, Some(at.clone()), "{name}");
+        assert_eq!(u.symbol, Some(DiagName::new(name)), "{name}");
+    }
+    let u = declared("__tensorops_impl_matmul2d_op_cooperative_tensor_copy", true);
+    assert_eq!(u.feature, Feature::Tensors);
+    assert_eq!(u.location, Some(at));
+}
+
+/// A function of the tensor-ops library is taken by its symbol only where the module declares it
+/// without a body: one the module defines under the same name, in the same section, is the
+/// module's own and is inlined like any other, where the body-less declaration is the `matmul2d`
+/// ABI's (here refused as tensors, called without its operands).
+#[test]
+fn a_defined_function_named_as_a_tensor_op_is_the_modules_own() {
+    let name = "__tensorops_impl_matmul2d_op_cooperative_tensor_init";
+    let u = refusal(specialize_call(|m, fty| {
+        let d = m.declare(name, fty);
+        externally_defined(m, d);
+        Callee::Direct(d)
+    }));
+    assert_eq!(u.feature, Feature::Tensors);
+    let defined = specialize_call(|m, fty| {
+        let mut f = m.define(name, fty);
+        f.ret(None);
+        let d = f.finish();
+        externally_defined(m, d);
+        Callee::Direct(d)
+    });
+    assert!(defined.is_ok(), "{:?}", defined.err());
 }
 
 /// The decoder keeps a call through a function's own constant address indirect when the call's

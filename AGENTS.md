@@ -170,9 +170,13 @@ as a known gap.
 
 - **Structure over names.** Decide lowering from IR structure (types, address spaces, access
   chains, AIR's metadata ABI), never from a function, type, variable or shader name. Dispatching on
-  the stable `air.*` and `llvm.*` intrinsic families is allowed; prefer a structural test when one
-  exists. A name-keyed branch that passes one shader while failing identically shaped others is a
-  defect. No behavior keyed to an app, a shader hash or a corpus census.
+  the stable `air.*` and `llvm.*` intrinsic families is allowed; the same holds for the bodiless
+  runtime-library routines Metal's compiler links by symbol (the `___metal_*` maths routines and
+  the `__tensorops_impl_*` family), where the declaration has no body and the symbol is the only
+  thing that says what the routine is; an unknown member of such a family is a typed refusal.
+  Prefer a structural test when one exists. A name-keyed branch that passes one shader while
+  failing identically shaped others is a defect. No behavior keyed to an app, a shader hash or a
+  corpus census.
 - **Honest FALLBACK.** Unsupported input returns a typed `Err` (the command line prints
   `FALLBACK`). Never emit wrong-but-valid SPIR-V to silence a gate.
 - **Scope.** The runtime has a floor: one Vulkan version plus a fixed extension list

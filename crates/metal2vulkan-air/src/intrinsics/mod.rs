@@ -418,11 +418,22 @@ pub enum DeclClass {
     Mismatch,
 }
 
+/// The symbol prefix of Metal's runtime routines: functions Metal's compiler declares without a
+/// body and Metal supplies, so the symbol is all that says which routine one is.
+const ROUTINE_PREFIX: &[u8] = b"___metal_";
+
 /// The Metal runtime routine a declaration named `name` is, when the math family models it:
 /// `___metal_frexp_*` or `___metal_ilogb_*`.
 fn routine(name: &[u8]) -> Option<Math> {
-    let rest = name.strip_prefix(b"___metal_")?;
+    let rest = name.strip_prefix(ROUTINE_PREFIX)?;
     Math::parse_routine(std::str::from_utf8(rest).ok()?)
+}
+
+/// Whether a declaration named `name` is of the family of Metal's runtime routines, modeled or
+/// not. A call that survives to a body-less one the math family does not model is an unknown
+/// intrinsic: Metal defines it, and nothing here says what it does.
+pub(crate) fn is_routine_family(name: &[u8]) -> bool {
+    name.starts_with(ROUTINE_PREFIX)
 }
 
 /// Whether a declaration named `name` is an intrinsic: its name has the `air.` or the `llvm.`

@@ -1489,6 +1489,10 @@ fn post_check(
                     .and_then(|f| parts.symbols.get(f.name))
                     .unwrap_or(b"?")
             };
+            let section = |f: FuncId| match parts.funcs.get(f).and_then(|f| f.section) {
+                Some(crate::ir::Section::Other(s)) => parts.symbols.get(s),
+                _ => None,
+            };
             let diag = |bytes: &[u8]| DiagName::new(String::from_utf8_lossy(bytes));
             // A call to the declaration `f` this module does not define.
             let undefined =
@@ -1504,9 +1508,22 @@ fn post_check(
                         Some(Stub::Resolved { .. }) => {
                             Err(invariant("a call to a resolved stub survived linking"))
                         }
-                        // A dynamic-library import, or a declaration no library can define.
+                        // A dynamic-library import, or a declaration no library can define: an
+                        // unknown member of a family of Metal's runtime-library routines, which
+                        // Metal supplies, is refused as its family, and any other needs linking.
                         None => match stubs.import_refusal(Item::Func(f), symbol(f)) {
                             Some(e) => Err(e),
+                            None if intrinsics::is_routine_family(symbol(f)) => {
+                                let kind =
+                                    InputErrorKind::Intrinsic(IntrinsicError::UnknownIntrinsic {
+                                        name: diag(symbol(f)),
+                                    });
+                                Err(InputError::new(kind, at.clone()).into())
+                            }
+                            None if crate::tensor_ops::in_family(symbol(f), section(f)) => {
+                                Ok(Unsupported::not_implemented(Feature::Tensors)
+                                    .naming(diag(symbol(f))))
+                            }
                             None => Ok(Unsupported::not_implemented(Feature::Linking)
                                 .naming(diag(symbol(f)))),
                         },
