@@ -951,6 +951,48 @@ fn a_blob_pointer_parked_in_a_cell_is_its_offset() {
     }
 }
 
+/// A slot written with a constant `getelementptr` into the constant global on odd threads and the
+/// global's address on even ones holds a blob offset either way: the expression's is the global's
+/// plus its exact displacement (8 bytes, `@k[2]`).
+#[test]
+fn a_stored_constant_getelementptr_into_a_blob_global_is_its_blob_offset() {
+    let text = constant_b1_kernel(
+        "blob_gep_cell",
+        TABLE,
+        r#"entry:
+  %s = alloca ptr addrspace(2), align 8
+  %odd = trunc i32 %t to i1
+  br i1 %odd, label %a, label %b
+a:
+  store ptr addrspace(2) getelementptr inbounds ([4 x i32], ptr addrspace(2) @k, i64 0, i64 2), ptr %s, align 8
+  br label %m
+b:
+  store ptr addrspace(2) @k, ptr %s, align 8
+  br label %m
+m:
+  %p = load ptr addrspace(2), ptr %s, align 8
+  %i = zext i32 %t to i64
+  %h = lshr i64 %i, 1
+  %j = and i64 %h, 1
+  %q = getelementptr inbounds i32, ptr addrspace(2) %p, i64 %j
+  %v = load i32, ptr addrspace(2) %q, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %i
+  store i32 %v, ptr addrspace(1) %o, align 4
+  ret void
+"#,
+    );
+    let Some(bc) = assemble("blob_gep_cell", &text) else {
+        return;
+    };
+    let want: Vec<u32> = (0..THREADS as usize)
+        .map(|t| TABLE_WORDS[2 * (t % 2) + ((t >> 1) & 1)])
+        .collect();
+    let bufs = [vec![0; THREADS as usize], input(17)];
+    for (stem, out) in run_everywhere(&bc, "blob_gep_cell", &bufs, (2, 1)) {
+        assert_eq!(out[0], want, "{stem}");
+    }
+}
+
 /// A slot written with a constant global's address on odd threads and a `constant` buffer on even
 /// ones reads back a static fat pointer over both, which names the blob `BLOB_ROOT`: the blob
 /// address is stored as `(BLOB_ROOT, offset)`. A `memcpy` of the cell onward (a slot copy) carries
