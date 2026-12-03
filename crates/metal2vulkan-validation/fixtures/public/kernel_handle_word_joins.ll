@@ -1,16 +1,15 @@
-; Owned fixture, hand-written: samplers and textures copied as their 64-bit integer bits and merged
-; at a join, the form an older Metal frontend (macOS 11's) writes for
+; Owned fixture, hand-written from our own source and today's compiler's output for that source.
+; Samplers and textures copied as their 64-bit integer bits and merged at a join, the form an older
+; Metal frontend writes for
 ;
 ;   sampler s = cond ? samplers[slot[gid] & 3] : fallback;   // fallback: a constexpr sampler
 ;
-; The two branches are objects in different address spaces (an element of an `array<sampler, 4>`
-; parameter, in thread memory, and a constexpr sampler, in constant memory), so the frontend copies
-; each: the element as a plain i64 load through its address, the constexpr sampler as the
-; `ptrtoint` of its state; it merges the integers in a `phi` (or a `select`) and turns the merged
-; integer back into a sampler with `inttoptr` at each use. Today's frontend loads and merges the
-; pointers instead; no MSL it compiles spells this, so the text is written by hand, after the
-; module today's compiler writes for that source (`kernel_handle_word_joins.air.ll` is its
-; typed-pointer twin, which Metal runs).
+; Each branch's handle is copied as an integer: an element of an `array<sampler, 4>` parameter as a
+; plain i64 load through its address, the constexpr sampler as the `ptrtoint` of its state. The
+; integers are merged in a `phi` (or a `select`), and the merged integer is turned back into a
+; sampler with `inttoptr` at its use. Today's frontend loads and merges the pointers instead; no MSL
+; it compiles spells this, so the text is written by hand, after the module today's compiler writes
+; for that source (`kernel_handle_word_joins.air.ll` is its typed-pointer twin, which Metal runs).
 ;
 ; - `sampler_word_join`: odd threads sample through `samplers[slot[gid] & 3]`, even threads through
 ;   the constexpr sampler (nearest, clamp to edge), at the coordinate `uv[gid]`: a branch and a

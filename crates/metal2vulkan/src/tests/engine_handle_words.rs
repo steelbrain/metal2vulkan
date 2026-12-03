@@ -13,11 +13,16 @@
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::device::DevicePolicy;
+use crate::error::{AccessCause, Cause, Error, Feature, LowerFamily, Unsupported};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, profile, AssembleError,
 };
 use crate::spirv::testing::committed_profiles_with;
+
+use super::engine_handles::uses;
 
 fn fixture() -> Option<Vec<u8>> {
     match llvm_assemble(&fixtures_dir().join("kernel_handle_word_joins.ll")) {
@@ -59,4 +64,164 @@ fn handles_merged_at_a_join_compile_on_every_profile() {
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// The fixture's text with entry `entry`'s body edited (each `(from, to)` must occur once in it),
+/// assembled; `None` (skipped visibly) without `llvm-as`.
+fn variant(entry: &str, edits: &[(&str, &str)]) -> Option<Vec<u8>> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let path = fixtures_dir().join("kernel_handle_word_joins.ll");
+    let text = std::fs::read_to_string(&path).expect("fixture");
+    let start = text.find(&format!("define void @{entry}(")).expect("entry");
+    let end = text[start..]
+        .find("\n}\n")
+        .map(|e| start + e)
+        .expect("entry end");
+    let mut body = text[start..end].to_string();
+    for (from, to) in edits {
+        assert_eq!(body.matches(from).count(), 1, "{entry}: {from}");
+        body = body.replacen(from, to, 1);
+    }
+    let edited = format!("{}{body}{}", &text[..start], &text[end..]);
+    let dir = std::env::temp_dir().join(format!(
+        "m2v-handle-words-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).expect("scratch");
+    let ll = dir.join("k.ll");
+    std::fs::write(&ll, &edited).expect("write");
+    let r = llvm_assemble(&ll);
+    let _ = std::fs::remove_dir_all(&dir);
+    match r {
+        Ok(b) => Some(b),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {entry}: {why}"),
+    }
+}
+
+/// The refusal compiling `entry` of `bc` meets on the M3's profile.
+fn refusal(bc: &[u8], entry: &str) -> Unsupported {
+    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    match compile(bc, entry, &p) {
+        Err(Error::Unsupported(u)) => u,
+        Err(other) => panic!("{entry}: expected a refusal, got {other}"),
+        Ok(_) => panic!("{entry}: expected a refusal, compiled"),
+    }
+}
+
+/// Each merge is held as the handle index: the element's load is the clamped element, the merge
+/// a handle `select` or a copy into the phi, and each `inttoptr` a copy of it.
+#[test]
+fn merged_handle_words_are_handle_indices() {
+    let Some(bc) = fixture() else { return };
+    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    for entry in JOINS {
+        let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert_eq!(uses(&a, "access.handle.array_load.clamped"), 1, "{entry}");
+        let (select, copies) = match entry {
+            // The merged integer's `inttoptr`.
+            "sampler_word_join" => (0, 1),
+            "sampler_word_select" => (1, 1),
+            // The texture parameter's `ptrtoint`, and the merged integer's `inttoptr`.
+            "texture_word_join" => (0, 2),
+            _ => (0, 0),
+        };
+        assert_eq!(uses(&a, "access.handle.select"), select, "{entry}");
+        assert_eq!(uses(&a, "access.handle.copy"), copies, "{entry}");
+    }
+}
+
+/// A web one of whose integers is observed (an arithmetic use, or a store of it) is no web: the
+/// integer is the guest's bits of a handle, which have no value here, so the element's load stays
+/// refused.
+#[test]
+fn an_observed_handle_word_is_refused() {
+    let phi = "%bits = phi i64 [ %word, %element ], [ ptrtoint (ptr addrspace(2) @__air_sampler_state to i64), %entry ]";
+    let arith = format!(
+        "{phi}\n  %sum = add i64 %bits, 16\n  %sump = getelementptr inbounds i64, ptr addrspace(1) %out, i64 1\n  store i64 %sum, ptr addrspace(1) %sump, align 8"
+    );
+    let store = format!("{phi}\n  store i64 %bits, ptr addrspace(1) %out, align 8");
+    for (what, edit) in [("arithmetic", arith), ("store", store)] {
+        let Some(bc) = variant("sampler_word_join", &[(phi, &edit)]) else {
+            return;
+        };
+        let u = refusal(&bc, "sampler_word_join");
+        assert_eq!(u.feature, Feature::Lowering(LowerFamily::Access), "{what}");
+        assert_eq!(
+            u.cause,
+            Some(Cause::Access(AccessCause::HandleUse)),
+            "{what}"
+        );
+    }
+}
+
+/// A web that merges a sampler's bits with a texture's, or whose `inttoptr` makes a texture of a
+/// sampler's bits, mixes two classes in one handle: refused, never guessed.
+#[test]
+fn a_handle_word_of_another_class_is_refused() {
+    let mixed = [
+        (
+            "%pick = icmp ne i32 %odd, 0",
+            "%pick = icmp ne i32 %odd, 0\n  %tbits = ptrtoint ptr addrspace(1) %t to i64",
+        ),
+        (
+            "[ ptrtoint (ptr addrspace(2) @__air_sampler_state to i64), %entry ]",
+            "[ %tbits, %entry ]",
+        ),
+    ];
+    let texture = [
+        (
+            "%s = inttoptr i64 %bits to ptr addrspace(2)",
+            "%s = inttoptr i64 %bits to ptr addrspace(1)",
+        ),
+        (
+            "ptr addrspace(1) readonly captures(none) %t, ptr addrspace(2) readonly captures(none) %s,",
+            "ptr addrspace(1) readonly captures(none) %s, ptr addrspace(2) readonly captures(none) @__air_sampler_state,",
+        ),
+    ];
+    for (entry, edits) in [
+        ("sampler_word_join", &mixed[..]),
+        ("sampler_word_select", &texture[..]),
+    ] {
+        let Some(bc) = variant(entry, edits) else {
+            return;
+        };
+        let u = refusal(&bc, entry);
+        assert_eq!(u.feature, Feature::HandleAsPointer, "{entry}: {u}");
+    }
+}
+
+/// A handle phi takes a constant in only when the constant is one handle of the phi's class: a
+/// sampler phi of a constant that is no sampler is refused.
+#[test]
+fn a_handle_phi_of_a_constant_that_is_no_handle_of_its_class_is_refused() {
+    let Some(bc) = variant(
+        "sampler_pointer_join",
+        &[(
+            "[ @__air_sampler_state, %entry ]",
+            "[ getelementptr (i8, ptr addrspace(2) @__air_sampler_state, i64 8), %entry ]",
+        )],
+    ) else {
+        return;
+    };
+    let u = refusal(&bc, "sampler_pointer_join");
+    assert_eq!(u.feature, Feature::HandleAsPointer, "{u}");
+}
+
+/// A handle phi of a null constant takes in the null handle, its one candidate.
+#[test]
+fn a_handle_phi_of_null_is_the_null_handle() {
+    let Some(bc) = variant(
+        "sampler_pointer_join",
+        &[("[ @__air_sampler_state, %entry ]", "[ null, %entry ]")],
+    ) else {
+        return;
+    };
+    let p = profile("moltenvk-m3", DevicePolicy::RESIDENT_TABLES).expect("profile");
+    let a = compile(&bc, "sampler_pointer_join", &p).unwrap_or_else(|e| panic!("{e}"));
+    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
 }
