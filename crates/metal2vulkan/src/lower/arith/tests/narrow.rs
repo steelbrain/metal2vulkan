@@ -1223,7 +1223,8 @@ fn converted_half_rounding_is_the_exactly_rounded_half() {
                 .map(|(r, a, _)| (*r, *a))
                 .collect();
             let in_pair = |v: Value| widenings.iter().any(|(r, a)| *r == v || *a == v);
-            let (pair, rest): (Vec<_>, Vec<_>) = converts.iter().partition(|(r, _, _)| in_pair(*r));
+            let (pair, rest): (Vec<&(Value, Value, Contraction)>, Vec<_>) =
+                converts.iter().partition(|c| in_pair(c.0));
             assert!(
                 !widenings.is_empty() && pair.iter().all(|c| c.2 == Contraction::Forbidden),
                 "{name} {q:?}: the pair {pair:?}"
