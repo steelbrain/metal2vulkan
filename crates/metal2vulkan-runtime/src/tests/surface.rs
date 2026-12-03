@@ -2332,7 +2332,7 @@ mod on_device {
             let value = |i: u64| (i * 37 + 11) as u8;
             let (_values_block, values) = shared(&device, texels * 16);
             fill(&values, |bytes| {
-                for (i, texel) in bytes.chunks_exact_mut(16).enumerate() {
+                for (i, texel) in bytes.as_chunks_mut::<16>().0.iter_mut().enumerate() {
                     texel.fill(0);
                     texel[0] = value(i as u64);
                 }
