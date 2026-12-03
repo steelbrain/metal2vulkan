@@ -1205,7 +1205,6 @@ codec_enum! {
         CallStackDepth { depth },
         OpenClMode,
         OpenClLineTexture { slot },
-        RowLockstep,
         FlatGrid,
         CallThreadgroups,
         TileThreadgroupMemory { index },

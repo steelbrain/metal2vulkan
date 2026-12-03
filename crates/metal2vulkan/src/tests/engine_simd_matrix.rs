@@ -444,14 +444,9 @@ fn public_block_fixture_matches_the_msl_formulas() {
         let (plan, m) = typed_module(&bc, stem, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         // The copy loop's stores at `tid + 32 i` could meet only between threads of a simdgroup
         // that share `thread_position_in_threadgroup` (a threadgroup narrower than 32 threads,
-        // which no row runs); no lockstep barrier orders them, and the kernel keeps its row's
+        // which no row runs); nothing orders them, and the kernel keeps its row's
         // tier. The cells below are Metal's on every row.
         assert_eq!(plan.simd.1, tier, "{stem}");
-        let census = plan.census();
-        assert!(
-            !census.keys().any(|k| k.starts_with("barrier.lockstep")),
-            "{stem}: {census:?}"
-        );
         for &n in locals {
             let out = run_all(&plan, &m, n, lanes, &[f32s(&input), vec![0x7F; 768 * 4]]);
             assert_eq!(read_f32(&out[1]), want, "local {n}");

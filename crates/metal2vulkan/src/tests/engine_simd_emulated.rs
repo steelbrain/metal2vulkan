@@ -1953,8 +1953,7 @@ define void @{name}(ptr addrspace(1) %src, ptr addrspace(1) %dst, ptr addrspace(
 }
 
 /// On lavapipe's `Device::from_queries` profile no [`row_store_kernel`] takes the lockstep order:
-/// each kernel's module has no lockstep barrier, states no `RowLockstep` and takes no simd class,
-/// it does not observe its threadgroup partition with partial threadgroups, and that variant's
+/// each kernel's module takes no simd class, it does not observe its threadgroup partition with partial threadgroups, and that variant's
 /// pipeline runs its grid in tiles (`GridTiles`). The module records the pair it leaves unordered
 /// (`PrecisionNote::SimdgroupAccessOrder`).
 #[test]
@@ -1962,11 +1961,6 @@ fn the_identity_domains_order_no_lockstep_pair() {
     let desc = crate::pipeline::testing::description("lavapipe").unwrap_or_else(|e| panic!("{e}"));
     let dev = Device::from_queries(desc).unwrap_or_else(|e| panic!("{e}"));
     let budget = Budget::standard();
-    let lockstep = |plan: &Plan| {
-        (plan.census().keys())
-            .filter(|name| name.starts_with("barrier.lockstep"))
-            .count()
-    };
     for (name, stores, guarded) in [
         ("row_cells", RowStores::Cells, false),
         ("row_cells_wrapping", RowStores::WrappingCells, false),
@@ -1980,14 +1974,12 @@ fn the_identity_domains_order_no_lockstep_pair() {
         };
         let (plain, _) =
             typed_module(&bc, name, dev.profile()).unwrap_or_else(|e| panic!("{name}: {e}"));
-        assert_eq!(lockstep(&plain), 0, "{name}: {:?}", plain.census());
         let note = PrecisionNote::SimdgroupAccessOrder;
         assert!(
             plain.precision.contains(&note),
             "{name}: {:?}",
             plain.precision
         );
-        assert!(!plain.facts.contains(&RuntimeFact::RowLockstep), "{name}");
         assert_eq!(plain.simd, (SimdClass::None, Tier::NoSubgroup), "{name}");
         let f = Library::from_air(&bc)
             .ok()

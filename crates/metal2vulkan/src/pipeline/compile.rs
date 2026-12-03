@@ -50,7 +50,7 @@ use crate::library::{
 };
 use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::lower::simd::lockstep::{self, OrderKey};
+use crate::lower::simd::lockstep;
 use crate::pipeline::artifact::{PrecisionNote, Reconvergence, StrategyCensus, StrategyUse};
 use crate::pipeline::compile::key::{DynamicKey, LinkedKey};
 use crate::pipeline::descriptor::{
@@ -1011,23 +1011,17 @@ struct StageEntry {
     /// counts the bytes it holds.
     spent: Spent,
     specialized: Arc<Specialized>,
-    /// The entry ordered for each key asked of it, least recently used first, at most
-    /// [`KEPT_ORDERS`]; the byte bound counts the bytes each holds.
-    ordered: Vec<KeptOrder>,
+    /// The entry ordered ([`order_specialized`]) once asked; the byte bound counts the bytes it
+    /// holds.
+    ordered: Option<KeptOrder>,
 }
 
-/// One ordered entry of a [`StageEntry`]: the specialized entry ordered for `key`
-/// ([`lockstep::order`]), with what ordering it charged, which every ask that finds it is charged
-/// beside what specializing it charged.
+/// The ordered entry of a [`StageEntry`] ([`order_specialized`]), with what ordering it charged,
+/// which every ask that finds it is charged beside what specializing it charged.
 struct KeptOrder {
-    key: OrderKey,
     spent: Spent,
     ordered: Arc<Specialized>,
 }
-
-/// The most ordered entries one [`StageEntry`] keeps. A device's profile fixes the whole key, so a
-/// creation asks for one.
-const KEPT_ORDERS: usize = 1;
 
 impl std::fmt::Debug for StageEntries {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1211,31 +1205,30 @@ impl StageEntries {
             open_cl_lines: inputs.open_cl_lines,
             spent,
             specialized: Arc::clone(&specialized),
-            ordered: Vec::new(),
+            ordered: None,
         });
         kept.evict();
         Ok(specialized)
     }
 
-    /// The entry of stage `fd` as [`StageEntries::specialized`] gives it, ordered for `key`
-    /// ([`lockstep::order`], under [`weights::LOCKSTEP`]): the one ordered before, charged to `m`
-    /// what specializing and ordering it charged, else ordered now under `m` and kept beside the
-    /// specialized entry. A creation's check of the partition its kernel observes
-    /// ([`kernel_observes_partition`]) and its compile ask for the same key, so the compile orders
-    /// nothing again. A refusal is not kept: the next ask orders it again.
+    /// The entry of stage `fd` as [`StageEntries::specialized`] gives it, ordered
+    /// ([`order_specialized`]): the one ordered before, charged to `m` what specializing and
+    /// ordering it charged, else ordered now under `m` and kept beside the specialized entry. A
+    /// creation's check of the partition its kernel observes ([`kernel_observes_partition`]) and
+    /// its compile ask for it alike, so the compile orders nothing again. A refusal is not kept:
+    /// the next ask orders it again.
     fn ordered(
         &self,
         fd: &FunctionDescriptor,
         depth: u32,
         open_cl: (bool, &BTreeSet<SlotRef>),
-        key: OrderKey,
         m: &mut Meter,
     ) -> Result<Arc<Specialized>, Error> {
         let depth = depth.max(1);
         // The library's table states it without decoding (`Function::info`).
         let air_hash = fd.function.info().air_hash;
         let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let found = lock().take_ordered(&air_hash, fd, depth, open_cl, key);
+        let found = lock().take_ordered(&air_hash, fd, depth, open_cl);
         if let Some((ordered, specializing, ordering)) = found {
             m.spend(specializing)?;
             m.spend(ordering)?;
@@ -1243,21 +1236,15 @@ impl StageEntries {
         }
         let specialized = self.specialized(fd, depth, open_cl, m)?;
         let (ordered, spent) =
-            m.measured(|m| order_specialized(Specialized::clone(&specialized), key, m))?;
+            m.measured(|m| order_specialized(Specialized::clone(&specialized), m))?;
         let ordered = Arc::new(ordered);
         let mut kept = lock();
         // Another caller may have ordered the same entry meanwhile: its order is this one, so the
         // two share one.
-        if let Some((theirs, ..)) = kept.take_ordered(&air_hash, fd, depth, open_cl, key) {
+        if let Some((theirs, ..)) = kept.take_ordered(&air_hash, fd, depth, open_cl) {
             return Ok(theirs);
         }
-        kept.keep_ordered(
-            &air_hash,
-            fd,
-            depth,
-            open_cl,
-            (key, spent, Arc::clone(&ordered)),
-        );
+        kept.keep_ordered(&air_hash, fd, depth, open_cl, (spent, Arc::clone(&ordered)));
         kept.evict();
         Ok(ordered)
     }
@@ -1311,52 +1298,41 @@ impl Kept {
         self.entries.last_mut()
     }
 
-    /// The entry of `fd` at `depth` ordered for `key`, both made the most recently used, with
-    /// what specializing it and what ordering it charged, counted found as an entry and as an
-    /// order: `None` where either is not held.
+    /// The entry of `fd` at `depth`, ordered, made the most recently used, with what specializing
+    /// it and what ordering it charged, counted found as an entry and as an order: `None` where
+    /// either is not held.
     fn take_ordered(
         &mut self,
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
         open_cl: (bool, &BTreeSet<SlotRef>),
-        key: OrderKey,
     ) -> Option<(Arc<Specialized>, Spent, Spent)> {
         let entry = self.used(air_hash, fd, depth, open_cl)?;
-        let at = entry.ordered.iter().position(|o| o.key == key)?;
-        let order = entry.ordered.remove(at);
+        let order = entry.ordered.as_ref()?;
         let found = (Arc::clone(&order.ordered), entry.spent, order.spent);
-        entry.ordered.push(order);
         // The ask found the specialized entry too, as `take` counts it.
         self.found += 1;
         self.orders_found += 1;
         Some(found)
     }
 
-    /// Keeps `ordered`, the entry of `fd` at `depth` ordered for its key with what ordering it
-    /// charged, beside that entry, dropping the entry's least recently used order past
-    /// [`KEPT_ORDERS`]. Nothing where the entry itself is no longer held.
+    /// Keeps `ordered`, the entry of `fd` at `depth` ordered with what ordering it charged, beside
+    /// that entry, in place of an order it held. Nothing where the entry itself is no longer held.
     fn keep_ordered(
         &mut self,
         air_hash: &Hash256,
         fd: &FunctionDescriptor,
         depth: u32,
         open_cl: (bool, &BTreeSet<SlotRef>),
-        (key, spent, ordered): (OrderKey, Spent, Arc<Specialized>),
+        (spent, ordered): (Spent, Arc<Specialized>),
     ) {
         let Some(entry) = self.used(air_hash, fd, depth, open_cl) else {
             return;
         };
         let mut bytes = spent.held();
-        entry.ordered.push(KeptOrder {
-            key,
-            spent,
-            ordered,
-        });
-        let mut freed = 0;
-        while entry.ordered.len() > KEPT_ORDERS {
-            freed += entry.ordered.remove(0).spent.held();
-        }
+        let freed =
+            (entry.ordered.replace(KeptOrder { spent, ordered })).map_or(0, |old| old.spent.held());
         bytes = bytes.saturating_sub(freed);
         self.orders_made += 1;
         self.bytes = self.bytes.saturating_add(bytes);
@@ -2307,13 +2283,10 @@ pub(crate) fn kernel_inputs_read(
 /// Whether the kernel of stage `fd` observes its threadgroup partition under `inputs`, as its
 /// compile decides it (`KernelFacts::partition_oblivious`, which
 /// `CompiledFunction::observes_threadgroup_partition` answers): of the entry the compile selects
-/// from, specialized (the entry `entries` holds, or one made there now) and ordered for the
-/// device of `p` where its profile takes the order (`lower::simd::lockstep::order`, whose barriers
-/// observe it), lowering nothing.
-/// Any other stage observes it.
+/// from, specialized (the entry `entries` holds, or one made there now) and ordered
+/// ([`order_specialized`]), lowering nothing. Any other stage observes it.
 pub(crate) fn kernel_observes_partition(
     fd: &FunctionDescriptor,
-    p: &DeviceProfile,
     inputs: InputsFrom<'_>,
     entries: &StageEntries,
     m: &mut Meter,
@@ -2326,7 +2299,7 @@ pub(crate) fn kernel_observes_partition(
             inputs,
             Shared::Entry(entries, fd),
             |r| {
-                let ordered = ordered_entry(r, p, m)?;
+                let ordered = ordered_entry(r, m)?;
                 Ok(partition::partition(&ordered.spec) != Partition::Oblivious)
             },
         )
@@ -2729,52 +2702,39 @@ fn decoded_module(r: &Request<'_>, m: &mut Meter) -> Result<air::Decoded, Error>
     }
 }
 
-/// [`specialize_one`], then the order Apple's simdgroup lockstep gives threadgroup accesses made
-/// explicit for `p` where its profile takes one ([`OrderKey::of`]: the specialized entry with its
-/// pairs found and none ordered): the entry selection reads, whose instruction indices a refusal's
-/// location names. [`plan_one`] and `DeviceProfile::specialized_entry` both build it
+/// [`specialize_one`], then ordered ([`order_specialized`]): the entry selection reads, whose
+/// instruction indices a refusal's location names. [`plan_one`] and `DeviceProfile::specialized_entry` both build it
 /// here, so a tool that resolves a refusal's location reads the compile's own entry.
 ///
 /// A request that shares the creation's entries orders the entry there once for the creation
 /// ([`StageEntries::ordered`]): the check of the partition its kernel observes and its compile
 /// read one ordered entry.
-fn ordered_entry(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Specialized, Error> {
-    let key = OrderKey::of(p);
+fn ordered_entry(r: &Request<'_>, m: &mut Meter) -> Result<Specialized, Error> {
     if let Shared::Entry(entries, fd) = r.shared {
         let open_cl = (r.inputs.open_cl_mode(), r.inputs.open_cl_lines());
         let depth = r.inputs.call_stack_depth();
-        let kept = entries.ordered(fd, depth, open_cl, key, m)?;
+        let kept = entries.ordered(fd, depth, open_cl, m)?;
         return Ok(Specialized::clone(&kept));
     }
     let specialized = specialize_one(r, m)?;
-    order_specialized(specialized, key, m)
+    order_specialized(specialized, m)
 }
 
-/// The specialized entry `specialized` ordered for `key` ([`lockstep::order`]), its work weighing
-/// [`weights::LOCKSTEP`]. Under a key that orders nothing (`OrderKey::orders_nothing`: the identity
-/// domains), a block's last store that begins a run of four word stores in the successor its
-/// branch takes then moves to both successors (`lower::access::quad::sink`), its work weighing
-/// [`weights::REST`] whoever asks: a partition check's order and a compile's charge it alike, so a
-/// compile that finds the check's order kept is charged what its own would cost. Under a key that
-/// orders, it stays: lockstep pairs only accesses that reach each other on one path, so the store
-/// moved into each way of a branch whose lanes diverge would lose its pairs with the other way's
-/// accesses, and the order the program's store had with them.
-fn order_specialized(
-    specialized: Specialized,
-    key: OrderKey,
-    m: &mut Meter,
-) -> Result<Specialized, Error> {
+/// The specialized entry `specialized` with its lockstep pairs found ([`lockstep::find`]), its
+/// work weighing [`weights::LOCKSTEP`], and then a block's last store that begins a run of four
+/// word stores in the successor its branch takes moved to both successors
+/// (`lower::access::quad::sink`), its work weighing [`weights::REST`] whoever asks: a partition
+/// check's order and a compile's charge it alike, so a compile that finds the check's order kept
+/// is charged what its own would cost.
+fn order_specialized(specialized: Specialized, m: &mut Meter) -> Result<Specialized, Error> {
     let Specialized {
         air_hash,
         entry,
         spec,
         before,
     } = specialized;
-    let spec = m.weighted(weights::LOCKSTEP, |m| lockstep::order(spec, key, m))?;
-    let spec = match key.orders_nothing() {
-        true => m.weighted(weights::REST, |m| crate::lower::access::quad::sink(spec, m))?,
-        false => spec,
-    };
+    let spec = m.weighted(weights::LOCKSTEP, |m| lockstep::find(spec, m))?;
+    let spec = m.weighted(weights::REST, |m| crate::lower::access::quad::sink(spec, m))?;
     Ok(Specialized {
         air_hash,
         entry,
@@ -2792,12 +2752,11 @@ pub(crate) fn specialized_bitcode_entry(
     bitcode: &[u8],
     entry: EntryRef<'_>,
     (consts, linked, inputs): (&FunctionConstantValues, &[LinkedSource<'_>], &LowerInputs),
-    p: &DeviceProfile,
     m: &mut Meter,
 ) -> Result<air::Entry, Error> {
     guarded(|| {
         let r = Request::bitcode(bitcode, entry, consts, linked, inputs);
-        ordered_entry(&r, p, m).map(|specialized| specialized.spec)
+        ordered_entry(&r, m).map(|specialized| specialized.spec)
     })
 }
 
@@ -2885,7 +2844,7 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
         entry,
         spec,
         before,
-    } = ordered_entry(r, p, m)?;
+    } = ordered_entry(r, m)?;
     color_inputs_attached(&spec, r.inputs)?;
     let inputs = lower_inputs(&spec, r.inputs, p, m)?;
     // A partial threadgroups variant runs a direct `dispatchThreads`, whose invocations past the

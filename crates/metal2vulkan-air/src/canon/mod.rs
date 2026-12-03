@@ -293,8 +293,8 @@ pub struct Entry {
     /// words: `ep` states each as a read-only device `Buffer`, and the interface says the slot
     /// holds a table.
     pub function_tables: BTreeSet<u32>,
-    /// The barriers that make the order of a simdgroup's lockstep explicit: empty from
-    /// canonicalization; `lower::simd::lockstep` fills it when it inserts them.
+    /// Whether the body holds a pair only a simdgroup's lockstep orders: unset from
+    /// canonicalization; `lower::simd::lockstep` sets it.
     pub lockstep: Lockstep,
     /// The call stack of the entry's recursion through visible functions: `None` when the entry has
     /// none.
@@ -320,56 +320,17 @@ pub struct CallStack {
     pub depth: u32,
 }
 
-/// The threadgroup and simdgroup barriers `lower::simd::lockstep` inserted into an entry's body.
+/// What `lower::simd::lockstep` found in an entry's body.
 ///
-/// Apple GPUs run a simdgroup's 32 threads in lockstep, so two conflicting threadgroup accesses
-/// of different threads of one simdgroup between two barriers run in program order there; Vulkan
-/// orders nothing between barriers. Each inserted barrier orders such a pair where the program
-/// left it to lockstep.
+/// Apple GPUs run a simdgroup's 32 threads in lockstep, so two conflicting threadgroup or device
+/// accesses of different threads of one simdgroup between two barriers run in program order
+/// there; Vulkan orders nothing between barriers, and documented Metal calls such a pair a data
+/// race. The pass orders no pair: it finds them, and leaves them as the program wrote them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Lockstep {
-    /// The inserted barrier calls, sorted.
-    pub barriers: Vec<crate::ir::InstId>,
-    /// Some inserted simdgroup barrier stands where the lanes of a subgroup are not known to
-    /// reach it together, so it orders its pair only on emulated simdgroups, whose predicated
-    /// walk takes every thread of the workgroup through it: the kernel takes the `Emulated` tier.
-    /// Never set where a subgroup barrier in divergent flow orders the threads that run it together
-    /// (maximal reconvergence on 32-lane subgroups).
-    pub emulated: bool,
-    /// Every inserted simdgroup barrier orders only pairs whose threads meet where a simdgroup
-    /// spans two rows of its threadgroup (two of its threads then share their position's `x`, or
-    /// hold different `y`s or `z`s): in a threadgroup whose simdgroups each lie within one row (a
-    /// single row, or rows of a multiple of 32 threads) no pair a simdgroup barrier orders
-    /// conflicts. The inserted threadgroup barriers may order pairs that meet there too; a
-    /// threadgroup barrier stands where the whole threadgroup runs together, orders every pair a
-    /// simdgroup barrier at its place would, and needs no subgroup size, so a pipeline for such
-    /// threadgroups keeps them and leaves out only the simdgroup barriers, and with them the
-    /// subgroup size they pinned: an exact removal. Decided where a subgroup barrier keeps a
-    /// 32-lane tier (maximal reconvergence on 32-lane subgroups); `false` elsewhere and where no
-    /// barrier is inserted.
-    pub rows: bool,
-    /// The inserted threadgroup barriers that order only pairs whose threads meet where a
-    /// simdgroup spans two rows of its threadgroup, sorted: each runs only in a threadgroup whose
-    /// simdgroups may span two rows (more than one row, of a width not a multiple of 32), and in
-    /// any other no pair it orders meets.
-    pub across_rows: Vec<crate::ir::InstId>,
-    /// The kernel holds such a pair and no barrier was inserted for it: under a profile that
-    /// orders none (the identity domains), its pairs are found and left as the program wrote
-    /// them, and the kernel records that its answer there is the device's order's.
+    /// The kernel holds such a pair: its answer there is the device's order's, which the kernel
+    /// records.
     pub unordered: bool,
-}
-
-impl Lockstep {
-    /// Whether instruction `i` is an inserted barrier.
-    pub fn inserted(&self, i: crate::ir::InstId) -> bool {
-        self.barriers.binary_search(&i).is_ok()
-    }
-
-    /// Whether instruction `i` is an inserted barrier that orders only pairs meeting across rows
-    /// (one of [`across_rows`](Self::across_rows)).
-    pub fn orders_across_rows(&self, i: crate::ir::InstId) -> bool {
-        self.across_rows.binary_search(&i).is_ok()
-    }
 }
 
 impl Entry {

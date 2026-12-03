@@ -74,7 +74,6 @@ use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::{FamilyStrategy, Strategy};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{PushField, Stage, SEQ_CST_FENCE_WORD};
-use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ir::{AtomicOp, BinOp, DerivOp, ExecMode, MemoryOrder, Scope, Semantics};
@@ -131,31 +130,9 @@ pub struct Barrier {
     pub flags: MemFlags,
     /// The barrier's order at the Vulkan order.
     pub order: MemoryOrder,
-    /// Whether the program placed the barrier or `lower::simd::lockstep` inserted it: emitted
-    /// alike, named apart in the census.
-    pub origin: Origin,
-    /// An inserted threadgroup barrier that orders only pairs meeting where a simdgroup spans two
-    /// rows of its threadgroup (`air::Lockstep::across_rows`), outside the emulated tier: it runs
-    /// only where the kernel's local size lets a simdgroup span two rows
-    /// (`dispatch::KernelDecl::rows_may_split`), a condition of specialization constants alone,
-    /// so it is uniform and a driver folds it.
-    pub rows: bool,
     /// A program's `seq_cst` barrier whose memory scope is the device: it adds 1 to the device's
     /// fence word after the barrier ([`total_order`]).
     pub total: bool,
-}
-
-/// Who placed a barrier.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Origin {
-    /// The program.
-    Program,
-    /// `lower::simd::lockstep`, to order threadgroup or device accesses that only Apple's
-    /// simdgroup lockstep ordered.
-    Lockstep,
-    /// The same, in a kernel whose lockstep order is exact only on emulated simdgroups, so it
-    /// takes the `Emulated` tier on every profile (`air::Lockstep::emulated`).
-    LockstepEmulated,
 }
 
 /// An `OpMemoryBarrier`.
@@ -193,16 +170,9 @@ pub enum BarrierStrategy {
 impl FamilyStrategy for BarrierStrategy {
     fn name(&self, _: &FamilyPlans) -> Cow<'static, str> {
         Cow::Borrowed(match self {
-            BarrierStrategy::Barrier(b) => match (b.scope, b.origin) {
-                (Scope::Subgroup, Origin::Program) => "barrier.simdgroup",
-                (_, Origin::Program) => "barrier.threadgroup",
-                (Scope::Subgroup, Origin::Lockstep) => "barrier.lockstep.simdgroup",
-                (_, Origin::Lockstep) if b.rows => "barrier.lockstep.threadgroup.rows",
-                (_, Origin::Lockstep) => "barrier.lockstep.threadgroup",
-                (Scope::Subgroup, Origin::LockstepEmulated) => {
-                    "barrier.lockstep.emulated.simdgroup"
-                }
-                (_, Origin::LockstepEmulated) => "barrier.lockstep.emulated.threadgroup",
+            BarrierStrategy::Barrier(b) => match b.scope {
+                Scope::Subgroup => "barrier.simdgroup",
+                _ => "barrier.threadgroup",
             },
             BarrierStrategy::Fence(_) => "barrier.fence",
             BarrierStrategy::NoFence => "barrier.fence.none",
@@ -212,11 +182,9 @@ impl FamilyStrategy for BarrierStrategy {
 
     fn words(&self) -> u32 {
         match self {
-            // The instruction and its scope and semantics constants; a guarded one's local-size
-            // test and selection.
-            BarrierStrategy::Barrier(b) => {
-                16 + ROWS_GUARD_WORDS * u32::from(b.rows) + TOTAL_ORDER_WORDS * u32::from(b.total)
-            }
+            // The instruction and its scope and semantics constants; a sequentially consistent
+            // one's add to the fence word.
+            BarrierStrategy::Barrier(b) => 16 + TOTAL_ORDER_WORDS * u32::from(b.total),
             BarrierStrategy::Fence(f) => 12 + TOTAL_ORDER_WORDS * u32::from(f.total),
             BarrierStrategy::NoFence => 0,
             BarrierStrategy::Derivative(_) => 4,
@@ -229,50 +197,14 @@ impl FamilyStrategy for BarrierStrategy {
 pub struct BarrierPlan {
     /// A kernel uses derivatives (`DerivativeGroupLinearKHR`).
     pub compute_derivatives: bool,
-    /// The threadgroup barriers `lower::simd::lockstep` inserted: each stands at a place its
-    /// placement proved the whole threadgroup reaches together
-    /// (`uniform::Uniformity::under_barriers`), so, though tangled, none depends on how subgroups
-    /// reconverge, as the emulated tier's exchanges between workgroup barriers in workgroup-uniform
-    /// control flow do not. A program's barrier is not among them: it is in [`threadgroup`].
-    ///
-    /// [`threadgroup`]: Self::threadgroup
-    pub uniform_placed: std::collections::BTreeSet<ValueId>,
-    /// Every threadgroup barrier, the program's and the lockstep pass's. Metal requires every
+    /// Every threadgroup barrier. Metal requires every
     /// thread of the threadgroup to execute each, the same number of times, so its invocations
     /// reach it together wherever SPIR-V reconverges them: everywhere but a loop a back edge
     /// re-enters from inside a selection (`lower::simd::reentry`).
     pub threadgroup: std::collections::BTreeSet<ValueId>,
-    /// `lower::simd::lockstep` inserted a simdgroup barrier: the simd class takes it at
-    /// [`lockstep_class`], once the program's own operations have set theirs.
-    pub lockstep_simdgroup: bool,
-    /// The inserted simdgroup barriers are the kernel's only simdgroup semantics, and they order
-    /// only pairs that meet where a simdgroup spans two rows of its threadgroup
-    /// (`air::Lockstep::rows`): on a flattened tier the kernel records `RuntimeFact::RowLockstep`.
-    pub rows_only: bool,
     /// A `seq_cst` fence adds to the device's fence word ([`total_order`]): the function reads
     /// `PushField::ZeroAddress`.
     pub fence_word: bool,
-}
-
-/// Whether tangled instruction `v` depends on how subgroups reconverge: every one but a threadgroup
-/// barrier the lockstep pass placed where the threadgroup runs together
-/// ([`BarrierPlan::uniform_placed`]).
-pub fn reconverges(plan: &BarrierPlan, v: ValueId) -> bool {
-    !plan.uniform_placed.contains(&v)
-}
-
-/// Raise the simd class of a function the lockstep pass gave simdgroup barriers, once selection
-/// has set the class of the program's own operations, and record whether those barriers are its
-/// only simdgroup semantics and order only pairs that meet across rows
-/// ([`BarrierPlan::rows_only`]): the program's class is then none and it has no simdgroup
-/// operation, whose class its family raises later.
-pub fn lockstep_class(cx: &mut SelectCx<'_>) {
-    if !cx.families.barrier.lockstep_simdgroup {
-        return;
-    }
-    cx.families.barrier.rows_only =
-        cx.simd == SimdClass::None && !cx.families.simd.groups && cx.entry.lockstep.rows;
-    cx.simd = with_simdgroup_barrier(cx.simd);
 }
 
 /// Complete the barrier family's plan: a kernel with derivatives depends on a local size that is
@@ -356,22 +288,11 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<BarrierS
                 ..
             },
         ) => {
-            let origin = match (cx.entry.lockstep.inserted(at), cx.entry.lockstep.emulated) {
-                (false, _) => Origin::Program,
-                (true, false) => Origin::Lockstep,
-                (true, true) => Origin::LockstepEmulated,
-            };
             let order = s
                 .barrier_order()
                 .ok_or_else(|| cx.invariant("a barrier without its order"))?;
             let flags = stage_flags(cx.stage, *flags);
-            let mut s = select_barrier(cx, (id, origin), (flags, order), (*scope, *memory))?;
-            if let BarrierStrategy::Barrier(b) = &mut s {
-                b.rows = origin == Origin::Lockstep
-                    && b.scope == Scope::Workgroup
-                    && cx.entry.lockstep.orders_across_rows(at);
-            }
-            Ok(s)
+            select_barrier(cx, id, (flags, order), (*scope, *memory))
         }
         AirIntrinsic::Sync(Sync::Fence {
             flags,
@@ -387,18 +308,13 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<BarrierS
 /// at `order`.
 fn select_barrier(
     cx: &mut SelectCx<'_>,
-    (id, origin): (ValueId, Origin),
+    id: ValueId,
     (flags, order): (MemFlags, AirOrder),
     (scope, memory): (ThreadScope, ThreadScope),
 ) -> Result<BarrierStrategy, Error> {
     let scope = match scope {
         ThreadScope::Threadgroup if cx.stage.has_workgroup() => Scope::Workgroup,
         ThreadScope::Threadgroup => return Err(tile_shading()),
-        // An inserted barrier's class is taken after selection ([`lockstep_class`]).
-        ThreadScope::Simdgroup if origin != Origin::Program => {
-            cx.families.barrier.lockstep_simdgroup = true;
-            Scope::Subgroup
-        }
         ThreadScope::Simdgroup => {
             cx.simd = with_simdgroup_barrier(cx.simd);
             Scope::Subgroup
@@ -431,31 +347,24 @@ fn select_barrier(
             }
         }
     };
-    // A program's `seq_cst` barrier ordering memory past its threadgroup is also a sequentially
-    // consistent fence there, which adds to the device's fence word ([`total_order`]); within its
-    // execution scope the barrier itself orders every participant, so one ordering memory no
-    // further adds nothing.
-    let seq_cst = origin == Origin::Program
-        && air_order == AirOrder::SeqCst
-        && memory == Scope::Device
-        && order != MemoryOrder::Relaxed;
+    // A `seq_cst` barrier ordering memory past its threadgroup is also a sequentially consistent
+    // fence there, which adds to the device's fence word ([`total_order`]); within its execution
+    // scope the barrier itself orders every participant, so one ordering memory no further adds
+    // nothing.
+    let seq_cst =
+        air_order == AirOrder::SeqCst && memory == Scope::Device && order != MemoryOrder::Relaxed;
     if seq_cst {
         total_order(cx);
     }
     cx.tangled.insert(id);
     if scope == Scope::Workgroup {
         cx.families.barrier.threadgroup.insert(id);
-        if origin != Origin::Program {
-            cx.families.barrier.uniform_placed.insert(id);
-        }
     }
     Ok(BarrierStrategy::Barrier(Barrier {
         scope,
         memory,
         flags,
         order,
-        origin,
-        rows: false,
         total: seq_cst,
     }))
 }
@@ -495,10 +404,6 @@ fn select_fence(
         total: seq_cst,
     }))
 }
-
-/// The words a guarded barrier ([`Barrier::rows`]) adds: the local-size test
-/// (`dispatch::KernelDecl::rows_may_split`), its constants, and the selection around the barrier.
-pub const ROWS_GUARD_WORDS: u32 = 40;
 
 /// The words an add to the device's fence word takes ([`add_to_fence_word`]): the zero range's
 /// address, the offset and the sum, the word's place, and the add with its constants.
@@ -626,25 +531,7 @@ pub fn emit(
             let sem = semantics(b.flags, b.order, model);
             let scope = simdgroup_scope(cx.plan, b.scope);
             let memory = simdgroup_scope(cx.plan, b.memory);
-            // A barrier of pairs that meet only across rows runs where a simdgroup may span two;
-            // in a predicated walk, or a thread layout other than the local size's rows, always.
-            let guard = match (
-                b.rows && cx.plan.families.simd.predication.is_none(),
-                cx.decl.families.dispatch.kernel.as_ref(),
-            ) {
-                (true, Some(k)) => k.rows_may_split(fb)?,
-                _ => None,
-            };
-            match guard {
-                Some(split) => {
-                    let then: ArmFn<'_, ()> = Box::new(move |fb, _| {
-                        fb.control_barrier(scope, memory, sem)?;
-                        Ok(ArmEnd::FallThrough(Vec::new()))
-                    });
-                    fb.if_(&mut (), split, then, None)?;
-                }
-                None => fb.control_barrier(scope, memory, sem)?,
-            }
+            fb.control_barrier(scope, memory, sem)?;
             if b.total {
                 add_to_fence_word(cx, fb, sem)?;
             }

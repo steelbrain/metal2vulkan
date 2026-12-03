@@ -1,11 +1,10 @@
-//! Lockstep made explicit (device memory too): barriers that order the threadgroup-memory and
-//! device-memory accesses a kernel leaves to the lockstep of Apple's simdgroups.
+//! Lockstep pairs (device memory too): the threadgroup-memory and device-memory accesses a kernel
+//! leaves to the lockstep of Apple's simdgroups.
 //!
-//! **Where it runs.** Nowhere: no kernel is ordered ([`OrderKey::of`]'s key orders nothing):
-//! documented Metal orders the threads of a simdgroup only through barriers and atomics, and calls
-//! their conflicting accesses between barriers a data race (docs/API.md, accepted differences).
-//! The pairs are still found, and a kernel holding one records
-//! `PrecisionNote::SimdgroupAccessOrder` (`Lockstep::unordered`).
+//! **What it does.** It orders nothing: documented Metal orders the threads of a simdgroup only
+//! through barriers and atomics, and calls their conflicting accesses between barriers a data race
+//! (docs/API.md, accepted differences). It finds the pairs ([`find`]), and a kernel holding one
+//! records `PrecisionNote::SimdgroupAccessOrder` (`Lockstep::unordered`).
 //!
 //! **What Metal guarantees.** The Metal Shading Language specification (4.1, §4.4.1, §5.2.3.6,
 //! §6.10) defines a simdgroup as threads that execute concurrently, and orders threadgroup
@@ -76,9 +75,7 @@
 //! the simdgroup's threadgroup origin plus a position below 1024: two threads' are equal or 1 to
 //! 1023 apart, so through the same steps it clears a pair whose bytes are apart both at one anchor
 //! and at anchors that far apart (`out[12 * gid + k]` against `out[12 * gid + j]`, `j != k`), but
-//! never by itself makes one thread at most run an access. Where each simdgroup lies within one
-//! row of its threadgroup (decided apart, [`Lockstep::rows`]), two of its threads' `x` differ by 1
-//! to 31 and their `y` and `z` are equal, so `y * w + x` differs as `x` does. Two commutative
+//! never by itself makes one thread at most run an access. Two commutative
 //! updates of one class whose
 //! results are unused never conflict, and neither do two stores of one value every thread of the
 //! simdgroup stores alike (to locations equal or apart by their alignment), nor such a store at
@@ -95,46 +92,15 @@
 //! them (for a stepping counter, its start). Two threads executing the same instruction are left
 //! alone: lockstep orders instructions, not the threads of one.
 //!
-//! **Placement.** Each conflicting pair is ordered by a barrier on every barrier-free path from
-//! `a` to `b`, with `mem_threadgroup`, at one of four places: right after `a`, right before `b`,
-//! at the start of a block `Z` every such path crosses (a post-dominator of `a`'s block that
-//! dominates `b`'s but not `a`'s), or, for a pair across iterations, in the header of a loop
-//! holding both that no barrier-free path from `a` to `b` avoids (each later iteration starts
-//! there). Which barrier depends on who executes the place together, as
-//! `uniform::Uniformity::under_barriers` proves it: the uniformity analysis taking Metal's
-//! barrier contract, so a block holding a program barrier, and a block in no loop that runs
-//! exactly when such a block does, are uniform.
-//!
-//! - a **threadgroup barrier** at a place uniform across the threadgroup. It orders every
-//!   thread of the threadgroup and raises no simd class.
-//! - otherwise a **simdgroup barrier** at a place uniform within each simdgroup (where its index
-//!   in the threadgroup and the results of its collective operations are uniform too). On a
-//!   32-lane subgroup (`Direct`) it is a subgroup control barrier, which orders the invocations
-//!   of its tangle, the whole simdgroup there; in the `Emulated` tier it is a workgroup barrier.
-//! - otherwise a simdgroup barrier right before `b` that is exact only when every thread walks it:
-//!   the kernel is compiled on the `Emulated` tier, whose predicated walk takes every thread
-//!   through each barrier ([`Lockstep::emulated`]). Where the entry reconverges maximally on
-//!   32-lane subgroups (`shaderMaximalReconvergence` and a `Direct` or `Cluster32` tier for the
-//!   barrier's class), the barrier there is a subgroup control barrier in divergent flow, which
-//!   Vulkan defines for the invocations that run it together: the tangle maximal reconvergence
-//!   makes the threads that took the same path, the threads Apple's simdgroup runs that instruction
-//!   for. It orders the pair as lockstep does, so the kernel keeps the tier its class gives.
-//!
-//! A threadgroup barrier stands for pairs the same detection clears where each simdgroup lies
-//! within one row of its threadgroup (`Lockstep::rows`'s facts) only when no other pair wants it
-//! there; otherwise it orders only pairs whose threads meet where a simdgroup spans two rows, and
-//! runs only in a threadgroup whose local size lets one (more than one row, of a width not a
-//! multiple of 32: [`Lockstep::across_rows`], a test of specialization constants a driver folds).
-//!
-//! Each pair names an interval of positions in one block where its barrier may stand; one
-//! barrier at a position of the most intervals serves them all (interval stabbing, threadgroup
-//! barriers first). It stands at the latest position its intervals share, right before the `b`
-//! that ends one, unless they all run to the block's terminator (`b` lies in another block): then
-//! right after the last `a` that starts one, or at the block's start, not in trailing code the
-//! pairs do not reach past. The inserted calls are ordinary `seq_cst` `air.wg.barrier` /
-//! `air.simdgroup.barrier` calls through the module's own declaration in whichever form it has (AIR
-//! 2.8 or 2.9's, which adds the order operand), so every later stage (uniformity, predication,
-//! emission) treats them as the program's own; [`Lockstep::barriers`] names them for the census.
+//! **The search.** Each conflicting pair is answered with the place one barrier would order it
+//! at, on every barrier-free path from `a` to `b`: right after `a`, right before `b`, at the start
+//! of a block `Z` every such path crosses (a post-dominator of `a`'s block that dominates `b`'s but
+//! not `a`'s), or, for a pair across iterations, in the header of a loop holding both that no
+//! barrier-free path from `a` to `b` avoids. A place uniform across the threadgroup
+//! (`uniform::Uniformity::under_barriers`, which takes Metal's barrier contract) answers it with a
+//! threadgroup barrier, else one uniform within each simdgroup with a simdgroup barrier, else a
+//! simdgroup barrier right before `b`. [`search`] tries no pair a place it found already answers,
+//! and the kernel's first pair ends the search: no barrier is inserted.
 //!
 //! **Device memory**. The same holds for a kernel's buffers: a lane may read a device word another
 //! lane of its simdgroup stored one instruction earlier, and Apple's lockstep orders the pair where
@@ -143,12 +109,11 @@
 //! device memory ([`facts::Space::Device`]): its objects are the buffer parameters, device globals,
 //! and the buffer a pointer loaded from buffer memory names (two loads of one argument-buffer
 //! member name one; a pointer loaded from thread, threadgroup or payload memory is a copy and names
-//! no object of its own, so it meets every object), its intervals end at the barriers that order
-//! device or threadgroup memory, and every barrier it inserts carries `mem_device` beside
-//! `mem_threadgroup` where the threadgroup pass needed one too, so one barrier serves both. Two
-//! bindings of one buffer, or a binding and a pointer loaded from buffer memory into it, are taken
-//! as distinct objects: a pair that meets only through such an overlap is not ordered. `constant`
-//! memory is never written; texture memory (`mem_texture`) is not ordered.
+//! no object of its own, so it meets every object), and its intervals end at the barriers that
+//! order device or threadgroup memory. Two bindings of one buffer, or a binding and a pointer
+//! loaded from buffer memory into it, are taken as distinct objects: a pair that meets only through
+//! such an overlap is not found. `constant` memory is never written; texture memory
+//! (`mem_texture`) is not searched.
 //!
 //! **Residue.** Lockstep also fixes which thread's store wins when threads of one simdgroup
 //! store to one location in one instruction, and the order in which a simdgroup runs the arms of
@@ -167,35 +132,21 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::air::abi::Stage as AbiStage;
-use crate::air::intrinsics::{AirIntrinsic, BarrierName, MemFlags, MemoryOrder, Sync, ThreadScope};
-use crate::air::ir::{
-    Block, BlockId, Body, Call, CallConv, Callee, Const, Constant, FastMath, FnAttrs, FuncId,
-    Function, Idx, Inst, InstId, InstKind, Linkage, Module, ModuleParts, Param, TailKind, Type,
-    TypeLayouts, Value,
-};
+use crate::air::ir::{BlockId, Idx, TypeLayouts};
 use crate::air::{Entry, Lockstep};
 use crate::budget::{tree_bytes, Meter};
-use crate::device::DeviceProfile;
-use crate::error::{Error, InternalError, InternalKind};
+use crate::error::Error;
 use crate::graph::{LoopForest, PostDomTree};
 
 use super::uniform::{Among, Uniformity};
 use facts::{Access, Accesses, Addr, AddrFacts, Row, Space, Spread, LANE_STEPS_PER_UNIT};
 use search::Search;
 
-fn invariant(what: &'static str) -> Error {
-    Error::Internal(InternalError::new(InternalKind::Invariant, what))
-}
-
 /// The barrier one position of a block needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Order {
     /// `threadgroup_barrier(mem_threadgroup)`.
     Threadgroup,
-    /// `threadgroup_barrier(mem_threadgroup)` that orders only pairs whose threads meet where a
-    /// simdgroup spans two rows of its threadgroup: it runs only in such a threadgroup
-    /// (`air::Lockstep::across_rows`).
-    Rows,
     /// `simdgroup_barrier(mem_threadgroup)`, exact where it stands.
     Simdgroup,
     /// `simdgroup_barrier(mem_threadgroup)`, exact on emulated simdgroups only.
@@ -618,95 +569,26 @@ impl Avoid {
     }
 }
 
-/// What the analysis decided: the barriers to insert, by block and position, and whether one needs
-/// emulated simdgroups.
-struct Decision {
-    inserts: Vec<(BlockId, u32, Order)>,
-    /// The memory the inserted barriers order: the spaces whose pairs needed one.
-    flags: MemFlags,
-    emulated: bool,
-}
-
-/// What [`order`] reads besides the entry, which with it decides the order completely: of the
-/// device's profile, whether a subgroup barrier where the simdgroup's threads diverge orders the
-/// threads that run it together; and whether the profile orders no pair (`unordered`: the identity
-/// domains, whose kernels take no order, the module documentation). Two asks with equal keys order
-/// an entry the same way, so an ordered entry is kept under its key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OrderKey {
-    tangle: bool,
-    unordered: bool,
-}
-
-impl OrderKey {
-    /// Whether the key orders no pair (the identity domains): [`order`] inserts no barrier.
-    pub fn orders_nothing(self) -> bool {
-        self.unordered
-    }
-
-    /// The key of every device: the identity domains order no pair, so [`order`] finds the
-    /// kernel's pairs and inserts no barrier.
-    pub fn of(_: &DeviceProfile) -> OrderKey {
-        OrderKey {
-            tangle: false,
-            unordered: true,
-        }
-    }
-}
-
-/// Order the threadgroup-memory and device-memory accesses of kernel `e` that only Apple's
-/// simdgroup lockstep orders, by inserting barriers into its body (see the module
-/// documentation), for the device of `key`. Under a key that orders nothing
-/// (`OrderKey::unordered`) no barrier is inserted, and a kernel with such a pair states it
-/// ([`Lockstep::unordered`]). An entry of another stage, or a kernel without such a pair, is
-/// returned unchanged.
-pub fn order(mut e: Entry, key: OrderKey, m: &mut Meter) -> Result<Entry, Error> {
+/// Find the pairs of kernel `e`'s threadgroup-memory and device-memory accesses that only Apple's
+/// simdgroup lockstep orders (see the module documentation), and record whether it holds one
+/// ([`Lockstep::unordered`]). No barrier is inserted: the entry is returned as it came, its
+/// pairs left as the program wrote them. An entry of another stage is returned unchanged.
+pub fn find(mut e: Entry, m: &mut Meter) -> Result<Entry, Error> {
     if !matches!(e.ep.stage, AbiStage::Kernel { .. }) {
         return Ok(e);
     }
     let before = m.ledger();
-    let decided = decide(&e, key, m);
+    let found = holds_pair(&e, m);
     let spent = usize::try_from(m.ledger().saturating_sub(before)).unwrap_or(usize::MAX);
     m.release(spent);
-    let Some((d, rows)) = decided? else {
-        return Ok(e);
-    };
-    let barriers = if d.inserts.is_empty() {
-        Vec::new()
-    } else {
-        let mut parts = e.module.into_parts();
-        let barriers = insert(&mut parts, e.func, (&d.inserts, d.flags), m)?;
-        e.module = Module::new(parts, m)?;
-        barriers
-    };
-    let mut across_rows = Vec::new();
-    m.reserve(&mut across_rows, barriers.len())?;
-    across_rows.extend(
-        d.inserts
-            .iter()
-            .zip(&barriers)
-            .filter(|((_, _, o), _)| *o == Order::Rows)
-            .map(|(_, &id)| id),
-    );
-    e.lockstep = Lockstep {
-        barriers,
-        emulated: d.emulated,
-        rows,
-        across_rows,
-        unordered: key.unordered,
-    };
+    e.lockstep = Lockstep { unordered: found? };
     Ok(e)
 }
 
-/// The barriers kernel `e` needs, or `None` when it needs none, and whether none is needed where
-/// each simdgroup lies within one row of its threadgroup ([`Lockstep::rows`]); `tangle`: a subgroup
-/// barrier in divergent flow orders the
-/// threads that run it together (maximal reconvergence on 32-lane subgroups); `unordered`: the
-/// key orders nothing, so a kernel with a pair needs no barrier.
-fn decide(e: &Entry, key: OrderKey, m: &mut Meter) -> Result<Option<(Decision, bool)>, Error> {
-    let OrderKey { tangle, unordered } = key;
+/// Whether kernel `e` holds a pair of conflicting accesses of one memory space between barriers.
+fn holds_pair(e: &Entry, m: &mut Meter) -> Result<bool, Error> {
     let Some(body) = e.module.func(e.func).and_then(|f| f.body.as_ref()) else {
-        return Ok(None);
+        return Ok(false);
     };
     let layouts = TypeLayouts::new(&e.layout, e.module.types(), m)?;
     let mut spaces = Vec::new();
@@ -714,90 +596,25 @@ fn decide(e: &Entry, key: OrderKey, m: &mut Meter) -> Result<Option<(Decision, b
         m.tick(1)?;
         let acc = Accesses::of(e, body, &layouts, space, m)?;
         if acc.writes {
-            spaces.push((space, acc));
+            spaces.push(acc);
         }
     }
     if spaces.is_empty() {
-        return Ok(None);
+        return Ok(false);
     }
     let loops = LoopForest::compute(&e.cfg, m)?;
     let u = Uniformity::under_barriers(e, body, Among::Workgroup, &loops, m)?;
     let us = Uniformity::under_barriers(e, body, Among::Simdgroup, &loops, m)?;
     let pdom = PostDomTree::compute(&e.cfg, m)?;
-    let mut af = AddrFacts::new(e, body, &layouts, &us, false, m)?;
-    let mut wants: BTreeSet<Want> = BTreeSet::new();
-    let mut flags = MemFlags::default();
-    for (space, acc) in &spaces {
+    let mut af = AddrFacts::new(e, body, &layouts, &us, m)?;
+    for acc in &spaces {
         let mut found = BTreeSet::new();
         pairs(e, acc, (&u, &us), (&pdom, &loops), &mut af, &mut found, m)?;
-        if found.is_empty() {
-            continue;
-        }
-        // Every inserted barrier orders each space that needed one, so one barrier serves the
-        // intervals of both.
-        match space {
-            Space::Threadgroup => flags.threadgroup = true,
-            Space::Device => flags.device = true,
-        }
-        wants.extend(found);
-        // A key that orders nothing needs one pair alone, not the other space's.
-        if unordered {
-            break;
+        if !found.is_empty() {
+            return Ok(true);
         }
     }
-    if wants.is_empty() {
-        return Ok(None);
-    }
-    // A key that orders nothing found a pair: no barrier, and nothing of the placement.
-    if unordered {
-        let none = Decision {
-            inserts: Vec::new(),
-            flags: MemFlags::default(),
-            emulated: false,
-        };
-        return Ok(Some((none, false)));
-    }
-    // The same pairs where each simdgroup lies within one row of its threadgroup, so that two of
-    // its threads' positions differ in `x` and are equal in `y` and `z` (`AddrFacts::new`'s
-    // `rows`). A threadgroup barrier none of them wants orders only pairs that meet where a
-    // simdgroup spans two rows, so it runs only in such a threadgroup (`Order::Rows`). And where
-    // none of them wants more than a threadgroup barrier, a dispatch of such threadgroups needs
-    // none of the simdgroup barriers (`cleared`): the plan states it (`rows`) where the kernel's
-    // subgroup barriers keep a 32-lane tier (`tangle`), the old binder's one-row regions.
-    drop(af);
-    let mut in_rows: BTreeSet<Want> = BTreeSet::new();
-    if tangle || wants.iter().any(|w| w.order == Order::Threadgroup) {
-        let mut rows_af = AddrFacts::new(e, body, &layouts, &us, true, m)?;
-        for (_, acc) in &spaces {
-            pairs(
-                e,
-                acc,
-                (&u, &us),
-                (&pdom, &loops),
-                &mut rows_af,
-                &mut in_rows,
-                m,
-            )?;
-        }
-    }
-    let cleared = in_rows.iter().all(|w| w.order == Order::Threadgroup);
-    let rows = tangle && cleared;
-    let wants: BTreeSet<Want> = wants
-        .into_iter()
-        .map(
-            |w| match w.order == Order::Threadgroup && !in_rows.contains(&w) {
-                true => Want {
-                    order: Order::Rows,
-                    ..w
-                },
-                false => w,
-            },
-        )
-        .collect();
-    let term = spaces
-        .first()
-        .map_or(&[][..], |(_, acc)| acc.term.as_slice());
-    Ok(Some((stab(&wants, flags, tangle, term, m)?, rows)))
+    Ok(false)
 }
 
 /// Collect into `wants` where barriers must order the conflicting pairs of `acc`, the accesses of
@@ -926,369 +743,4 @@ fn pairs<'a>(
     m.release(crate::budget::vec_bytes(&ends));
     s.finish(m);
     Ok(())
-}
-
-/// One barrier at a position of as many intervals as it can serve ([`points`]): threadgroup
-/// barriers first, then `Order::Rows` ones for the intervals of pairs that meet only across rows
-/// no threadgroup barrier serves, then simdgroup barriers for the intervals no threadgroup barrier
-/// that always runs serves. Where a subgroup barrier orders the threads that run it together
-/// (`tangle`), the places only emulated simdgroups would make exact take a simdgroup barrier and
-/// leave the tier to the kernel's class.
-fn stab(
-    wants: &BTreeSet<Want>,
-    flags: MemFlags,
-    tangle: bool,
-    term: &[u32],
-    m: &mut Meter,
-) -> Result<Decision, Error> {
-    let mut placed: BTreeSet<(u32, u32, Order)> = BTreeSet::new();
-    let bytes = tree_bytes(1, std::mem::size_of::<(u32, u32, Order)>());
-    let threadgroup: Vec<Want> = wants
-        .iter()
-        .filter(|w| w.order == Order::Threadgroup)
-        .copied()
-        .collect();
-    m.charge(crate::budget::vec_bytes(&threadgroup))?;
-    for (w, at) in points(threadgroup, term, m)? {
-        m.charge(bytes)?;
-        placed.insert((w.block, at, Order::Threadgroup));
-    }
-    let served = |placed: &BTreeSet<(u32, u32, Order)>, w: &Want| {
-        placed
-            .range((w.block, w.lo, Order::Threadgroup)..=(w.block, w.hi, Order::Threadgroup))
-            .any(|&(_, _, o)| o == Order::Threadgroup)
-    };
-    let rows: Vec<Want> = wants
-        .iter()
-        .filter(|w| w.order == Order::Rows && !served(&placed, w))
-        .copied()
-        .collect();
-    m.charge(crate::budget::vec_bytes(&rows))?;
-    for (w, at) in points(rows, term, m)? {
-        m.charge(bytes)?;
-        placed.insert((w.block, at, Order::Rows));
-    }
-    let rest: Vec<Want> = wants
-        .iter()
-        .filter(|w| !matches!(w.order, Order::Threadgroup | Order::Rows) && !served(&placed, w))
-        .copied()
-        .collect();
-    m.charge(crate::budget::vec_bytes(&rest))?;
-    let emulated = !tangle && rest.iter().any(|w| w.order == Order::Emulated);
-    for (w, at) in points(rest, term, m)? {
-        m.charge(bytes)?;
-        placed.insert((w.block, at, Order::Simdgroup));
-    }
-    let mut inserts = Vec::new();
-    m.reserve(&mut inserts, placed.len())?;
-    inserts.extend(placed.into_iter().map(|(b, p, o)| (BlockId::new(b), p, o)));
-    Ok(Decision {
-        inserts,
-        flags,
-        emulated,
-    })
-}
-
-/// The fewest positions that stab every interval of `list`, each with the interval that placed
-/// it: the latest position of an interval that ends before its block's terminator (right before
-/// the access that ends it), and for the intervals left that run to the terminator (`term`, by
-/// block), the earliest position they all share (right after the last access that starts one,
-/// or the block's start), so no barrier stands in trailing code its pairs do not reach past (an
-/// inlined function's copy, which rolling compares).
-fn points(mut list: Vec<Want>, term: &[u32], m: &mut Meter) -> Result<Vec<(Want, u32)>, Error> {
-    list.sort_unstable_by_key(|w| (w.block, w.hi, w.lo));
-    let mut out: Vec<(Want, u32)> = Vec::new();
-    let mut last: Option<(u32, u32)> = None;
-    let mut i = 0;
-    while let Some(&w) = list.get(i) {
-        m.tick(1)?;
-        let served = |w: &Want, last: Option<(u32, u32)>| {
-            last.is_some_and(|(b, p)| b == w.block && p >= w.lo)
-        };
-        if served(&w, last) {
-            i += 1;
-            continue;
-        }
-        m.grow(&mut out, 1)?;
-        if term.get(w.block as usize) == Some(&w.hi) {
-            // Every interval left in the block runs to its end (they are sorted by end): one
-            // barrier after the last start of those no earlier barrier serves serves them all.
-            let left = list.get(i..).unwrap_or(&[]);
-            let n = left.iter().take_while(|x| x.block == w.block).count();
-            let at = left
-                .iter()
-                .take(n)
-                .filter(|x| !served(x, last))
-                .map(|x| x.lo)
-                .max()
-                .map_or(w.lo, |lo| lo.min(w.hi));
-            out.push((w, at));
-            last = Some((w.block, at));
-            i += n;
-        } else {
-            out.push((w, w.hi));
-            last = Some((w.block, w.hi));
-            i += 1;
-        }
-    }
-    Ok(out)
-}
-
-/// A barrier declaration the inserted calls use: its function, and whether it is the AIR 2.9 form
-/// `void (i32 flags, i32 order, i32 scope)` rather than AIR 2.8's `void (i32 flags, i32 scope)`.
-#[derive(Clone, Copy)]
-struct BarrierDecl {
-    func: FuncId,
-    ordered: bool,
-}
-
-/// The declaration of barrier `name` in `parts`: the module's own, in either form, or an AIR 2.8
-/// declaration added when the module has none.
-fn declaration(parts: &mut ModuleParts, name: &[u8], m: &mut Meter) -> Result<BarrierDecl, Error> {
-    let void = parts.types.intern(Type::Void, m)?;
-    let i32t = parts.types.intern(Type::Int(32), m)?;
-    if let Some(sym) = parts.symbols.lookup(name) {
-        if let Some((id, f)) = parts.funcs.iter().find(|(_, f)| f.name == sym) {
-            let ordered = match parts.types.get(f.ty) {
-                Some(Type::Function {
-                    ret,
-                    params,
-                    vararg: false,
-                }) if *ret == void && f.body.is_none() && params.iter().all(|&p| p == i32t) => {
-                    match params.len() {
-                        2 => Some(false),
-                        3 => Some(true),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            };
-            return ordered
-                .map(|ordered| BarrierDecl { func: id, ordered })
-                .ok_or_else(|| invariant("a barrier declaration of another type"));
-        }
-    }
-    let ty = parts.types.intern(
-        Type::Function {
-            ret: void,
-            params: Box::new([i32t, i32t]),
-            vararg: false,
-        },
-        m,
-    )?;
-    let name = parts.symbols.intern(name, m)?;
-    let mut params = Vec::new();
-    m.reserve(&mut params, 2)?;
-    params.resize(2, Param::default());
-    let f = Function {
-        name,
-        ty,
-        linkage: Linkage::External,
-        cconv: CallConv::C,
-        attrs: FnAttrs {
-            convergent: true,
-            ..FnAttrs::default()
-        },
-        ret_attrs: Default::default(),
-        params: params.into_boxed_slice(),
-        body: None,
-        section: None,
-        align: None,
-        visibility: Default::default(),
-        unnamed_addr: Default::default(),
-    };
-    Ok(BarrierDecl {
-        func: parts.funcs.push(f, m)?,
-        ordered: false,
-    })
-}
-
-/// The `i32` constant `v`.
-fn int32(parts: &mut ModuleParts, v: u64, m: &mut Meter) -> Result<Value, Error> {
-    let ty = parts.types.intern(Type::Int(32), m)?;
-    Ok(Value::Const(parts.consts.intern(
-        Constant {
-            ty,
-            value: Const::Int(v),
-        },
-        m,
-    )?))
-}
-
-/// Insert the barriers `inserts` (sorted by block and position) into `func`'s body, each ordering
-/// the memory `flags` name. Returns the inserted instructions, sorted.
-fn insert(
-    parts: &mut ModuleParts,
-    func: FuncId,
-    (inserts, flags): (&[(BlockId, u32, Order)], MemFlags),
-    m: &mut Meter,
-) -> Result<Vec<InstId>, Error> {
-    let void = parts.types.intern(Type::Void, m)?;
-    // `mem_device` (1) and `mem_threadgroup` (2), as `MemFlags` reads the mask.
-    let bits = u64::from(flags.device) | (u64::from(flags.threadgroup) << 1);
-    let mem = int32(parts, bits, m)?;
-    let wg_scope = int32(parts, 1, m)?;
-    let sg_scope = int32(parts, 4, m)?;
-    let wg = if inserts
-        .iter()
-        .any(|&(_, _, o)| matches!(o, Order::Threadgroup | Order::Rows))
-    {
-        Some(declaration(parts, b"air.wg.barrier", m)?)
-    } else {
-        None
-    };
-    let sg = if inserts
-        .iter()
-        .any(|&(_, _, o)| matches!(o, Order::Simdgroup | Order::Emulated))
-    {
-        Some(declaration(parts, b"air.simdgroup.barrier", m)?)
-    } else {
-        None
-    };
-    // An AIR 2.9 declaration's order operand: `seq_cst`, the order of every AIR 2.8 barrier.
-    let seq_cst = if wg.iter().chain(&sg).any(|d| d.ordered) {
-        Some(int32(parts, 5, m)?)
-    } else {
-        None
-    };
-    let call = |o: Order| -> Result<Inst, Error> {
-        let (decl, name, scope, arg) = match o {
-            Order::Threadgroup | Order::Rows => (
-                wg,
-                BarrierName::Threadgroup,
-                ThreadScope::Threadgroup,
-                wg_scope,
-            ),
-            Order::Simdgroup | Order::Emulated => {
-                (sg, BarrierName::Simdgroup, ThreadScope::Simdgroup, sg_scope)
-            }
-        };
-        let decl = decl.ok_or_else(|| invariant("a barrier without its declaration"))?;
-        let (order, args): (_, Box<[Value]>) = match (decl.ordered, seq_cst) {
-            (true, Some(o)) => (Some(MemoryOrder::SeqCst), Box::new([mem, o, arg])),
-            (true, None) => return Err(invariant("an ordered barrier without its order")),
-            (false, _) => (None, Box::new([mem, arg])),
-        };
-        Ok(Inst {
-            ty: void,
-            kind: InstKind::Call(Box::new(Call {
-                callee: Callee::Air {
-                    decl: decl.func,
-                    op: AirIntrinsic::Sync(Sync::Barrier {
-                        name,
-                        flags,
-                        order,
-                        scope,
-                        memory: scope,
-                    }),
-                },
-                args,
-                fmf: FastMath::NONE,
-                tail: TailKind::None,
-                attrs: None,
-                range: None,
-            })),
-        })
-    };
-    let body = parts
-        .funcs
-        .get(func)
-        .and_then(|f| f.body.as_ref())
-        .ok_or_else(|| invariant("the entry has no body"))?;
-    let (out, inserted) = rewritten(body, inserts, &call, m)?;
-    if let Some(old) = parts
-        .funcs
-        .get_mut(func)
-        .ok_or_else(|| invariant("entry out of range"))?
-        .body
-        .replace(out)
-    {
-        // The body the barriers were inserted into is freed.
-        old.release(m);
-    }
-    Ok(inserted)
-}
-
-/// `body` with a barrier built by `call` before each instruction `inserts` names.
-fn rewritten(
-    body: &Body,
-    inserts: &[(BlockId, u32, Order)],
-    call: &dyn Fn(Order) -> Result<Inst, Error>,
-    m: &mut Meter,
-) -> Result<(Body, Vec<InstId>), Error> {
-    // Each old instruction's id in the output.
-    let mut map = Vec::new();
-    m.reserve(&mut map, body.insts.len())?;
-    let mut shift = 0u32;
-    let mut next = inserts.iter().peekable();
-    for (b, block) in body.blocks.iter() {
-        for (pos, _) in block.inst_ids().enumerate() {
-            while next
-                .next_if(|&&(ib, ip, _)| ib == b && ip as usize == pos)
-                .is_some()
-            {
-                shift = shift
-                    .checked_add(1)
-                    .ok_or_else(|| invariant("instruction ids"))?;
-            }
-            let old = u32::try_from(map.len()).map_err(|_| invariant("instruction ids"))?;
-            let new = old
-                .checked_add(shift)
-                .ok_or_else(|| invariant("instruction ids"))?;
-            map.push(InstId::new(new));
-        }
-    }
-    if next.next().is_some() {
-        return Err(invariant("a barrier position outside its block"));
-    }
-    let remap = |v: Value| -> Result<Value, Error> {
-        match v {
-            Value::Inst(i) => map
-                .get(i.index())
-                .map(|&n| Value::Inst(n))
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    let mut inserted = Vec::new();
-    m.reserve(&mut inserted, inserts.len())?;
-    let mut next = inserts.iter().peekable();
-    for (b, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for (pos, i) in block.inst_ids().enumerate() {
-            while let Some(&(_, _, o)) = next.next_if(|&&(ib, ip, _)| ib == b && ip as usize == pos)
-            {
-                inserted.push(out.push_inst(call(o)?, m)?);
-            }
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let mut kind = inst.kind.clone();
-            let mut failed = None;
-            kind.for_each_value_mut(|val| match remap(*val) {
-                Ok(n) => *val = n,
-                Err(e) => {
-                    failed.get_or_insert(e);
-                }
-            });
-            if let Some(e) = failed {
-                return Err(e);
-            }
-            out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(crate::budget::vec_bytes(&map));
-    Ok((out, inserted))
 }

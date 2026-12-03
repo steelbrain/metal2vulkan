@@ -20,10 +20,7 @@ use crate::device::DeviceProfile;
 use crate::error::{
     Capability, DiagName, Error, Feature, Location, LowerFamily, Needs, Unsupported,
 };
-use crate::library::FunctionConstantValues;
-use crate::pipeline::testing::{
-    compile, llvm_assemble, meter, specialized_entry, AssembleError, Scratch,
-};
+use crate::pipeline::testing::{compile, llvm_assemble, AssembleError, Scratch};
 use crate::spirv::testing::committed_profiles;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
@@ -365,31 +362,6 @@ fn position(text: &str, needle: &str) -> (u32, u32) {
     panic!("{needle} is not in @k");
 }
 
-/// The index in the compile's own entry of the instruction at index `at` of `bitcode`'s `@k`:
-/// a refusal's location names the entry selection reads (`pipeline::compile`'s
-/// `ordered_entry`), whose lockstep barriers renumber the instructions after them. The same on
-/// every profile that traces rays (`refusal`).
-fn in_ordered_entry(bitcode: &[u8], at: u32) -> u32 {
-    let (stem, p) = committed_profiles()
-        .expect("committed profiles")
-        .into_iter()
-        .find(|(_, p)| traces(p))
-        .expect("a committed profile that traces rays");
-    let e = specialized_entry(
-        bitcode,
-        "k",
-        &p,
-        &FunctionConstantValues::defaults(),
-        &[],
-        &mut meter(),
-    )
-    .unwrap_or_else(|e| panic!("{stem}: {e}"));
-    e.lockstep
-        .barriers
-        .iter()
-        .fold(at, |k, b| if b.raw() <= k { k + 1 } else { k })
-}
-
 /// Reading an intersection's primitive data, which no Vulkan structure holds, is refused as ray
 /// tracing at the reader: a load or an address computation through the pointer, a compare, a
 /// conversion, a merge, a store into a buffer, and a store into thread memory whose bytes are read
@@ -465,7 +437,7 @@ fn reading_primitive_data_is_refused() {
             Some(Location::function(
                 DiagName::new("k"),
                 Some(block),
-                Some(in_ordered_entry(&bc, index))
+                Some(index)
             )),
             "{tag}: {u}"
         );

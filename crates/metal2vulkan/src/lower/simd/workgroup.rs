@@ -212,7 +212,7 @@ pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64 {
 /// scratch must fit `maxComputeSharedMemorySize` (else `ThreadgroupMemorySize`). A function that
 /// exchanges values sets the plan's exchange width and depends on
 /// `RuntimeFact::SimdgroupEmulation`. An entry whose only tangled instructions are emulated sites
-/// and threadgroup barriers the lockstep pass placed keeps no reconvergence mode. A kernel of
+/// keeps no reconvergence mode. A kernel of
 /// partial threadgroups with any of the tier's synchronizations is planned predicated too, its
 /// walk starting from Metal's threads (`Predication::partial_groups`), whose count is the `N` of
 /// its exchanges ([`Emu`]). `given` is the
@@ -266,14 +266,12 @@ pub fn check(
         }
         None => (None, None),
     };
-    // An emulated site's result does not depend on subgroup reconvergence, nor does a threadgroup
-    // barrier the lockstep pass placed where the threadgroup runs together.
+    // An emulated site's result does not depend on subgroup reconvergence.
     let other_tangled = cx.tangled.iter().any(|&v| {
-        crate::lower::sync::barrier::reconverges(&cx.families.barrier, v)
-            && !strategy
-                .get(v.index())
-                .and_then(Option::as_ref)
-                .is_some_and(emulated_site)
+        !strategy
+            .get(v.index())
+            .and_then(Option::as_ref)
+            .is_some_and(emulated_site)
     });
     // The widest exchange: a site of a divergent block also publishes its lane's active flag (in
     // a uniform block every invocation is live or none is, so every lane is active and no flag

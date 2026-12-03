@@ -344,21 +344,7 @@ fn fixture() -> Option<Vec<u8>> {
     }
 }
 
-/// Whether `plan` holds a barrier the lockstep pass inserted for emulated simdgroups: a kernel whose
-/// lockstep order the profile keeps only on emulated simdgroups, whatever tier its class takes.
-fn lockstep_emulated(plan: &Plan) -> bool {
-    use crate::lower::strategy::Strategy;
-    use crate::lower::sync::barrier::{BarrierStrategy, Origin};
-    plan.strategy.iter().flatten().any(|s| {
-        matches!(
-            s,
-            Strategy::Barrier(BarrierStrategy::Barrier(b)) if b.origin == Origin::LockstepEmulated
-        )
-    })
-}
-
-/// Every kernel of the fixture under `p` and lowering inputs `inputs`, planned in `tier` (one whose
-/// lockstep order needs emulated simdgroups, [`lockstep_emulated`], in the `Emulated` tier), at
+/// Every kernel of the fixture under `p` and lowering inputs `inputs`, planned in `tier`, at
 /// each of `widths` (a module that pins 32 lanes at 32 alone), and
 /// [`reductions_in_metal_s_order`]. Returns how many kernels took their quads from the subgroup at
 /// the size the device gives (a varying size).
@@ -376,12 +362,7 @@ fn run_kernels(
     for (entry, locals, pairs) in KERNELS {
         let (plan, m) =
             typed_module_with(&bc, entry, p, inputs).unwrap_or_else(|e| panic!("{entry}: {e}"));
-        let want = if lockstep_emulated(&plan) {
-            Tier::Emulated
-        } else {
-            tier
-        };
-        assert_eq!(plan.simd.1, want, "{entry}");
+        assert_eq!(plan.simd.1, tier, "{entry}");
         varying += usize::from(plan.subgroup.varying);
         let pinned = [SubgroupSize::W32];
         let widths = if plan.subgroup.size == Some(32) {
@@ -494,9 +475,7 @@ fn quad_operations_run_cluster32_at_64_lanes() {
 /// Every kernel of the fixture is quad-only: where the kernel stage's narrowest subgroup is below
 /// 32 lanes (`lavapipe`'s 8; the Intel profiles' 8 to 32) it takes its quads from the subgroup at
 /// the size the device gives, the `Direct` tier with no pinned size, and one module computes
-/// Metal's answers at every size the device may run. A kernel whose lockstep order the profile
-/// keeps only on emulated simdgroups stays emulated, and one the lockstep pass gave a simdgroup
-/// barrier keeps its pin to 32 (run at 32 alone).
+/// Metal's answers at every size the device may run. A kernel that pins 32 lanes runs at 32 alone.
 #[test]
 fn quad_operations_run_direct_at_the_size_the_device_gives() {
     use SubgroupSize::{W16, W32, W8};

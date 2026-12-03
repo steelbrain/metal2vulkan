@@ -342,7 +342,7 @@ entry:
         let bc = k.bitcode(name)?;
         let mut m = Meter::new(&Budget::default());
         let none = FunctionConstantValues::defaults();
-        let e = specialized_entry(&bc, "k", &lavapipe(), &none, &[], &mut m)
+        let e = specialized_entry(&bc, "k", &none, &[], &mut m)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         Some(super::partition(&e))
     }
@@ -351,8 +351,7 @@ entry:
     /// observe its partition, nor one that asks whether its thread is a helper, which no kernel
     /// thread is, nor one that reduces a boolean vector of its own (`air.any`, `air.all`). The
     /// atomic updates the word after the one the kernel stores to: on the stored
-    /// word itself, lanes of one simdgroup race, and the lockstep barrier that orders them observes
-    /// the partition (`a_device_race_lockstep_orders_observes_the_partition`).
+    /// word itself, lanes of one simdgroup race.
     #[test]
     fn a_kernel_of_the_grid_alone_is_partition_oblivious() {
         let fence = "call void @air.atomic.fence(i32 1, i32 5, i32 2)\n  %v = add i32 %b, 1";

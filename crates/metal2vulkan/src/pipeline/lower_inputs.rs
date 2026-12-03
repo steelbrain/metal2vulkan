@@ -377,7 +377,7 @@ pub struct LoweringInputs {
     /// it, or, in a body that holds a workgroup barrier, walk it predicated to each barrier), so
     /// its simdgroup operations run on the live lanes, Metal's partial simdgroup. Every lane read
     /// ballots its live lanes (`simd::partly_live`). On emulated simdgroups (the input
-    /// `emulated_simdgroups`, a kernel whose lockstep order needs them, or the profile's tier) the
+    /// `emulated_simdgroups`, or the profile's tier) the
     /// invocations past Metal's threads walk to each exchange too, and the exchanges take Metal's
     /// threads as the threadgroup's (`simd::workgroup`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile

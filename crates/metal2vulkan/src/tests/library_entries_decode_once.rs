@@ -379,14 +379,8 @@ fn a_partition_check_and_the_kernels_compile_order_its_entry_once() {
         let entries = StageEntries::new();
         let inputs = LowerInputs::new();
         let mut meter = Meter::new(&Budget::standard());
-        kernel_observes_partition(
-            fd,
-            device.profile(),
-            InputsFrom::Given(&inputs),
-            &entries,
-            &mut meter,
-        )
-        .expect("the partition check");
+        kernel_observes_partition(fd, InputsFrom::Given(&inputs), &entries, &mut meter)
+            .expect("the partition check");
         assert_eq!(
             entries.orders(),
             (1, 0),

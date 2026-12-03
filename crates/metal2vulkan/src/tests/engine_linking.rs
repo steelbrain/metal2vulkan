@@ -593,7 +593,6 @@ fn a_linked_refusal_locates_an_instruction_of_the_specialized_entry() {
     };
     let none = FunctionConstantValues::defaults();
     let linked = complete(&caller, &functions, &none);
-    let p = profile("moltenvk-m3").expect("profile");
     let refusal = match compile_linked(&caller, &linked, "moltenvk-m3") {
         Err(Error::Unsupported(u)) => u,
         other => panic!("not refused: {:?}", other.map(|_| ())),
@@ -607,7 +606,7 @@ fn a_linked_refusal_locates_an_instruction_of_the_specialized_entry() {
     else {
         panic!("not located at an instruction: {refusal}");
     };
-    let spec = specialized_entry(&caller, CALLER, &p, &none, &linked, &mut meter()).expect("entry");
+    let spec = specialized_entry(&caller, CALLER, &none, &linked, &mut meter()).expect("entry");
     assert_eq!(function.to_string(), spec.ep.name.to_string());
     let body = spec
         .module
@@ -620,7 +619,7 @@ fn a_linked_refusal_locates_an_instruction_of_the_specialized_entry() {
     assert!(printed.contains("IsUniform"), "{printed}");
     // Without the linked functions the entry is not built: the reference needs its function.
     assert_eq!(
-        specialized_entry(&caller, CALLER, &p, &none, &[], &mut meter()).map(|_| ()),
+        specialized_entry(&caller, CALLER, &none, &[], &mut meter()).map(|_| ()),
         Err(needs("linked_scale"))
     );
 }

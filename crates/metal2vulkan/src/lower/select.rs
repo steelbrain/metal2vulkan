@@ -1526,8 +1526,6 @@ fn finish(
 ) -> Result<Plan, Error> {
     let p = cx.profile;
     let stage = cx.stage;
-    // The class of the lockstep pass's simdgroup barriers, beside the program's own.
-    sync::barrier::lockstep_class(&mut cx);
     // A kernel whose lockstep pairs the profile leaves unordered answers in the device's order.
     if cx.entry.lockstep.unordered {
         cx.precision.insert(PrecisionNote::SimdgroupAccessOrder);
@@ -1582,29 +1580,25 @@ fn finish(
         .map_err(|detail| Error::Internal(InternalError::new(InternalKind::Invariant, detail)))?;
 
     // A kernel compiled for dispatches with a partial simdgroup emulates its simdgroups whatever
-    // tier the profile's subgroups give them, and depends on that variant. A kernel whose lockstep
-    // order is only exact on emulated simdgroups emulates them on every dispatch, which no variant
-    // selects, and so does a large kernel whose `Direct` tier pins the device's widest mode
-    // (`simd::widest_pin`), unless the emulated tier refuses it below or the kernel keeps the pin
-    // (`widest_pin`, a plan made again past its driver's stage bound).
+    // tier the profile's subgroups give them, and depends on that variant. A large kernel whose
+    // `Direct` tier pins the device's widest mode (`simd::widest_pin`) emulates them on every
+    // dispatch, which no variant selects, unless the emulated tier refuses it below or the kernel
+    // keeps the pin (`widest_pin`, a plan made again past its driver's stage bound).
     let model = &p.fields().subgroup;
     let variant = cx.inputs.emulated_simdgroups && stage == Stage::Kernel;
-    let lockstep = cx.entry.lockstep.emulated && stage == Stage::Kernel;
     // A kernel whose every cross-lane operation stays inside its quad takes its quads from the
     // subgroup at the size the device gives, where the device's narrowest size is below 32: no
     // pin, so no widest mode to weigh. One with compute derivatives keeps the tier its class
     // takes: a flattened local size has no derivative quads (`dispatch::plan_kernel`).
     let quad_free = !variant
-        && !lockstep
         && !cx.families.barrier.compute_derivatives
         && simd::quad_only(&sel.strategy)
         && subgroup::quad_free(&cx.simd, stage, model);
     let widest = !variant
-        && !lockstep
         && !quad_free
         && widest_pin == simd::WidestPin::Weighed
         && simd::widest_pin(&cx, m)?;
-    let mut tier = if variant || lockstep || widest {
+    let mut tier = if variant || widest {
         if variant {
             cx.facts.insert(RuntimeFact::EmulatedSimdgroups);
         }

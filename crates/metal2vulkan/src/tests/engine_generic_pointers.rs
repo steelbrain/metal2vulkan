@@ -16,7 +16,7 @@ use crate::device::Device;
 use crate::error::{Error, Feature, GenericPointer};
 use crate::library::{FunctionConstantValues, Library};
 use crate::pipeline::testing::{
-    description, engine_dir, llvm_assemble, meter, profile, specialized_entry, AssembleError,
+    description, engine_dir, llvm_assemble, meter, specialized_entry, AssembleError,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 
@@ -44,12 +44,11 @@ fn compiled(library: &Library, stem: &str, entry: &str) -> Result<(), Error> {
         .map(|_| ())
 }
 
-/// Kernel `entry` of `bc` as the compile specializes it for profile `stem`, printed: the module a
-/// refusal's location names an instruction of.
-fn specialized(bc: &[u8], stem: &str, entry: &str) -> String {
-    let p = profile(stem).expect("profile");
+/// Kernel `entry` of `bc` as the compile specializes it, printed: the module a refusal's location
+/// names an instruction of.
+fn specialized(bc: &[u8], entry: &str) -> String {
     let none = FunctionConstantValues::defaults();
-    match specialized_entry(bc, entry, &p, &none, &[], &mut meter()) {
+    match specialized_entry(bc, entry, &none, &[], &mut meter()) {
         Ok(e) => print(&e.module),
         Err(e) => format!("not specialized: {e}"),
     }
@@ -71,7 +70,7 @@ fn generic_pointers_of_one_space_compile() {
             "generic_functor",
         ] {
             if let Err(e) = compiled(&library, stem, entry) {
-                panic!("{stem} {entry}: {e}\n{}", specialized(&bc, stem, entry));
+                panic!("{stem} {entry}: {e}\n{}", specialized(&bc, entry));
             }
         }
     }

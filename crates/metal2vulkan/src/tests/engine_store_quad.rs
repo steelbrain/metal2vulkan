@@ -318,15 +318,15 @@ fn entry_stores(e: &Entry) -> usize {
         .count()
 }
 
-/// `sst_lanes`' entry as a compile of it on `p` orders it.
-fn lanes_entry(bc: &[u8], what: &str, p: &DeviceProfile) -> Entry {
+/// `sst_lanes`' entry as a compile orders it: the same on every profile.
+fn lanes_entry(bc: &[u8]) -> Entry {
     let consts = FunctionConstantValues::defaults();
-    specialized_entry(bc, "sst_lanes", p, &consts, &[], &mut meter())
-        .unwrap_or_else(|e| panic!("{what}: the ordered entry: {e}"))
+    specialized_entry(bc, "sst_lanes", &consts, &[], &mut meter())
+        .unwrap_or_else(|e| panic!("the ordered entry: {e}"))
 }
 
 /// The identity domains order no lanes (`lower::simd::lockstep`): the store before `sst_lanes`'
-/// branch moves into both ways (seven stores) and no barrier is inserted.
+/// branch moves into both ways (seven stores).
 #[test]
 fn a_store_before_a_divergent_branch_moves_into_both_ways() {
     let bc = match metal2vulkan_devtools::llvm_assemble_text(LANES) {
@@ -337,13 +337,6 @@ fn a_store_before_a_divergent_branch_moves_into_both_ways() {
         }
         Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected sst_lanes: {why}"),
     };
-    for (what, p) in identity_profiles() {
-        let e = lanes_entry(&bc, &what, &p);
-        assert_eq!(
-            entry_stores(&e),
-            7,
-            "{what}: the store moves into both ways"
-        );
-        assert!(e.lockstep.barriers.is_empty(), "{what}: no barrier");
-    }
+    let e = lanes_entry(&bc);
+    assert_eq!(entry_stores(&e), 7, "the store moves into both ways");
 }

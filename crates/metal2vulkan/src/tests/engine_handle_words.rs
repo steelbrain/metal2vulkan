@@ -329,7 +329,7 @@ fn every_handle_web_an_instruction_observes_is_refused() {
 fn webs(bc: &[u8], name: &str, p: &DeviceProfile) -> u32 {
     let m = &mut meter();
     let consts = FunctionConstantValues::defaults();
-    let e = specialized_entry(bc, name, p, &consts, &[], m).expect("entry");
+    let e = specialized_entry(bc, name, &consts, &[], m).expect("entry");
     let memory = crate::memory::plan::analyze_memory(&e, p, m).expect("memory plan");
     memory.words.count()
 }

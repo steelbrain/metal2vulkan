@@ -186,10 +186,10 @@ impl DeviceProfile {
         (planned, CompileReport::of(&m))
     }
 
-    /// Entry `d` as this profile's compile under `inputs` specializes it: its constants, its
-    /// linked functions, and the order Apple's simdgroup lockstep gives its threadgroup
-    /// accesses, made explicit for this profile. It is the compile's own entry, built by the same
-    /// code, so a refusal's location (function, block, instruction) names an instruction of it.
+    /// Entry `d` as this profile's compile under `inputs` specializes and orders it: its constants,
+    /// its linked functions, and its lockstep pairs found. It is the compile's own entry, built by
+    /// the same code, so a refusal's location (function, block, instruction) names an instruction
+    /// of it.
     pub fn specialized_entry(
         &self,
         d: &EntryDescriptor<'_>,
@@ -198,7 +198,7 @@ impl DeviceProfile {
     ) -> Result<Entry, Error> {
         let mut m = Meter::new(budget);
         guarded(|| {
-            ordered_entry(&d.request(InputsFrom::Given(inputs)), self, &mut m)
+            ordered_entry(&d.request(InputsFrom::Given(inputs)), &mut m)
                 .map(|specialized| specialized.spec)
         })
     }

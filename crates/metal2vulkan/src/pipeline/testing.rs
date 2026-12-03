@@ -347,25 +347,17 @@ pub fn typed_module_linked_with(
 
 /// Entry `entry` of `bitcode` as a compile specializes it before selection: its function
 /// constants `consts`, its visible-function references resolved against the `linked` functions, and
-/// the order Apple's simdgroup lockstep gives threadgroup accesses made explicit for `p`. It is the
-/// compile's own entry, built by the same code, so a refusal's location (function, block,
-/// instruction) names an instruction of it.
+/// its lockstep pairs found. It is the compile's own entry, built by the same code, so a refusal's
+/// location (function, block, instruction) names an instruction of it.
 pub fn specialized_entry(
     bitcode: &[u8],
     entry: &str,
-    p: &DeviceProfile,
     consts: &FunctionConstantValues,
     linked: &[LinkedSource<'_>],
     m: &mut Meter,
 ) -> Result<crate::air::Entry, Error> {
     let inputs = LowerInputs::new();
-    specialized_bitcode_entry(
-        bitcode,
-        EntryRef::Name(entry),
-        (consts, linked, &inputs),
-        p,
-        m,
-    )
+    specialized_bitcode_entry(bitcode, EntryRef::Name(entry), (consts, linked, &inputs), m)
 }
 
 fn typed_module_of(
@@ -376,13 +368,8 @@ fn typed_module_of(
     consts: &FunctionConstantValues,
 ) -> Result<(Plan, TypedModule), Error> {
     let m = &mut meter();
-    let spec = specialized_bitcode_entry(
-        bitcode,
-        EntryRef::Name(entry),
-        (consts, linked, inputs),
-        p,
-        m,
-    )?;
+    let spec =
+        specialized_bitcode_entry(bitcode, EntryRef::Name(entry), (consts, linked, inputs), m)?;
     let memory = crate::memory::static_root::analyze_memory(&spec, p, m)?;
     let widest = crate::lower::simd::WidestPin::Weighed;
     let plan = crate::lower::select::select(&spec, &memory, p, (inputs, widest), m)?;

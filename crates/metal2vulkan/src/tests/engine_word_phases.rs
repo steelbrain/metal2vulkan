@@ -114,7 +114,7 @@ fn identity_profiles_with(bound: bool) -> Vec<(String, DeviceProfile)> {
 fn proven(bc: &[u8], name: &str, p: &DeviceProfile) -> BTreeSet<u64> {
     let m = &mut meter();
     let consts = FunctionConstantValues::defaults();
-    let e = specialized_entry(bc, name, p, &consts, &[], m).expect("entry");
+    let e = specialized_entry(bc, name, &consts, &[], m).expect("entry");
     let memory = crate::memory::plan::analyze_memory(&e, p, m).expect("memory plan");
     let body = e
         .module

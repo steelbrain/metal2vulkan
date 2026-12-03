@@ -542,8 +542,7 @@ mode, where each lane's value takes four times the registers of the narrowest on
 entry, inlined, holds more than 256 AIR instructions and whose values are estimated to hold more
 than 36 32-bit words at once (live intervals over the body in layout order, a value read in a loop
 held to the loop's end) takes the emulated simdgroup tier there instead: each simdgroup is 32
-consecutive threads, its operations and lockstep barriers go through workgroup memory and
-workgroup barriers, and its module pins no subgroup size, so the driver chooses the width. Both
+consecutive threads, its operations go through workgroup memory and workgroup barriers, and its module pins no subgroup size, so the driver chooses the width. Both
 forms are exact. The runtime counts such kernels (`WorkCounts::widest_pin_kernels_emulated`). A
 kernel the emulated tier refuses (a 64-bit exchange, or a scratch that does not fit beside its
 threadgroup memory) keeps the pin.
@@ -1377,8 +1376,8 @@ invocations past it return before the body as a tile's do; an indirect dispatch'
 no grid and is unflagged, and all of its invocations run.
 `Device::kernel_observes_partition(&kernel, &inputs, &budget, &entries)` answers, before any
 lowering, what `CompiledFunction::observes_threadgroup_partition` answers for the compile under the
-same inputs (from the specialized entry `entries` holds, ordered for the device where its
-profile takes the lockstep order), so a runtime lowers only the variant a creation needs.
+same inputs (from the specialized entry `entries` holds), so a runtime lowers only the variant a
+creation needs.
 `CompiledFunction::is_image_only` (`KernelFacts::image_only`) states, from the AIR alone, a kernel
 that samples, gathers or reads a texture and loads, stores and updates atomically nothing through
 a `device` pointer (`constant` loads and texture writes allowed), which a runtime may run in

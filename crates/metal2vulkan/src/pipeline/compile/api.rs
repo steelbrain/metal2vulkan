@@ -251,7 +251,7 @@ impl Device {
         entries: &StageEntries,
     ) -> Result<bool, Error> {
         let mut m = Meter::new(b);
-        kernel_observes_partition(f, self.profile(), InputsFrom::Given(inp), entries, &mut m)
+        kernel_observes_partition(f, InputsFrom::Given(inp), entries, &mut m)
     }
 
     /// The key of the compute pipeline `d` (no decode).

@@ -29,7 +29,7 @@
 
 /// [`specialize_one`](super::specialize_one): decoding, linking and specializing the entry.
 pub(crate) const SPECIALIZE: u32 = 7;
-/// The lockstep pass ([`lockstep::order`](crate::lower::simd::lockstep::order)).
+/// The lockstep pass ([`lockstep::find`](crate::lower::simd::lockstep::find)).
 pub(crate) const LOCKSTEP: u32 = 8;
 /// The memory plan ([`analyze_memory`](crate::memory::plan::analyze_memory)).
 pub(crate) const MEMORY: u32 = 6;

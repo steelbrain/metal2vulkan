@@ -5,31 +5,19 @@
 //! barrier between them, and still read the old word. Vulkan orders nothing there: lavapipe runs
 //! a workgroup in chunks of invocations, each up to the next barrier, and the CPU interpreter
 //! models that schedule with 8-lane subgroups that each run to their next barrier
-//! (`SubgroupSize::W8`), in both orders. Each kernel below is written from scratch so that the
-//! chunked schedule reads a word another chunk already overwrote; the translation inserts the
-//! barrier lockstep stood for (`lower::simd::lockstep`), and every schedule then reads what
-//! lockstep reads:
-//!
-//! - a conflict in workgroup-uniform control flow takes a threadgroup barrier and raises no
-//!   simd class (`barrier.lockstep.threadgroup`);
-//! - a conflict in one block of a divergent region takes a simdgroup barrier, a subgroup barrier
-//!   on a 32-lane subgroup and a predicated workgroup barrier on emulated simdgroups
-//!   (`barrier.lockstep.simdgroup`), also where only Metal's barrier contract makes the region's
-//!   simdgroups run together;
-//! - a conflict across the iterations of a loop whose only simdgroup-uniform position is the
-//!   loop's header takes a simdgroup barrier there;
-//! - a conflict no barrier position orders on a subgroup (an arm then a divergent loop) takes a
-//!   simdgroup barrier that only emulated simdgroups make exact, and the kernel takes the
-//!   `Emulated` tier (`barrier.lockstep.emulated.simdgroup`).
+//! (`SubgroupSize::W8`), in both orders. The translation inserts no barrier for such a pair: the
+//! lockstep pass (`lower::simd::lockstep`) only finds one, and the module records
+//! `PrecisionNote::SimdgroupAccessOrder`, so the pair runs in the device's order.
 //!
 //! Accesses the IR proves disjoint between the threads of a simdgroup (each thread's own word,
 //! two objects, two constant words, words further apart than a simdgroup spans, words a loop
 //! counter's bounds keep apart, each thread's own word of whichever row an iteration picks, a
 //! counter stepping by more than its threads' starts differ, a tree reduction's halves under
 //! its guard (also where the guard tests the index widened once), a guarded word below the bytes the others touch, a tile's rows further apart than
-//! its columns span and its blocks further apart than its rows) take nothing, and so do stores
-//! of one value every thread stores alike and accesses one thread of a simdgroup at most runs
-//! (`if (t == 0)`). No GPU is used; `llvm-as` assembles the kernels and a missing tool skips
+//! its columns span and its blocks further apart than its rows) form no pair, and neither do
+//! stores of one value every thread stores alike nor accesses one thread of a simdgroup at most
+//! runs (`if (t == 0)`): each kernel below reads what lockstep reads under every schedule, and
+//! the long barrier-free kernels bound the pass's ledger and work. No GPU is used; `llvm-as` assembles the kernels and a missing tool skips
 //! visibly.
 
 use std::collections::BTreeMap;
@@ -438,69 +426,6 @@ define void @device_own(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
 }
 "#;
 
-/// `arms` through device memory, the shape Apple's front end gives the M3 probe's `arm` kernel: the
-/// odd lanes store to their own word of `out` in one arm of a branch, and the even lanes read their
-/// odd neighbour's word in the other and keep it in another object (the probe's second buffer; here
-/// `@tg`). Program order does not order the two arms, and lockstep does not either: the M3 ran this
-/// branch's true arm first (every even lane read the word as it was before), so a barrier ordering
-/// the store first would answer what Metal does not.
-const DEVICE_ARMS: &str = r#"
-define void @device_arms(ptr addrspace(1) %0, i32 %1, i32 %sg) #0 {
-  %3 = zext i32 %1 to i64
-  %4 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %3
-  %5 = and i32 %1, 1
-  %6 = icmp eq i32 %5, 0
-  br i1 %6, label %even, label %odd
-
-even:
-  %7 = xor i32 %1, 1
-  %8 = zext i32 %7 to i64
-  %9 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %8
-  %10 = load i32, ptr addrspace(1) %9, align 4
-  %11 = getelementptr inbounds [64 x i32], ptr addrspace(3) @tg, i64 0, i64 %3
-  store i32 %10, ptr addrspace(3) %11, align 4
-  br label %done
-
-odd:
-  %12 = mul i32 %1, 3
-  store i32 %12, ptr addrspace(1) %4, align 4
-  br label %done
-
-done:
-  ret void
-}
-"#;
-
-/// A kernel that writes texel `(t, 0)` and then texel `(t ^ 1, 0)` of one texture: a texture is a
-/// handle in the device address space, not a buffer word, so the device pass orders nothing
-/// there.
-const DEVICE_TEXTURE: &str = r#"
-declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float>, i32, i32)
-
-define void @device_texture(ptr addrspace(1) %tex, i32 %t) #0 {
-  %c = insertelement <2 x i32> zeroinitializer, i32 %t, i64 0
-  tail call void @air.write_texture_2d.v4f32(ptr addrspace(1) %tex, <2 x i32> %c, <4 x float> zeroinitializer, i32 0, i32 2)
-  %u = xor i32 %t, 1
-  %d = insertelement <2 x i32> zeroinitializer, i32 %u, i64 0
-  tail call void @air.write_texture_2d.v4f32(ptr addrspace(1) %tex, <2 x i32> %d, <4 x float> <float 1.0, float 1.0, float 1.0, float 1.0>, i32 0, i32 2)
-  ret void
-}
-
-attributes #0 = { convergent mustprogress nounwind willreturn }
-
-!air.kernel = !{!0}
-!air.version = !{!5}
-!air.language_version = !{!6}
-
-!0 = !{ptr @device_texture, !1, !2}
-!1 = !{}
-!2 = !{!3, !4}
-!3 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"tex"}
-!4 = !{i32 1, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
-!5 = !{i32 2, i32 8, i32 0}
-!6 = !{!"Metal", i32 4, i32 0, i32 0}
-"#;
-
 /// Thread 0 alone walks a chain through device memory, `out[k + 1] = out[k] + 1` for `k` in
 /// `0..4`, behind `if (t == 0)`: one thread of a simdgroup at most runs the accesses, so no two
 /// threads of one meet there, and the device pass inserts nothing. `out[t] = t` up to 4.
@@ -604,11 +529,6 @@ fn run_shape(plan: &Plan, m: &TypedModule, local: [u32; 3], lanes: SubgroupSize)
     outs.swap_remove(0)
 }
 
-/// The census count of strategy `name` in `plan`.
-fn uses(plan: &Plan, name: &str) -> u32 {
-    plan.census().get(name).map_or(0, |&(n, _)| n)
-}
-
 /// Kernel `name` planned on `profile`, run at each width in `lanes` with `threads` threads, read
 /// as lockstep reads (`expect`). Returns the plan.
 fn check(
@@ -644,14 +564,9 @@ fn disjoint_accesses_take_no_barrier() {
         ("offsets", OFFSETS, &offsets),
     ] {
         for profile_name in ["lavapipe", "moltenvk-m3"] {
-            let Some(plan) = check(name, body, profile_name, 64, &CHUNKED, expect) else {
+            if check(name, body, profile_name, 64, &CHUNKED, expect).is_none() {
                 return;
-            };
-            let census = plan.census();
-            assert!(
-                !census.keys().any(|k| k.starts_with("barrier.lockstep")),
-                "{name} on {profile_name}: {census:?}"
-            );
+            }
         }
     }
 }
@@ -670,14 +585,9 @@ fn bounded_rowed_strided_and_guarded_accesses_take_no_barrier() {
         ("signed_guard", SIGNED_GUARD, 32, &guard),
     ] {
         for profile_name in ["lavapipe", "moltenvk-m3"] {
-            let Some(plan) = check(name, body, profile_name, threads, &CHUNKED, expect) else {
+            if check(name, body, profile_name, threads, &CHUNKED, expect).is_none() {
                 return;
-            };
-            let census = plan.census();
-            assert!(
-                !census.keys().any(|k| k.starts_with("barrier.lockstep")),
-                "{name} on {profile_name}: {census:?}"
-            );
+            }
         }
     }
 }
@@ -701,12 +611,6 @@ fn a_guarded_access_apart_by_its_bytes_takes_no_barrier() {
         ) else {
             return;
         };
-        let census = plan.census();
-        assert!(
-            !census.keys().any(|k| k.starts_with("barrier.lockstep")),
-            "{profile_name}: {census:?} {:?}",
-            plan.simd
-        );
         assert_eq!(
             plan.simd,
             (SimdClass::LaneArithmetic, Tier::Linear),
@@ -719,63 +623,12 @@ fn a_guarded_access_apart_by_its_bytes_takes_no_barrier() {
 #[test]
 fn a_threads_own_device_word_takes_no_barrier() {
     for profile_name in ["lavapipe", "moltenvk-m3", "runtime-floor"] {
-        let Some(plan) = check("device_own", DEVICE_OWN, profile_name, 32, &CHUNKED, |t| {
+        if check("device_own", DEVICE_OWN, profile_name, 32, &CHUNKED, |t| {
             t + 1
-        }) else {
+        })
+        .is_none()
+        {
             return;
-        };
-        for name in [
-            "barrier.lockstep.threadgroup",
-            "barrier.lockstep.simdgroup",
-            "barrier.lockstep.emulated.simdgroup",
-        ] {
-            assert_eq!(uses(&plan, name), 0, "{name} on {profile_name}");
-        }
-    }
-}
-
-/// The two arms of a branch take no device barrier between them: neither reaches the other, and
-/// Metal's own answer is the arm order its GPU chose, not lockstep's program order.
-#[test]
-fn a_branchs_two_arms_take_no_device_barrier() {
-    for profile_name in ["lavapipe", "moltenvk-m3", "runtime-floor"] {
-        let Some(bc) = assemble("device_arms", DEVICE_ARMS) else {
-            return;
-        };
-        let p = profile(profile_name).expect("profile");
-        let (plan, _) = typed_module(&bc, "device_arms", &p)
-            .unwrap_or_else(|e| panic!("device_arms on {profile_name}: {e}"));
-        for name in [
-            "barrier.lockstep.threadgroup",
-            "barrier.lockstep.simdgroup",
-            "barrier.lockstep.emulated.simdgroup",
-        ] {
-            assert_eq!(uses(&plan, name), 0, "{name} on {profile_name}");
-        }
-    }
-}
-
-/// The lockstep census names of the inserted barriers.
-const LOCKSTEP_NAMES: [&str; 4] = [
-    "barrier.lockstep.threadgroup",
-    "barrier.lockstep.threadgroup.rows",
-    "barrier.lockstep.simdgroup",
-    "barrier.lockstep.emulated.simdgroup",
-];
-
-/// Texture calls take no device barrier: their pointer is the texture's handle.
-#[test]
-fn texture_calls_take_no_device_barrier() {
-    let text = format!("{HEADER}\n{DEVICE_TEXTURE}");
-    let Some(bc) = assemble_text("device_texture", &text) else {
-        return;
-    };
-    for profile_name in ["lavapipe", "moltenvk-m3", "nvidia-rtx5080-laptop"] {
-        let p = profile(profile_name).expect("profile");
-        let (plan, _) = typed_module(&bc, "device_texture", &p)
-            .unwrap_or_else(|e| panic!("device_texture on {profile_name}: {e}"));
-        for name in LOCKSTEP_NAMES {
-            assert_eq!(uses(&plan, name), 0, "{name} on {profile_name}");
         }
     }
 }
@@ -817,9 +670,6 @@ fn accesses_one_thread_of_a_simdgroup_runs_take_no_barrier() {
         ) else {
             return;
         };
-        for name in LOCKSTEP_NAMES {
-            assert_eq!(uses(&plan, name), 0, "{name} on {profile_name}");
-        }
         assert_eq!(plan.simd.1, Tier::NoSubgroup, "{profile_name}");
     }
 }
@@ -845,9 +695,6 @@ fn the_busy_kernel_takes_no_lockstep_barrier() {
         let p = profile(profile_name).expect("profile");
         let (plan, _) = typed_module(&bc, "agx_yield_lookback", &p)
             .unwrap_or_else(|e| panic!("agx_yield_lookback on {profile_name}: {e}"));
-        for name in LOCKSTEP_NAMES {
-            assert_eq!(uses(&plan, name), 0, "{name} on {profile_name}");
-        }
         assert_eq!(plan.simd.1, Tier::NoSubgroup, "{profile_name}");
     }
 }
@@ -859,18 +706,17 @@ fn the_busy_kernel_takes_no_lockstep_barrier() {
 fn a_store_loop_at_one_address_takes_no_barrier() {
     let last = |t: u32| if t < 16 { 4 * t + 3 } else { 0 };
     for profile_name in LONE_PROFILES {
-        let Some(plan) = check(
+        if check(
             "device_shared_slot",
             DEVICE_SHARED_SLOT,
             profile_name,
             32,
             lanes_of(profile_name),
             last,
-        ) else {
+        )
+        .is_none()
+        {
             return;
-        };
-        for name in LOCKSTEP_NAMES {
-            assert_eq!(uses(&plan, name), 0, "{name} on {profile_name}");
         }
     }
 }

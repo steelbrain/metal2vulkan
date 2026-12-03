@@ -3,11 +3,8 @@
 //! `VkPipeline` its finish_pipeline makes, and an indirect dispatch at its own threadgroup size; a
 //! precise one answers the same words in a tile as at the app's shape. A kernel that does observe it runs whole grids at
 //! their own size, a `dispatchThreads` grid that is not a whole number of threadgroups on its
-//! partial-threadgroups variant, and a threadgroup count past the device's limit split; one whose
-//! only observations are lockstep barriers that run where each SIMD group lies within one row runs
-//! grids in rows on its one-row tiles, while one whose lockstep barriers all order pairs across
-//! rows, and one that reads another row's word after a threadgroup barrier, keep their own size
-//! there. Each
+//! partial-threadgroups variant, and a threadgroup count past the device's limit split; one that
+//! reads another row's word after a threadgroup barrier keeps its own size there. Each
 //! answer is checked against the program's, and each `VkPipeline` made after creation is a
 //! first-use wait the counters record. Vector accesses through pointers cast from a `uint`
 //! buffer land at their own addresses, 4, 8 or 12 bytes past a multiple of 16, as Metal places them.
@@ -5443,8 +5440,7 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
     /// `[[threadgroup(0)]]` region of `params[0]` words: each thread stores each of its words'
     /// indices, and after a barrier writes, for each of its words `k`, the word `params[0] - 1 - k`
     /// to `out[k]`, and after a barrier on device memory, for each of its `float4`s `j`, the
-    /// `float4`'s sum to `out[params[0] + j]`. The kernel leaves no pair to lockstep, so no device
-    /// runs it on emulated SIMD groups, whose arena keeps composed words: it masks `params[0]` to
+    /// `float4`'s sum to `out[params[0] + j]`. The kernel leaves no pair to lockstep: it masks `params[0]` to
     /// 18 bits (every device's limit is fewer words), which bounds each loop's counter, and each
     /// loop indexes one pointer by its counter (the sums' is `out + params[0]`), so two threads of
     /// one SIMD group never meet within a loop; and the barrier orders the two loops' stores to
@@ -5561,10 +5557,6 @@ declare void @air.wg.barrier(i32, i32)
                 .compile_function(function, &descriptor.lowering_inputs(), &Budget::standard())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let census = &lowered.strategies().entries;
-            let lockstep: Vec<_> = (census.keys())
-                .filter(|strategy| strategy.starts_with("barrier.lockstep"))
-                .collect();
-            assert!(lockstep.is_empty(), "{name}: {lockstep:?}");
             for strategy in [
                 "access.threadgroup.store.floats",
                 "access.threadgroup.load.floats",

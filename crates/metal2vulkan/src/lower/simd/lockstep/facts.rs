@@ -281,9 +281,6 @@ pub(super) enum Basis {
     Lane,
     /// Its index in its threadgroup.
     Index,
-    /// The `x` of its position in its threadgroup, where each simdgroup lies within one row
-    /// (`AddrFacts::rows`).
-    Position,
 }
 
 /// An address as a base every thread of a simdgroup shares, plus a byte offset computed from the
@@ -292,10 +289,7 @@ pub(super) enum Basis {
 ///
 /// The place is what the offset reads ([`Basis`]): the thread's index in its threadgroup, which
 /// is `p` (a simdgroup is the 32 consecutive linear threads from a multiple of 32, and a
-/// threadgroup has at most 1024 threads); its index in its simdgroup, `p mod 32`; or, where each
-/// simdgroup lies within one row of its threadgroup (a single row, whose `x` is the linear index,
-/// or rows of a multiple of 32 threads, whose `x` is the linear index less a multiple of 32), the
-/// `x` of its position, which is `p` there too. Two threads of one simdgroup are two lanes `i != j`
+/// threadgroup has at most 1024 threads); or its index in its simdgroup, `p mod 32`. Two threads of one simdgroup are two lanes `i != j`
 /// of one `k`; places past a threadgroup's threads only add pairs, which is the sound side.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Lanes {
@@ -1093,21 +1087,15 @@ pub(super) struct AddrFacts<'a> {
     /// By pointer: its address at each place ([`AddrFacts::lanes`]), once computed, which the
     /// accesses through it share.
     lanes_of: BTreeMap<Value, Option<Rc<Lanes>>>,
-    /// Each simdgroup lies within one row of its threadgroup (a single row, or rows of a multiple
-    /// of 32 threads), so two of its threads' positions differ in `x` ([`AddrFacts::builtin_inj`])
-    /// and are equal in `y` and `z` ([`AddrFacts::fixed`]).
-    rows: bool,
 }
 
 impl<'a> AddrFacts<'a> {
-    /// The facts of kernel `e`'s body, under uniformity `u` among a simdgroup's threads; `rows`:
-    /// of a threadgroup whose simdgroups each lie within one row.
+    /// The facts of kernel `e`'s body, under uniformity `u` among a simdgroup's threads.
     pub fn new(
         e: &'a Entry,
         body: &'a Body,
         layouts: &'a TypeLayouts,
         u: &'a Uniformity,
-        rows: bool,
         m: &mut Meter,
     ) -> Result<AddrFacts<'a>, Error> {
         let n = body.insts.len();
@@ -1136,7 +1124,6 @@ impl<'a> AddrFacts<'a> {
             guards: BTreeMap::new(),
             merges: BTreeMap::new(),
             lanes_of: BTreeMap::new(),
-            rows,
         })
     }
 
@@ -1470,19 +1457,9 @@ impl<'a> AddrFacts<'a> {
             Value::Arg(a) => match builtin(a.raw()) {
                 Some(Builtin::ThreadIndexInThreadgroup) => Basis::Index,
                 Some(Builtin::ThreadIndexInSimdgroup) => Basis::Lane,
-                Some(Builtin::ThreadPositionInThreadgroup) if self.rows => Basis::Position,
                 _ => return Ok(None),
             },
             _ => match self.kind(v) {
-                Some(InstKind::ExtractElement {
-                    vec: Value::Arg(a),
-                    idx: Value::Const(c),
-                }) if self.rows
-                    && builtin(a.raw()) == Some(Builtin::ThreadPositionInThreadgroup)
-                    && const_int(self.e, *c) == Some(0) =>
-                {
-                    Basis::Position
-                }
                 Some(&InstKind::BinOp { op, a, b, .. }) => {
                     if self.lane_program(a, (program, basis, ops), m)?.is_none()
                         || self.lane_program(b, (program, basis, ops), m)?.is_none()
@@ -1539,9 +1516,7 @@ impl<'a> AddrFacts<'a> {
         };
         *basis = match (*basis, place) {
             (Basis::Lane, b) | (b, Basis::Lane) => b,
-            (x, y) if x == y => x,
-            // An index and a position: one place only in a single row.
-            _ => return Ok(None),
+            (Basis::Index, Basis::Index) => Basis::Index,
         };
         m.grow(program, 1)?;
         program.push(LaneOp::Place {
@@ -3242,16 +3217,16 @@ impl<'a> AddrFacts<'a> {
         };
         Ok(match v {
             // A scalar position is its `x`.
-            Value::Arg(a) => self.builtin_inj(a.raw(), true).and_then(|i| i.truncated(w)),
+            Value::Arg(a) => self.builtin_inj(a.raw()).and_then(|i| i.truncated(w)),
             Value::Const(_) => None,
             Value::Inst(_) => match self.kind(v) {
                 // A component of a position vector.
                 Some(InstKind::ExtractElement {
                     vec: Value::Arg(a),
                     idx: Value::Const(c),
-                }) if self.is_position(a.raw()) => self
-                    .builtin_inj(a.raw(), const_int(self.e, *c) == Some(0))
-                    .and_then(|i| i.truncated(w)),
+                }) if self.is_position(a.raw()) => {
+                    self.builtin_inj(a.raw()).and_then(|i| i.truncated(w))
+                }
                 Some(InstKind::BinOp {
                     op: op @ (BinOp::Add | BinOp::Sub | BinOp::Or),
                     a,
@@ -3374,10 +3349,8 @@ impl<'a> AddrFacts<'a> {
     /// position, in the grid or in the threadgroup, is the threadgroup's origin, one for the
     /// simdgroup, plus the thread's position in the threadgroup, below 1024: two threads' differ by
     /// at most 1023, and may be equal (in a threadgroup narrower than 32, threads of a simdgroup
-    /// share an `x`). Where each simdgroup lies within one row of its threadgroup (`rows`), the
-    /// `x` of a position (`x`: the value is it) is the row's first plus the thread's place in the
-    /// row, so it differs by 1 to 31 between two threads of a simdgroup, as an index does.
-    fn builtin_inj(&self, param: u32, x: bool) -> Option<Inj> {
+    /// share an `x`).
+    fn builtin_inj(&self, param: u32) -> Option<Inj> {
         let role = &self.e.ep.params.iter().find(|p| p.param == param)?.role;
         let index = Inj {
             step: 1,
@@ -3388,9 +3361,6 @@ impl<'a> AddrFacts<'a> {
             ParamRole::Builtin(
                 Builtin::ThreadIndexInSimdgroup | Builtin::ThreadIndexInThreadgroup,
             ) => Some(index),
-            ParamRole::Builtin(
-                Builtin::ThreadPositionInGrid | Builtin::ThreadPositionInThreadgroup,
-            ) if self.rows && x => Some(index),
             ParamRole::Builtin(
                 Builtin::ThreadPositionInGrid | Builtin::ThreadPositionInThreadgroup,
             ) => Some(Inj {
@@ -3417,12 +3387,8 @@ impl<'a> AddrFacts<'a> {
 
     /// Whether integer `v` holds a thread's place among the linear threads of its threadgroup in
     /// its bits from the fifth up, which the 32 threads of a simdgroup then share (a simdgroup is
-    /// 32 consecutive linear threads from a multiple of 32): a thread's index in its threadgroup,
-    /// and, where each simdgroup lies within one row of its threadgroup (`rows`: a single row,
-    /// whose `x` is the linear index, or rows of a multiple of 32 threads, whose `x` is the linear
-    /// index less a multiple of 32), the `x` of its position in the threadgroup (never of its
-    /// position in the grid, whose threadgroup origin need not be a multiple of 32); through
-    /// zero extensions, truncations to 5 bits or more and freezes, at most [`MAX_FIXED`] deep.
+    /// 32 consecutive linear threads from a multiple of 32): a thread's index in its threadgroup;
+    /// through zero extensions, truncations to 5 bits or more and freezes, at most [`MAX_FIXED`] deep.
     fn aligned(&self, v: Value, depth: u32) -> bool {
         if depth >= MAX_FIXED {
             return false;
@@ -3439,20 +3405,8 @@ impl<'a> AddrFacts<'a> {
                 })
         };
         match v {
-            Value::Arg(a) => match builtin(a.raw()) {
-                Some(Builtin::ThreadIndexInThreadgroup) => true,
-                Some(Builtin::ThreadPositionInThreadgroup) => self.rows,
-                _ => false,
-            },
+            Value::Arg(a) => builtin(a.raw()) == Some(Builtin::ThreadIndexInThreadgroup),
             _ => match self.kind(v) {
-                Some(InstKind::ExtractElement {
-                    vec: Value::Arg(a),
-                    idx: Value::Const(c),
-                }) => {
-                    self.rows
-                        && builtin(a.raw()) == Some(Builtin::ThreadPositionInThreadgroup)
-                        && const_int(self.e, *c) == Some(0)
-                }
                 Some(
                     InstKind::Cast {
                         op: CastOp::ZExt,
@@ -3471,11 +3425,10 @@ impl<'a> AddrFacts<'a> {
 
     /// Whether `v` is one value in every thread of a simdgroup at one dynamic instance: uniform
     /// among them, a size query of one texture (`get_width`, `get_num_samples` and the others,
-    /// which read only the texture and the level they name), or, where each simdgroup lies within
-    /// one row of its threadgroup (`rows`), a `y` or `z` component of a position (the row's), a
-    /// place among the threadgroup's linear threads ([`AddrFacts::aligned`]) with its low five
-    /// bits cleared (`& -32`) or shifted out (`>> 5`), and any integer operation or cast of such
-    /// values, at most [`MAX_FIXED`] operations deep.
+    /// which read only the texture and the level they name), a place among the threadgroup's
+    /// linear threads ([`AddrFacts::aligned`]) with its low five bits cleared (`& -32`) or shifted
+    /// out (`>> 5`), and any integer operation or cast of such values, at most [`MAX_FIXED`]
+    /// operations deep.
     fn fixed(&self, v: Value, depth: u32, m: &mut Meter) -> Result<bool, Error> {
         if self.uniform(v) {
             return Ok(true);
@@ -3498,14 +3451,6 @@ impl<'a> AddrFacts<'a> {
                     }
                 }
                 true
-            }
-            Some(InstKind::ExtractElement {
-                vec: Value::Arg(a),
-                idx: Value::Const(c),
-            }) => {
-                self.rows
-                    && self.is_position(a.raw())
-                    && const_int(self.e, *c).is_some_and(|i| i != 0)
             }
             // The simdgroup's first thread's place ([`AddrFacts::aligned`]): its low five bits
             // cleared by a mask, or shifted out.

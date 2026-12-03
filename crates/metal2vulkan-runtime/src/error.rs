@@ -1363,8 +1363,7 @@ pub enum Gap {
     /// runs only whole ones: Metal runs the last threadgroup of such an axis with the threads
     /// left. The translator refuses the variant of a kernel whose SIMD groups it emulates
     /// (SIMD-group operations where the device's compute subgroups are neither 32 lanes nor 64 or
-    /// 128 split into 32-lane clusters, or a lockstep pair in divergent flow on a device without
-    /// `VK_KHR_shader_maximal_reconvergence`), and of one whose barriers in a loop need a vote
+    /// 128 split into 32-lane clusters), and of one whose barriers in a loop need a vote
     /// word its workgroup memory cannot hold. Refused at the dispatch; the state's whole grids
     /// run. Any other failure of the variant's lowering is reported as itself
     /// ([`Error::Translation`], or [`Gap::KernelInput`] for an input the encoder does not supply).

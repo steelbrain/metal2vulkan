@@ -43,8 +43,8 @@
 //! device takes the `Emulated` tier instead when its entry, inlined, holds more than
 //! [`WIDEST_PIN_FLOOR`] instructions and its values are estimated to hold more than
 //! [`WIDEST_PIN_WORDS`] 32-bit words at once ([`pressure`], [`widest_pin`]): both tiers are exact
-//! (the `Emulated` tier keeps every simdgroup operation and lockstep barrier, through workgroup
-//! memory and barriers), and the emulated kernel takes no required size, so the driver chooses
+//! (the `Emulated` tier keeps every simdgroup operation, through workgroup memory and
+//! barriers), and the emulated kernel takes no required size, so the driver chooses
 //! its width. The census counts such a kernel once as [`WIDEST_PIN`]. A kernel the `Emulated`
 //! tier refuses (a 64-bit exchange, a scratch beside its arena past the device's shared memory)
 //! keeps the `Direct` tier.
@@ -180,11 +180,9 @@
 //! **Reconvergence**. An entry with a tangled instruction declares `MaximallyReconvergesKHR` where
 //! the profile has `shaderMaximalReconvergence`; otherwise it declares
 //! `SubgroupUniformControlFlowKHR` where available, and the artifact records
-//! `Reconvergence::ImplementationDefined` for every profile without maximal reconvergence. A
-//! threadgroup barrier the lockstep pass inserted stands where the whole threadgroup runs together
-//! and depends on no reconvergence (`sync::barrier::BarrierPlan::uniform_placed`): an entry whose
-//! only tangled instructions are such barriers declares no mode and records `Guaranteed`, as does
-//! an emulated kernel whose others are emulated sites (`workgroup::check`). Three kinds stand
+//! `Reconvergence::ImplementationDefined` for every profile without maximal reconvergence. An
+//! emulated kernel whose tangled instructions are all emulated sites declares no mode and records
+//! `Guaranteed` (`workgroup::check`). Three kinds stand
 //! where their invocations reach them together, which SPIR-V's own reconvergence gives but in a
 //! loop a back edge re-enters from inside a selection: a fragment's derivatives, implicit-LOD
 //! samples and LOD queries (`SelectCx::derivatives`), which are Metal's only where the quad
@@ -525,10 +523,9 @@ pub fn finish(
         let direct = raise(base, plan.direct_ops);
         let cluster = raise(base, plan.cluster_ops);
         // The emulated tier is the kernels' fallback: a `Cluster32` tier the cluster classes
-        // reach is preferred to it, except in a kernel compiled for emulated simdgroups or one
-        // whose lockstep order needs them, whose tier is `Emulated` whatever its class.
-        let emulated = (cx.inputs.emulated_simdgroups || cx.entry.lockstep.emulated)
-            && cx.stage == Stage::Kernel;
+        // reach is preferred to it, except in a kernel compiled for emulated simdgroups, whose
+        // tier is `Emulated` whatever its class.
+        let emulated = cx.inputs.emulated_simdgroups && cx.stage == Stage::Kernel;
         cx.simd = if emulated {
             direct
         } else {
@@ -567,9 +564,6 @@ pub fn finish(
     let fragment = cx.stage == Stage::Fragment;
     let (mut others, mut reached) = (false, false);
     for &v in &cx.tangled {
-        if !crate::lower::sync::barrier::reconverges(barriers, v) {
-            continue;
-        }
         if (fragment && cx.derivatives.contains(&v))
             || barriers.threadgroup.contains(&v)
             || together.contains(&v)
@@ -746,8 +740,8 @@ fn reads_live_lanes(s: &Strategy) -> bool {
 /// The tangled instructions of a kernel compiled without partial threadgroups or a flat grid that
 /// stand in a block every invocation of its workgroup executes together, the same number of times
 /// (`uniform`, under the kernel's unit axes: `divergent::workgroup_uniformity`): from `uniform`
-/// where `partly_live` computed it, else computed here where some tangled instruction is neither
-/// a threadgroup barrier nor one the lockstep pass placed. Empty for every other function. A
+/// where `partly_live` computed it, else computed here where some tangled instruction is not a
+/// threadgroup barrier. Empty for every other function. A
 /// kernel compiled with partial threadgroups or a flat grid (`LoweringInputs::flat_grid`) has
 /// none: its invocations past the grid return before the body, and SPIR-V reconverges only over
 /// all invocations, those that returned included ("Invocations may only resume executing the
@@ -766,9 +760,7 @@ fn together(
 ) -> Result<BTreeSet<ValueId>, Error> {
     let mut together = BTreeSet::new();
     let barriers = &cx.families.barrier;
-    let wanted = cx.tangled.iter().any(|&v| {
-        crate::lower::sync::barrier::reconverges(barriers, v) && !barriers.threadgroup.contains(&v)
-    });
+    let wanted = (cx.tangled.iter()).any(|&v| !barriers.threadgroup.contains(&v));
     let returns_early = cx.inputs.partial_threadgroups || cx.inputs.flat_grid;
     if cx.stage != Stage::Kernel || returns_early || !wanted {
         return Ok(together);

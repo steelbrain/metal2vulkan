@@ -74,7 +74,6 @@ fn every_fact() -> Vec<RuntimeFact> {
         RuntimeFact::CallStackDepth { depth: 8 },
         RuntimeFact::OpenClMode,
         RuntimeFact::OpenClLineTexture { slot },
-        RuntimeFact::RowLockstep,
         RuntimeFact::AddressAlignment { slot, align: 16 },
         RuntimeFact::FlatGrid,
         RuntimeFact::CallThreadgroups,
@@ -177,7 +176,6 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::PrivateList => 56,
         RuntimeFact::PartialObjectThreadgroups => 59,
         RuntimeFact::OpenClMode => 61,
-        RuntimeFact::RowLockstep => 62,
         RuntimeFact::BorderTexels { .. } => 46,
         RuntimeFact::CallThreadgroups => 60,
         RuntimeFact::PartialThreadgroups => 57,
@@ -194,7 +192,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..63).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..62).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -230,8 +228,7 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                     ..
                 }
                 | RuntimeFact::ObjectThreadgroupArena { .. }
-                | RuntimeFact::AddressAlignment { .. }
-                | RuntimeFact::RowLockstep => Mechanism::PlanTimeCheck,
+                | RuntimeFact::AddressAlignment { .. } => Mechanism::PlanTimeCheck,
                 RuntimeFact::DispatchGrid
                 | RuntimeFact::TileThreadgroup { .. }
                 | RuntimeFact::PartialObjectThreadgroups
