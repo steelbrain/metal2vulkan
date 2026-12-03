@@ -1487,13 +1487,17 @@ fn small_float_bits(
     let normal = fb.binary(BinOp::ISub, a, rebias)?;
     let down = ku4(fb, m.map(|m| 23 - m))?;
     let normal = fb.binary(BinOp::ShiftRightLogical, normal, down)?;
-    // A denormal: the value times `2^(14 + m)`, an exact integer.
-    let af = fb.convert(ConvOp::Bitcast, a, fv)?;
+    // A denormal: the value times `2^(14 + m)`, an exact integer below `2^m`. A normal lane (an
+    // infinity and a NaN included) converts zero instead, since its product may be past `u32`,
+    // where `OpConvertFToU` is undefined; the select below drops the code it gives.
+    let smallest = ku4(fb, [113; 4])?;
+    let is_normal = fb.binary(BinOp::UGreaterThanEqual, e, smallest)?;
+    let none = ku4(fb, [0; 4])?;
+    let small = fb.select(is_normal, none, a)?;
+    let af = fb.convert(ConvOp::Bitcast, small, fv)?;
     let scale = kf4(fb, m.map(|m| 2f32.powi(14 + m as i32)))?;
     let den = fb.binary(BinOp::FMul, af, scale)?;
     let den = fb.convert(ConvOp::ConvertFToU, den, uv)?;
-    let smallest = ku4(fb, [113; 4])?;
-    let is_normal = fb.binary(BinOp::UGreaterThanEqual, e, smallest)?;
     let bits = fb.select(is_normal, normal, den)?;
     let fraction = ku4(fb, [0x007f_ffff; 4])?;
     let f = fb.binary(BinOp::BitwiseAnd, a, fraction)?;
