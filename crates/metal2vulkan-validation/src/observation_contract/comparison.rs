@@ -186,6 +186,8 @@ impl UlpTable {
 ///   Vulkan does not define without `VK_EXT_depth_range_unrestricted`.
 /// - `StencilOutputOverlap`: unbounded: a sample two fragments of one draw reach stores the OR of
 ///   their stencil outputs where Metal stores the later one, which moves any of its 8 bits.
+/// - `DeviceHalfDenormals`: unbounded: a half denormal the device flushes is a zero where Metal
+///   keeps it, which a later operation can carry to any value (a quotient, a reciprocal's sign).
 /// - `CubeGradientFootprint`: unbounded: Apple's approximate length and truncated level against the
 ///   device's can select another level or filter near a boundary, which changes whole texels, not
 ///   lanes.
@@ -337,7 +339,8 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DeviceOcclusionCount
         | N::VertexSimdgroupGrouping
         | N::RestrictedDepthUpload
-        | N::StencilOutputOverlap => Allowance::Unbounded,
+        | N::StencilOutputOverlap
+        | N::DeviceHalfDenormals => Allowance::Unbounded,
     }
 }
 

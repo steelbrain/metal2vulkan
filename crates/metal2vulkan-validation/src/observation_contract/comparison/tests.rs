@@ -91,6 +91,7 @@ fn every_precision_note_has_its_table_row() {
         (N::VertexSimdgroupGrouping, Allowance::Unbounded),
         (N::RestrictedDepthUpload, Allowance::Unbounded),
         (N::StencilOutputOverlap, Allowance::Unbounded),
+        (N::DeviceHalfDenormals, Allowance::Unbounded),
     ];
     for (note, expected) in rows {
         assert_eq!(allowance(note), expected, "{note:?}");

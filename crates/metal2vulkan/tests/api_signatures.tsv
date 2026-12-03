@@ -8578,6 +8578,7 @@ variant	metal2vulkan-runtime::PrecisionNote::DeviceDenormals	DeviceDenormals
 variant	metal2vulkan-runtime::PrecisionNote::DeviceDepthBias	DeviceDepthBias
 variant	metal2vulkan-runtime::PrecisionNote::DeviceFilteredMipmaps	DeviceFilteredMipmaps
 variant	metal2vulkan-runtime::PrecisionNote::DeviceFragmentRuns	DeviceFragmentRuns
+variant	metal2vulkan-runtime::PrecisionNote::DeviceHalfDenormals	DeviceHalfDenormals
 variant	metal2vulkan-runtime::PrecisionNote::DeviceInterpolation	DeviceInterpolation
 variant	metal2vulkan-runtime::PrecisionNote::DeviceInterpolationOffset	DeviceInterpolationOffset
 variant	metal2vulkan-runtime::PrecisionNote::DeviceLineRasterization	DeviceLineRasterization
@@ -9950,6 +9951,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::DeviceDenormals	DeviceDenormals
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceDepthBias	DeviceDepthBias
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceFilteredMipmaps	DeviceFilteredMipmaps
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceFragmentRuns	DeviceFragmentRuns
+variant	metal2vulkan::pipeline::PrecisionNote::DeviceHalfDenormals	DeviceHalfDenormals
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceInterpolation	DeviceInterpolation
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceInterpolationOffset	DeviceInterpolationOffset
 variant	metal2vulkan::pipeline::PrecisionNote::DeviceLineRasterization	DeviceLineRasterization

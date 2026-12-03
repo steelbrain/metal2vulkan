@@ -2366,7 +2366,9 @@ bound.
   `half` operation's, a function's, a conversion from `float`'s, a texel's) by the device's
   conversion of the `float` to 16 bits and its widening, on every device with `shaderFloat16`.
   Without the float controls that make that conversion Metal's `half(float)` (`RoundingModeRTE`,
-  `DenormPreserve` and `SignedZeroInfNanPreserve` for 16 bits) the conversion is the device's own.
+  `DenormPreserve` and `SignedZeroInfNanPreserve` for 16 bits; on a device without 16-bit
+  `DenormPreserve`, the other two, with `metal2vulkan-degrade-device-half-denormals`) the conversion
+  is the device's own.
   Under them it is Metal's by the Vulkan spec, but a driver's compiler may fold the conversion's
   round trip into the value it started from (NVIDIA's does) or fuse the `float` addition,
   subtraction, multiply or fused multiply-add computing the value into the narrowing and round its
@@ -2379,6 +2381,22 @@ bound.
   controls: the device's conversion without them, and `GLSL.std.450 UnpackHalf2x16` and
   `PackHalf2x16` on every device without `shaderFloat16`. A half denormal may read or encode as the
   zero of its sign.
+- `metal2vulkan-degrade-device-half-denormals` (precision). `PrecisionNote::DeviceHalfDenormals`:
+  half denormals may flush to zero where Metal preserves them. The module computes `half` under
+  the 16-bit float controls on a device that offers `shaderFloat16` with 16-bit `RoundingModeRTE`
+  and `SignedZeroInfNanPreserve` but not 16-bit `DenormPreserve`, so its entry declares
+  those two and no denormal mode: a `half` `+`, `-`, `*`, `/`, `sqrt` and fused multiply-add are
+  the device's 16-bit instructions, its `half` values are held at 16 bits, a `float` rounds to
+  `half` through the conversion and its widening, and a `half` widens from and narrows to its bits
+  by the device's conversion, each Metal's but for a half denormal (a magnitude below `2^-14`),
+  operand or result, which the device may read or answer as the zero of its sign. Recorded by
+  every module that declares those controls on such a device, and by no other: a device with
+  16-bit `DenormPreserve` declares it too and records nothing, and a device lacking another
+  control computes `half` in `float` (`metal2vulkan-degrade-native-half-conversion`,
+  `metal2vulkan-degrade-native-half-quantize`). Run on lavapipe (Mesa 26.2.4 in the pinned
+  lavapipe image), whose controls have this shape. Turnip on an Adreno GPU before the 8xx series
+  reports the same controls (Mesa 26.3.1's `tu_device.cc`): not measured on a tile-based phone
+  GPU; no such device in the lab.
 - `metal2vulkan-degrade-native-half-quantize` (precision). `PrecisionNote::NativeHalfQuantize`:
   Native half rounding (a quantize): the module rounds a `half` result it computes in `float` (a
   `half` operation's, a function's, a conversion from `float`'s, a texel's) by the device's

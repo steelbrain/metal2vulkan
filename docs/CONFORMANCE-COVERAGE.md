@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1339 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7932 |
+| ledger rows (a case whose gap is recorded) | 7885 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2811,18 +2811,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal hands back the texel's own code (0x7c01 a… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal hands back the texel's own code (0x7c01… |
 | `half-texel-nans-r16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
-| `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's sample narrows it w… |
+| `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's sample, narrowed to… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers the canonical 0x7e00; lavapipe's … |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers the canonical 0x7e00; lavapipe'… |
 | `half-texel-nans-r32f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
-| `half-texel-nans-rg11b10f` | The device's own answer (rule 1): a small float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's decode keeps the pay… |
-| `half-texel-nans-rg11b10f` | The device's own answer (rule 1): a small float texel's NaN through a `half` `read()` of a read-access texture. Metal answers the canonical 0x7e00; lavapipe's d… |
-| `half-texel-nans-rg11b10f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` nearest sample. Metal hands back the texel's own code (0x7d55 at the first differi… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal hands back the texel's own code (0x7d55 a… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal hands back the texel's own code (0x7d55… |
 | `half-texel-nans-rg16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
-| `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's sample narrows it w… |
+| `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's sample, narrowed to… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers the canonical 0x7e00; lavapipe's … |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers the canonical 0x7e00; lavapipe'… |
 | `half-texel-nans-rg32f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
@@ -2830,7 +2827,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal hands back the texel's own code (0x7d55 a… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): a 16-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal hands back the texel's own code (0x7d55… |
 | `half-texel-nans-rgba16f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
-| `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's sample narrows it w… |
+| `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` nearest sample. Metal answers the canonical 0x7e00; lavapipe's sample, narrowed to… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a read-access texture. Metal answers the canonical 0x7e00; lavapipe's … |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): a 32-bit float texel's NaN through a `half` `read()` of a sample-access texture. Metal answers the canonical 0x7e00; lavapipe'… |
 | `half-texel-nans-rgba32f` | The device's own answer (rule 1): the shader's `float` widening of the `half` this case read. Metal widens every `half` NaN to its canonical 0x7fc00000; the dev… |
@@ -9727,22 +9724,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `format-footprints-plain-stragglers` | refused: rt makes no texture buffer of MTLPixelFormatBGRA4Unorm on any venue (Gap::TextureFormat): a texture buffer's one buffer view takes a format the device … |
 | `fractional-viewport-coverage` | An accepted difference (docs/API.md section 10, Draws): Metal states only that fragments outside the viewport are clipped (MTLRenderCommandEncoder.h, setViewpor… |
 | `fractional-viewport-coverage` | A driver bug and an accepted difference at one site, split by pixel: every differing pixel is a far column or far row Metal drew and the Iris left at the clear … |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
 | `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |
 | `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |
 | `integer-vertex-attributes` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |
@@ -9794,42 +9775,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-float4` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-float4` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-float4` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` vertex attribute widened by the device's fetch keeps its payload where Metal reads the canonica… |
-| `vertex-format-half4` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` vertex attribute widened by the device's fetch keeps its payload where Metal reads the canonica… |
-| `vertex-format-half4` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` vertex attribute widened by the device's fetch keeps its payload where Metal reads the canonica… |
-| `vertex-format-half4` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` vertex attribute widened by the device's fetch keeps its payload where Metal reads the canonica… |
-| `vertex-format-half4` | The device's own answer (rule 1): a NaN of a `half` or `RG11B10` vertex attribute widened by the device's fetch keeps its payload where Metal reads the canonica… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
-| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's `OpFConvert` to 16 bits an… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
+| `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is held at 16 bits under the 16-bit float controls (lavapipe offers 16-bit `Roundin… |
 | `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |
 | `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |
 | `vertex-format-half4` | The device's own answer (rule 1): a vertex function's `half`-typed attribute is the fetched `float` rounded to `half` by the module's conversion to 16 bits and … |

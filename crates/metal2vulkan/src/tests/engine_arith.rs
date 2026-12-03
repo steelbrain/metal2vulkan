@@ -1629,11 +1629,11 @@ fn fma16_and_marks(words: &[u32]) -> (usize, usize) {
 
 /// On `Device::from_queries`' profile (`HalfFma::Native`) a `half` fused multiply-add is the
 /// device's 16-bit `Fma` wherever the profile computes `half` under the 16-bit float controls
-/// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures): the module computes it on 16-bit
-/// floats with no conversion around it, so no instruction is decorated `NoContraction`, and it
-/// records `PrecisionNote::NativeFma`, as the device's
-/// `float` `Fma` rounded to `half` does where the profile lacks those controls (lavapipe, which
-/// does not keep 16-bit denormals, and vk12-floor, without `shaderFloat16`). The 16-bit `Fma`
+/// (`fma::Route::F16Native`: RADV, ANV and NVIDIA's captures, and lavapipe's, under them without
+/// 16-bit `DenormPreserve`): the module computes it on 16-bit floats with no conversion around it,
+/// so no instruction is decorated `NoContraction`, and it records `PrecisionNote::NativeFma`, as
+/// the device's `float` `Fma` rounded to `half` does where the profile lacks those controls (the
+/// floor, without `shaderFloat16`). The 16-bit `Fma`
 /// rounds [`half_fma_kernel`]'s sum once on the interpreter, the `float` one twice.
 #[test]
 fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
@@ -1689,7 +1689,12 @@ fn a_half_fused_multiply_add_is_the_devices_16_bit_fma_on_from_queries() {
     }
     assert_eq!(
         sixteen,
-        ["amd-780m-radv", "intel-irisxe-anv", "nvidia-rtx50-linux"],
+        [
+            "amd-780m-radv",
+            "intel-irisxe-anv",
+            "nvidia-rtx50-linux",
+            "lavapipe"
+        ],
         "the profiles under the 16-bit float controls"
     );
 }

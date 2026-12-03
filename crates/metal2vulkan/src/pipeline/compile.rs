@@ -3142,6 +3142,11 @@ fn lower_bounded<K>(
         let modes = crate::lower::arith::narrow::controlled_modes(p).unwrap_or_default();
         module.declare_modes(&modes)?;
     }
+    // Those controls without `DenormPreserve` for 16 bits, which the device does not offer: each
+    // `half` they cover is Metal's but a denormal, which the device may flush. Recorded by every
+    // module that declares them so, and by no other.
+    let half_denormals =
+        declares_controls && crate::lower::arith::narrow::flushes_half_denormals(p);
     // An entry whose tangled instructions all stand where their invocations reach them together
     // takes its reconvergence mode only where the module holds one in a loop a back edge re-enters
     // from inside a selection.
@@ -3156,6 +3161,7 @@ fn lower_bounded<K>(
             converts || native_widening || fused,
             PrecisionNote::NativeHalfConversion,
         ),
+        (half_denormals, PrecisionNote::DeviceHalfDenormals),
     ];
     for (recorded, note) in native_half {
         if recorded && !precision.contains(&note) {

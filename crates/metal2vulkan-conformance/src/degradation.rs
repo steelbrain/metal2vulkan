@@ -175,6 +175,8 @@ pub enum Degradation {
     RestrictedDepthUpload,
     /// `metal2vulkan-degrade-stencil-output-overlap`.
     StencilOutputOverlap,
+    /// `metal2vulkan-degrade-device-half-denormals`.
+    DeviceHalfDenormals,
 }
 
 impl Degradation {
@@ -262,6 +264,7 @@ impl Degradation {
         Degradation::VertexSimdgroupGrouping,
         Degradation::RestrictedDepthUpload,
         Degradation::StencilOutputOverlap,
+        Degradation::DeviceHalfDenormals,
     ];
 
     /// The kind's code, `metal2vulkan-degrade-<kind>`.
@@ -391,6 +394,7 @@ impl Degradation {
             }
             Degradation::RestrictedDepthUpload => "metal2vulkan-degrade-restricted-depth-upload",
             Degradation::StencilOutputOverlap => "metal2vulkan-degrade-stencil-output-overlap",
+            Degradation::DeviceHalfDenormals => "metal2vulkan-degrade-device-half-denormals",
         }
     }
 
@@ -481,6 +485,7 @@ impl Degradation {
             PrecisionNote::VertexSimdgroupGrouping => Degradation::VertexSimdgroupGrouping,
             PrecisionNote::RestrictedDepthUpload => Degradation::RestrictedDepthUpload,
             PrecisionNote::StencilOutputOverlap => Degradation::StencilOutputOverlap,
+            PrecisionNote::DeviceHalfDenormals => Degradation::DeviceHalfDenormals,
         }
     }
 }

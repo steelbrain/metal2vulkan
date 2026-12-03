@@ -1493,7 +1493,9 @@ pub enum PrecisionNote {
     /// conversion Metal's (`RoundingModeRTE`, `DenormPreserve` and `SignedZeroInfNanPreserve` for
     /// 16 bits, under which ANV and RADV round through the conversion exactly and record no
     /// note): NVIDIA, whose driver folds the conversion's round trip even under those controls,
-    /// MoltenVK, lavapipe, and any device without them. NVIDIA's modules compute under those controls all the same: a `half` `+`,
+    /// MoltenVK, and any device without them. Lavapipe, without `DenormPreserve` for 16 bits,
+    /// computes under the other two ([`PrecisionNote::DeviceHalfDenormals`]), its pair recorded as
+    /// NVIDIA's is. NVIDIA's modules compute under those controls all the same: a `half` `+`,
     /// `-`, `*`, `/` and `sqrt` there are the device's 16-bit instructions, whose results take
     /// no such rounding. Without them Vulkan leaves the conversion's rounding mode and its 16-bit
     /// denormals to the device. Also recorded under those controls on RADV where the `half` is the
@@ -1550,8 +1552,10 @@ pub enum PrecisionNote {
     /// bits) where they are not the bits it was read from: the device's narrowing of it, an
     /// `OpFConvert` to 16 bits read as a word with `shaderFloat16`, `GLSL.std.450 PackHalf2x16`
     /// without it. A module that reads or encodes one records this note too where that widening
-    /// or narrowing is not under the float controls' `DenormPreserve` for 16 bits (ANV, RADV,
-    /// NVIDIA), so on every device without `shaderFloat16`: its bound is the last two items', a half denormal read or
+    /// or narrowing is not under the 16-bit float controls (ANV, RADV and NVIDIA declare them;
+    /// lavapipe declares them without `DenormPreserve` for 16 bits and records
+    /// [`PrecisionNote::DeviceHalfDenormals`] instead), so on every device without
+    /// `shaderFloat16`: its bound is the last two items', a half denormal read or
     /// encoded as the zero of its sign on a device that flushes 16-bit denormals (the Vulkan spec
     /// lets a device flush a denormal "obtained via unpacking an integer" without `DenormPreserve`
     /// for 16 bits, and gives `UnpackHalf2x16` and `PackHalf2x16` implementation-defined
@@ -2134,6 +2138,29 @@ pub enum PrecisionNote {
     /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
     /// explains.
     StencilOutputOverlap,
+    /// Half denormals may flush to zero where Metal preserves them: the module computes `half`
+    /// under the 16-bit float controls (`RoundingModeRTE` and `SignedZeroInfNanPreserve` for 16
+    /// bits) on a device that offers them but not `DenormPreserve` for 16 bits
+    /// (`shaderDenormPreserveFloat16` false), so its entry declares no denormal mode for 16 bits
+    /// (`lower::arith::narrow::flushes_half_denormals`). Each `half` operation that takes the
+    /// 16-bit route there, a `+`, `-`, `*`, `/`, `sqrt` and fused multiply-add on the device's
+    /// 16-bit instructions, the module's `half` values held at 16 bits, a rounding of a `float` to
+    /// `half` by the conversion and its widening, and a widening of a `half` from its bits or a
+    /// narrowing to them, is Metal's but for a half denormal (a magnitude below `2^-14`), operand
+    /// or result: the Vulkan spec leaves a 16-bit denormal to the device in an entry declaring no
+    /// denormal mode for 16 bits, so the device may read or answer it as the zero of its sign,
+    /// where Metal keeps it. Every other `half` is as under the full controls. Recorded by every
+    /// module that declares those controls on such a device; a device with `DenormPreserve` for 16
+    /// bits declares it and records nothing, and a device lacking another of the controls computes
+    /// `half` in `float` and records its rounding's own note
+    /// ([`PrecisionNote::NativeHalfConversion`], [`PrecisionNote::NativeHalfQuantize`]). Run on
+    /// lavapipe (Mesa 26.2.4 in the pinned lavapipe image), whose controls have this shape. Turnip
+    /// on an Adreno GPU before the 8xx series reports the same controls (Mesa 26.3.1's
+    /// `tu_device.cc`): not measured on a tile-based phone GPU; no such device in the lab.
+    ///
+    /// Validation derives no tolerance from it: a difference stays a mismatch, which the note
+    /// explains.
+    DeviceHalfDenormals,
 }
 
 /// Which lowering strategies a module used, with their word costs.

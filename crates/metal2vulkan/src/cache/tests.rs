@@ -732,6 +732,15 @@ fn the_version_596_members_round_trip() {
     assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
 }
 
+/// The member format version 602 appends encodes and decodes as itself:
+/// `PrecisionNote::DeviceHalfDenormals`.
+#[test]
+fn the_version_602_member_round_trips() {
+    use crate::pipeline::artifact::PrecisionNote;
+    let note = PrecisionNote::DeviceHalfDenormals;
+    assert_eq!(decode::<PrecisionNote>(&encode(&note)), Ok(note));
+}
+
 /// The members format versions 153, 154, 155, 157 and 161 joined from every side encode and
 /// decode together in one render pipeline: `PrecisionNote::CubeGradientFootprint` and
 /// `CombinedSampler`, `RuntimeFact::SrgbTexture` and
