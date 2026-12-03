@@ -14,7 +14,7 @@ use crate::fault::DeviceFault;
 use crate::fence::Fences;
 use crate::handed::Handed;
 use crate::hazard::{Access, Hazards};
-use crate::kept::{Lent, Objects};
+use crate::kept::{Handle, Lent, Objects};
 use crate::memory::Block;
 use crate::over::{self, Overs, Reached};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
@@ -1645,8 +1645,19 @@ impl Building {
     /// buffer retires. A block another API shares is handed over by the current segment's
     /// submission part too ([`Segment::handed`]).
     pub(crate) fn keep(&mut self, buffer: &Buffer) {
-        self.gpu.kept.buffers.hold(buffer);
+        if self.gpu.kept.buffers.hold(buffer) {
+            self.name_managed(BufferObject::object(buffer));
+        }
         self.hand_block(buffer.held().0);
+    }
+
+    /// Lists `buffer`, kept now for the first time by itself or through a texture over it, among
+    /// those the commit looks up for ranges named (`ByKind::managed`) where it is a Managed buffer
+    /// with a device copy.
+    fn name_managed(&mut self, buffer: &Arc<BufferInner>) {
+        if buffer.held().1.is_some() {
+            (self.gpu.kept.managed).push(<Buffer as Handle>::address_of(buffer));
+        }
     }
 
     /// Adds `block` to the current segment's hand-overs where another API shares it
@@ -1671,7 +1682,11 @@ impl Building {
         self.hand_block(buffer.held().0);
         // SAFETY: the caller uses the borrow only before the commit, and the lists are cleared
         // only once the command buffer retired.
-        unsafe { self.gpu.kept.buffers.keep(buffer) }
+        let (lent, first) = unsafe { self.gpu.kept.buffers.keep_first(buffer) };
+        if first {
+            self.name_managed(BufferObject::object(buffer));
+        }
+        lent
     }
 
     /// Keeps an execution's layout and preprocess region until the command buffer retires.
@@ -1756,6 +1771,9 @@ impl Building {
     pub(crate) fn keep_texture(&mut self, texture: &Texture) {
         if self.gpu.kept.textures.hold(texture) {
             self.gpu.managed |= texture.managed_over().is_some();
+            if let Some(buffer) = texture.over_buffer() {
+                self.name_managed(buffer);
+            }
         }
         texture.keep_handed(&mut self.last().handed);
     }

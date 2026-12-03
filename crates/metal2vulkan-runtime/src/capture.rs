@@ -53,16 +53,16 @@
 //! buffer's deallocator as it deallocates the buffer, and its `didModifyRange:` is owed only to a
 //! command buffer that accesses the buffer, which then holds it.
 
-use crate::buffer::{Buffer, BufferInner, DeviceCopy};
+use crate::buffer::{BufferInner, DeviceCopy};
 use crate::coherence::Range;
 use crate::counters::Metric;
 use crate::device::Core;
 use crate::error::Error;
-use crate::kept::{ByKind, Kept};
+use crate::kept::ByKind;
 use crate::memory::Block;
 use crate::over::{self, Back, ManagedOvers};
 use crate::record::{self, Reach, Recorder};
-use crate::texture::{Image, OverCopy, Texture, TextureInner, TextureObject};
+use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
 use crate::times;
 use ash::vk;
 use std::collections::{HashMap, VecDeque};
@@ -93,32 +93,31 @@ struct Named {
 }
 
 /// What a committing command buffer's encoders named, whose ranges its commit takes
-/// ([`Changes::take`]): each buffer it keeps, which is each buffer an encoder bound in a slot of
-/// any stage, declared by `useResource:`, read or wrote in a blit (a copy's source or destination,
-/// a fill, a texture copy's buffer, a synchronize) or took as an index, indirect, tessellation
-/// factor or visibility result buffer; and each texture it keeps, which names the buffer it lies
-/// over (`TextureObject::over_buffer`). A heap use names none: Metal refuses a Managed heap (an AMD
-/// Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1 fail its descriptor's
+/// ([`Changes::take`]): the Managed buffers with a device copy among each buffer it keeps, which is
+/// each buffer an encoder bound in a slot of any stage, declared by `useResource:`, read or wrote in
+/// a blit (a copy's source or destination, a fill, a texture copy's buffer, a synchronize) or took
+/// as an index, indirect, tessellation factor or visibility result buffer, and among the buffers
+/// each texture it keeps lies over (`TextureObject::over_buffer`). The command buffer lists them as
+/// its encoders keep each object, the first time (`ByKind::managed`), so a commit visits only them:
+/// no other buffer can have a range named. A heap use names none: Metal refuses a Managed heap (an
+/// AMD Radeon Pro 5300M and an Intel UHD Graphics 630 under macOS 26.7.1 fail its descriptor's
 /// validation, jobs 81602 and 81603).
 pub(crate) struct Names<'a> {
-    pub(crate) buffers: &'a Kept<Buffer>,
-    pub(crate) textures: &'a Kept<Texture>,
+    managed: &'a [usize],
 }
 
 impl<'a> Names<'a> {
     /// What the encoders of the recording that keeps `kept` named.
     pub(crate) fn of(kept: &'a ByKind) -> Names<'a> {
         Names {
-            buffers: &kept.buffers,
-            textures: &kept.textures,
+            managed: &kept.managed,
         }
     }
 
-    /// The address of each buffer named, which a take looks up among the ranges named
-    /// ([`Changes::take`]): each buffer kept, then the buffer each texture kept lies over.
+    /// The address of each Managed buffer with a device copy named, which a take looks up among
+    /// the ranges named ([`Changes::take`]), once for each object kept that names it.
     pub(crate) fn addresses(&self) -> impl Iterator<Item = usize> + '_ {
-        let over = (self.textures.iter()).filter_map(|texture| texture.over_buffer());
-        (self.buffers.iter().chain(over)).map(|buffer| Arc::as_ptr(buffer) as usize)
+        self.managed.iter().copied()
     }
 }
 

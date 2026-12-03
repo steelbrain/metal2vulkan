@@ -187,6 +187,18 @@ impl<T: Handle> Kept<T> {
         unsafe { Lent::of(object) }
     }
 
+    /// [`keep`](Self::keep), and whether the list did not keep `object` before.
+    ///
+    /// # Safety
+    ///
+    /// As [`keep`](Self::keep).
+    pub(crate) unsafe fn keep_first(&mut self, object: &T) -> (Lent<T>, bool) {
+        let first = self.hold(object);
+        // SAFETY: the list keeps the object now, until it is cleared, past which the caller uses
+        // no borrow.
+        (unsafe { Lent::of(object.object()) }, first)
+    }
+
     /// Keeps `object` where it is not kept yet: whether it was not.
     pub(crate) fn hold(&mut self, object: &T) -> bool {
         let first = self.addresses.insert(object.address());
@@ -254,6 +266,12 @@ pub(crate) struct ByKind {
     /// The attachment views the recording's passes rendered through: a texture evicts only a
     /// view no list holds.
     pub(crate) attachment_views: Kept<Arc<AttachmentView>>,
+    /// The address of each Managed buffer with a device copy the recording's encoders named, as
+    /// [`Handle::address_of`] gives it: one entry at the first keep of each buffer of `buffers`
+    /// that is one, and of each texture of `textures` over one (`crate::command`), so at most
+    /// the buffers and textures kept. What its commit looks up among the ranges named
+    /// (`crate::capture::Names`): only such a buffer can have a range named.
+    pub(crate) managed: Vec<usize>,
 }
 
 impl ByKind {
@@ -269,6 +287,11 @@ impl ByKind {
         self.render_pipelines.clear();
         self.variants.clear();
         self.contents.clear();
+        if self.managed.capacity() > KEPT_BOUND {
+            self.managed = Vec::new();
+        } else {
+            self.managed.clear();
+        }
     }
 }
 
