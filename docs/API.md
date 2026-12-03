@@ -1341,17 +1341,18 @@ and set 1's heap arrays), the push fields its stages read (`PushField`), its spe
 constants (`SpecKey`), and its `dependencies`. The runtime crate, `metal2vulkan-runtime`, is that
 runtime on every device; its README states what it binds, pushes and refuses.
 
-Textures follow Metal's texel rules: sparse textures report residency where the device can,
-`Depth32Float` texels are the device's depth image's (a value it clamps or a denormal it flushes is
-the device's, `PrecisionNote::DepthDenormals`), a `ulong` texture is an `RG32` unsigned image
-whose two words the function joins and splits (its atomics are refused, `ImageAtomics`), and
-`half` and sRGB reads give Metal's values or record
-their bound (an sRGB texel is the device's own decode wherever the device samples its format,
-`srgb-texel-decode`). A read's, sample's or
-gather's `{T, i8}` result (the texel and its residency word) may pass through phis, selects,
-freezes and member insertions and extractions, Apple's GL code generator's swizzled read among
-them. A function whose effects depend on a bit of the word other than bit 0 (`resident()`'s), or
-that stores, passes or returns a value holding the word, is refused (`Lowering(Texture)`): Metal
+Textures follow Metal's texel rules: a texture's observed residency (`sparse_color::resident()`)
+reads resident, as Metal's does over a texture that is not sparse on the M3 Max and the Radeon Pro
+5300M (the UHD Graphics 630 answers not resident; both are Metal's), and no texture the runtime
+makes is sparse, `Depth32Float` texels are the device's depth image's (a value it clamps or a
+denormal it flushes is the device's, `PrecisionNote::DepthDenormals`), a `ulong` texture is an
+`RG32` unsigned image whose two words the function joins and splits (its atomics are refused,
+`ImageAtomics`), and `half` and sRGB reads give Metal's values or record their bound (an sRGB texel
+is the device's own decode wherever the device samples its format, `srgb-texel-decode`). A read's,
+sample's or gather's `{T, i8}` result (the texel and its residency word) may pass through phis,
+selects, freezes and member insertions and extractions, Apple's GL code generator's swizzled read
+among them. A function whose effects depend on a bit of the word other than bit 0 (`resident()`'s),
+or that stores, passes or returns a value holding the word, is refused (`Lowering(Texture)`): Metal
 establishes no other bit.
 
 ## 6. At bind time
@@ -1802,20 +1803,19 @@ category, and says what makes an operation carry the note and what may differ. E
   buffer's sampler
   `argument-pixel-sampler-scaling` records it instead. A pixel fetch under an offset records it
   outright.
-- `metal2vulkan-degrade-pixel-sampler-scaling` (precision). `PrecisionNote::PixelSamplerScaling`:
-  A pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by the
+- `metal2vulkan-degrade-pixel-sampler-scaling` (precision). `PrecisionNote::PixelSamplerScaling`: A
+  pixel-coordinate sampler's coordinate reaches the device's normalized sampler divided by the
   texture's level-0 size in the shader, and the device reads its texels and weights from that
   coordinate in its own arithmetic: within a few units in the last place of the edge of a linear
   filter's pair of texels, a gather's block or one of the filter's sub-texel steps it may read the
   neighbouring pair, block or step, where Metal's sampler reads the coordinate as given. Recorded
-  for a linear sample, a gather and a level query through a constexpr pixel sampler of an array, a
-  3D texture or a texture whose residency the function observes, and through a runtime sampler
-  slot (where the bound state reads pixel coordinates, and for a sample or comparison where it is
-  not a nearest one of one isotropic level). Measured: the device's normalized
-  sampler's answer within one `f32` ulp of the quotient on MoltenVK and at the quotient on
-  lavapipe; a linear downscale by 8 within 1/255 of Metal's on MoltenVK and 2/255 on lavapipe.
-  Under the identity domains it is also recorded for a linear sample and a gather through any
-  constexpr pixel sampler, whose device sampler the consumer makes normalized. Nothing is
+  for a linear sample, a gather and a level query through a constexpr pixel sampler of an array or a
+  3D texture, and through a runtime sampler slot (where the bound state reads pixel coordinates, and
+  for a sample or comparison where it is not a nearest one of one isotropic level). Measured: the
+  device's normalized sampler's answer within one `f32` ulp of the quotient on MoltenVK and at the
+  quotient on lavapipe; a linear downscale by 8 within 1/255 of Metal's on MoltenVK and 2/255 on
+  lavapipe. Under the identity domains it is also recorded for a linear sample and a gather through
+  any constexpr pixel sampler, whose device sampler the consumer makes normalized. Nothing is
   recorded where Metal's texel or footprint follows from the coordinate itself: elsewhere a
   constexpr pixel sampler's sample or gather of a 1D or 2D texture that is no array hands the
   coordinate, moved by its offset, to the device's unnormalized sampler; a nearest sample elsewhere

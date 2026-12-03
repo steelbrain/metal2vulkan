@@ -1487,15 +1487,6 @@ impl ReadCase {
     fn check_beyond(&self, bc: &[u8], beyond: Beyond) -> Vec<Class> {
         let mut ran = Vec::new();
         for (stem, p) in profiles() {
-            if beyond == Beyond::Residency {
-                let refused = typed_module(bc, self.entry, &p).err();
-                assert!(
-                    refused.as_ref().is_some_and(refuses_residency),
-                    "{stem}: {}: {refused:?}",
-                    self.entry
-                );
-                continue;
-            }
             if beyond == Beyond::LevelViews && !p.fields().descriptors.non_uniform_storage_image {
                 let refused = typed_module(bc, self.entry, &p).err();
                 assert!(
@@ -1579,22 +1570,13 @@ impl ReadCase {
 /// What a read kernel's read does beyond a plain read's ([`ReadCase::check_beyond`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Beyond {
-    /// Nothing: the read is a plain one.
+    /// Nothing: the read is a plain one, its residency, where it observes it, the constant
+    /// resident word.
     Nothing,
-    /// It observes its residency, a sparse texture's state beyond its resource ID: refused on every
-    /// profile ([`refuses_residency`]).
-    Residency,
     /// It reads a storage texture at a level, through the slot's level views: the shader selects
     /// Metal's out-of-bounds texel on every class, and a profile that cannot index the views by
     /// a dynamic level refuses it ([`refuses_level_views`]).
     LevelViews,
-}
-
-/// Whether `e` is the refusal of a read that observes its residency: the identity domains hold no
-/// sparse texture's residency (`IdentityCause::TextureState`).
-fn refuses_residency(e: &Error) -> bool {
-    matches!(e, Error::Unsupported(u)
-        if u.cause == Some(Cause::Identity(IdentityCause::TextureState)))
 }
 
 /// Whether `e` is the refusal of level views indexed by a dynamic level, on a profile without
@@ -2226,9 +2208,10 @@ impl Block {
 /// levels reads level 1, of `-1` level 0), zero outside it; through a constexpr clamp-to-edge
 /// sampler at that coordinate clamped into the base level, which it reads at every level. On 2D
 /// textures of `float`, `uint`, `int`, and `half`, a 2D array, a depth texture and a `read_write`
-/// one, on every profile, in both scheduling orders. A sparse block read, which observes its
-/// residency, is refused on every profile, and the `read_write` one's formatless read on a profile
-/// without `shaderStorageImageReadWithoutFormat` (`IdentityCause::StorageTextureFormat`).
+/// one, on every profile, in both scheduling orders. A sparse block read reads them too, each
+/// resident, inside the texture and outside, as Metal answers over a texture that is not sparse
+/// (`lower::texture`'s status words). The `read_write` one's formatless read is refused on a
+/// profile without `shaderStorageImageReadWithoutFormat` (`IdentityCause::StorageTextureFormat`).
 #[test]
 fn block_reads_read_their_texels_as_reads_do() {
     let Some(bc) = block_reads() else {
@@ -2326,7 +2309,7 @@ fn block_reads_read_their_texels_as_reads_do() {
             plane,
             Out::Resident,
             read([0, 0], right),
-            Beyond::Residency,
+            Beyond::Nothing,
         ),
         (
             "br_rw",
@@ -2348,10 +2331,7 @@ fn block_reads_read_their_texels_as_reads_do() {
             rows: block.rows([w, h], (levels, layers), &points),
         };
         let ran = case.check_beyond(&bc, *beyond);
-        match beyond {
-            Beyond::Residency => assert!(ran.is_empty(), "{entry}: {ran:?}"),
-            _ => assert!(ran.contains(&Class::Shader), "{entry}: {ran:?}"),
-        }
+        assert!(ran.contains(&Class::Shader), "{entry}: {ran:?}");
     }
     // Every kernel links and passes `spirv-val` where it translates, its block reads made reads.
     let mut validated = 0;
@@ -2364,7 +2344,6 @@ fn block_reads_read_their_texels_as_reads_do() {
                 }
                 Err(Error::NeedsInput(_)) => {}
                 Err(e) if *beyond == Beyond::LevelViews && refuses_level_views(&e) => {}
-                Err(e) if *beyond == Beyond::Residency && refuses_residency(&e) => {}
                 Err(e) if formatless_read_refused(&e, &p) => {}
                 Err(e) => panic!("{stem}: {entry}: {e}"),
             }

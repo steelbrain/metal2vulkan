@@ -418,23 +418,21 @@ pub enum PrecisionNote {
     /// filter's weight, where it may read the neighbouring pair, block or step. Recorded on every
     /// device where no other form takes the coordinate: a linear sample or a gather through a
     /// constexpr pixel sampler of an array or a 3D texture (Vulkan's unnormalized sampler takes
-    /// neither) or of a texture whose residency the function observes (whose footprint is read
-    /// from the normalized coordinate), a level query, and every linear sample, gather and
-    /// comparison through a runtime sampler slot (whose state the function does not know), held
-    /// where the bound sampler states pixel coordinates and, for a sample or comparison, that it
-    /// is not a nearest one of one isotropic level (`SpecKey::NearestPixelSampler`). Not
-    /// recorded where Metal's texel or footprint
-    /// follows from `x` itself: a constexpr pixel sampler's sample or gather of a 1D or 2D texture
-    /// that is no array hands `x` (moved by its offset) to the device's unnormalized sampler; a
-    /// nearest sample elsewhere hands the device its texel's centre `floor(x) + 0.5` over the size,
-    /// where the device reads exactly that texel (through a runtime slot behind the slot's
-    /// `NearestPixelSampler` specialization); and a nearest constexpr sampler clamped to the edge
-    /// fetches its texel (`sampler.pixel_fetch`). Measured: the device answers as its normalized
-    /// sampler at a coordinate within one `f32` ulp of the quotient `x / N` on MoltenVK, and at the
-    /// quotient itself on lavapipe (800 coordinates at and around each texel edge of a 5x3
-    /// texture, every filter and address mode); on MoltenVK a linear sample through a runtime or
-    /// argument buffer's sampler or of an array reads another weight step than Metal's at under 1%
-    /// of the coordinates at and around each texel edge of textures 258, 21 and 37 texels wide
+    /// neither), a level query, and every linear sample, gather and comparison through a runtime
+    /// sampler slot (whose state the function does not know), held where the bound sampler states
+    /// pixel coordinates and, for a sample or comparison, that it is not a nearest one of one
+    /// isotropic level (`SpecKey::NearestPixelSampler`). Not recorded where Metal's texel or
+    /// footprint follows from `x` itself: a constexpr pixel sampler's sample or gather of a 1D or
+    /// 2D texture that is no array hands `x` (moved by its offset) to the device's unnormalized
+    /// sampler; a nearest sample elsewhere hands the device its texel's centre `floor(x) + 0.5`
+    /// over the size, where the device reads exactly that texel (through a runtime slot behind the
+    /// slot's `NearestPixelSampler` specialization); and a nearest constexpr sampler clamped to the
+    /// edge fetches its texel (`sampler.pixel_fetch`). Measured: the device answers as its
+    /// normalized sampler at a coordinate within one `f32` ulp of the quotient `x / N` on MoltenVK,
+    /// and at the quotient itself on lavapipe (800 coordinates at and around each texel edge of a
+    /// 5x3 texture, every filter and address mode); on MoltenVK a linear sample through a runtime
+    /// or argument buffer's sampler or of an array reads another weight step than Metal's at under
+    /// 1% of the coordinates at and around each texel edge of textures 258, 21 and 37 texels wide
     /// (where `x - 0.5` lies at a half step of Metal's `1/256` grid); a linear downscale by 8 of
     /// textures 1000 to 1920 texels wide is within 1/255 of Metal's on MoltenVK and 2/255 on
     /// lavapipe (a weight one 1/256 step off on each axis); other devices unmeasured. A cube's

@@ -136,13 +136,10 @@
 //! set when the access touched a texel that is not resident, the only bit MSL reads
 //! (`sparse_color::resident()`). A word nothing observes is built as 0; its texel may be taken
 //! through `phi`, `select`, and `freeze` copies of the whole result. A word whose effects depend on
-//! bit 0 alone (`status::observed`'s demanded bits) is lowered on a slot: a texture that is not
-//! sparse is resident everywhere, so its word is 0 on every device; a sparse one's is its sparse
-//! access's (`OpImageSparse*`, `OpImageSparseTexelsResident`), in an arm the slot's `SparseTexture`
-//! specialization selects (`RuntimeFact::SparseTexture`), compiled where the profile enables
-//! `shaderResourceResidency` and the slot's accesses all have a sparse form. Elsewhere the binder
-//! refuses a sparse texture at the slot. The artifact notes `PrecisionNote::SparseResidency`. A
-//! word with another bit observed, or a whole `{T, i8}` value exposed, is refused.
+//! bit 0 alone (`status::observed`'s demanded bits) is 0, resident, of a slot and a heap element
+//! alike ([`residency`]): a texture that is not sparse is resident throughout, and the consumer
+//! refuses every sparse texture. A word with another bit observed, or a whole `{T, i8}` value
+//! exposed, is refused.
 //!
 //! **Atomics** (`atomic`). `atomic_fetch_max` is `OpAtomic{U,S}Max` on the texel pointer of an
 //! `R32ui` / `R32i` storage image; only lane 0 of its result may be read.
@@ -151,10 +148,6 @@
 //! says its texture is nil is kept, exact for a nil texture; the default (all-present)
 //! specialization never runs it. The census counts its words under [`ABSENT_ARM`], so the
 //! output-size gate can except exactly them; nothing emitted changes.
-//!
-//! A heap element's observed residency is 0 in its word, Metal's for a texture that is not sparse;
-//! the consumer refuses every sparse texture (answering one would need its tile map or sparse
-//! image per element).
 //!
 //! Not lowered yet (`Unsupported{Lowering(Texture), NotImplemented}`): reads, writes, and level
 //! counts of a heap storage image at a level other than the constant 0, and read offsets.
@@ -1114,21 +1107,17 @@ fn status_use(cx: &mut SelectCx<'_>, at: InstId) -> Option<StatusUse> {
         .and_then(|s| s.get(&at).copied())
 }
 
-/// Whether texture call `at` on `image` takes a residency form: the function observes bit 0 of its
-/// status word alone, on a slot. A read's and a fetch's residency and value are exact on both arms,
-/// as are a nearest sample's and a gather's of Metal's footprint; a filtered sample's, and an
-/// access's outside the footprint, records `PrecisionNote::SparseResidency` where it is not
-/// (`lower::sampler`). A heap element's residency takes none: its word is 0, Metal's for a texture
-/// that is not sparse, and the consumer refuses every sparse texture. A word with another bit
+/// Whether texture call `at` takes a residency form, which none does: where the function observes
+/// bit 0 of its status word alone, the word is 0 (`sparse_color::resident()` true), of a slot and
+/// a heap element alike. A texture that is not sparse is resident throughout, and the consumer
+/// refuses every sparse texture. Over a texture that is not sparse, Metal's `sparse_sample`,
+/// `sparse_gather` and `sparse_read` answer resident on the M3 Max (macOS 27.0.1) and the Radeon
+/// Pro 5300M (macOS 26.7.1), and not resident on the UHD Graphics 630 (macOS 26.7.1), each with the
+/// texel's colour: both answers are Metal's, and the word is the first. A word with another bit
 /// observed is refused.
-pub(crate) fn residency(cx: &mut SelectCx<'_>, at: InstId, image: ImageRef) -> Result<bool, Error> {
+pub(crate) fn residency(cx: &mut SelectCx<'_>, at: InstId, _: ImageRef) -> Result<bool, Error> {
     match status_use(cx, at) {
-        None => Ok(false),
-        Some(StatusUse::Residency) if image.heap() => Ok(false),
-        Some(StatusUse::Residency) => {
-            mark(cx, image, |u| u.residency = true);
-            Ok(true)
-        }
+        None | Some(StatusUse::Residency) => Ok(false),
         Some(StatusUse::Other) => Err(refuse()),
     }
 }

@@ -4530,13 +4530,9 @@ cache is answered compile-required on both.
     the word of the sampler's resource ID (docs/API.md, Accepted differences): the translator test
     `under_the_identity_domains_a_runtime_samplers_query_reads_its_pushed_word`;
   - other state of a bound texture or sampler beyond its resource ID ("state of a bound texture
-    or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): a sparse texture's residency,
-    `SparseTexture`; a cube's view shape, `ImageViewShape`; a storage texture's numeric type that
-    nothing in the function states, `StorageTextureNumericType`; and a texture's swizzle,
-    `TextureSwizzle`: no test yet;
-  - the residency of a sparse operation on a texture that is not sparse (the `sparse_color` of
-    `sparse_sample`, `sparse_gather` or `sparse_read`): the golden table holds the refusal
-    (`engine/a2_sparse_status`);
+    or sampler beyond its resource ID (F)", `F` the `RuntimeFact`): a cube's view shape,
+    `ImageViewShape`; a storage texture's numeric type that nothing in the function states,
+    `StorageTextureNumericType`; and a texture's swizzle, `TextureSwizzle`: no test yet;
   - program-scope constant data past 64 KiB read through memory ("constant data of N bytes read
     through memory"): `tests::engine_identity`'s
     `a_constant_blob_past_the_modules_bound_is_refused_naming_its_size` asserts the text;

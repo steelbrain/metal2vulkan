@@ -186,6 +186,7 @@ pub mod simdgroup_lockstep;
 pub mod snorm_tile_store;
 pub mod sparse_heaps;
 pub mod sparse_mappings;
+pub mod sparse_status;
 pub mod sparse_tiles;
 pub mod srgb_fetch;
 pub mod srgb_storage_fragment_writes;
@@ -625,6 +626,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.push(Box::new(srgb_storage_writes::SrgbStorageWrites));
     cases.push(Box::new(block_writes_only::BlockWritesOnlyWrites));
+    cases.push(Box::new(sparse_status::SparseStatusPlain));
     cases.push(Box::new(
         srgb_storage_fragment_writes::SrgbStorageFragmentWrites,
     ));

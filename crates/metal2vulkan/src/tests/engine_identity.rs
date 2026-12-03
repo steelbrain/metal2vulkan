@@ -48,6 +48,9 @@
 //!   array's. It passes L3 and, on the CPU interpreter, adds to the texels of the element its
 //!   pushed resource ID names and answers the texels they held, guarded by the element's size on
 //!   a device without robust image access.
+//! - A kernel's `sparse_sample`, `sparse_gather` and `sparse_read` of texture slots
+//!   (`engine/a2_sparse_status`) observe each one's residency as the constant resident word, with
+//!   no `SparseTexture` fact and no sparse instruction. It passes L3.
 //! - A kernel's plain `ulong` texture slots (`engine/unk_ulong_rw`'s `unk_ulong_access`: two
 //!   reads and a write) are `RG32` unsigned images, the sampled array's unsigned class and the
 //!   storage array's declared `Rg32ui`. It passes L3 and, on the CPU interpreter, joins each
@@ -2282,6 +2285,57 @@ fn ulong_texel(e: u32, n: u32) -> ([u32; 4], u64) {
     let lo = 0xA000_0000 | e << 20 | n;
     let hi = 0x0B00_0000 | e << 20 | n << 4;
     ([lo, hi, 0, 1], u64::from(hi) << 32 | u64::from(lo))
+}
+
+/// A kernel's `sparse_sample`, `sparse_gather` and `sparse_read` of texture slots, each storing its
+/// colour and its `resident()` (`engine/a2_sparse_status`), compiles under the identity domains:
+/// every observed residency is the constant 0 word, resident (`lower::texture::residency`), so
+/// the plan states no `SparseTexture` fact, the interface no specialization constant but the
+/// dispatch's, and the module holds no `OpImageSparse*` instruction. It passes L3 on each profile.
+#[test]
+fn a_sparse_access_of_a_texture_slot_is_resident() {
+    use crate::spv::Op;
+    let Some(bc) = assemble("a2_sparse_status") else {
+        return;
+    };
+    let mut profiles: Vec<(String, DeviceProfile)> = PROFILES
+        .iter()
+        .map(|stem| {
+            let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+            (stem.to_string(), p)
+        })
+        .collect();
+    profiles.push((
+        "moltenvk-m3 without robustImageAccess2".to_string(),
+        identity_without("moltenvk-m3", &[VkFeature::RobustImageAccess2]),
+    ));
+    let sparse = [
+        Op::ImageSparseSampleImplicitLod,
+        Op::ImageSparseSampleExplicitLod,
+        Op::ImageSparseFetch,
+        Op::ImageSparseGather,
+        Op::ImageSparseTexelsResident,
+        Op::ImageSparseRead,
+    ];
+    for (stem, p) in &profiles {
+        let (a, plan, _) =
+            compile_kept(&bc, "a2_sparse_status", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
+        assert!(
+            (a.interface.spec.iter()).all(|c| dispatch_key(c.key)),
+            "{stem}: {:?}",
+            a.interface.spec
+        );
+        assert!(
+            !(plan.facts.iter()).any(|f| matches!(f, RuntimeFact::SparseTexture { .. })),
+            "{stem}: {:?}",
+            plan.facts
+        );
+        for op in sparse {
+            let n = super::engine_handles::count(&a, op as u16);
+            assert_eq!(n, 0, "{stem}: opcode {}", op as u32);
+        }
+    }
 }
 
 /// A kernel's plain `ulong` texture slots under the identity domains (the owned fixture

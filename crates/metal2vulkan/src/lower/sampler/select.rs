@@ -1285,9 +1285,8 @@ fn select_extended(
             SamplerArg::Heap(_) => return Err(refused()),
         },
     };
-    if crate::lower::texture::residency(cx, at, ImageRef::Slot(index))? {
-        return Err(refused());
-    }
+    // An observed residency is the constant resident word; another observed bit is refused.
+    crate::lower::texture::residency(cx, at, ImageRef::Slot(index))?;
     // A swizzled texture of the slot's variant: the sample swizzles its decoded texel, a border
     // texel included, and a gather of a component gathers the component its swizzle names, as
     // plain Metal does.
