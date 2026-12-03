@@ -258,21 +258,24 @@ fn without_any_one_mesh_feature_mesh_stages_are_refused_naming_it() {
     }
 }
 
-/// On every committed profile whose device lists `VK_EXT_mesh_shader` with all of
-/// [`MESH_FEATURES`], mesh_draws' mesh render pipeline compiles under the identity domains, with
-/// and without its object function, rasterizing into two `RGBA32Uint` colors, and each of its
-/// stages passes L3 (`spirv-val` and requirements within the profile).
-#[test]
-fn a_mesh_pipeline_compiles_under_the_identity_domains() {
+/// mesh_draws' mesh render pipeline on every committed profile whose device lists
+/// `VK_EXT_mesh_shader` with all of [`MESH_FEATURES`], with and without its object function,
+/// rasterizing into two `RGBA32Uint` colors: each profile's stem, the object function's name where
+/// the pipeline has one, the device and the pipeline. `None` where `llvm-as` is missing.
+fn mesh_draws_pipelines() -> Option<
+    Vec<(
+        String,
+        Option<&'static str>,
+        crate::device::Device,
+        crate::pipeline::RenderPipeline,
+    )>,
+> {
     use crate::budget::Budget;
     use crate::library::Library;
     use crate::pipeline::descriptor::{
         ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor, StageSource,
     };
-    use crate::spirv::testing::check_words_valid;
-    let Some(draws) = fixture("mesh_draws") else {
-        return;
-    };
+    let draws = fixture("mesh_draws")?;
     let library = Library::from_air(&draws).expect("library");
     let stage = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
@@ -289,10 +292,10 @@ fn a_mesh_pipeline_compiles_under_the_identity_domains() {
         !stems.is_empty(),
         "no committed profile lists the extension"
     );
+    let mut out = Vec::new();
     for stem in &stems {
-        let dev = device(stem);
         for object in [None, Some("mesh_draws_object")] {
-            let what = format!("{stem} object {object:?}");
+            let dev = device(stem);
             let mut d = MeshPipelineDescriptor::new(stage(match object {
                 Some(_) => "mesh_draws_mesh",
                 None => "mesh_draws_grid",
@@ -306,11 +309,66 @@ fn a_mesh_pipeline_compiles_under_the_identity_domains() {
             }
             let p = dev
                 .compile_mesh_pipeline(&d, &Budget::standard())
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
-            for m in &p.stages {
-                check_words_valid(&m.spirv, &p.requirements, dev.profile())
-                    .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
-            }
+                .unwrap_or_else(|e| panic!("{stem} object {object:?}: {e}"));
+            out.push((stem.clone(), object, dev, p));
+        }
+    }
+    Some(out)
+}
+
+/// On every committed profile whose device lists `VK_EXT_mesh_shader` with all of
+/// [`MESH_FEATURES`], mesh_draws' mesh render pipeline compiles under the identity domains, with
+/// and without its object function, rasterizing into two `RGBA32Uint` colors, and each of its
+/// stages passes L3 (`spirv-val` and requirements within the profile).
+#[test]
+fn a_mesh_pipeline_compiles_under_the_identity_domains() {
+    use crate::spirv::testing::check_words_valid;
+    let Some(pipelines) = mesh_draws_pipelines() else {
+        return;
+    };
+    for (stem, object, dev, p) in &pipelines {
+        for m in &p.stages {
+            check_words_valid(&m.spirv, &p.requirements, dev.profile())
+                .unwrap_or_else(|e| panic!("{stem} object {object:?} {:?}: L3: {e}", m.stage));
+        }
+    }
+}
+
+/// The names of the push fields pipeline `p` places for `stage`.
+fn pushed(p: &crate::pipeline::RenderPipeline, stage: crate::pipeline::sym::Stage) -> Vec<String> {
+    (p.interface.push.iter())
+        .filter(|placement| placement.stage == stage)
+        .flat_map(|placement| placement.fields.iter())
+        .map(|placed| format!("{:?}", placed.field))
+        .collect()
+}
+
+/// An object function reads its draw's three group counts, Metal's
+/// `MTLDispatchThreadgroupsIndirectArguments`, at the address its draw pushes
+/// (`PushField::GroupCountsAddress`), and its threadgroup size, threads per grid and partial flag
+/// from its pushed region (`PushField::DispatchRegion`): no 32-byte record holds them
+/// (`PushField::ReplayRegionAddress`), so the counts need nothing beside them, as an indirect
+/// buffer holds them. On every committed profile with the mesh stages.
+#[test]
+fn an_object_function_reads_its_group_counts_at_an_address() {
+    let Some(pipelines) = mesh_draws_pipelines() else {
+        return;
+    };
+    for (stem, object, _, p) in &pipelines {
+        if object.is_none() {
+            continue;
+        }
+        let fields = pushed(p, crate::pipeline::sym::Stage::Object);
+        for (field, held) in [
+            ("GroupCountsAddress", true),
+            ("DispatchRegion", true),
+            ("ReplayRegionAddress", false),
+        ] {
+            assert_eq!(
+                fields.iter().any(|f| f == field),
+                held,
+                "{stem}: {field} in {fields:?}"
+            );
         }
     }
 }
