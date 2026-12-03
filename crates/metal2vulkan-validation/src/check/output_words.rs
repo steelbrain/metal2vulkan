@@ -40,6 +40,7 @@ use metal2vulkan_air::ir::{
     AddrSpace, BinOp, Body, Callee, CastOp, Const, ConstId, FuncId, Idx, Inst, InstKind, Module,
     Type, TypeId, TypeLayouts, Value,
 };
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The largest value, in bytes, the scan follows byte by byte; an entry with a larger one is not
@@ -48,6 +49,10 @@ const LARGEST_VALUE: u64 = 4096;
 
 /// The most passes the scan's fixed point takes; an entry that needs more is not scanned.
 const PASSES: usize = 64;
+
+/// The longest chain of links [`Scan::base`], [`Scan::address`] and [`Scan::affine`] follow below
+/// the value they answer.
+const DEPTH: u8 = 64;
 
 #[cfg(test)]
 thread_local! {
@@ -65,6 +70,114 @@ fn visit() {
         assert!(count < bound, "the scan answered more than {bound} values");
         visits.set((count + 1, bound));
     });
+}
+
+/// How an analysis answers one value: at once, or from the answers of the values it reads.
+enum Step<T> {
+    Answer(T),
+    Reads(Vec<Value>),
+}
+
+/// What an analysis knows of one instruction's value.
+#[derive(Clone, Copy)]
+enum Slot<T> {
+    /// Not answered yet.
+    Open,
+    /// Being answered: a value that reads it again lies on a cycle.
+    Busy,
+    /// Answered, with the longest chain of links below it, at most `DEPTH + 1`.
+    Done(T, u8),
+}
+
+/// The answer of an analysis for `root`, each instruction answered once into `memo`: `step`
+/// answers a value at once or names the values it reads, whose answers, in that order, `combine`
+/// takes. A value with a chain of more than [`DEPTH`] links below it answers `cut`, and so does a
+/// value on a cycle, whose chain has no end. Every `combine` answers `cut` where a value it reads
+/// does, so this is the answer of the recursion that stops `DEPTH` links below `root` with `cut`,
+/// at one visit a value rather than one a path.
+fn solve<T: Copy>(
+    memo: &[Cell<Slot<T>>],
+    root: Value,
+    cut: T,
+    step: impl Fn(Value) -> Step<T>,
+    combine: impl Fn(Value, &[T]) -> T,
+) -> T {
+    /// A value being answered: the values it reads, their answers so far and the longest chain
+    /// below them.
+    struct Frame<T> {
+        value: Value,
+        reads: Vec<Value>,
+        answers: Vec<T>,
+        height: u8,
+    }
+    let slot = |value: Value| match value {
+        Value::Inst(id) => memo.get(id.index()),
+        _ => None,
+    };
+    // A value's answer and chain where known or answered at once; otherwise its frame.
+    let open = |value: Value| -> Result<(T, u8), Frame<T>> {
+        match slot(value).map(Cell::get) {
+            Some(Slot::Done(answer, height)) => return Ok((answer, height)),
+            Some(Slot::Busy) => return Ok((cut, DEPTH + 1)),
+            Some(Slot::Open) | None => {}
+        }
+        visit();
+        match step(value) {
+            Step::Answer(answer) => {
+                if let Some(slot) = slot(value) {
+                    slot.set(Slot::Done(answer, 0));
+                }
+                Ok((answer, 0))
+            }
+            Step::Reads(reads) => {
+                if let Some(slot) = slot(value) {
+                    slot.set(Slot::Busy);
+                }
+                Err(Frame {
+                    value,
+                    answers: Vec::with_capacity(reads.len()),
+                    reads,
+                    height: 0,
+                })
+            }
+        }
+    };
+    let mut stack = match open(root) {
+        Ok((answer, _)) => return answer,
+        Err(frame) => vec![frame],
+    };
+    let mut last = cut;
+    while let Some(mut top) = stack.pop() {
+        if let Some(&read) = top.reads.get(top.answers.len()) {
+            match open(read) {
+                Ok((answer, height)) => {
+                    top.answers.push(answer);
+                    top.height = top.height.max(height + 1);
+                    stack.push(top);
+                }
+                Err(frame) => {
+                    stack.push(top);
+                    stack.push(frame);
+                }
+            }
+            continue;
+        }
+        let height = top.height.min(DEPTH + 1);
+        let answer = if height > DEPTH {
+            cut
+        } else {
+            combine(top.value, &top.answers)
+        };
+        if let Some(slot) = slot(top.value) {
+            slot.set(Slot::Done(answer, height));
+        }
+        if let Some(parent) = stack.last_mut() {
+            parent.answers.push(answer);
+            parent.height = parent.height.max(height + 1);
+        }
+        last = answer;
+    }
+    last
 }
 
 /// What one byte of a value is.
@@ -222,6 +335,9 @@ pub fn scan(module: &Module, entry: FuncId, params: &[Param], stage: AbiStage) -
         written: BTreeSet::new(),
         facts: vec![None; body.insts.len()],
         control: Families::NONE,
+        bases: vec![Cell::new(Slot::Open); body.insts.len()],
+        addresses: vec![Cell::new(Slot::Open); body.insts.len()],
+        affines: vec![Cell::new(Slot::Open); body.insts.len()],
     };
     let mut stores = Stores::default();
     scan.writes(&mut stores);
@@ -308,6 +424,12 @@ struct Scan<'a> {
     facts: Vec<Option<Vec<ByteFact>>>,
     /// The families of every branch condition.
     control: Families,
+    /// Per instruction, what [`Self::base`] knows of its value.
+    bases: Vec<Cell<Slot<Base>>>,
+    /// Per instruction, what [`Self::address`] knows of its value.
+    addresses: Vec<Cell<Slot<Option<Affine>>>>,
+    /// Per instruction, what [`Self::affine`] knows of its value.
+    affines: Vec<Cell<Slot<Option<Affine>>>>,
 }
 
 impl Scan<'_> {
@@ -534,7 +656,7 @@ impl Scan<'_> {
             }
         }
         for (ptr, opaque) in targets {
-            match self.base(ptr, 0) {
+            match self.base(ptr) {
                 Base::Param(param) => {
                     self.written.insert(param);
                     if opaque {
@@ -560,44 +682,50 @@ impl Scan<'_> {
         }
     }
 
-    /// The object `ptr` points into.
-    fn base(&self, ptr: Value, depth: usize) -> Base {
-        visit();
-        if depth > 64 {
-            return Base::Other;
-        }
-        match ptr {
-            Value::Arg(arg) => u32::try_from(arg.index()).map_or(Base::Other, Base::Param),
-            Value::Const(id) => match self.module.consts().get(id).map(|c| &c.value) {
-                Some(Const::GlobalAddr(global)) => Base::Global(*global),
-                _ => Base::Other,
+    /// The object `ptr` points into: [`Base::Other`] where its pointers come from more than one
+    /// object, from anything but a buffer argument or a global, through more than [`DEPTH`] links
+    /// (GEPs, casts, selects and phis), or round a cycle.
+    fn base(&self, ptr: Value) -> Base {
+        solve(
+            &self.bases,
+            ptr,
+            Base::Other,
+            |ptr| self.base_step(ptr),
+            |_, bases| {
+                let first = bases.first().copied().unwrap_or(Base::Other);
+                if bases.iter().all(|base| *base == first) {
+                    first
+                } else {
+                    Base::Other
+                }
             },
+        )
+    }
+
+    /// How [`Self::base`] answers `ptr`: an argument or a global at once, a GEP, a cast, a select
+    /// or a phi from the objects of the pointers it reads (one alone where they all agree).
+    fn base_step(&self, ptr: Value) -> Step<Base> {
+        match ptr {
+            Value::Arg(arg) => {
+                Step::Answer(u32::try_from(arg.index()).map_or(Base::Other, Base::Param))
+            }
+            Value::Const(id) => {
+                Step::Answer(match self.module.consts().get(id).map(|c| &c.value) {
+                    Some(Const::GlobalAddr(global)) => Base::Global(*global),
+                    _ => Base::Other,
+                })
+            }
             Value::Inst(_) => match self.inst(ptr).map(|inst| &inst.kind) {
-                Some(InstKind::Gep { base, .. }) => self.base(*base, depth + 1),
+                Some(InstKind::Gep { base, .. }) => Step::Reads(vec![*base]),
                 Some(InstKind::Cast {
                     op: CastOp::Bitcast | CastOp::AddrSpaceCast,
                     v,
-                }) => self.base(*v, depth + 1),
-                Some(InstKind::Select { t, f, .. }) => {
-                    let (t, f) = (self.base(*t, depth + 1), self.base(*f, depth + 1));
-                    if t == f {
-                        t
-                    } else {
-                        Base::Other
-                    }
-                }
+                }) => Step::Reads(vec![*v]),
+                Some(InstKind::Select { t, f, .. }) => Step::Reads(vec![*t, *f]),
                 Some(InstKind::Phi { incoming, .. }) => {
-                    let mut bases = incoming
-                        .iter()
-                        .map(|(value, _)| self.base(*value, depth + 1));
-                    let first = bases.next().unwrap_or(Base::Other);
-                    if bases.all(|base| base == first) {
-                        first
-                    } else {
-                        Base::Other
-                    }
+                    Step::Reads(incoming.iter().map(|(value, _)| *value).collect())
                 }
-                _ => Base::Other,
+                _ => Step::Answer(Base::Other),
             },
         }
     }
@@ -605,7 +733,7 @@ impl Scan<'_> {
     /// The families a load through `ptr` reads beyond its address: none from an input, constant
     /// memory, or a global never written; [`Family::Unknown`] from memory the entry writes.
     fn memory(&self, ptr: Value) -> Families {
-        match self.base(ptr, 0) {
+        match self.base(ptr) {
             Base::Param(param) if !self.written.contains(&param) => Families::NONE,
             Base::Global(global)
                 if self
@@ -1054,7 +1182,7 @@ impl Scan<'_> {
                 else {
                     continue;
                 };
-                let Base::Param(param) = self.base(*ptr, 0) else {
+                let Base::Param(param) = self.base(*ptr) else {
                     continue;
                 };
                 let size = self.layouts.store_size(self.value_ty(*val)?)? as usize;
@@ -1185,7 +1313,7 @@ impl Scan<'_> {
 
     /// Where a store through `ptr` lands in its buffer argument.
     fn place(&self, ptr: Value) -> Option<Place> {
-        let address = self.address(ptr, 0)?;
+        let address = self.address(ptr)?;
         let axis = address.axis?;
         (address.scale > 0 && address.offset >= 0).then_some(Place {
             axis,
@@ -1194,60 +1322,89 @@ impl Scan<'_> {
         })
     }
 
-    /// `ptr`'s byte offset from its buffer argument, affine in a grid component.
-    fn address(&self, ptr: Value, depth: usize) -> Option<Affine> {
-        visit();
-        if depth > 64 {
-            return None;
-        }
-        match ptr {
-            Value::Arg(_) => Some(Affine::constant(0)),
-            Value::Const(_) => None,
-            Value::Inst(_) => match &self.inst(ptr)?.kind {
-                InstKind::Cast {
-                    op: CastOp::Bitcast | CastOp::AddrSpaceCast,
-                    v,
-                } => self.address(*v, depth + 1),
-                InstKind::Gep {
-                    src_ty,
-                    base,
-                    indices,
-                    ..
-                } => {
-                    let mut address = self.address(*base, depth + 1)?;
-                    let (first, inner) = indices.split_first()?;
-                    let stride = i128::from(self.layouts.alloc_size(*src_ty)?);
-                    address = address.add(self.affine(*first, 0)?.times(stride)?)?;
-                    let mut ty = *src_ty;
-                    for index in inner {
-                        match self.types().get(ty)? {
-                            Type::Struct { fields, .. } => {
-                                let field = usize::try_from(self.constant_int(*index)?).ok()?;
-                                let offset = *self.layouts.field_offsets(ty)?.get(field)?;
-                                address = address.add(Affine::constant(i128::from(offset)))?;
-                                ty = *fields.get(field)?;
-                            }
-                            Type::Array { elem, .. } | Type::Vector { elem, .. } => {
-                                let stride = i128::from(self.layouts.alloc_size(*elem)?);
-                                address = address.add(self.affine(*index, 0)?.times(stride)?)?;
-                                ty = *elem;
-                            }
-                            _ => return None,
-                        }
-                    }
-                    Some(address)
-                }
-                _ => None,
+    /// `ptr`'s byte offset from its buffer argument, affine in a grid component, through at most
+    /// [`DEPTH`] links (GEPs and casts).
+    fn address(&self, ptr: Value) -> Option<Affine> {
+        solve(
+            &self.addresses,
+            ptr,
+            None,
+            |ptr| match ptr {
+                Value::Arg(_) => Step::Answer(Some(Affine::constant(0))),
+                Value::Const(_) => Step::Answer(None),
+                Value::Inst(_) => match self.inst(ptr).map(|inst| &inst.kind) {
+                    Some(InstKind::Cast {
+                        op: CastOp::Bitcast | CastOp::AddrSpaceCast,
+                        v: below,
+                    })
+                    | Some(InstKind::Gep { base: below, .. }) => Step::Reads(vec![*below]),
+                    _ => Step::Answer(None),
+                },
             },
+            |ptr, below| self.address_link(ptr, below.first().copied().flatten()),
+        )
+    }
+
+    /// The offset of `ptr`, a cast or a GEP, from the offset `below` of the pointer it reads.
+    fn address_link(&self, ptr: Value, below: Option<Affine>) -> Option<Affine> {
+        let mut address = below?;
+        match &self.inst(ptr)?.kind {
+            InstKind::Cast { .. } => Some(address),
+            InstKind::Gep {
+                src_ty, indices, ..
+            } => {
+                let (first, inner) = indices.split_first()?;
+                let stride = i128::from(self.layouts.alloc_size(*src_ty)?);
+                address = address.add(self.affine(*first)?.times(stride)?)?;
+                let mut ty = *src_ty;
+                for index in inner {
+                    match self.types().get(ty)? {
+                        Type::Struct { fields, .. } => {
+                            let field = usize::try_from(self.constant_int(*index)?).ok()?;
+                            let offset = *self.layouts.field_offsets(ty)?.get(field)?;
+                            address = address.add(Affine::constant(i128::from(offset)))?;
+                            ty = *fields.get(field)?;
+                        }
+                        Type::Array { elem, .. } | Type::Vector { elem, .. } => {
+                            let stride = i128::from(self.layouts.alloc_size(*elem)?);
+                            address = address.add(self.affine(*index)?.times(stride)?)?;
+                            ty = *elem;
+                        }
+                        _ => return None,
+                    }
+                }
+                Some(address)
+            }
+            _ => None,
         }
     }
 
-    /// The integer `value`, affine in a grid component.
-    fn affine(&self, value: Value, depth: usize) -> Option<Affine> {
-        visit();
-        if depth > 64 {
-            return None;
-        }
+    /// The integer `value`, affine in a grid component, through at most [`DEPTH`] links
+    /// (extensions and the operators [`Self::affine_link`] follows).
+    fn affine(&self, value: Value) -> Option<Affine> {
+        solve(
+            &self.affines,
+            value,
+            None,
+            |value| match self.inst(value).map(|inst| &inst.kind) {
+                Some(InstKind::Cast {
+                    op: CastOp::ZExt | CastOp::SExt,
+                    v,
+                }) => Step::Reads(vec![*v]),
+                Some(InstKind::BinOp {
+                    op: BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Shl | BinOp::Or,
+                    a,
+                    b,
+                    ..
+                }) => Step::Reads(vec![*a, *b]),
+                _ => Step::Answer(self.affine_leaf(value)),
+            },
+            |value, read| self.affine_link(value, read),
+        )
+    }
+
+    /// The integer `value` where it reads no other: a constant, or a grid component.
+    fn affine_leaf(&self, value: Value) -> Option<Affine> {
         match value {
             Value::Const(id) => {
                 let constant = self.module.consts().get(id)?;
@@ -1270,10 +1427,6 @@ impl Scan<'_> {
                 })
             }
             Value::Inst(_) => match &self.inst(value)?.kind {
-                InstKind::Cast {
-                    op: CastOp::ZExt | CastOp::SExt,
-                    v,
-                } => self.affine(*v, depth + 1),
                 InstKind::ExtractElement {
                     vec: Value::Arg(arg),
                     idx,
@@ -1286,42 +1439,46 @@ impl Scan<'_> {
                         offset: 0,
                     })
                 }
-                InstKind::BinOp { op, a, b, .. } => {
-                    let left = self.affine(*a, depth + 1);
-                    let right = self.affine(*b, depth + 1);
-                    let constant = |side: Option<Affine>| {
-                        side.filter(|side| side.scale == 0).map(|side| side.offset)
-                    };
-                    match op {
-                        BinOp::Add => left?.add(right?),
-                        BinOp::Sub => left?.add(right?.times(-1)?),
-                        BinOp::Mul => match (constant(left), constant(right)) {
-                            (_, Some(factor)) => left?.times(factor),
-                            (Some(factor), _) => right?.times(factor),
-                            _ => None,
-                        },
-                        BinOp::Shl => {
-                            let shift = u32::try_from(constant(right)?).ok()?;
-                            left?.times(1i128.checked_shl(shift)?)
-                        }
-                        BinOp::Or => {
-                            // `x | c` is `x + c` where `c` lies below every set bit `x` can have.
-                            let (x, c) = match (constant(left), constant(right)) {
-                                (_, Some(c)) => (left?, c),
-                                (Some(c), _) => (right?, c),
-                                _ => return None,
-                            };
-                            let zeros = |v: i128| if v == 0 { 127 } else { v.trailing_zeros() };
-                            let low = zeros(x.scale).min(zeros(x.offset));
-                            (c >= 0 && low < 127 && c < (1i128 << low))
-                                .then(|| x.add(Affine::constant(c)))
-                                .flatten()
-                        }
-                        _ => None,
-                    }
-                }
                 _ => None,
             },
+        }
+    }
+
+    /// The integer `value`, an extension or an operator, from the answers `read` of its
+    /// operands: `x + y`, `x - y`, `x * c`, `x << c` and `x | c` where `c` lies below every set bit
+    /// `x` can have.
+    fn affine_link(&self, value: Value, read: &[Option<Affine>]) -> Option<Affine> {
+        let InstKind::BinOp { op, .. } = &self.inst(value)?.kind else {
+            return *read.first()?;
+        };
+        let (left, right) = (*read.first()?, *read.get(1)?);
+        let constant =
+            |side: Option<Affine>| side.filter(|side| side.scale == 0).map(|side| side.offset);
+        match op {
+            BinOp::Add => left?.add(right?),
+            BinOp::Sub => left?.add(right?.times(-1)?),
+            BinOp::Mul => match (constant(left), constant(right)) {
+                (_, Some(factor)) => left?.times(factor),
+                (Some(factor), _) => right?.times(factor),
+                _ => None,
+            },
+            BinOp::Shl => {
+                let shift = u32::try_from(constant(right)?).ok()?;
+                left?.times(1i128.checked_shl(shift)?)
+            }
+            BinOp::Or => {
+                let (x, c) = match (constant(left), constant(right)) {
+                    (_, Some(c)) => (left?, c),
+                    (Some(c), _) => (right?, c),
+                    _ => return None,
+                };
+                let zeros = |v: i128| if v == 0 { 127 } else { v.trailing_zeros() };
+                let low = zeros(x.scale).min(zeros(x.offset));
+                (c >= 0 && low < 127 && c < (1i128 << low))
+                    .then(|| x.add(Affine::constant(c)))
+                    .flatten()
+            }
+            _ => None,
         }
     }
 }
