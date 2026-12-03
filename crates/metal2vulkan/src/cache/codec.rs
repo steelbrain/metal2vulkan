@@ -1106,7 +1106,10 @@ codec_struct! {
         output_winding_order, control_point_index_type, factor_scale_enabled,
     }
     BufferSlot { access, window, form, kind }
-    TextureSlot { texture_type, sampled_type, depth_compare, access, storage, declared_format }
+    TextureSlot {
+        texture_type, sampled_type, depth_compare, access, storage, declared_format,
+        level_zero_samplers,
+    }
     TextureAccess { sample, read, write }
     SamplerSlot { compare, coordinate_sensitive }
     AccessSet { read, write }

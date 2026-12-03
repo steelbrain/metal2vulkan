@@ -980,6 +980,43 @@ impl SamplerWord {
         }
         mask
     }
+
+    /// The bits of a sampler's filters that decide whether the device's unnormalized sampler reads
+    /// it ([`reads_unnormalized`](Self::reads_unnormalized)): the word masked by them is
+    /// [`UNNORMALIZED_NEAREST`](Self::UNNORMALIZED_NEAREST) or
+    /// [`UNNORMALIZED_LINEAR`](Self::UNNORMALIZED_LINEAR) exactly for one.
+    pub const UNNORMALIZED_FILTERS: u32 = Self::PIXEL_COORDINATES
+        | Self::MIN_LINEAR
+        | Self::MAG_LINEAR
+        | Self::MIP_FILTER
+        | Self::ANISOTROPIC;
+    /// [`UNNORMALIZED_FILTERS`](Self::UNNORMALIZED_FILTERS) of a pixel sampler of nearest filters,
+    /// no mip filter, isotropic.
+    pub const UNNORMALIZED_NEAREST: u32 = Self::PIXEL_COORDINATES;
+    /// [`UNNORMALIZED_FILTERS`](Self::UNNORMALIZED_FILTERS) of a pixel sampler of linear filters,
+    /// no mip filter, isotropic.
+    pub const UNNORMALIZED_LINEAR: u32 = Self::PIXEL_COORDINATES | Self::LINEAR;
+    /// The address modes the device's unnormalized sampler reads on the `s` and `t` axes, by their
+    /// raw values: `ClampToEdge` (0), `ClampToZero` (4) and `ClampToBorderColor` (5), which the
+    /// device's `CLAMP_TO_EDGE` and `CLAMP_TO_BORDER` are.
+    pub const UNNORMALIZED_MODES: [u32; 3] = [0, 4, 5];
+
+    /// Whether the device's unnormalized sampler (`VkSamplerCreateInfo::unnormalizedCoordinates`)
+    /// reads the sampler of this word as it is, the word's form of a descriptor's
+    /// `metal::sampler::unnormalized_reads`: pixel coordinates, one minification and
+    /// magnification filter (nearest or linear), no mip filter, no anisotropy, and on the `s` and
+    /// `t` axes one of [`UNNORMALIZED_MODES`](Self::UNNORMALIZED_MODES). A sample or gather
+    /// through a runtime sampler slot whose word this holds for reads the texture's level-0
+    /// element through the state's unnormalized twin at the coordinate itself (docs/RESOURCE-ID.md,
+    /// [`TextureSlot::level_zero_samplers`](crate::pipeline::TextureSlot::level_zero_samplers)).
+    pub fn reads_unnormalized(self) -> bool {
+        let filters = self.0 & Self::UNNORMALIZED_FILTERS;
+        let mode = |axis: usize| (self.0 & Self::ADDRESS[axis]) >> Self::ADDRESS_SHIFT[axis];
+        matches!(
+            filters,
+            Self::UNNORMALIZED_NEAREST | Self::UNNORMALIZED_LINEAR
+        ) && (0..2).all(|axis| Self::UNNORMALIZED_MODES.contains(&mode(axis)))
+    }
 }
 
 #[cfg(test)]
@@ -1009,6 +1046,51 @@ mod tests {
             reduction_mode: SamplerReductionMode::WeightedAverage,
             lod_bias: 0.0,
         }
+    }
+
+    /// A word's `reads_unnormalized` is its descriptor's `unnormalized_reads`, over every
+    /// coordinate kind, pair of filters, mip filter, anisotropy and pair of `s` and `t` address
+    /// modes, with the `r` axis's mode, the border, the comparison and the reduction moved too.
+    #[test]
+    fn a_words_unnormalized_reads_are_its_descriptors() {
+        let mut seen = [0usize; 2];
+        for normalized_coordinates in [false, true] {
+            for &min_filter in SamplerMinMagFilter::ALL {
+                for &mag_filter in SamplerMinMagFilter::ALL {
+                    for &mip_filter in SamplerMipFilter::ALL {
+                        for max_anisotropy in [1, 2, 16] {
+                            for &s in SamplerAddressMode::ALL {
+                                for &t in SamplerAddressMode::ALL {
+                                    let desc = SamplerDescriptor {
+                                        normalized_coordinates,
+                                        min_filter,
+                                        mag_filter,
+                                        mip_filter,
+                                        max_anisotropy,
+                                        s_address_mode: s,
+                                        t_address_mode: t,
+                                        r_address_mode: SamplerAddressMode::Repeat,
+                                        border_color: SamplerBorderColor::OpaqueWhite,
+                                        compare_function: CompareFunction::Less,
+                                        reduction_mode: SamplerReductionMode::Minimum,
+                                        ..metal_default()
+                                    };
+                                    let reads = unnormalized_reads(&desc);
+                                    assert_eq!(
+                                        SamplerWord::of(&desc).reads_unnormalized(),
+                                        reads,
+                                        "{desc:?}"
+                                    );
+                                    seen[usize::from(reads)] += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Each answer is met: two filters, three modes on each axis.
+        assert_eq!(seen[1], 2 * 3 * 3);
     }
 
     /// Bind-time clamps read as the descriptor's own where each bound held to the levels a sample

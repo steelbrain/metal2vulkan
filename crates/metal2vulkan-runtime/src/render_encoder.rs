@@ -95,8 +95,8 @@ use crate::counters::Metric;
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
 use crate::encoder::{
-    check_alignment, check_usage, merge, Declared, Resource, ResourceUsage, BUFFER_SLOTS,
-    SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_usage, hold_level_zero, merge, Declared, Resource, ResourceUsage,
+    BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{DrawKind, Error, Gap, IndirectCommandsKind, Limit, Refusal, RenderPassKind};
 use crate::fence::Fence;
@@ -3189,6 +3189,18 @@ impl RenderCommandEncoder {
         let (bind, first) = building.bind_graphics(pipeline);
         if !self.push_filled || commands {
             if let Some(state) = &self.pipeline {
+                // Each texture's level-0 element, where a sampler slot a function samples it at
+                // that element through binds a state whose word reads unnormalized: the bindings
+                // the push reads.
+                for &(table, slot, samplers) in &state.inner.compiled.draws.level_zero {
+                    let tables = &self.tables[table];
+                    let unnormalized = |n: u32| matches!(tables.samplers.get(n as usize), Some(Some(s)) if s.reads_unnormalized());
+                    hold_level_zero(
+                        &[(slot, samplers)],
+                        |slot| tables.texture(slot),
+                        unnormalized,
+                    )?;
+                }
                 let factors = (self.factors.as_ref()).map_or(0, |(buffer, offset)| {
                     buffer.gpu_address().wrapping_add(*offset)
                 });

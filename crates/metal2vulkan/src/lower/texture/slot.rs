@@ -75,6 +75,11 @@ pub struct Uses {
     /// An integer texel's write reads the widths of the bound texture's channels
     /// (`IntRange::SlotWord`): the slot's storage choice declares no format.
     pub int_channels: bool,
+    /// Under the identity domains, the runtime sampler slots through which a sample or gather
+    /// reads the slot's level-0 element where the bound sampler's word reads unnormalized
+    /// (`Sampling::level_zero`): bit `n` for `[[sampler(n)]]`
+    /// (`TextureSlot::level_zero_samplers`).
+    pub level_zero_samplers: u16,
 }
 
 /// The `OpTypeImage` a slot is declared as, and the conversion a storage image's class needs.
@@ -248,6 +253,7 @@ impl SlotPlan {
             declared_format: (self.decl.as_ref()).is_some_and(|d| {
                 d.usage == ImageUsage::Storage && d.format != crate::spv::ImageFormat::Unknown
             }),
+            level_zero_samplers: u.level_zero_samplers,
         })
     }
 }

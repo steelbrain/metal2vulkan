@@ -290,6 +290,15 @@ pub(crate) const SAMPLER_ELEMENTS: u32 = SAMPLERS + SAMPLER_VARIANTS;
 /// Sampler arrays: one per use of a sampler (plain, depth comparison, integer texture).
 pub(crate) const SAMPLER_ARRAYS: u32 = 3;
 
+/// The sampler descriptors of set 1: each array's [`SAMPLER_ELEMENTS`], and the plain array's
+/// unnormalized twin of each of its elements past them (`crate::arrays`).
+pub(crate) const SAMPLER_DESCRIPTORS: u32 = SAMPLER_ARRAYS * SAMPLER_ELEMENTS + SAMPLER_ELEMENTS;
+
+/// The sampled images of set 1 against the descriptor limits: the sampled-texture array's
+/// textures, second elements and level-0 elements (`crate::arrays::SAMPLED_ELEMENTS`), and the
+/// uniform texel buffers, which count as sampled images.
+const SAMPLED_IMAGES: u32 = crate::arrays::SAMPLED_ELEMENTS + TEXTURES;
+
 /// Threads in one compute workgroup: Metal's most threads per threadgroup.
 pub(crate) const WORKGROUP_INVOCATIONS: u32 = 1024;
 
@@ -1131,9 +1140,9 @@ pub struct Capabilities {
     /// takes the offset as its own `Offset` operand. Where it is false, the sample branches over
     /// the offset's values, each branch with its value as `ConstOffset`.
     pub texel_offset_operand: bool,
-    /// The device's descriptor limits hold the sampled-texture array's second elements beside the
-    /// floor's arrays: a draw may read, through a texture, an attachment its own pass renders, as
-    /// Metal reads a render target. It reads through the attachment feedback loop where
+    /// The device's descriptor limits hold the sampled-texture array's second elements, which the
+    /// floor's do on every device: a draw may read, through a texture, an attachment its own pass
+    /// renders, as Metal reads a render target. It reads through the attachment feedback loop where
     /// [`feedback_loop`](Self::feedback_loop) holds, and through a copy of the image otherwise.
     pub attachment_reads: bool,
     /// The attachment reads hold, and so does the attachment-read feature, with
@@ -1505,7 +1514,10 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
     }
     let listed =
         |extension: &CStr| (device.extensions.iter()).any(|name| name.as_c_str() == extension);
-    let attachment_reads = second_elements_fit(device);
+    // The floor's limits hold the sampled-texture array's second elements, which lie below its
+    // level-0 elements (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads
+    // attachments.
+    let attachment_reads = true;
     let feedback_loop = attachment_reads
         && ATTACHMENT_READ_EXTENSIONS.iter().all(|&name| listed(name))
         && (ATTACHMENT_READS.iter()).all(|feature| *(feature.field)(&mut reported) == vk::TRUE);
@@ -1538,7 +1550,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             *(feature.field)(&mut features) = *(feature.field)(&mut reported);
         }
     }
-    if listed(ash::ext::pipeline_robustness::NAME) && kernel_buffers_fit(device, attachment_reads) {
+    if listed(ash::ext::pipeline_robustness::NAME) && kernel_buffers_fit(device) {
         for feature in PIPELINE_ROBUSTNESS {
             *(feature.field)(&mut features) = *(feature.field)(&mut reported);
         }
@@ -1733,34 +1745,16 @@ pub(crate) fn flag_names(flags: vk::MemoryPropertyFlags) -> String {
         .join(" | ")
 }
 
-/// Whether the device's descriptor limits hold the sampled-texture array's second elements
-/// (`arrays::sampled_images`) beside the floor's arrays: what the attachment reads take beyond
-/// [`limits`]. A uniform texel buffer counts as a sampled image, and a storage one as a storage
-/// image.
-fn second_elements_fit(device: &Queried) -> bool {
-    let limits = &device.limits;
-    let descriptors = &device.vulkan12;
-    let sampled = 3 * TEXTURES;
-    let storage = 2 * TEXTURES + LEVEL_ELEMENTS;
-    descriptors.max_per_stage_descriptor_update_after_bind_sampled_images >= sampled
-        && descriptors.max_descriptor_set_update_after_bind_sampled_images >= sampled
-        && descriptors.max_per_stage_update_after_bind_resources
-            >= sampled + storage + limits.max_color_attachments
-        && descriptors.max_update_after_bind_descriptors_in_all_pools
-            >= sampled + storage + SAMPLER_ARRAYS * SAMPLER_ELEMENTS
-}
-
 /// Whether `maxPerStageUpdateAfterBindResources` holds the compute stage's descriptors with set 0's
-/// kernel storage buffers (`crate::arrays::buffer_bindings`): set 1's arrays, `seconds` their
-/// second elements' (a uniform texel buffer counting as a sampled image, a storage one as a
-/// storage image), and [`KERNEL_BUFFER_BINDINGS`]. It is the one limit of that layout the
+/// kernel storage buffers (`crate::arrays::buffer_bindings`): set 1's arrays (a uniform texel
+/// buffer counting as a sampled image, a storage one as a storage image), and
+/// [`KERNEL_BUFFER_BINDINGS`]. It is the one limit of that layout the
 /// translator's query (`DeviceProfile::binds_kernel_buffers`) cannot count, as set 1 is the
 /// runtime's: [`PIPELINE_ROBUSTNESS`] is enabled only where it holds.
-fn kernel_buffers_fit(device: &Queried, seconds: bool) -> bool {
-    let sampled = crate::arrays::sampled_images(seconds) + TEXTURES;
+fn kernel_buffers_fit(device: &Queried) -> bool {
     let storage = 2 * TEXTURES + LEVEL_ELEMENTS;
     device.vulkan12.max_per_stage_update_after_bind_resources
-        >= sampled + storage + KERNEL_BUFFER_BINDINGS
+        >= SAMPLED_IMAGES + storage + KERNEL_BUFFER_BINDINGS
 }
 
 /// Each limit the floor sets: its Vulkan name, the device's value, and the least value the runtime
@@ -1775,12 +1769,12 @@ pub(crate) fn limits(device: &Queried) -> [(&'static str, u32, u32); 17] {
         (
             "maxPerStageDescriptorUpdateAfterBindSampledImages",
             descriptors.max_per_stage_descriptor_update_after_bind_sampled_images,
-            2 * TEXTURES,
+            SAMPLED_IMAGES,
         ),
         (
             "maxDescriptorSetUpdateAfterBindSampledImages",
             descriptors.max_descriptor_set_update_after_bind_sampled_images,
-            2 * TEXTURES,
+            SAMPLED_IMAGES,
         ),
         (
             "maxPerStageDescriptorUpdateAfterBindStorageImages",
@@ -1795,12 +1789,12 @@ pub(crate) fn limits(device: &Queried) -> [(&'static str, u32, u32); 17] {
         (
             "maxPerStageDescriptorUpdateAfterBindSamplers",
             descriptors.max_per_stage_descriptor_update_after_bind_samplers,
-            SAMPLER_ARRAYS * SAMPLER_ELEMENTS,
+            SAMPLER_DESCRIPTORS,
         ),
         (
             "maxDescriptorSetUpdateAfterBindSamplers",
             descriptors.max_descriptor_set_update_after_bind_samplers,
-            SAMPLER_ARRAYS * SAMPLER_ELEMENTS,
+            SAMPLER_DESCRIPTORS,
         ),
         (
             "maxSamplerAllocationCount",
@@ -1811,12 +1805,12 @@ pub(crate) fn limits(device: &Queried) -> [(&'static str, u32, u32); 17] {
         (
             "maxPerStageUpdateAfterBindResources",
             descriptors.max_per_stage_update_after_bind_resources,
-            2 * TEXTURES + storage + limits.max_color_attachments,
+            SAMPLED_IMAGES + storage + limits.max_color_attachments,
         ),
         (
             "maxUpdateAfterBindDescriptorsInAllPools",
             descriptors.max_update_after_bind_descriptors_in_all_pools,
-            2 * TEXTURES + storage + SAMPLER_ARRAYS * SAMPLER_ELEMENTS,
+            SAMPLED_IMAGES + storage + SAMPLER_DESCRIPTORS,
         ),
         (
             "maxComputeWorkGroupInvocations",

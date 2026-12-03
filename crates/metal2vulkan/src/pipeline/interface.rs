@@ -143,6 +143,18 @@ pub struct TextureSlot {
     /// slot declared without a format, and for a `sample` or `read` slot.
     #[cfg_attr(feature = "serde", serde(default))]
     pub declared_format: bool,
+    /// Under the identity domains, the runtime sampler slots through which the function samples
+    /// or gathers the slot's texture at its level-0 element ([`LEVEL_ZERO_ELEMENT`] plus its
+    /// index) where the bound sampler's word reads unnormalized
+    /// ([`SamplerWord::reads_unnormalized`]): bit `n` for `[[sampler(n)]]`. A binder writes the
+    /// bound texture's level-0 element before a draw or dispatch that binds such a sampler at
+    /// one of them: its sampled view where that has one level and one layer, else a view of its
+    /// first level alone. 0 for a slot sampled through none, and outside the identity domains.
+    ///
+    /// [`LEVEL_ZERO_ELEMENT`]: crate::pipeline::LEVEL_ZERO_ELEMENT
+    /// [`SamplerWord::reads_unnormalized`]: crate::metal::sampler::SamplerWord::reads_unnormalized
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub level_zero_samplers: u16,
 }
 
 /// How a texture is used (Metal `access::` qualifiers plus sampling).

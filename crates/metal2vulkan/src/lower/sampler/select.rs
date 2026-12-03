@@ -1946,6 +1946,41 @@ fn select_one(
         cx.derivatives.insert(value);
     }
     let clamp_reference = clamps_reference(cx, comparison, sampler)?;
+    // A sample or gather through a runtime sampler slot of a float 1D or 2D texture that is no
+    // array, without a comparison or an offset placed by Metal's rule: where the bound sampler's
+    // word reads unnormalized, the device's unnormalized sampler reads its coordinate itself at
+    // the texture's level-0 element, and the slot names the sampler slot
+    // (`TextureSlot::level_zero_samplers`).
+    let level_zero = match (source, image) {
+        (Source::Combined(key), ImageRef::Slot(index)) => {
+            let plain_op = matches!(
+                op,
+                SampleOp::Sample { dref: None, .. } | SampleOp::Gather { dref: None, .. }
+            );
+            let plane = matches!(shape.dim, ImageDim::D1 | ImageDim::D2)
+                && !shape.array
+                && !shape.ms
+                && !shape.depth;
+            let exact = match key.sampler {
+                SamplerRef::Slot(n) if pixel == Pixel::Spec(n) && n < 16 => {
+                    plain_op
+                        && plane
+                        && !integer
+                        && !key.compare
+                        && !key.unnormalized
+                        && !offset_base
+                }
+                _ => false,
+            };
+            if let (true, SamplerRef::Slot(n)) = (exact, key.sampler) {
+                if let Some(s) = cx.families.texture.slots.get_mut(&index) {
+                    s.uses.level_zero_samplers |= 1 << n;
+                }
+            }
+            exact
+        }
+        _ => false,
+    };
     let sampling = Sampling {
         source,
         op,
@@ -1961,6 +1996,7 @@ fn select_one(
         swizzle,
         offset_base,
         clamp_reference,
+        level_zero,
     };
     Ok(sampling)
 }

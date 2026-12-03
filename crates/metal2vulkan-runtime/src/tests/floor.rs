@@ -140,14 +140,14 @@ pub(super) fn at_the_floor() -> Queried {
             .timestamp_compute_and_graphics(true)
             .standard_sample_locations(true),
         vulkan12: vk::PhysicalDeviceVulkan12Properties::default()
-            .max_per_stage_descriptor_update_after_bind_sampled_images(2 * 65_536)
-            .max_descriptor_set_update_after_bind_sampled_images(2 * 65_536)
+            .max_per_stage_descriptor_update_after_bind_sampled_images(4 * 65_536)
+            .max_descriptor_set_update_after_bind_sampled_images(4 * 65_536)
             .max_per_stage_descriptor_update_after_bind_storage_images(3 * 65_536)
             .max_descriptor_set_update_after_bind_storage_images(3 * 65_536)
-            .max_per_stage_descriptor_update_after_bind_samplers(3 * 8000)
-            .max_descriptor_set_update_after_bind_samplers(3 * 8000)
-            .max_per_stage_update_after_bind_resources(5 * 65_536 + 8)
-            .max_update_after_bind_descriptors_in_all_pools(5 * 65_536 + 3 * 8000),
+            .max_per_stage_descriptor_update_after_bind_samplers(4 * 8000)
+            .max_descriptor_set_update_after_bind_samplers(4 * 8000)
+            .max_per_stage_update_after_bind_resources(7 * 65_536 + 8)
+            .max_update_after_bind_descriptors_in_all_pools(7 * 65_536 + 4 * 8000),
         features,
         extensions: DEVICE_EXTENSIONS
             .iter()
@@ -797,18 +797,18 @@ fn each_low_limit_is_named() {
         (
             |d| {
                 d.vulkan12
-                    .max_per_stage_descriptor_update_after_bind_sampled_images = 2 * 65_536 - 1
+                    .max_per_stage_descriptor_update_after_bind_sampled_images = 4 * 65_536 - 1
             },
             "maxPerStageDescriptorUpdateAfterBindSampledImages",
-            2 * 65_536,
+            4 * 65_536,
         ),
         (
             |d| {
                 d.vulkan12
-                    .max_descriptor_set_update_after_bind_sampled_images = 2 * 65_536 - 1
+                    .max_descriptor_set_update_after_bind_sampled_images = 4 * 65_536 - 1
             },
             "maxDescriptorSetUpdateAfterBindSampledImages",
-            2 * 65_536,
+            4 * 65_536,
         ),
         (
             |d| {
@@ -829,15 +829,15 @@ fn each_low_limit_is_named() {
         (
             |d| {
                 d.vulkan12
-                    .max_per_stage_descriptor_update_after_bind_samplers = 23_999
+                    .max_per_stage_descriptor_update_after_bind_samplers = 31_999
             },
             "maxPerStageDescriptorUpdateAfterBindSamplers",
-            24_000,
+            32_000,
         ),
         (
-            |d| d.vulkan12.max_descriptor_set_update_after_bind_samplers = 23_999,
+            |d| d.vulkan12.max_descriptor_set_update_after_bind_samplers = 31_999,
             "maxDescriptorSetUpdateAfterBindSamplers",
-            24_000,
+            32_000,
         ),
         (
             |d| d.limits.max_sampler_allocation_count = 3999,
@@ -845,14 +845,14 @@ fn each_low_limit_is_named() {
             4000,
         ),
         (
-            |d| d.vulkan12.max_per_stage_update_after_bind_resources = 5 * 65_536 + 7,
+            |d| d.vulkan12.max_per_stage_update_after_bind_resources = 7 * 65_536 + 7,
             "maxPerStageUpdateAfterBindResources",
-            5 * 65_536 + 8,
+            7 * 65_536 + 8,
         ),
         (
-            |d| d.vulkan12.max_update_after_bind_descriptors_in_all_pools = 5 * 65_536 + 23_999,
+            |d| d.vulkan12.max_update_after_bind_descriptors_in_all_pools = 7 * 65_536 + 31_999,
             "maxUpdateAfterBindDescriptorsInAllPools",
-            5 * 65_536 + 24_000,
+            7 * 65_536 + 32_000,
         ),
         (
             |d| d.limits.max_compute_work_group_invocations = 1023,
@@ -1894,21 +1894,13 @@ fn a_run_time_texel_offset_is_the_sample_s_operand_where_maintenance8_is_reporte
     assert_eq!(answer(&device), (true, true, true, true, true));
 }
 
-/// A device reads attachments where its descriptor limits hold the sampled-texture array's second
-/// elements: through the attachment feedback loop where it lists
+/// Every device at the floor reads attachments, whose limits hold the sampled-texture array's
+/// second elements: through the attachment feedback loop where it lists
 /// `VK_EXT_attachment_feedback_loop_layout` and reports its feature, which device creation then
 /// enables, with no other extension (its dynamic state is never enabled, listed or not), and
-/// through a copy of the image where it does not, enabling neither. A device without the room
-/// reads no attachment, whatever it reports.
+/// through a copy of the image where it does not, enabling neither.
 #[test]
 fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhere() {
-    let roomy = |device: &mut Queried| {
-        let descriptors = &mut device.vulkan12;
-        descriptors.max_per_stage_descriptor_update_after_bind_sampled_images = 3 * 65_536;
-        descriptors.max_descriptor_set_update_after_bind_sampled_images = 3 * 65_536;
-        descriptors.max_per_stage_update_after_bind_resources = 6 * 65_536 + 8;
-        descriptors.max_update_after_bind_descriptors_in_all_pools = 6 * 65_536 + 3 * 8000;
-    };
     let looped = |device: &mut Queried| {
         (device.extensions).push(ash::ext::attachment_feedback_loop_layout::NAME.to_owned());
         device
@@ -1933,35 +1925,21 @@ fn the_attachment_reads_take_the_feedback_loop_where_reported_and_a_copy_elsewhe
         )
     };
     let mut device = at_the_floor();
-    assert_eq!(answer(&device), (false, false, 0, 0), "at the floor");
-    looped(&mut device);
-    assert_eq!(
-        answer(&device),
-        (false, false, 0, 0),
-        "no room, the loop reported"
-    );
-    let mut device = at_the_floor();
-    roomy(&mut device);
-    assert_eq!(
-        answer(&device),
-        (true, false, 0, 0),
-        "room, no loop: the copy"
-    );
+    assert_eq!(answer(&device), (true, false, 0, 0), "no loop: the copy");
     device
         .extensions
         .extend((ATTACHMENT_READ_EXTENSIONS.iter()).map(|&name| name.to_owned()));
     assert_eq!(
         answer(&device),
         (true, false, 0, 0),
-        "room, the extensions listed and the features unreported: the copy"
+        "the extensions listed and the features unreported: the copy"
     );
     let mut device = at_the_floor();
-    roomy(&mut device);
     looped(&mut device);
     assert_eq!(
         answer(&device),
         (true, true, 1, 1),
-        "room and the layout extension alone: the loop"
+        "the layout extension alone: the loop"
     );
     device.extensions.push(dynamic.to_owned());
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));

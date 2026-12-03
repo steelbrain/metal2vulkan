@@ -644,6 +644,15 @@ pub struct Sampling {
     /// reference is clamped to `[0, 1]`, a NaN taken as 0, before every comparison
     /// ([`emit::reference`]).
     pub clamp_reference: bool,
+    /// A sample or gather through a runtime sampler slot of a float 1D or 2D texture that is no
+    /// array ([`Pixel::Spec`]), without a comparison, whose offset no rule of Metal's places:
+    /// where the bound sampler's word reads unnormalized (`SamplerWord::reads_unnormalized`) and
+    /// the slot's pushed index is a texture's own, not a second element, it hands its coordinate
+    /// itself, moved by its offset, to the sampler's unnormalized twin
+    /// (`pipeline::UNNORMALIZED_TWIN_ELEMENT`) at the texture's level-0 element
+    /// (`pipeline::LEVEL_ZERO_ELEMENT`), at level 0 ([`emit::sampled_value`]); any other word
+    /// takes the sampling's other arms.
+    pub level_zero: bool,
 }
 
 impl Sampling {

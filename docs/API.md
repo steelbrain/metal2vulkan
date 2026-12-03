@@ -1828,15 +1828,22 @@ category, and says what makes an operation carry the note and what may differ. E
   filter's pair of texels, a gather's block or one of the filter's sub-texel steps it may read the
   neighbouring pair, block or step, where Metal's sampler reads the coordinate as given. Recorded
   for a linear sample, a gather and a level query through a constexpr pixel sampler of an array or a
-  3D texture, and through a runtime sampler slot (where the bound state reads pixel coordinates, and
-  for a sample or comparison where it is not a nearest one of one isotropic level). Measured: the
-  device's normalized sampler's answer within one `f32` ulp of the quotient on MoltenVK and at the
-  quotient on lavapipe; a linear downscale by 8 within 1/255 of Metal's on MoltenVK and 2/255 on
-  lavapipe. Under the identity domains it is also recorded for a linear sample and a gather through
-  any constexpr pixel sampler, whose device sampler the consumer makes normalized. Nothing is
+  3D texture, and through a runtime sampler slot (where the bound state reads pixel coordinates, for
+  a sample or comparison where it is not a nearest one of one isotropic level, and for a sample or
+  gather of a float 1D or 2D texture that is no array where the state's word does not read
+  unnormalized, `SamplerWord::reads_unnormalized`, or a draw reads the texture as its pass's
+  attachment). Measured: the device's normalized sampler's answer within one `f32` ulp of the
+  quotient on MoltenVK and at the quotient on lavapipe; a linear downscale by 8 within 1/255 of
+  Metal's on MoltenVK and 2/255 on lavapipe. Under the identity domains it is also recorded for a
+  linear sample and a gather through any constexpr pixel sampler, whose device sampler the consumer
+  makes normalized. Nothing is
   recorded where Metal's texel or footprint follows from the coordinate itself: elsewhere a
   constexpr pixel sampler's sample or gather of a 1D or 2D texture that is no array hands the
-  coordinate, moved by its offset, to the device's unnormalized sampler; a nearest sample elsewhere
+  coordinate, moved by its offset, to the device's unnormalized sampler; so does such a sample or
+  gather through a runtime sampler slot whose bound state's word reads unnormalized (one nearest
+  or linear filter, no mip filter, isotropic, clamping to the edge, zero or the border on `s` and
+  `t`), through the state's unnormalized twin at the texture's level-0 element (docs/RESOURCE-ID.md),
+  where the note stays recorded for the states whose word does not; a nearest sample elsewhere
   hands the device its texel's centre, where the device reads exactly Metal's texel; and a nearest
   constexpr sampler clamped to the edge fetches its texel.
 - `metal2vulkan-degrade-device-arithmetic` (precision). `PrecisionNote::DeviceArithmetic`: Float

@@ -7,8 +7,8 @@
 use super::floor::{at_the_floor, table};
 use crate::floor::{
     creation_extensions, decide, enable_set, shader_enables, shader_extension, vulkan_name,
-    Capabilities, Queried, DEVICE_EXTENSIONS, ENABLED, LEVEL_ELEMENTS, SAMPLER_ARRAYS,
-    SAMPLER_ELEMENTS, TEXTURES,
+    Capabilities, Queried, DEVICE_EXTENSIONS, ENABLED, LEVEL_ELEMENTS, SAMPLER_DESCRIPTORS,
+    TEXTURES,
 };
 use ash::vk;
 use metal2vulkan::device::{
@@ -196,15 +196,13 @@ fn the_enable_set_is_what_creation_enables_on_a_device_with_everything() {
     }
     device.extensions = creation_extensions().map(CStr::to_owned).collect();
     let descriptors = &mut device.vulkan12;
-    descriptors.max_per_stage_descriptor_update_after_bind_sampled_images = 3 * TEXTURES;
-    descriptors.max_descriptor_set_update_after_bind_sampled_images = 3 * TEXTURES;
-    // The sampled array with its second elements, and the storage array with its level elements.
-    let images = 3 * TEXTURES + 2 * TEXTURES + LEVEL_ELEMENTS;
+    // The sampled array with its second and level-0 elements and the uniform texel buffers, and
+    // the storage array with its level elements and the storage texel buffers.
+    let images = 4 * TEXTURES + 2 * TEXTURES + LEVEL_ELEMENTS;
     // The fragment stage's attachments, or the compute stage's kernel storage buffers.
     descriptors.max_per_stage_update_after_bind_resources =
         images + (device.limits.max_color_attachments).max(KERNEL_BUFFER_BINDINGS);
-    descriptors.max_update_after_bind_descriptors_in_all_pools =
-        images + SAMPLER_ARRAYS * SAMPLER_ELEMENTS;
+    descriptors.max_update_after_bind_descriptors_in_all_pools = images + SAMPLER_DESCRIPTORS;
     let capabilities = decide(&device).unwrap_or_else(|below| panic!("{below}"));
     assert!(capabilities.feedback_loop, "the attachment reads' room");
     assert_eq!(shader_enables(&capabilities), enable_set());

@@ -24,7 +24,7 @@ use crate::pipeline::{
 use crate::record::Reach;
 use crate::ring::{Placed, CHUNK};
 use crate::sampler::SamplerState;
-use crate::texture::{Region, StorageGap, Texture, TextureObject};
+use crate::texture::{Region, StorageGap, Texture, TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format::{integer_channels_word, BICUBIC_TEXELS_UNBOUND};
 use metal2vulkan::metal::TextureUsage;
@@ -349,6 +349,30 @@ struct DispatchFacts {
     /// buffer slot at a multiple of 4 below its argument's alignment ([`check_alignments`]),
     /// found with the alignments.
     variant: Option<Arc<Compiled>>,
+    /// The level-0 element of each texture the kernel samples at it through a sampler slot that
+    /// binds a state whose word reads unnormalized is written (`Interface::level_zero`): found
+    /// again after a texture, a sampler or the pipeline changes.
+    level_zero: bool,
+}
+
+/// Writes the level-0 element of each texture a function samples at it (`level_zero`, each its
+/// texture slot and the sampler slots it does so through, `TextureSlot::level_zero_samplers`)
+/// through a sampler slot that binds a state whose word reads unnormalized (`unnormalized`):
+/// `texture` is the texture bound at a slot. A dispatch and a draw take it before they record.
+///
+/// Err: [`Error::Vulkan`] where a texture's view of its first level cannot be made.
+pub(crate) fn hold_level_zero<'a>(
+    level_zero: &[(u32, u16)],
+    texture: impl Fn(u32) -> Option<&'a Arc<TextureInner>>,
+    unnormalized: impl Fn(u32) -> bool,
+) -> Result<(), Error> {
+    for &(slot, samplers) in level_zero {
+        let binds = (0..u16::BITS).any(|n| samplers & (1 << n) != 0 && unnormalized(n));
+        if let (true, Some(texture)) = (binds, texture(slot)) {
+            texture.hold_level_zero()?;
+        }
+    }
+    Ok(())
 }
 
 /// Which of its state's modules a dispatch runs.
@@ -791,6 +815,7 @@ impl ComputeCommandEncoder {
             None => None,
         };
         self.samplers[index as usize] = lent;
+        self.facts.level_zero = false;
         Ok(())
     }
 
@@ -1369,6 +1394,20 @@ impl ComputeCommandEncoder {
                     && matches!(self.textures.get(slot as usize), Some(Some(t)) if t.extended_view())
             });
             self.facts.aligned = true;
+        }
+        if !self.facts.level_zero {
+            hold_level_zero(
+                &inner.whole.interface.level_zero,
+                |slot| {
+                    let texture = self.textures.get(slot as usize)?.as_deref()?;
+                    Some(texture)
+                },
+                |slot| {
+                    (self.samplers.get(slot as usize))
+                        .is_some_and(|held| held.as_ref().is_some_and(|s| s.reads_unnormalized()))
+                },
+            )?;
+            self.facts.level_zero = true;
         }
         // A variant's content runs in place of the state's, kept by the command buffer.
         let variant = self.facts.variant.clone();
