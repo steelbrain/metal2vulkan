@@ -2908,14 +2908,15 @@ impl RenderCommandEncoder {
     /// as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups) of the threadgroups per grid the
     /// GPU reads at `indirect_buffer_offset` into `indirect_buffer`, Metal's
     /// `MTLDispatchThreadgroupsIndirectArguments` (three `u32`s). The draw pushes their address as
-    /// the counts': without an object function the state's launcher reads them, one task
-    /// workgroup (`vkCmdDrawMeshTasksEXT(1, 1, 1)`), and launches the mesh grid where Metal draws
-    /// it; with one, they are the object grid's own indirect command
-    /// (`vkCmdDrawMeshTasksIndirectEXT`, Vulkan's command being Metal's layout). The buffer counts
-    /// as a read, and the command buffer keeps it until it retires. The runtime never reads the
-    /// counts, and the draw ends no pass.
+    /// the counts': the state's launcher reads them, one task workgroup
+    /// (`vkCmdDrawMeshTasksEXT(1, 1, 1)`), and launches the mesh grid where Metal draws it. The
+    /// buffer counts as a read, and the command buffer keeps it until it retires. The runtime never
+    /// reads the counts, and the draw ends no pass. A state with an object function is refused:
+    /// its object grid past the device's task limits runs in pieces only the counts decide.
     ///
-    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups);
+    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups); [`Gap::Draw`] of
+    /// [`DrawKind::IndirectObjectGrid`] for a state with an object function, before anything is
+    /// recorded;
     /// [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::IndirectOffset`] for an
     /// offset not a multiple of 4; [`Refusal::IndirectArgumentsPastEnd`] for one without 12 bytes
     /// after it in the buffer; [`Refusal::ArgumentPlace`] for arguments at a byte of the buffer's
@@ -3846,7 +3847,7 @@ impl RenderCommandEncoder {
                             }
                         }
                     }
-                    (Call::Mesh(drawn, arguments), _) => {
+                    (Call::Mesh(drawn, _), _) => {
                         let tasks = (core.mesh.as_ref()).expect(
                             "a mesh state is made only on a device that enabled VK_EXT_mesh_shader",
                         );
@@ -3863,18 +3864,6 @@ impl RenderCommandEncoder {
                                     mesh_draw::RECORD,
                                 ),
                             (Launch::Pieces { .. }, None) => {}
-                            (Launch::Arguments, _) => {
-                                if let Some((buffer, offset)) = arguments {
-                                    let (reached, at) = buffer.device_range();
-                                    tasks.cmd_draw_mesh_tasks_indirect(
-                                        command,
-                                        reached,
-                                        at + offset,
-                                        1,
-                                        mesh_draw::RECORD,
-                                    );
-                                }
-                            }
                         }
                     }
                     (Call::Indexed { .. }, None) => {}

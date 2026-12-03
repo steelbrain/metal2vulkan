@@ -2181,6 +2181,16 @@ pub enum DrawKind {
     /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`). Metal interpolates such a
     /// varying at the sample's own position.
     SamplePositions,
+    /// `drawMeshThreadgroupsWithIndirectBuffer:` through a mesh render pipeline state with an
+    /// object function
+    /// ([`RenderCommandEncoder::draw_mesh_threadgroups_indirect`](crate::RenderCommandEncoder::draw_mesh_threadgroups_indirect)):
+    /// its object grid is the GPU's to read, and one past the device's task limits
+    /// (`maxTaskWorkGroupCount` along an axis, `maxTaskWorkGroupTotalCount` in all) runs in pieces
+    /// whose number only the counts decide, which the runtime never reads on the host and no
+    /// command inside the pass can write. Metal draws it. The same grid drawn directly runs, and
+    /// so does an indirect draw of a state without an object function, whose launcher reads the
+    /// counts on the GPU.
+    IndirectObjectGrid,
 }
 
 /// What a render pass asks that the runtime does not build ([`Gap::RenderPass`]).

@@ -28,9 +28,9 @@ mod on_device {
         descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
     };
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, Gap, LoadAction,
-        MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal, RenderPassDescriptor,
-        RenderPipelineState, StageSource, Texture, TextureUsage,
+        ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
+        LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
+        RenderPassDescriptor, RenderPipelineState, StageSource, Texture, TextureUsage,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::Library;
@@ -429,7 +429,12 @@ mod on_device {
                     let drawn =
                         encoder.draw_mesh_threadgroups_indirect(&arguments, 0, [1; 3], [1; 3]);
                     assert!(
-                        matches!(drawn, Err(Error::Unsupported(Gap::Draw { .. }))),
+                        matches!(
+                            drawn,
+                            Err(Error::Unsupported(Gap::Draw {
+                                kind: DrawKind::IndirectObjectGrid
+                            }))
+                        ),
                         "{case}: an indirect draw with an object function: {drawn:?}"
                     );
                 }

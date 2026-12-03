@@ -22,11 +22,11 @@
 //!
 //! An indirect draw (`drawMeshThreadgroupsWithIndirectBuffer`) pushes its arguments' address as
 //! the counts' address: the launcher reads the GPU's counts there and emits the mesh grid where
-//! Metal draws it, as for a direct draw. With an object function the arguments are the task
-//! grid's own indirect command, `vkCmdDrawMeshTasksIndirectEXT` of one record. Nothing here reads
-//! a GPU word, and no draw splits its pass.
+//! Metal draws it, as for a direct draw. With an object function it is refused at the draw
+//! (`DrawKind::IndirectObjectGrid`): an object grid past the task limits runs in pieces whose number
+//! only its counts decide. Nothing here reads a GPU word, and no draw splits its pass.
 
-use crate::error::{Error, Limit, Refusal};
+use crate::error::{DrawKind, Error, Gap, Limit, Refusal};
 use crate::render::MeshThreads;
 use crate::ring::CHUNK;
 use metal2vulkan::pipeline::{nonuniform_region_bytes, region_bytes, Stage};
@@ -57,10 +57,6 @@ pub(crate) enum Launch {
     Direct([u32; 3]),
     /// `pieces` records of `piece` in one `vkCmdDrawMeshTasksIndirectEXT`.
     Pieces { piece: [u32; 3], pieces: u32 },
-    /// One `vkCmdDrawMeshTasksIndirectEXT` of the draw's arguments, Metal's
-    /// `MTLDispatchThreadgroupsIndirectArguments` being Vulkan's
-    /// `VkDrawMeshTasksIndirectCommandEXT`.
-    Arguments,
 }
 
 /// What a mesh draw records: the group counts it writes (an indirect draw's, the GPU's, it does
@@ -82,7 +78,8 @@ impl MeshCall {
     /// size Metal reads only there), then its counts, regions and launch.
     ///
     /// Err: as [`checked`]; [`Limit::ObjectThreadgroups`] for an object grid past what one draw
-    /// launches.
+    /// launches; [`Gap::Draw`] of [`DrawKind::IndirectObjectGrid`] for an indirect draw of a state
+    /// with an object function.
     pub(crate) fn of(
         threads: &MeshThreads,
         grid: MeshGrid,
@@ -110,9 +107,12 @@ impl MeshCall {
                 let region = region_bytes([0; 3], [0; 3], object);
                 (groups, region.ok_or_else(|| refused(object, max))?)
             }
-            (Some(max), MeshGrid::Indirect) => {
-                let region = region_bytes([0; 3], [0; 3], object);
-                ([1; 3], region.ok_or_else(|| refused(object, max))?)
+            // An object grid the GPU reads is refused at the draw: past the task limits it runs in
+            // pieces whose number only its counts decide.
+            (Some(_), MeshGrid::Indirect) => {
+                return Err(Error::Unsupported(Gap::Draw {
+                    kind: DrawKind::IndirectObjectGrid,
+                }));
             }
             // A draw of threads launches the object threadgroups they fill, rounded up, the last
             // along an axis running only the threads left.
@@ -127,9 +127,8 @@ impl MeshCall {
             }
         };
         let empty = counts.contains(&0);
-        let launch = match (threads.object, grid, empty) {
-            (Some(_), MeshGrid::Indirect, _) => Launch::Arguments,
-            (Some(_), _, false) => launch(counts, threads.task_grid)?,
+        let launch = match (threads.object, empty) {
+            (Some(_), false) => launch(counts, threads.task_grid)?,
             _ => Launch::Direct([1, 1, 1]),
         };
         Ok(MeshCall {

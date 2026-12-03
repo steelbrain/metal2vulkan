@@ -8546,6 +8546,7 @@ variant	metal2vulkan-runtime::DrawKind::AttachmentRead	AttachmentRead
 variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
+variant	metal2vulkan-runtime::DrawKind::IndirectObjectGrid	IndirectObjectGrid
 variant	metal2vulkan-runtime::DrawKind::LineWidth	LineWidth
 variant	metal2vulkan-runtime::DrawKind::SamplePositions	SamplePositions
 variant	metal2vulkan-runtime::DrawKind::StencilOutput	StencilOutput

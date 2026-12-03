@@ -5248,32 +5248,36 @@ cache is answered compile-required on both.
   render content's record (The cache directory), so it decodes and specializes no function: on
   lavapipe, a recorded session's warm render state creation is 31 to 44% faster with the records
   than without them.
-- Mesh render pipeline states are made and drawn.
-  `Device::new_mesh_render_pipeline_state` (`newRenderPipelineStateWithMeshDescriptor:`) makes the
-  state and its one `VkPipeline`, and the state answers its thread and grid maxima. The render
-  encoder binds the object and mesh functions' tables (`set_object_*`, `set_mesh_*`) and draws
-  `drawMeshThreadgroups:`, `drawMeshThreads:` and `drawMeshThreadgroupsWithIndirectBuffer:`; a draw
+- Mesh render pipeline states are made and drawn. `Device::new_mesh_render_pipeline_state`
+  (`newRenderPipelineStateWithMeshDescriptor:`) makes the state and its one `VkPipeline`, and the
+  state answers its thread and grid maxima. The render encoder binds the object and mesh functions'
+  tables (`set_object_*`, `set_mesh_*`) and draws `drawMeshThreadgroups:`, `drawMeshThreads:` and
+  `drawMeshThreadgroupsWithIndirectBuffer:` (of a state without an object function, below); a draw
   of primitives or patches with a mesh state, or a mesh draw with a vertex function's, is
-  `Refusal::MeshDraw`. A draw whose object or mesh
-  threadgroup is within Metal's maximum and past the state's capped one (below) is
-  `Limit::MeshThreadgroupThreads`, naming the stage's Vulkan limit and its value, and counted
-  (`Metrics::mesh_threadgroups_past_device`): Metal draws it. An object grid past the device's task
-  limits runs in pieces of one multi-draw, whose records lie in one ring chunk, so a grid of more
-  than 5,461 pieces (about 2.29 × 10^10 object threadgroups: a piece holds 4,194,240 or 4,194,304
-  on the committed profiles with mesh shading) is `Limit::ObjectThreadgroups`; Metal states no
-  limit there.
-  Each creation compiles its content: the translator gives no key of a mesh
-  descriptor before its compile, so neither the device's map of contents nor the cache directory
-  holds one, and a guest that makes one state many times compiles it each time. An object or mesh
-  function with a `[[threadgroup(n)]]` argument is refused at the creation
-  (`Gap::RenderPipeline`), as `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not
-  built. Each stage's thread maximum is Metal's (the descriptor's required size, else its maximum,
-  else the function's, else 1024), capped by the stage's Vulkan limit (`maxTaskWorkGroupInvocations`
-  and `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device whose limit is below Metal's
-  answers less than an M3 Max. The mesh lowering (docs/API.md, "Mesh pipelines") has never been
-  compared with Metal on a GPU. No replay stream or live session has used one; harvested guest
-  functions declare them, and validation's committed object and mesh cases qualify on Metal alone
-  (its `mesh_render_pipeline` requirement).
+  `Refusal::MeshDraw`. A draw whose object or mesh threadgroup is within Metal's maximum and past
+  the state's capped one (below) is `Limit::MeshThreadgroupThreads`, naming the stage's Vulkan limit
+  and its value, and counted (`Metrics::mesh_threadgroups_past_device`): Metal draws it. An object
+  grid past the device's task limits runs in pieces of one multi-draw, whose records lie in one ring
+  chunk, so a grid of more than 5,461 pieces (about 2.29 × 10^10 object threadgroups: a piece holds
+  4,194,240 or 4,194,304 on the committed profiles with mesh shading) is
+  `Limit::ObjectThreadgroups`; Metal states no limit there. An indirect mesh draw of a state with an
+  object function is refused at the draw (`Gap::Draw` of `DrawKind::IndirectObjectGrid`), where
+  Metal draws it: its object grid is the GPU's, and one past the device's task limits runs in pieces
+  whose number only the counts decide, which the runtime never reads on the host and no command
+  inside the pass can write. An indirect draw of a state without an object function is drawn through
+  the launcher. No guest has met either refusal: no replay stream or live session has used a mesh
+  state. Each creation compiles its content: the translator gives no key of a mesh descriptor before
+  its compile, so neither the device's map of contents nor the cache directory holds one, and a
+  guest that makes one state many times compiles it each time. An object or mesh function with a
+  `[[threadgroup(n)]]` argument is refused at the creation (`Gap::RenderPipeline`), as
+  `setObjectThreadgroupMemoryLength:atIndex:` and its mesh form are not built. Each stage's thread
+  maximum is Metal's (the descriptor's required size, else its maximum, else the function's, else
+  1024), capped by the stage's Vulkan limit (`maxTaskWorkGroupInvocations` and
+  `maxTaskWorkGroupSize[0]`, or the mesh stage's), so a device whose limit is below Metal's answers
+  less than an M3 Max. The mesh lowering (docs/API.md, "Mesh pipelines") has never been compared
+  with Metal on a GPU. No replay stream or live session has used one; harvested guest functions
+  declare them, and validation's committed object and mesh cases qualify on Metal alone (its
+  `mesh_render_pipeline` requirement).
 - On a Vulkan driver built on Metal (Mesa's KosmicKrisp on the Mac), a fragment function that
   declares `[[early_fragment_tests]]` loses every texture write in a pipeline of more than one
   sample: it runs, and its buffer writes land, but none of its texture writes does. This is

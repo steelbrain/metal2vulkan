@@ -3,7 +3,7 @@
 //! and an object grid's launch, whole within the task limits and in pieces past them, on the
 //! committed profiles' task grids.
 
-use crate::error::{Error, Gap, Limit, Refusal, WorkGroupLimit};
+use crate::error::{DrawKind, Error, Gap, Limit, Refusal, WorkGroupLimit};
 use crate::mesh_draw::{launch, records, Launch, MeshCall, MeshGrid, RECORD};
 use crate::render::MeshThreads;
 use metal2vulkan::pipeline::{nonuniform_region_bytes, region_bytes, Stage};
@@ -159,23 +159,11 @@ fn a_mesh_draw_gives_metal_s_counts_and_regions() {
             ),
         ),
     ];
-    // An indirect draw writes no counts: the launcher's one workgroup, or the object grid's own
-    // indirect command.
-    let indirect = [
-        (
-            call(&alone, MeshGrid::Indirect, [0; 3]),
-            ([1; 3], [0; 32], Launch::Direct([1; 3]), false),
-        ),
-        (
-            call(&object, MeshGrid::Indirect, [4, 1, 1]),
-            (
-                [1; 3],
-                region_bytes([0; 3], [0; 3], [4, 1, 1]).expect("a region"),
-                Launch::Arguments,
-                false,
-            ),
-        ),
-    ];
+    // An indirect draw writes no counts: the launcher's one workgroup.
+    let indirect = [(
+        call(&alone, MeshGrid::Indirect, [0; 3]),
+        ([1; 3], [0; 32], Launch::Direct([1; 3]), false),
+    )];
     for (at, (got, (counts, object_region, launched, empty))) in
         rows.into_iter().chain(indirect).enumerate()
     {
@@ -262,7 +250,12 @@ fn an_indirect_draw_of_an_object_function_is_refused_at_the_draw() {
     let object = threads([1024, 1024], [1024, 1024]);
     let drawn = MeshCall::of(&object, MeshGrid::Indirect, [4, 1, 1], [4, 2, 1]);
     assert!(
-        matches!(drawn, Err(Error::Unsupported(Gap::Draw { .. }))),
+        matches!(
+            drawn,
+            Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::IndirectObjectGrid
+            }))
+        ),
         "{drawn:?}"
     );
 }
