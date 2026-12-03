@@ -781,13 +781,7 @@ impl CommandBuffer {
             let kept = &state.open()?.gpu.kept;
             match work.lost() {
                 true => work,
-                false => {
-                    let names = capture::Names {
-                        buffers: &kept.buffers,
-                        textures: &kept.textures,
-                    };
-                    core.work.capture(&core, work, &names)?
-                }
+                false => core.work.capture(&core, work, &capture::Names::of(kept))?,
             }
         };
         let mut state = self.state();
@@ -1013,6 +1007,15 @@ impl CommandBuffer {
     /// writes no timestamp.
     pub fn gpu_end_time(&self) -> u64 {
         self.state().times.gpu_end
+    }
+
+    /// For the device tests: the address of each buffer a commit now would look up among the
+    /// Managed ranges named (`crate::capture::Names::addresses`), in the order it looks them up.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn capture_lookups(&self) -> Vec<usize> {
+        let mut state = self.state();
+        let open = state.open().expect("an open command buffer");
+        capture::Names::of(&open.gpu.kept).addresses().collect()
     }
 
     /// For the device tests: records commands into the current segment with `f`, and keeps each

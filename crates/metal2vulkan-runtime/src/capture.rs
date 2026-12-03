@@ -58,7 +58,7 @@ use crate::coherence::Range;
 use crate::counters::Metric;
 use crate::device::Core;
 use crate::error::Error;
-use crate::kept::Kept;
+use crate::kept::{ByKind, Kept};
 use crate::memory::Block;
 use crate::over::{self, Back, ManagedOvers};
 use crate::record::{self, Reach, Recorder};
@@ -103,6 +103,23 @@ struct Named {
 pub(crate) struct Names<'a> {
     pub(crate) buffers: &'a Kept<Buffer>,
     pub(crate) textures: &'a Kept<Texture>,
+}
+
+impl<'a> Names<'a> {
+    /// What the encoders of the recording that keeps `kept` named.
+    pub(crate) fn of(kept: &'a ByKind) -> Names<'a> {
+        Names {
+            buffers: &kept.buffers,
+            textures: &kept.textures,
+        }
+    }
+
+    /// The address of each buffer named, which a take looks up among the ranges named
+    /// ([`Changes::take`]): each buffer kept, then the buffer each texture kept lies over.
+    pub(crate) fn addresses(&self) -> impl Iterator<Item = usize> + '_ {
+        let over = (self.textures.iter()).filter_map(|texture| texture.over_buffer());
+        (self.buffers.iter().chain(over)).map(|buffer| Arc::as_ptr(buffer) as usize)
+    }
 }
 
 /// The device's ranges named and not yet captured. An entry stays until a commit whose encoders
@@ -197,11 +214,7 @@ impl Changes {
         }
         let mut taken: Vec<usize> = Vec::new();
         if !self.named.is_empty() {
-            let over = (names.textures.iter()).filter_map(|texture| texture.over_buffer());
-            taken.extend(
-                (names.buffers.iter().chain(over))
-                    .filter_map(|buffer| self.at.get(&(Arc::as_ptr(buffer) as usize)).copied()),
-            );
+            taken.extend((names.addresses()).filter_map(|address| self.at.get(&address).copied()));
             taken.sort_unstable();
             taken.dedup();
         }

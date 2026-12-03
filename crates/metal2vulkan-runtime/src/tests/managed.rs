@@ -15,6 +15,7 @@
 //! indirect dispatch's or draw's arguments, the tessellation factor and visibility result buffers,
 //! a blit's copy source or destination, a fill, a copy into or out of a texture, a synchronize, and
 //! a command that names a texture over the buffer), and a reach by address alone takes nothing; a
+//! commit looks up only the Managed buffers with a device copy its encoders name, once each; a
 //! buffer no encoder names keeps the bytes taken last, and a range named narrower than a later
 //! write is taken with its own bytes alone. A commit with nothing for the GPU that names the buffer
 //! (a declaration alone, or one dispatch of a kernel without effects) takes the ranges named before
@@ -1280,6 +1281,86 @@ pub(crate) mod on_device {
                 elsewhere, reader, queue, texture, managed, scratch, out, arena,
             ));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
+    /// A commit looks up among the ranges named only the Managed buffers with a device copy its
+    /// encoders name (`crate::capture::Names`): a command buffer whose dispatch binds a Managed
+    /// buffer and two Shared ones, and whose blits copy out of a texture over another Managed
+    /// buffer and a texture over a Shared one into Shared buffers, looks up the two Managed
+    /// buffers, once each, where the device keeps a copy, and nothing where it keeps one.
+    #[test]
+    fn every_device_s_commit_looks_up_only_the_managed_buffers_with_a_copy_it_names() {
+        use crate::kept::Handle;
+        each_device_in_both_forms("managed names looked up", |name, _, device| {
+            let copied = !device.has_unified_memory();
+            let take = || {
+                (device.take_block(MemoryClass::Shared, 1))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (cpu, cpu_over, cpu_shared) = (take(), take(), take());
+            let managed = (new_managed(&device, cpu.id, 0, 256, 0))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (over_managed, _, texture, form) = over_texture(name, &device, cpu_over.id, true);
+            // A texture over a Shared buffer, as `over_texture` makes one, at the next index.
+            let over_shared = (device.new_buffer(cpu_shared.id, 0, OVER_LEN, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let index = IndexClass::Texture.range().start + 1;
+            (device.grant_indices(IndexClass::Texture, index, 1)).expect("a grant");
+            let mut d = TextureDescriptor::new(
+                TextureType::Type2D,
+                PixelFormat::RGBA8Unorm,
+                OVER_TEXELS[0],
+                OVER_TEXELS[1],
+            );
+            d.usage = TextureUsage::SHADER_READ;
+            let shared_texture = (over_shared.new_texture(&d, Some(index), 0, OVER_PITCH))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut arena = Arena::new(&device);
+            let (zero, out, into, shared_into) = (
+                arena.buffer(),
+                arena.buffer(),
+                arena.buffer(),
+                arena.buffer(),
+            );
+            let state = add(&device);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            kernel(&command_buffer, &state, [&managed, &zero, &out]);
+            read_over(&command_buffer, &texture, &into);
+            read_over(&command_buffer, &shared_texture, &shared_into);
+            let mut looked = command_buffer.capture_lookups();
+            looked.sort_unstable();
+            let mut want = match copied {
+                true => vec![managed.address(), over_managed.address()],
+                false => Vec::new(),
+            };
+            want.sort_unstable();
+            assert_eq!(
+                looked, want,
+                "{name}: {form}: the buffers the commit looks up (device copy: {copied})"
+            );
+            command_buffer.commit().expect("a commit");
+            finished("the reader", &command_buffer);
+            assert_eq!(command_buffer.error(), None, "{name}");
+            drop((
+                command_buffer,
+                queue,
+                state,
+                texture,
+                shared_texture,
+                managed,
+                over_managed,
+                over_shared,
+                zero,
+                out,
+                into,
+                shared_into,
+                arena,
+            ));
+            for block in [cpu, cpu_over, cpu_shared] {
+                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+            }
         });
     }
 
