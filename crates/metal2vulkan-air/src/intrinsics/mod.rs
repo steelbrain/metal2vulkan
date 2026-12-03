@@ -30,7 +30,8 @@
 //! queries, ray intersection (`air.intersect`), tensor descriptors, indirect commands, OpenCL C's
 //! vector data loads and stores, MSL 4.1's generic-pointer space queries, and the
 //! closed `llvm.*` set with the AGX family. Every other `air.*` name (names whose declarations have not been observed) stays
-//! unknown. [`UNDECODED`] lists the known families among them, and the intrinsic census of the
+//! unknown, as does every other `llvm.*` name. [`UNDECODED`] lists the known families and names
+//! among them (`llvm.trap` the one `llvm.*` name), and the intrinsic census of the
 //! `bitcode-reader` audit reports every unknown name with row counts. [`UNDECODED_FEATURES`] names
 //! the undecoded families that belong to a typed feature not implemented yet (intersection function
 //! tables), so their calls are refused as that feature.
@@ -299,9 +300,10 @@ impl AirIntrinsic {
     }
 }
 
-/// The `air.*` families the decoder knows of but does not decode, each with the reason: their
-/// calls stay `Callee::UnknownIntrinsic`. This is the "listed" half of the census contract: every
-/// corpus name decodes or matches an entry here. Each entry is a name prefix.
+/// The `air.*` families, and the `llvm.*` names, the decoder knows of but does not decode, each
+/// with the reason: their calls stay `Callee::UnknownIntrinsic`. This is the "listed" half of the
+/// census contract: every corpus name decodes or matches an entry here. Each entry is a name
+/// prefix.
 pub const UNDECODED: &[(&str, &str)] = &[
     (
         "air.function_constant_predicate",
@@ -332,7 +334,13 @@ pub const UNDECODED: &[(&str, &str)] = &[
         "air.store.implicit_imageblock.mask.",
         MULTISAMPLE_IMAGEBLOCK,
     ),
+    // MSL's `__builtin_trap`: a call, then `unreachable`.
+    ("llvm.trap", TRAP),
 ];
+
+/// The reason `llvm.trap` is [`UNDECODED`].
+const TRAP: &str = "MSL and Metal's headers do not define a reached trap; a trap that survives \
+                    canonicalization is refused as an unknown intrinsic";
 
 /// The reason a multisample imageblock's operations are [`UNDECODED`].
 const MULTISAMPLE_IMAGEBLOCK: &str = "a multisample imageblock's sample count, colors, coverage \
