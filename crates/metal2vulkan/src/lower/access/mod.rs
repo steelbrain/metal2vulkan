@@ -1193,7 +1193,10 @@ pub(crate) fn note_variable(cx: &mut SelectCx<'_>, slot: SlotRef, fixed: bool, r
 /// address (`emit::prepare`, `pulled`): a slot of `variable` that a read reaches
 /// ([`AccessPlan::read`]), in the device-address form of `lowering` (by memory-plan slot index)
 /// or `own` (a pulled fetch's own source slots); and nowhere else. A read of a storage view
-/// clamps its offset instead, and an atomic outside its buffer runs nothing.
+/// clamps its offset instead, and an atomic outside its buffer runs nothing. A read whose own
+/// offset the memory plan proves one value counts too: emission checks it where its emitted
+/// offset is not a constant (a select or a phi of pointers), which is not known before it, so
+/// where every such read's emitted offset is a constant the field is placed and not read.
 fn place_zero_address(
     cx: &mut SelectCx<'_>,
     lowering: &[Option<SlotLowering>],
