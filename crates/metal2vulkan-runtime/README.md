@@ -5439,17 +5439,27 @@ cache is answered compile-required on both.
   require (`VUID-vkCmdDrawIndexedIndirect-robustBufferAccess2-08798`).
 - On the Mac host (KosmicKrisp, Mesa 26.3.1, on an Apple M3 Max), an indirect patch draw
   (`draw_patches_indirect`, `draw_indexed_patches_indirect`) of more than one instance can draw a
-  patch of an instance past the first from the wrong control points, so it is missing where it
-  belongs; which patch varies from one draw to the next. The runtime records the draw as one
-  `vkCmdDrawIndirect` of Metal's arguments, as on every device. The driver runs tessellation as
-  compute work, and for an indirect draw dispatches the vertex and control-point grid sizes it
-  computes in threads as that many threadgroups, so the extra work overwrites the next instance's
-  vertices and control points (read from the driver's source, not instrumented). A bare Vulkan
-  program of 2 patches in 2 instances, with no runtime code, lost the second instance's second
-  patch in 3 of 8 indirect draws and in none of 8 direct ones under KosmicKrisp, and in none under
-  MoltenVK on the same GPU; its indirect draws of one instance were right (job m3-max-81189). The
-  runtime's two device tests of it fail there with `indirect` true (m3-max-81082), and pass on RADV
-  on the RX 7900 XTX and the Radeon 780M (m3-max-80750) and on lavapipe (m3-max-80990).
+  patch of an instance past the first from the wrong control points: the patch is missing where
+  it belongs, and a later patch position of the instance before it can be drawn in its place. It
+  is a race, so which patch goes wrong varies from one draw to the next, and a draw can be right.
+  The runtime records the draw as one `vkCmdDrawIndirect` of Metal's arguments, as on every
+  device. The driver runs tessellation as compute work, and for an indirect draw dispatches the
+  vertex and control-point grid sizes it computes in threads as that many threadgroups, so the
+  extra work overwrites the next instance's vertices and control points (read from the driver's
+  source, not instrumented). A bare Vulkan program of 2 patches in 2 instances, with no runtime
+  code, lost the second instance's second patch in 3 of 8 indirect draws and in none of 8 direct
+  ones under KosmicKrisp, and in none under MoltenVK on the same GPU; its indirect draws of one
+  instance were right (job m3-max-81189). Three of the runtime's device tests draw patches of two
+  instances with `indirect` true, and each has failed there in one run and passed in another:
+  `every_device_reads_a_patch_draw_s_base_instance_after_tessellation` and
+  `every_device_reads_a_patch_s_position_as_its_primitive_id_under_a_patch_index_buffer` failed
+  in m3-max-81082 and passed in m3-max-81774 and m3-max-82540;
+  `every_device_reads_control_points_and_patch_indices_through_their_index_buffers` passed in
+  m3-max-81774 and failed in m3-max-82540, where the second instance's two drawn patches were
+  missing and the first instance's positions 5 and 6 were drawn in their place. The first two
+  pass on RADV on the RX 7900 XTX and the Radeon 780M (m3-max-80750) and on lavapipe
+  (m3-max-80990), and all three on RADV on the RX 7900 XTX (m3-max-82574) and the Radeon 780M
+  (m3-max-82583).
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device
   without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped, m3-max-48737)
   (`FillMode`, `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16
