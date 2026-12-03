@@ -202,20 +202,20 @@ pub fn quads(w: u32) -> Option<u32> {
     let operand = |table: &[[u16; 32]; 8], u: u32| table[(u / 32) as usize][(u % 32) as usize];
     let base = t & !3;
     let lanes = |table| (base..base + 4).map(move |u| value(operand(table, u)));
-    let tree = |table, op: fn(f64, f64) -> f64| {
+    let tree = |table, op: Operation| {
         let x: Vec<f64> = lanes(table).collect();
         let (low, high) = (round(op(x[0], x[1])), round(op(x[2], x[3])));
         round(op(value(low), value(high)))
     };
     // The lane-order chain over the quad's lanes below the thread's (and its own when
     // `inclusive`), from the empty answer `empty`.
-    let chain = |table, op: fn(f64, f64) -> f64, empty: u16, inclusive: bool| {
+    let chain = |table, op: Operation, empty: u16, inclusive: bool| {
         let upto = (t - base) + u32::from(inclusive);
         lanes(table)
             .take(upto as usize)
             .fold(empty, |acc, x| round(op(value(acc), x)))
     };
-    let (add, mul): (fn(f64, f64) -> f64, fn(f64, f64) -> f64) = (|a, b| a + b, |a, b| a * b);
+    let (add, mul): (Operation, Operation) = (|a, b| a + b, |a, b| a * b);
     let pair = |low: u16, high: u16| u32::from(low) | (u32::from(high) << 16);
     match k {
         0 => Some(pair(tree(&SUM_OPERANDS, add), tree(&PRODUCT_OPERANDS, mul))),
@@ -230,6 +230,9 @@ pub fn quads(w: u32) -> Option<u32> {
         _ => None,
     }
 }
+
+/// A `half` operation of the model, on the operands' exact values.
+type Operation = fn(f64, f64) -> f64;
 
 /// The value of the `half` bits `h`.
 fn value(h: u16) -> f64 {
