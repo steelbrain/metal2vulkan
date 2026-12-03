@@ -1397,6 +1397,11 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
                 Err(Error::Unsupported(u)) => {
                     assert_eq!(u.feature, Feature::Tessellation, "{stem} {t:?}");
                     assert_eq!(u.needs, Needs::NotImplemented, "{stem} {t:?}");
+                    assert_eq!(
+                        u.cause,
+                        Some(Cause::Tessellation(TessellationCause::IndexedPatchFactors)),
+                        "{stem} {t:?}"
+                    );
                 }
                 other => panic!("{stem} {t:?}: {:?}", other.map(|_| ())),
             }

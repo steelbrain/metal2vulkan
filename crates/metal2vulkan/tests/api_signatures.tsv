@@ -9760,6 +9760,7 @@ variant	metal2vulkan::error::RuntimeInput::ViewportIndex	ViewportIndex
 variant	metal2vulkan::error::TessellationCause::AttributeStep	AttributeStep
 variant	metal2vulkan::error::TessellationCause::Builtin	Builtin
 variant	metal2vulkan::error::TessellationCause::ControlPointInput	ControlPointInput
+variant	metal2vulkan::error::TessellationCause::IndexedPatchFactors	IndexedPatchFactors
 variant	metal2vulkan::error::TessellationCause::InstanceStepRate	InstanceStepRate
 variant	metal2vulkan::error::TessellationCause::PatchInterface	PatchInterface
 variant	metal2vulkan::error::TessellationCause::PatchStep	PatchStep

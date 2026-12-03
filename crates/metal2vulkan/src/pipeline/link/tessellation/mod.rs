@@ -62,7 +62,8 @@ use crate::budget::Meter;
 use crate::device::requirements::{Requirements, VkFeature, VkLimit};
 use crate::device::DeviceProfile;
 use crate::error::{
-    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, Unsupported,
+    Capability, DescriptorError, Error, Feature, LowerFamily, RuntimeInput, TessellationCause,
+    Unsupported,
 };
 use crate::lower::stage_io::fetch::encoding;
 use crate::metal::{TessellationControlPointIndexType, TessellationPartitionMode as Partition};
@@ -280,7 +281,7 @@ pub fn control_plan(
         desc.control_point_index_type,
     );
     if addressed && !fits {
-        return Err(Unsupported::not_implemented(Feature::Tessellation).into());
+        return Err(Unsupported::tessellation(TessellationCause::IndexedPatchFactors).into());
     }
     let max = desc.max_tessellation_factor;
     let f = p.fields();
