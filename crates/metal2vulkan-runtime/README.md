@@ -5472,11 +5472,22 @@ cache is answered compile-required on both.
   or with a NaN origin x, draws nothing, as Metal's. Metal clips a draw to the pixels its viewport
   covers, so the scissor is Metal's rectangle cut to them; a rectangle past Metal's render area,
   which Metal's validation stops, is cut to it, as plain Metal cuts it. A viewport Vulkan takes no
-  form of (a negative width, a depth range past `[0, 1]`, or an extent or corner past the
-  device's `maxViewportDimensions` and `viewportBoundsRange`) that covers no pixel of Metal's
-  render area, such as one whose origin lies far past the area, draws nothing, as Metal's: the
-  draw records a viewport of no extent at the area's origin behind an empty scissor. A stencil
-  reference saturates at 255, as Metal stores it.
+  form of (a negative width, or an extent or corner past the device's `maxViewportDimensions`
+  and `viewportBoundsRange`) that covers no pixel of Metal's render area, such as one whose
+  origin lies far past the area, draws nothing, as Metal's: the draw records a viewport of no
+  extent at the area's origin behind an empty scissor. A stencil reference saturates at 255, as
+  Metal stores it.
+- A viewport depth range past `[0, 1]` (OpenGL's `[-1, 1]`) is set, as Metal and its API
+  validation take it. Metal maps clip space's z through it unclamped into a fragment function's
+  `[[position]].z`, and a depth attachment stores that, and a `[[depth]]` output, clamped to
+  `[0, 1]` (an Apple M3 Max, macOS 27.0.1: the conformance crate's
+  `probes/viewport_depth_past_unit.m`). The runtime enables no `VK_EXT_depth_range_unrestricted`,
+  so it records the range cut to `[0, 1]`, which shows nowhere in a draw whose pass has no depth
+  attachment and whose fragment function reads no `[[position]]` z or w, since clipping is in
+  clip space; such a draw draws as Metal's. Every other draw while such a range is set is a known
+  gap, refused at the draw (`DrawKind::Viewport`). Whether a range is past `[0, 1]` is found when
+  the viewports are set, and whether a draw is refused for it when they or the pipeline state
+  are set, so a draw reads one field for it.
 - `set_viewports` and `set_scissor_rects` are `setViewports:count:` and
   `setScissorRects:count:`, 1 to 16 each, recorded with their count (`vkCmdSetViewportWithCount`,
   `vkCmdSetScissorWithCount`, so no pipeline is made for a count). A vertex function's
@@ -5656,11 +5667,13 @@ cache is answered compile-required on both.
   parallelogram that width wide, and Vulkan's wider lines are a device feature (`wideLines`) the
   floor does not require; a viewport Vulkan's is not that covers a pixel of Metal's render area
   (`set_viewport`, `set_viewports`), as no Vulkan viewport maps clip space as it does: a negative
-  width, which Metal mirrors; a depth range past `[0, 1]`; or an extent or corner past the device's
+  width, which Metal mirrors; or an extent or corner past the device's
   `maxViewportDimensions` and `viewportBoundsRange`, which, as Vulkan's bounds reach at least twice
   the largest extent past either side of the origin, is a viewport wider or taller than
   `maxViewportDimensions` over the area, or one whose edge lies inside the last pixel of an area of
-  that largest size; a pipeline state whose formats are not the pass's attachments' (but for colours
+  that largest size; at a draw, a viewport depth range past `[0, 1]` where the draw's pass has a
+  depth attachment or its fragment function may read `[[position]]`'s z or w (above); a pipeline
+  state whose formats are not the pass's attachments' (but for colours
   past the pass's last colour attachment, above), a draw that binds a texture whose image the pass
   renders, where neither the feedback loop nor a copy reads it: on a device without the attachment
   reads, from the vertex function at the rendered level and layer, written, of a depth or stencil

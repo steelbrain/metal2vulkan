@@ -812,6 +812,14 @@ pub struct RenderCommandEncoder {
     patch_indices: [u64; 2],
     /// Whether the pipeline state renders into the pass's attachments' formats.
     renders_into: bool,
+    /// Whether a viewport set has a depth range past `[0, 1]` (`set_viewport`), found when the
+    /// viewports are set.
+    depth_past: bool,
+    /// What every draw is refused for while the pipeline state and the viewports are what they
+    /// are ([`draws_refused`](Self::draws_refused)), found when either is set, so a draw reads
+    /// one field: `AttachmentFormats` where the state does not render into the pass, else
+    /// `Viewport` where a depth range past `[0, 1]` would show.
+    refused: Option<DrawKind>,
     /// The depth-stencil state's tests, Metal's default state's where none is set.
     tests: Tests,
     /// The tests the encoder last recorded, none before its first draw.
@@ -928,6 +936,8 @@ impl CommandBuffer {
                     factors: None,
                     patch_indices: [0; 2],
                     renders_into: false,
+                    depth_past: false,
+                    refused: Some(DrawKind::AttachmentFormats),
                     tests: Tests::of(&DepthStencilDescriptor::default()),
                     viewports: [Viewport {
                         origin_x: 0.0,
@@ -1206,7 +1216,28 @@ impl RenderCommandEncoder {
         self.base = Some(state);
         self.words = 0;
         self.srgb = [0; 2];
+        self.refused = self.draws_refused();
         self.changed();
+    }
+
+    /// What every draw is refused for under the pipeline state and the viewports set
+    /// ([`refused`](Self::refused)): [`DrawKind::AttachmentFormats`] where the state does not
+    /// render into the pass's formats; else [`DrawKind::Viewport`] where a viewport's depth range
+    /// is past `[0, 1]` ([`set_viewport`](Self::set_viewport)) and the pass has a depth attachment
+    /// or the fragment function may read `[[position]]`'s z or w, where that range shows. The
+    /// contents a state draws through (`bind_content`) share its fragment function, so the state
+    /// set answers for them.
+    fn draws_refused(&self) -> Option<DrawKind> {
+        if !self.renders_into {
+            return Some(DrawKind::AttachmentFormats);
+        }
+        let reads = || {
+            (self.base.as_ref()).is_some_and(|state| state.inner.compiled.reads_position_depth())
+        };
+        match self.depth_past && (self.pass.depth.is_some() || reads()) {
+            true => Some(DrawKind::Viewport),
+            false => None,
+        }
     }
 
     /// Where the buffers and textures bound change what a draw draws through: `base`, or the
@@ -1583,9 +1614,18 @@ impl RenderCommandEncoder {
     /// `setViewport:`. Metal's default covers Metal's render area with the depth range `[0, 1]`. A
     /// viewport of no width or height draws nothing, as Metal's; so does one whose origin's x is
     /// NaN, as plain Metal draws nothing through it. A negative height flips the draw, as Metal's.
-    /// A viewport Vulkan takes no form of (a negative width, a depth range past `[0, 1]`, or
-    /// bounds past the device's `maxViewportDimensions` and `viewportBoundsRange`) that covers no
-    /// pixel of Metal's render area draws nothing, as Metal draws nothing through it.
+    /// A viewport Vulkan takes no form of (a negative width, or bounds past the device's
+    /// `maxViewportDimensions` and `viewportBoundsRange`) that covers no pixel of Metal's render
+    /// area draws nothing, as Metal draws nothing through it.
+    ///
+    /// A depth range past `[0, 1]` is set, as Metal and its API validation take it. Metal maps
+    /// clip space's z through it unclamped into a fragment function's `[[position]].z`, and a
+    /// depth attachment stores that, and a `[[depth]]` output, clamped to `[0, 1]` (an Apple M3
+    /// Max, macOS 27.0.1). Vulkan takes no such range here (the runtime enables no
+    /// `VK_EXT_depth_range_unrestricted`), so the viewport is recorded with its range cut to
+    /// `[0, 1]`, which a draw shows nowhere where its pass has no depth attachment and its
+    /// fragment function reads no `[[position]]` z or w: clipping is in clip space. Any other draw
+    /// while such a range is set is refused ([`Gap::Draw`] of [`DrawKind::Viewport`]).
     ///
     /// Err: [`Refusal::ViewportNotFinite`] for any other field NaN or infinite; [`Gap::Draw`] of
     /// [`DrawKind::Viewport`] for a viewport Vulkan takes no form of that covers a pixel of the
@@ -1621,14 +1661,13 @@ impl RenderCommandEncoder {
         let [low, high] = limits.viewport_bounds.map(f64::from);
         let vk = vk_viewport(&v);
         let [x, y, width, height] = [vk.x, vk.y, vk.width, vk.height].map(f64::from);
-        let unit = 0.0..=1.0;
-        // `VkViewport`'s valid usage: a positive width, depths within `[0, 1]` (the runtime
-        // enables no `VK_EXT_depth_range_unrestricted`), and the extent and corners within
+        // `VkViewport`'s valid usage: a positive width, and the extent and corners within
         // `maxViewportDimensions` and `viewportBoundsRange` (VUID-VkViewport-width-01771,
-        // -height-01773, -x-01774, -x-01232, -y-01775, -y-01776, -y-01777 and -y-01233).
+        // -height-01773, -x-01774, -x-01232, -y-01775, -y-01776, -y-01777 and -y-01233). Its
+        // depths within `[0, 1]` (the runtime enables no `VK_EXT_depth_range_unrestricted`) are
+        // `vk_viewport`'s, which cuts them there: a range past it is kept, and the draws it would
+        // show in are refused (`draws_refused`).
         let fits = v.width >= 0.0
-            && unit.contains(&v.znear)
-            && unit.contains(&v.zfar)
             && width <= f64::from(limits.max_viewport[0])
             && height.abs() <= f64::from(limits.max_viewport[1])
             && x >= low
@@ -1660,6 +1699,11 @@ impl RenderCommandEncoder {
             self.viewport_count = count;
             self.push_filled = false;
         }
+        let unit = 0.0..=1.0;
+        self.depth_past = (self.viewports[..count])
+            .iter()
+            .any(|v| !unit.contains(&v.znear) || !unit.contains(&v.zfar));
+        self.refused = self.draws_refused();
         self.dirty |= VIEWPORT;
     }
 
@@ -2837,8 +2881,9 @@ impl RenderCommandEncoder {
             _ => [None; 2],
         };
         let patch_buffers = patch_reads.map(|read| read.map(|(buffer, _)| buffer));
-        if !self.renders_into {
-            return gap(DrawKind::AttachmentFormats);
+        // Found when the state or the viewports were set (`draws_refused`).
+        if let Some(kind) = self.refused {
+            return gap(kind);
         }
         if self.tests.stencil && self.pass.stencil.is_none() {
             return Err(Error::Refused(Refusal::StencilAttachment));
@@ -4691,7 +4736,9 @@ fn slot(index: u32) -> Result<usize, Error> {
 }
 
 /// The Vulkan viewport of `v`: its height negated, from `y + height`, so the draw follows Metal's
-/// clip space; a viewport of no width or height takes one pixel, behind an empty scissor.
+/// clip space; a viewport of no width or height takes one pixel, behind an empty scissor. Its
+/// depths are cut to `[0, 1]`, as Vulkan takes them: a range past it is drawn through only where
+/// nothing reads the depth (`RenderCommandEncoder::draws_refused`).
 pub(crate) fn vk_viewport(v: &Viewport) -> vk::Viewport {
     let width = if v.width == 0.0 { 1.0 } else { v.width };
     let height = if v.height == 0.0 { 1.0 } else { v.height };
@@ -4700,8 +4747,8 @@ pub(crate) fn vk_viewport(v: &Viewport) -> vk::Viewport {
         y: (v.origin_y + height) as f32,
         width: width as f32,
         height: (-height) as f32,
-        min_depth: v.znear as f32,
-        max_depth: v.zfar as f32,
+        min_depth: v.znear.clamp(0.0, 1.0) as f32,
+        max_depth: v.zfar.clamp(0.0, 1.0) as f32,
     }
 }
 

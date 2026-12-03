@@ -418,6 +418,10 @@ pub(crate) struct RenderCompiled {
     /// take in a pipeline that rasterizes at custom sample locations
     /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`).
     interpolates_at_sample: bool,
+    /// Whether the fragment function may read `[[position]]`'s z or w
+    /// (`metal2vulkan::library::CompiledFunction::reads_position_depth`), where a viewport's depth
+    /// range shows; `false` without a fragment function.
+    reads_position_depth: bool,
     /// The translator's notes of where the pipeline's answers may differ from Metal's, and its
     /// functions' constexpr samplers' (`constexpr_notes`).
     notes: Vec<PrecisionNote>,
@@ -1589,6 +1593,12 @@ impl RenderCompiled {
             rasterizes_points: pipeline.graphics.writes_point_size
                 || lowered.input_primitive_topology == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
+            // Lowered, the fragment function is compiled (`lower_stages`, `recorded`).
+            reads_position_depth: match &lowered.fragment {
+                None => false,
+                Some(StageSource::Compiled(function)) => function.reads_position_depth(),
+                Some(StageSource::Function(_)) => true,
+            },
             notes,
             digest: pipeline.content_digest(),
             allocated_size: (pipeline.stages.iter())
@@ -1642,6 +1652,13 @@ impl RenderCompiled {
             (false, T::POINT_LIST) => T::POINT_LIST,
             (false, _) => T::TRIANGLE_LIST,
         }
+    }
+
+    /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
+    /// where a viewport's depth range past `[0, 1]` shows
+    /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)).
+    pub(crate) fn reads_position_depth(&self) -> bool {
+        self.reads_position_depth
     }
 
     /// Whether a draw of points rasterizes them (`rasterizes_points`): else the encoder draws them
