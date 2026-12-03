@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1351 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 8207 |
+| ledger rows (a case whose gap is recorded) | 8206 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -3330,7 +3330,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge lands on the device's texel, a texel from Metal's. Note `devi… |
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge lands on the device's texel, a texel from Metal's. Note `devi… |
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge lands on the device's texel, a texel from Metal's. Note `devi… |
-| `norm-storage-codes-rgb10a2unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
 | `norm-storage-codes-rgb10a2unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
 | `norm-storage-codes-rgb10a2unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
 | `norm-storage-codes-rgb10a2unorm` | The device's own answer (rule 1): a `float` the function writes to a normalized storage texture at a tie between two codes is rounded by the device's conversion… |
