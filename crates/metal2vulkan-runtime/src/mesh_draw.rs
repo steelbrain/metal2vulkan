@@ -18,7 +18,12 @@
 //! them runs in pieces: one `vkCmdDrawMeshTasksIndirectEXT` of as many equal records as it takes,
 //! each a piece of the most workgroups the limits allow, which the folded object function numbers
 //! by `DrawIndex`, a workgroup past Metal's last threadgroup returning before its body. A
-//! state without an object function draws one task workgroup, its launcher's. Nothing here reads
+//! state without an object function draws one task workgroup, its launcher's.
+//!
+//! An indirect draw (`drawMeshThreadgroupsWithIndirectBuffer`) pushes its arguments' address as
+//! the counts' address: the launcher reads the GPU's counts there and emits the mesh grid where
+//! Metal draws it, as for a direct draw. With an object function the arguments are the task
+//! grid's own indirect command, `vkCmdDrawMeshTasksIndirectEXT` of one record. Nothing here reads
 //! a GPU word, and no draw splits its pass.
 
 use crate::error::{Error, Limit, Refusal};
@@ -40,6 +45,9 @@ pub(crate) enum MeshGrid {
     Threadgroups([u32; 3]),
     /// `drawMeshThreads`: threads per grid.
     Threads([u32; 3]),
+    /// `drawMeshThreadgroupsWithIndirectBuffer`: threadgroups per grid the GPU reads at the
+    /// draw's arguments, which the draw pushes as the counts' address.
+    Indirect,
 }
 
 /// The task workgroups a mesh draw launches.
@@ -49,11 +57,16 @@ pub(crate) enum Launch {
     Direct([u32; 3]),
     /// `pieces` records of `piece` in one `vkCmdDrawMeshTasksIndirectEXT`.
     Pieces { piece: [u32; 3], pieces: u32 },
+    /// One `vkCmdDrawMeshTasksIndirectEXT` of the draw's arguments, Metal's
+    /// `MTLDispatchThreadgroupsIndirectArguments` being Vulkan's
+    /// `VkDrawMeshTasksIndirectCommandEXT`.
+    Arguments,
 }
 
-/// What a mesh draw records: the group counts it writes, each stage's region (the object's,
-/// then the mesh's; the object's unused without an object function), the task workgroups it
-/// launches, and whether it draws nothing (a grid with an empty axis).
+/// What a mesh draw records: the group counts it writes (an indirect draw's, the GPU's, it does
+/// not), each stage's region (the object's, then the mesh's; the object's unused without an
+/// object function), the task workgroups it launches, and whether it draws nothing (a grid with an
+/// empty axis, which only the host's counts can be).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct MeshCall {
     pub(crate) counts: [u32; 3],
@@ -89,9 +102,17 @@ impl MeshCall {
             // it down to whole threadgroups (Metal's measured answer).
             (None, MeshGrid::Threadgroups(groups)) => (groups, [0; 32]),
             (None, MeshGrid::Threads(t)) => ([0, 1, 2].map(|axis| t[axis] / mesh[axis]), [0; 32]),
+            // An indirect draw's counts are the GPU's, at its arguments: none is written.
+            (None, MeshGrid::Indirect) => ([1; 3], [0; 32]),
+            // A draw of threadgroups states no grid: the object function's is its counts times
+            // `L`.
             (Some(max), MeshGrid::Threadgroups(groups)) => {
                 let region = region_bytes([0; 3], [0; 3], object);
                 (groups, region.ok_or_else(|| refused(object, max))?)
+            }
+            (Some(max), MeshGrid::Indirect) => {
+                let region = region_bytes([0; 3], [0; 3], object);
+                ([1; 3], region.ok_or_else(|| refused(object, max))?)
             }
             // A draw of threads launches the object threadgroups they fill, rounded up, the last
             // along an axis running only the threads left.
@@ -106,8 +127,9 @@ impl MeshCall {
             }
         };
         let empty = counts.contains(&0);
-        let launch = match (threads.object, empty) {
-            (Some(_), false) => launch(counts, threads.task_grid)?,
+        let launch = match (threads.object, grid, empty) {
+            (Some(_), MeshGrid::Indirect, _) => Launch::Arguments,
+            (Some(_), _, false) => launch(counts, threads.task_grid)?,
             _ => Launch::Direct([1, 1, 1]),
         };
         Ok(MeshCall {

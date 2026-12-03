@@ -957,7 +957,9 @@ impl crate::Device {
     /// `VkPipeline`, which [`finish_pipeline`](RenderPipelineState::finish_pipeline) makes after
     /// it, or else the first draw that needs it. The render encoder's mesh draws draw it
     /// ([`RenderCommandEncoder::draw_mesh_threadgroups`](crate::RenderCommandEncoder::draw_mesh_threadgroups),
-    /// [`draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads)); a draw of primitives
+    /// [`draw_mesh_threads`](crate::RenderCommandEncoder::draw_mesh_threads),
+    /// [`draw_mesh_threadgroups_indirect`](crate::RenderCommandEncoder::draw_mesh_threadgroups_indirect));
+    /// a draw of primitives
     /// or patches with the state is [`Refusal::MeshDraw`].
     ///
     /// The state numbers samplers as

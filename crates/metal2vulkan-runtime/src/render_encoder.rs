@@ -706,8 +706,9 @@ enum Call<'a> {
         range: Option<(&'a Buffer, u64)>,
         counts: u64,
     },
-    /// A mesh draw of a mesh render pipeline state (`crate::mesh_draw`).
-    Mesh(MeshCall),
+    /// A mesh draw of a mesh render pipeline state (`crate::mesh_draw`), with an indirect draw's
+    /// arguments, Metal's `MTLDispatchThreadgroupsIndirectArguments`, at an offset into a buffer.
+    Mesh(MeshCall, Option<(&'a Buffer, u64)>),
 }
 
 /// The bytes of a draw's indirect arguments: `VkDrawIndexedIndirectCommand`'s 20 for an indexed
@@ -2881,7 +2882,7 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         let grid = MeshGrid::Threadgroups(threadgroups_per_grid);
         let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
-        self.draw_mesh(grid, sizes)
+        self.draw_mesh(grid, sizes, None)
     }
 
     /// `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`: as
@@ -2900,12 +2901,46 @@ impl RenderCommandEncoder {
     ) -> Result<(), Error> {
         let grid = MeshGrid::Threads(threads_per_grid);
         let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
-        self.draw_mesh(grid, sizes)
+        self.draw_mesh(grid, sizes, None)
     }
 
-    /// A mesh draw of `grid` at the object and mesh threadgroup sizes `[object, mesh]`, its sizes
-    /// checked before anything is recorded (`mesh_draw::MeshCall::of`).
-    fn draw_mesh(&mut self, grid: MeshGrid, [object, mesh]: [[u32; 3]; 2]) -> Result<(), Error> {
+    /// `drawMeshThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`:
+    /// as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups) of the threadgroups per grid the
+    /// GPU reads at `indirect_buffer_offset` into `indirect_buffer`, Metal's
+    /// `MTLDispatchThreadgroupsIndirectArguments` (three `u32`s). The draw pushes their address as
+    /// the counts': without an object function the state's launcher reads them, one task
+    /// workgroup (`vkCmdDrawMeshTasksEXT(1, 1, 1)`), and launches the mesh grid where Metal draws
+    /// it; with one, they are the object grid's own indirect command
+    /// (`vkCmdDrawMeshTasksIndirectEXT`, Vulkan's command being Metal's layout). The buffer counts
+    /// as a read, and the command buffer keeps it until it retires. The runtime never reads the
+    /// counts, and the draw ends no pass.
+    ///
+    /// Err: as [`draw_mesh_threadgroups`](Self::draw_mesh_threadgroups);
+    /// [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::IndirectOffset`] for an
+    /// offset not a multiple of 4; [`Refusal::IndirectArgumentsPastEnd`] for one without 12 bytes
+    /// after it in the buffer; [`Refusal::ArgumentPlace`] for arguments at a byte of the buffer's
+    /// block's allocation that is not a multiple of 4.
+    pub fn draw_mesh_threadgroups_indirect(
+        &mut self,
+        indirect_buffer: &Buffer,
+        indirect_buffer_offset: u64,
+        threads_per_object_threadgroup: [u32; 3],
+        threads_per_mesh_threadgroup: [u32; 3],
+    ) -> Result<(), Error> {
+        let sizes = [threads_per_object_threadgroup, threads_per_mesh_threadgroup];
+        let arguments = Some((indirect_buffer, indirect_buffer_offset));
+        self.draw_mesh(MeshGrid::Indirect, sizes, arguments)
+    }
+
+    /// A mesh draw of `grid` at the object and mesh threadgroup sizes `[object, mesh]`, an
+    /// indirect one's `arguments` at an offset into a buffer, its sizes and arguments checked
+    /// before anything is recorded (`mesh_draw::MeshCall::of`).
+    fn draw_mesh(
+        &mut self,
+        grid: MeshGrid,
+        [object, mesh]: [[u32; 3]; 2],
+        arguments: Option<(&Buffer, u64)>,
+    ) -> Result<(), Error> {
         let Some(state) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
@@ -2921,10 +2956,13 @@ impl RenderCommandEncoder {
                 return Err(error);
             }
         };
+        if let Some((buffer, offset)) = arguments {
+            self.arguments_checked(buffer, offset, u64::from(mesh_draw::RECORD))?;
+        }
         // A mesh pipeline has no input assembly: the topology is not recorded
         // (`record_state`), and its class picks the content's one `VkPipeline`.
         let triangles = (vk::PrimitiveTopology::TRIANGLE_LIST, false);
-        self.draw(triangles, Call::Mesh(call), Some([1, 0]))
+        self.draw(triangles, Call::Mesh(call, arguments), Some([1, 0]))
     }
 
     /// `setTessellationFactorBuffer:offset:instanceStride:`. `None` unbinds it. A draw of
@@ -3111,10 +3149,21 @@ impl RenderCommandEncoder {
         indices: Option<IndexBuffer<'a>>,
         patches: Option<PatchReads<'a>>,
     ) -> Result<Call<'a>, Error> {
+        self.arguments_checked(arguments, offset, indirect_bytes(indices.is_some()))?;
+        Ok(Call::Indirect {
+            arguments,
+            offset,
+            indices,
+            patches,
+        })
+    }
+
+    /// An indirect draw's `bytes` of arguments `offset` into `arguments`: the device's, at a
+    /// multiple of 4 of the buffer and of its block's allocation, and inside the buffer.
+    fn arguments_checked(&self, arguments: &Buffer, offset: u64, bytes: u64) -> Result<(), Error> {
         if !arguments.is_of(&self.core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        let bytes = indirect_bytes(indices.is_some());
         let length = arguments.length();
         if offset % 4 != 0 {
             return Err(Error::Refused(Refusal::IndirectOffset { offset, length }));
@@ -3133,12 +3182,7 @@ impl RenderCommandEncoder {
                 alignment: 4,
             }));
         }
-        Ok(Call::Indirect {
-            arguments,
-            offset,
-            indices,
-            patches,
-        })
+        Ok(())
     }
 
     /// A draw of `call` at `topology`, with primitive restart or not, of `instances` (the count
@@ -3153,7 +3197,7 @@ impl RenderCommandEncoder {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
         let compiled = &state.inner.compiled;
-        let mesh = matches!(call, Call::Mesh(_));
+        let mesh = matches!(call, Call::Mesh(..));
         if compiled.mesh.is_some() != mesh {
             return Err(Error::Refused(Refusal::MeshDraw));
         }
@@ -3214,7 +3258,7 @@ impl RenderCommandEncoder {
         // draw's count is the GPU's, so its indices are checked to start inside the buffer: one
         // index there.
         let indexed = match call {
-            Call::Direct { .. } | Call::Patches { .. } | Call::Commands { .. } | Call::Mesh(_) => {
+            Call::Direct { .. } | Call::Patches { .. } | Call::Commands { .. } | Call::Mesh(..) => {
                 None
             }
             Call::Indexed {
@@ -3360,7 +3404,7 @@ impl RenderCommandEncoder {
             Call::Patches { patch_count, .. } => Some(patch_count),
             Call::Indirect { .. } => None,
             Call::Commands { sequences, .. } => Some(sequences),
-            Call::Mesh(call) => Some(u32::from(!call.empty)),
+            Call::Mesh(call, _) => Some(u32::from(!call.empty)),
         };
         let [instance_count, base_instance] = instances.unwrap_or([1, 0]);
         if count == Some(0) || instance_count == 0 {
@@ -3439,6 +3483,7 @@ impl RenderCommandEncoder {
         let arguments = match call {
             Call::Indirect { arguments, .. } => Some(arguments),
             Call::Commands { range, .. } => range.map(|(buffer, _)| buffer),
+            Call::Mesh(_, arguments) => arguments.map(|(buffer, _)| buffer),
             _ => None,
         };
         let factors = (self.factors.as_ref()).filter(|_| patches && !commands);
@@ -3568,10 +3613,13 @@ impl RenderCommandEncoder {
                     let places = (&mut self.push, &mut self.blocks);
                     commands_push(places, draws, (buffer, first), range);
                 }
-                // A mesh draw's group counts into the ring, and their address and its regions
-                // into the fields that read them.
-                if let Call::Mesh(call) = call {
-                    let counts = building.write_ring(&mesh_draw::count_bytes(call.counts))?;
+                // A mesh draw's group counts into the ring (an indirect draw's are its arguments),
+                // and their address and its regions into the fields that read them.
+                if let Call::Mesh(call, arguments) = call {
+                    let counts = match arguments {
+                        Some((buffer, offset)) => buffer.gpu_address().wrapping_add(offset),
+                        None => building.write_ring(&mesh_draw::count_bytes(call.counts))?,
+                    };
                     let draws = &state.inner.compiled.draws;
                     let places = (&mut self.push, &mut self.blocks);
                     mesh_push(places, draws, &call.regions, counts);
@@ -3593,10 +3641,13 @@ impl RenderCommandEncoder {
         // A mesh draw's pieces' records into the ring, which its multi-draw reads (at most one
         // chunk, `mesh_draw::launch`).
         let pieces = match call {
-            Call::Mesh(MeshCall {
-                launch: Launch::Pieces { piece, pieces },
-                ..
-            }) => Some(building.write_ring_placed(&mesh_draw::records(piece, pieces))?),
+            Call::Mesh(
+                MeshCall {
+                    launch: Launch::Pieces { piece, pieces },
+                    ..
+                },
+                _,
+            ) => Some(building.write_ring_placed(&mesh_draw::records(piece, pieces))?),
             _ => None,
         };
         // A draw by bits records each of its draws' tests and reference before that draw.
@@ -3795,7 +3846,7 @@ impl RenderCommandEncoder {
                             }
                         }
                     }
-                    (Call::Mesh(drawn), _) => {
+                    (Call::Mesh(drawn, arguments), _) => {
                         let tasks = (core.mesh.as_ref()).expect(
                             "a mesh state is made only on a device that enabled VK_EXT_mesh_shader",
                         );
@@ -3812,6 +3863,18 @@ impl RenderCommandEncoder {
                                     mesh_draw::RECORD,
                                 ),
                             (Launch::Pieces { .. }, None) => {}
+                            (Launch::Arguments, _) => {
+                                if let Some((buffer, offset)) = arguments {
+                                    let (reached, at) = buffer.device_range();
+                                    tasks.cmd_draw_mesh_tasks_indirect(
+                                        command,
+                                        reached,
+                                        at + offset,
+                                        1,
+                                        mesh_draw::RECORD,
+                                    );
+                                }
+                            }
                         }
                     }
                     (Call::Indexed { .. }, None) => {}

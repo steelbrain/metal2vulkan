@@ -101,7 +101,8 @@ fn a_mesh_threadgroup_past_metal_s_maximum_or_the_device_s_is_refused_by_its_own
 /// Each call's counts, regions and launch: the launcher's one workgroup and a draw of threads
 /// rounding the mesh grid down without an object function; with one, the object grid launched
 /// whole, a draw of threads rounding it up with the partial flag where a threadgroup is partial,
-/// and stating no grid for a draw of threadgroups; an empty axis draws nothing.
+/// and stating no grid for a draw of threadgroups; an empty axis draws nothing; an indirect draw
+/// writes no counts.
 #[test]
 fn a_mesh_draw_gives_metal_s_counts_and_regions() {
     let alone = threads([0, 1024], [1024, 1024]);
@@ -158,7 +159,26 @@ fn a_mesh_draw_gives_metal_s_counts_and_regions() {
             ),
         ),
     ];
-    for (at, (got, (counts, object_region, launched, empty))) in rows.into_iter().enumerate() {
+    // An indirect draw writes no counts: the launcher's one workgroup, or the object grid's own
+    // indirect command.
+    let indirect = [
+        (
+            call(&alone, MeshGrid::Indirect, [0; 3]),
+            ([1; 3], [0; 32], Launch::Direct([1; 3]), false),
+        ),
+        (
+            call(&object, MeshGrid::Indirect, [4, 1, 1]),
+            (
+                [1; 3],
+                region_bytes([0; 3], [0; 3], [4, 1, 1]).expect("a region"),
+                Launch::Arguments,
+                false,
+            ),
+        ),
+    ];
+    for (at, (got, (counts, object_region, launched, empty))) in
+        rows.into_iter().chain(indirect).enumerate()
+    {
         assert_eq!(got.counts, counts, "row {at}");
         assert_eq!(got.regions, [object_region, mesh_region], "row {at}");
         assert_eq!(got.launch, launched, "row {at}");

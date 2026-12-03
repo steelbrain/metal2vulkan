@@ -10,10 +10,11 @@
 //! rasterization disabled; `engine/mesh_draws` a rasterizing one into two `RGBA32Uint` colours,
 //! with and without its object function.
 //!
-//! A mesh draw (`draw_mesh_threadgroups`, `draw_mesh_threads`) of `mesh_draws`' states draws the
-//! pixels each mesh threadgroup's builtins name, with the words the fixture's comments state: the
-//! grid and its threadgroups without an object function, through the launcher, a draw of threads
-//! rounding the mesh grid down; under the object function, each object threadgroup's mesh grid, a
+//! A mesh draw (`draw_mesh_threadgroups`, `draw_mesh_threads`, `draw_mesh_threadgroups_indirect`)
+//! of `mesh_draws`' states draws the pixels each mesh threadgroup's builtins name, with the words
+//! the fixture's comments state: the grid and its threadgroups without an object function, through
+//! the launcher, a draw of threads rounding the mesh grid down, an indirect draw's grid read on the
+//! GPU and drawing nothing past Metal's limits; under the object function, each object threadgroup's mesh grid, a
 //! draw of threads running its last object threadgroup with the threads left. A grid with an
 //! empty axis draws nothing; a threadgroup of no threads or past Metal's maximum, and a mesh draw
 //! of a vertex function's state, are refused.
@@ -24,7 +25,7 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        descriptor, examples, library, pass, read, run, state, target, SIDE,
+        descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
     };
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, LoadAction,
@@ -212,6 +213,8 @@ mod on_device {
     enum Draw {
         Groups([u32; 3], [u32; 3], [u32; 3]),
         Threads([u32; 3], [u32; 3], [u32; 3]),
+        /// These counts at this offset of a zeroed 64-byte Shared buffer.
+        Indirect([u32; 3], u64, [u32; 3], [u32; 3]),
     }
 
     /// The pixels of a state without an object function: mesh threadgroup `(x, y)` of a grid of
@@ -298,6 +301,19 @@ mod on_device {
                     ),
                     (Draw::Groups([0, 4, 1], [1; 3], [4, 1, 1]), Vec::new()),
                     (Draw::Threads([1, 5, 1], [1; 3], [2, 2, 1]), Vec::new()),
+                    (
+                        Draw::Indirect([3, 1, 1], 8, [1; 3], [8, 1, 1]),
+                        alone([3, 1, 1], [8, 1, 1]),
+                    ),
+                    // Grids Metal draws nothing for: an axis past 65,535, and 2^20 threadgroups.
+                    (
+                        Draw::Indirect([65_536, 1, 1], 0, [1; 3], [1; 3]),
+                        Vec::new(),
+                    ),
+                    (
+                        Draw::Indirect([1024, 1024, 1], 4, [1; 3], [1; 3]),
+                        Vec::new(),
+                    ),
                 ],
             ),
             (
@@ -320,6 +336,7 @@ mod on_device {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
+            let mut buffers = Buffers::new(&device);
             for (object, mesh, cases) in &rows {
                 let mut d = MeshPipelineDescriptor::new(function(&draws, mesh));
                 d.object = object.map(|o| function(&draws, o));
@@ -352,9 +369,20 @@ mod on_device {
                         .flat_map(|word| word.to_le_bytes())
                         .collect();
                     ok(encoder.set_object_bytes(&bytes, 0));
+                    let mut arguments = [0u8; 64];
+                    if let Draw::Indirect(counts, at, ..) = *draw {
+                        for (axis, count) in counts.iter().enumerate() {
+                            let at = at as usize + 4 * axis;
+                            arguments[at..at + 4].copy_from_slice(&count.to_le_bytes());
+                        }
+                    }
+                    let arguments = buffers.of(&device, &arguments);
                     ok(match *draw {
                         Draw::Groups(grid, lo, lm) => encoder.draw_mesh_threadgroups(grid, lo, lm),
                         Draw::Threads(grid, lo, lm) => encoder.draw_mesh_threads(grid, lo, lm),
+                        Draw::Indirect(_, at, lo, lm) => {
+                            encoder.draw_mesh_threadgroups_indirect(&arguments, at, lo, lm)
+                        }
                     });
                     encoder.end_encoding();
                     run(&case, &command_buffer);
