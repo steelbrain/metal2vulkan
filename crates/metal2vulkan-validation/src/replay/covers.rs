@@ -254,10 +254,11 @@ impl Covers {
             }
             return;
         }
-        if result != 0 && selector.starts_with("newTexture") {
+        let over_buffer = makes_texture_over_buffer(selector);
+        if result != 0 && (selector.starts_with("newTexture") || over_buffer) {
             if self.textures.contains(&receiver) {
                 self.base.insert(result, self.base_of(receiver));
-            } else if makes_texture_over_buffer(selector) {
+            } else if over_buffer {
                 self.over.insert(result, receiver);
             }
             self.textures.insert(result);
