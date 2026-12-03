@@ -1815,18 +1815,14 @@ impl Core {
 
     /// Whether an allocation of `class` in its own type is to fail as out of device memory: the
     /// device tests' stand-in for a full device, which only they set.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn fails_private(&self, class: MemoryClass) -> bool {
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        if class == MemoryClass::Private {
-            let fail = |left: u32| left.checked_sub(1);
-            let ordering = Ordering::Relaxed;
-            return self
-                .fail_private
+        let fail = |left: u32| left.checked_sub(1);
+        let ordering = Ordering::Relaxed;
+        class == MemoryClass::Private
+            && (self.fail_private)
                 .try_update(ordering, ordering, fail)
-                .is_ok();
-        }
-        let _ = class;
-        false
+                .is_ok()
     }
 
     /// Whether Vulkan's device type is integrated or CPU ([`Device::has_unified_memory`]): then a
