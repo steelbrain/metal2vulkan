@@ -3362,18 +3362,20 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
-    /// Where device creation enabled the attachment feedback loop, a render pipeline takes the
-    /// loop's colour flag, `VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`, only where
-    /// a draw reads its pass's attachment through the loop. In an ordinary pass, a state whose
-    /// fragment function reads no texture and one whose function reads a texture that no
-    /// attachment of the pass renders draw with their pipelines made with no flag. In a pass that
+    /// Where device creation enabled the attachment feedback loop, a render state makes every
+    /// pipeline with the loop's colour flag
+    /// (`VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`) at its make where one of its
+    /// functions can read a texture, and with no flag where none can: no draw makes a pipeline for
+    /// the loop. In an ordinary pass, a state whose fragment function reads no texture draws with
+    /// its pipeline made with no flag, and one whose fragment function reads a texture, there one
+    /// no attachment of the pass renders, with its pipeline made with the flag. In a pass that
     /// draws blue over its target, then, after a memory barrier, each pixel read plus green, the
-    /// reading draw makes its state's flagged pipeline at that draw, and a second such pass makes
-    /// none; every pixel reads blue plus green each time, and each reading draw counts one in
-    /// `Metrics::attachment_loop_reads`. A device without the loop makes every pipeline with no
-    /// flag and reads through a copy.
+    /// reading draw makes no pipeline and waits for none (`Metrics::pipelines_created`,
+    /// `Metrics::first_use_waits`), and a second such pass likewise; every pixel reads blue plus
+    /// green each time, and each reading draw counts one in `Metrics::attachment_loop_reads`. A
+    /// device without the loop makes every pipeline with no flag and reads through a copy.
     #[test]
-    fn every_device_flags_a_render_pipeline_for_the_loop_only_where_a_draw_reads_its_attachment() {
+    fn every_device_flags_a_pipeline_for_the_loop_at_its_make_where_its_fragment_reads_a_texture() {
         use ash::vk;
         let Some(library) = examples() else {
             return;
@@ -3397,6 +3399,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 let flagged = (made.iter()).filter(|f| f.contains(loop_flag)).count();
                 (made.len() - flagged, flagged)
             };
+            // The reading state's one pipeline takes the loop's flag where the device has the
+            // loop; the plain state's takes none.
+            let made = ((1, 0), if looped { (0, 1) } else { (1, 0) });
             let mut buffers = Buffers::new(&device);
             // Three triangles over the whole target, their colors none, blue and green.
             let whole = [-1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
@@ -3431,7 +3436,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             assert_eq!(read(&color, 4), blue, "{name}: the ordinary pass's blue");
             assert_eq!(
                 (flags(&plain), flags(&reading)),
-                ((1, 0), (1, 0)),
+                made,
                 "{name}: each state's pipelines with no flag and with the loop's, after an \
                  ordinary pass, the loop {looped}"
             );
@@ -3464,19 +3469,124 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     "{name} pass {pass_index}: the reading draw through the loop"
                 );
                 assert_eq!(
+                    (
+                        after.pipelines_created - before.pipelines_created,
+                        after.first_use_waits - before.first_use_waits
+                    ),
+                    (0, 0),
+                    "{name} pass {pass_index}: pipelines made and first-use waits at its draws"
+                );
+                assert_eq!(
                     (flags(&plain), flags(&reading)),
-                    ((1, 0), (1, usize::from(looped))),
+                    made,
                     "{name} pass {pass_index}: each state's pipelines with no flag and with the \
                      loop's, the loop {looped}"
                 );
             }
             match looped {
                 true => println!(
-                    "{name}: an ordinary pass's pipelines made with no flag; the reading draw's \
-                     flagged pipeline made at its first pass's reading draw alone"
+                    "{name}: the reading state's pipeline made with the loop's flag at its make, \
+                     the plain state's with none; no draw made a pipeline"
                 ),
                 false => println!("{name}: no feedback loop; every render pipeline with no flag"),
             }
+        });
+    }
+
+    /// Where device creation enabled the attachment feedback loop, a state whose vertex function
+    /// reads a texture makes its pipeline with the loop's colour flag at its make, though its
+    /// fragment function reads none: a draw may hand any function that reads a texture the
+    /// attachment its pass renders. Its draw over a texture no attachment of the pass renders
+    /// reads that texture's blue into every pixel. A draw that hands the vertex function the
+    /// attachment its pass renders is refused on every device, `Gap::Draw { AttachmentRead }`:
+    /// only a fragment function reads an attachment of its pass through a texture. A device
+    /// without the loop makes the pipeline with no flag.
+    #[test]
+    fn every_device_flags_a_pipeline_for_the_loop_at_its_make_where_its_vertex_reads_a_texture() {
+        use ash::vk;
+        let Some(library) = library(&fixtures_dir().join("examples/icb_direct_arguments.ll"))
+        else {
+            return;
+        };
+        let function = |name| {
+            StageSource::Function(FunctionDescriptor::new(
+                library.function(name).expect("the function"),
+            ))
+        };
+        let mut d = RenderPipelineDescriptor::new(function("texture_vertex"));
+        d.fragment = Some(function("plain_fragment"));
+        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+        each_device("vertex_loop_flags", |name, _, device| {
+            let looped = device.core().feedback_loop;
+            (device.grant_indices(IndexClass::Texture, 4096, 4))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let reading = state(name, &device, &d);
+            let made = reading.inner.compiled.made_flags();
+            let loop_flag = vk::PipelineCreateFlags::COLOR_ATTACHMENT_FEEDBACK_LOOP_EXT;
+            let flagged = (made.iter()).filter(|f| f.contains(loop_flag)).count();
+            assert_eq!(
+                (made.len() - flagged, flagged),
+                if looped { (0, 1) } else { (1, 0) },
+                "{name}: the state's pipelines with no flag and with the loop's at its make, the \
+                 loop {looped}"
+            );
+            let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            let tint = readable(&device, PixelFormat::RGBA8Unorm, 1, 4097);
+            let blue = texels(|_, _| BLUE);
+            let whole = Region {
+                origin: [0; 3],
+                size: [SIDE, SIDE, 1],
+            };
+            let row = u64::from(SIDE * 4);
+            (tint.replace_region(
+                whole,
+                0,
+                0,
+                crate::HostBytes::from(&blue[..]),
+                row,
+                row * u64::from(SIDE),
+            ))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // An ordinary pass: the vertex function reads blue from a texture no attachment
+            // renders.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_vertex_texture(Some(&tint), 0));
+            draw(encoder.set_render_pipeline_state(&reading));
+            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            assert_eq!(
+                read(&color, 4),
+                blue,
+                "{name}: the blue the vertex function read"
+            );
+            // A pass that hands the vertex function the attachment it renders.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            draw(encoder.set_vertex_texture(Some(&color), 0));
+            draw(encoder.set_render_pipeline_state(&reading));
+            let refused = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+            assert_eq!(
+                format!("{refused:?}"),
+                format!(
+                    "{:?}",
+                    Err::<(), _>(Error::Unsupported(Gap::Draw {
+                        kind: DrawKind::AttachmentRead
+                    }))
+                ),
+                "{name}: the vertex function's read of the attachment its pass renders"
+            );
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            println!(
+                "{name}: the vertex-reading state's pipeline made with the loop's flag {looped} at \
+                 its make; its read of its pass's attachment refused"
+            );
         });
     }
 
