@@ -529,6 +529,19 @@ pub struct QueryOp {
     pub volume: bool,
 }
 
+/// Whether strategy `s` is an imageblock slice write every invocation of the workgroup shares
+/// (`cooperative`), which ends in a workgroup barrier. A predicated walk takes it as one of its
+/// synchronizations, so every invocation reaches the barrier and the invocations live there write
+/// the slice's cells among them (`emit`'s slice), but never as a reason to walk: its guard's branch,
+/// at a workgroup-uniform point, is taken by every invocation.
+pub fn shared_slice(s: &crate::lower::strategy::Strategy) -> bool {
+    matches!(
+        s,
+        crate::lower::strategy::Strategy::Texture(TextureStrategy::ImageblockSlice(slice))
+            if slice.cooperative
+    )
+}
+
 /// The texture strategies.
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]

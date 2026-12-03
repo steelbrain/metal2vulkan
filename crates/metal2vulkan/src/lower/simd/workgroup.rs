@@ -344,7 +344,7 @@ fn divergent_site(
                 .inst(id)
                 .and_then(|v| strategy.get(v.index()))
                 .and_then(Option::as_ref)
-                .is_some_and(divergent::is_sync);
+                .is_some_and(|s| divergent::is_sync(s) && !crate::lower::texture::shared_slice(s));
             if site {
                 return Some((b.raw(), id.raw()));
             }

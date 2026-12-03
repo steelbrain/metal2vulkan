@@ -8584,7 +8584,6 @@ variant	metal2vulkan-runtime::OverCause::Surface	Surface
 variant	metal2vulkan-runtime::OverCause::ViewStorage	ViewStorage
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::ComputeDerivatives	ComputeDerivatives
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::OtherForm	OtherForm
-variant	metal2vulkan-runtime::PartialThreadgroupsCause::SharedSliceWrite	SharedSliceWrite
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::TileFunction	TileFunction
 variant	metal2vulkan-runtime::PartialThreadgroupsCause::VoteWord	VoteWord
 variant	metal2vulkan-runtime::PartialThreadgroupsSite::SimdGroups	SimdGroups { width: u32 }
@@ -9780,7 +9779,6 @@ variant	metal2vulkan::error::Needs::NotImplemented	NotImplemented
 variant	metal2vulkan::error::Needs::NotRepresentable	NotRepresentable
 variant	metal2vulkan::error::PartialThreadgroupsCause::ComputeDerivatives	ComputeDerivatives
 variant	metal2vulkan::error::PartialThreadgroupsCause::OtherForm	OtherForm
-variant	metal2vulkan::error::PartialThreadgroupsCause::SharedSliceWrite	SharedSliceWrite
 variant	metal2vulkan::error::PartialThreadgroupsCause::TileFunction	TileFunction
 variant	metal2vulkan::error::PartialThreadgroupsCause::VoteWord	VoteWord
 variant	metal2vulkan::error::PrivateRenderField::AlphaTest	AlphaTest

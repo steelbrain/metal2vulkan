@@ -428,10 +428,11 @@ pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
 /// (`simd::divergent::barriers`, `Predication::partial_groups`), so they walk to each barrier
 /// without running anything else of it. A kernel's `[[stage_in]]` attributes are fetched at entry
 /// after the returns, and a walked invocation's fetch reads a grid thread's element
-/// (`lower::stage_io::stage_in`). A tile function, one with compute derivatives (whose quads a
-/// returned lane would leave partial) and one with a cooperative imageblock slice write
-/// (`texture::cooperative`, whose cells every invocation of the workgroup shares) are refused the
-/// kernel's input, `Unsupported{PartialThreadgroups, NotImplemented}` naming the structure
+/// (`lower::stage_io::stage_in`). A cooperative imageblock slice write (`texture::cooperative`) is
+/// one of the walk's synchronizations: Metal's threads write the slice's cells among them, and
+/// every invocation reaches its barrier. A tile function and one with compute derivatives (whose
+/// quads a returned lane would leave partial) are refused the kernel's input,
+/// `Unsupported{PartialThreadgroups, NotImplemented}` naming the structure
 /// (`PartialThreadgroupsCause`). Called before the push fields are placed.
 pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     match cx.stage {
@@ -441,8 +442,6 @@ pub fn plan_partial_groups(cx: &mut SelectCx<'_>) -> Result<(), Error> {
                 Some(PartialThreadgroupsCause::TileFunction)
             } else if cx.families.barrier.compute_derivatives {
                 Some(PartialThreadgroupsCause::ComputeDerivatives)
-            } else if !cx.families.texture.cooperative.is_empty() {
-                Some(PartialThreadgroupsCause::SharedSliceWrite)
             } else {
                 None
             };

@@ -2324,7 +2324,7 @@ pub enum PartialThreadgroupsSite {
         max: u32,
     },
     /// The translator refused the variant for a structure of the kernel's that it names: compute
-    /// derivatives, an imageblock slice write every invocation shares, or a tile function.
+    /// derivatives or a tile function.
     Structure {
         /// The structure.
         cause: PartialThreadgroupsCause,

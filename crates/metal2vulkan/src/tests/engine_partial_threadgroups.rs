@@ -1,6 +1,7 @@
 //! A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`): it is
 //! refused with another form of the kernel's (a flat grid, folded groups, or a replay's bindings),
-//! and made with emulated simdgroups. No GPU is used.
+//! and made with emulated simdgroups and over an imageblock slice write every invocation shares.
+//! No GPU is used.
 //!
 //! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
@@ -129,20 +130,15 @@ fn cause(u: &Unsupported) -> Option<String> {
 }
 
 /// Each kernel structure the variant does not take is refused naming it, on every committed
-/// profile that lowers the plain kernel: an imageblock slice write every invocation shares
-/// (`engine_imageblock`'s `shared_slice` under its origin guard, `SharedSliceWrite`), compute
-/// derivatives (`engine_dispatch`'s `store_const` with a `dfdx`, `ComputeDerivatives`) and a tile
-/// function (`store_const` compiled under a tile attachment, `TileFunction`).
+/// profile that lowers the plain kernel: compute derivatives (`engine_dispatch`'s `store_const`
+/// with a `dfdx`, `ComputeDerivatives`) and a tile function (`store_const` compiled under a tile
+/// attachment, `TileFunction`).
 #[test]
 fn each_structure_the_variant_does_not_take_names_its_cause() {
     use super::engine_dispatch::{store_const_with, DFDX, DFDX_DECL};
-    use super::engine_imageblock::{shared_slice_kernel, ORIGIN_GUARD};
     use crate::metal::PixelFormat;
     use crate::spirv::testing::committed_profiles;
     use std::collections::BTreeMap;
-    let Some(slice) = assemble_text("shared_slice", &shared_slice_kernel("", ORIGIN_GUARD)) else {
-        return;
-    };
     let Some(derivatives) = store_const_with("ptg-dfdx", &[DFDX], &[DFDX_DECL]) else {
         return;
     };
@@ -152,12 +148,6 @@ fn each_structure_the_variant_does_not_take_names_its_cause() {
     let mut tile_inputs = LoweringInputs::new();
     tile_inputs.tile_attachments = Some(BTreeMap::from([(0, PixelFormat::RGBA8Unorm)]));
     let kernels = [
-        (
-            slice,
-            "shared_slice",
-            LoweringInputs::new(),
-            "SharedSliceWrite",
-        ),
         (
             derivatives,
             "store_const",

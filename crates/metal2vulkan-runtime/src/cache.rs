@@ -191,7 +191,7 @@ const REFUSED: &[u8] = b"m2v-refused";
 /// ([`REFUSED_VOTE`]), one for each structure of the kernel's the translator names, and any
 /// other refusal's ([`REFUSED`]). The markers are bytes no lowering encodes to, no two alike nor
 /// [`OBSERVES`], and none a file cut short.
-pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 6] = [
+pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 5] = [
     (VariantRefusal::VoteWord, REFUSED_VOTE),
     (
         VariantRefusal::Structure(PartialThreadgroupsCause::ComputeDerivatives),
@@ -200,10 +200,6 @@ pub(crate) const REFUSALS: [(VariantRefusal, &[u8]); 6] = [
     (
         VariantRefusal::Structure(PartialThreadgroupsCause::OtherForm),
         b"m2v-refused-form",
-    ),
-    (
-        VariantRefusal::Structure(PartialThreadgroupsCause::SharedSliceWrite),
-        b"m2v-refused-slice",
     ),
     (
         VariantRefusal::Structure(PartialThreadgroupsCause::TileFunction),
@@ -308,6 +304,9 @@ pub(crate) struct Store {
     /// The times the store read the state file outside its lock.
     #[cfg(test)]
     pub(crate) state_reads: AtomicUsize,
+    /// The times a lookup opened, or tried to open, a file under a generation.
+    #[cfg(test)]
+    pub(crate) file_opens: AtomicUsize,
 }
 
 impl Store {
@@ -348,6 +347,8 @@ impl Store {
             listings: AtomicUsize::new(0),
             #[cfg(test)]
             state_reads: AtomicUsize::new(0),
+            #[cfg(test)]
+            file_opens: AtomicUsize::new(0),
         });
         store.meet();
         if let Some(state) = store.current() {
@@ -413,15 +414,33 @@ impl Store {
         file: &str,
         decode: impl FnOnce(&[u8]) -> Option<T>,
     ) -> Option<T> {
-        self.lookup(file, None, decode, true)
+        self.lookup(file, |_| true, decode, true)
     }
 
     /// Whether the directory holds `bytes` as `file`, reading it only where its length is
     /// theirs; a file that differs stays.
     pub(crate) fn holds(self: &Arc<Self>, file: &str, bytes: &[u8]) -> bool {
-        let len = Some(bytes.len() as u64);
-        self.lookup(file, len, |held| (held == bytes).then_some(()), false)
-            .is_some()
+        self.holds_one(file, &[((), bytes)]).is_some()
+    }
+
+    /// Which of `markers` the directory holds as `file`, by the tag beside it: one lookup of the
+    /// file, read only where its length is a marker's; a file that differs stays.
+    pub(crate) fn holds_one<T: Copy>(
+        self: &Arc<Self>,
+        file: &str,
+        markers: &[(T, &[u8])],
+    ) -> Option<T> {
+        let fits = |held: u64| {
+            markers
+                .iter()
+                .any(|&(_, marker)| marker.len() as u64 == held)
+        };
+        let find = |held: &[u8]| {
+            (markers.iter())
+                .find(|&&(_, marker)| marker == held)
+                .map(|&(tag, _)| tag)
+        };
+        self.lookup(file, fits, find, false)
     }
 
     /// Keeps `bytes` as `file` in young. False where they were not written: more than half the
@@ -482,7 +501,7 @@ impl Store {
     fn lookup<T>(
         self: &Arc<Self>,
         file: &str,
-        len: Option<u64>,
+        fits: impl Fn(u64) -> bool,
         decode: impl FnOnce(&[u8]) -> Option<T>,
         torn: bool,
     ) -> Option<T> {
@@ -490,7 +509,9 @@ impl Store {
         let mut decode = Some(decode);
         for (number, old) in [(young, false), (young.saturating_sub(1), true)] {
             let path = self.generation(number).join(file);
-            let bytes = match read_whole(&path, len) {
+            #[cfg(test)]
+            self.file_opens.fetch_add(1, Relaxed);
+            let bytes = match read_fitting(&path, &fits) {
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Ok(Some(bytes)) => bytes,
                 Ok(None) | Err(_) => return None,
@@ -797,9 +818,15 @@ fn write_at(file: &File, buf: &[u8], at: u64) -> io::Result<()> {
 /// The bytes of the file at `path`, where they are `len` long (any length with none); `None`
 /// where they are not.
 pub(crate) fn read_whole(path: &Path, len: Option<u64>) -> io::Result<Option<Vec<u8>>> {
+    read_fitting(path, |held| len.is_none_or(|len| len == held))
+}
+
+/// The bytes of the file at `path` where `fits` takes its length; `None` where it does not, the
+/// file unread.
+fn read_fitting(path: &Path, fits: impl Fn(u64) -> bool) -> io::Result<Option<Vec<u8>>> {
     let mut opened = File::open(path)?;
     let held = opened.metadata()?.len();
-    if len.is_some_and(|len| len != held) {
+    if !fits(held) {
         return Ok(None);
     }
     let mut bytes = vec![0; usize::try_from(held).map_err(|_| ErrorKind::OutOfMemory)?];
@@ -1505,7 +1532,7 @@ impl Caches {
         self.header.get().copied()
     }
 
-    fn translation_file(key: &[u8]) -> String {
+    pub(crate) fn translation_file(key: &[u8]) -> String {
         format!("{TRANSLATIONS}/{}", hex(key))
     }
 
@@ -1565,14 +1592,17 @@ impl Caches {
     }
 
     /// Why the translator refused the lowering of key digest `key` on a device before, where it
-    /// did.
+    /// did: one lookup of its translation file, read only where its length is a marker's
+    /// ([`REFUSALS`]).
     pub(crate) fn refused(&self, key: &[u8]) -> Option<VariantRefusal> {
         let store = self.store.as_ref()?;
-        let file = Caches::translation_file(key);
-        REFUSALS
-            .iter()
-            .find(|&&(_, marker)| store.holds(&file, marker))
-            .map(|&(why, _)| why)
+        store.holds_one(&Caches::translation_file(key), &REFUSALS)
+    }
+
+    /// For the tests: the store on the cache directory, where there is one.
+    #[cfg(test)]
+    pub(crate) fn store_for_test(&self) -> Option<&Arc<Store>> {
+        self.store.as_ref()
     }
 
     /// Whether the translator answered on a device before that the kernel whose

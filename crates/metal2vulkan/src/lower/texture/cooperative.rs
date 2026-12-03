@@ -41,6 +41,15 @@
 //! values without effect. The barrier after the shared loop orders every share before any
 //! invocation goes on to store a cell again. A slice write any condition fails keeps the serial
 //! loop.
+//!
+//! In a predicated walk (`simd::divergent`) the shared write is one of the walk's
+//! synchronizations (`super::shared_slice`): every invocation reaches its barrier, and the
+//! invocations live there take the shares. In a kernel's partial threadgroup
+//! (`LoweringInputs::partial_threadgroups`) those are Metal's threads, which then write every cell
+//! of the slice among them; a cell none of them stored holds zero, as the threadgroup's memory
+//! starts. That is what the M3 Max recorded for Metal's own partial threadgroup, whose one write
+//! lands zero for the cells of the threads past the grid (probe `imageblock_slice_past_the_grid`):
+//! the zero is measured, not documented.
 
 use crate::air::abi::{Builtin, ImageblockKind, ParamRole, Stage};
 use crate::air::intrinsics::{

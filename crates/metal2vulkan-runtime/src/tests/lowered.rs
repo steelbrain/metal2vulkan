@@ -82,7 +82,6 @@ fn a_variant_refusal_keeps_the_translator_s_cause() {
     let structures = [
         PartialThreadgroupsCause::ComputeDerivatives,
         PartialThreadgroupsCause::OtherForm,
-        PartialThreadgroupsCause::SharedSliceWrite,
         PartialThreadgroupsCause::TileFunction,
     ];
     let mut kept = vec![VariantRefusal::VoteWord, VariantRefusal::Translator];

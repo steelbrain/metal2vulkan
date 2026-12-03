@@ -606,8 +606,7 @@ pub enum Feature {
     },
     /// A kernel's partial-threadgroups variant (`LoweringInputs::partial_threadgroups`) that the
     /// lowering cannot make, its cause named (`PartialThreadgroupsCause`): a tile function, one
-    /// with compute derivatives or an imageblock slice write every invocation shares, a body whose
-    /// uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
+    /// with compute derivatives, a body whose uniform barriers need a vote word that the stage's workgroup memory cannot hold beside its
     /// static arena, or the input beside `flat_grid`, `folded_groups` or `replay_bindings`. The
     /// kernel's dispatches keep the plain module's exact split.
     PartialThreadgroups,
@@ -1365,10 +1364,6 @@ pub enum PartialThreadgroupsCause {
     /// each runs a dispatch other than the direct `dispatchThreads` whose invocations past the
     /// grid the variant walks.
     OtherForm,
-    /// An imageblock slice write every invocation of the threadgroup shares, each writing a
-    /// strided share of the slice's cells after a threadgroup barrier: invocations past the grid
-    /// would write no share.
-    SharedSliceWrite,
     /// A tile function (`LoweringInputs::tile_attachments`): its threadgroups are its tile's.
     TileFunction,
     /// Workgroup-uniform barriers that the walk takes to with a vote word, which the stage's

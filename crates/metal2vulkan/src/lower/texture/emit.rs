@@ -2403,9 +2403,43 @@ fn slice_texel(fb: &mut FunctionBuilder<'_>, form: TexelForm, v: SValue) -> BRes
 /// `(k mod bw, k / bw)` of a `bw · bh` block clipped to the imageblock, whose element at the
 /// field's offset is written at `coord + (x, y)`, discarded outside the texture. A cooperative
 /// slice (`super::cooperative`) runs in every invocation: cells `k = lin, lin + n, ...`, `lin`
-/// the invocation's index in the threadgroup and `n` its threads, then a workgroup barrier over
-/// the arena, so that no invocation stores a cell before every share is written.
+/// the invocation's index in the threadgroup and `n` the invocations that share it, then a
+/// workgroup barrier over the arena, so that no invocation stores a cell before every share is
+/// written. In a predicated walk it is a synchronization (`super::shared_slice`): only the
+/// invocations live there take a share, Metal's threads (`n` the threads a partial threadgroup
+/// runs, `EmitCx::entry_threads`, whose `lin` are the first), and every invocation reaches the
+/// barrier. A cell none of Metal's threads stored is written as the workgroup's memory holds it,
+/// zero from its start (`access::local`'s zeroed arena).
 fn slice<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BResult<()> {
+    match cx.live.filter(|_| s.cooperative) {
+        Some(live) => {
+            let s = *s;
+            let cells: ArmFn<'_, EmitCx<'c>> = Box::new(move |fb, cx| {
+                slice_cells(cx, fb, &s)?;
+                Ok(ArmEnd::FallThrough(Vec::new()))
+            });
+            fb.if_(cx, live, cells, None)?;
+        }
+        None => slice_cells(cx, fb, s)?,
+    }
+    if s.cooperative {
+        let flags = crate::air::intrinsics::MemFlags {
+            threadgroup_imageblock: true,
+            ..Default::default()
+        };
+        let sem = crate::lower::sync::barrier::semantics(
+            flags,
+            MemoryOrder::AcquireRelease,
+            memory_model(cx.plan),
+        );
+        fb.control_barrier(Scope::Workgroup, Scope::Workgroup, sem)?;
+    }
+    Ok(())
+}
+
+/// The cells of slice `s` this invocation writes ([`slice`]): all of them, or a cooperative
+/// slice's share.
+fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BResult<()> {
     let Loaded {
         decl,
         img,
@@ -2497,23 +2531,12 @@ fn slice<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BR
         Ok(())
     });
     fb.loop_(cx, LoopSpec::default(), body)?;
-    if s.cooperative {
-        let flags = crate::air::intrinsics::MemFlags {
-            threadgroup_imageblock: true,
-            ..Default::default()
-        };
-        let sem = crate::lower::sync::barrier::semantics(
-            flags,
-            MemoryOrder::AcquireRelease,
-            memory_model(cx.plan),
-        );
-        fb.control_barrier(Scope::Workgroup, Scope::Workgroup, sem)?;
-    }
     Ok(())
 }
 
 /// A cooperative slice's first cell and step: the invocation's index in the threadgroup and the
-/// threadgroup's threads.
+/// invocations that share the slice, the threads a partial threadgroup runs in a walk of partial
+/// threadgroups (`EmitCx::entry_threads`), else the workgroup's.
 fn shares(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<(SValue, SValue)> {
     use crate::lower::dispatch::KernelBuiltin;
     let decl: &crate::lower::emit::Declared = cx.decl;
@@ -2523,6 +2546,9 @@ fn shares(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<(SValue,
     let lin = k.value(fb, KernelBuiltin::ThreadIndexInThreadgroup, &mut |fb| {
         cx.push_field(fb, crate::pipeline::sym::PushField::DispatchRegion)
     })?;
+    if let Some(n) = cx.entry_threads {
+        return Ok((lin, n));
+    }
     let threads = k.running_threads(fb)?;
     let tx = fb.composite_extract(threads, &[0])?;
     let ty_ = fb.composite_extract(threads, &[1])?;

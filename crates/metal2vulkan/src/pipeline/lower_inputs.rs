@@ -379,9 +379,13 @@ pub struct LoweringInputs {
     /// ballots its live lanes (`simd::partly_live`). On emulated simdgroups (the input
     /// `emulated_simdgroups`, or the profile's tier) the
     /// invocations past Metal's threads walk to each exchange too, and the exchanges take Metal's
-    /// threads as the threadgroup's (`simd::workgroup`). It declares `MultiRegion` and reads the
+    /// threads as the threadgroup's (`simd::workgroup`). An imageblock slice write every
+    /// invocation shares (`texture::cooperative`) is written by Metal's threads, among them, every
+    /// cell of the slice: a cell no thread of Metal's stored holds zero, as the threadgroup's
+    /// memory starts, which is what the M3 Max recorded for Metal's partial threadgroup (probe
+    /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the
     /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
-    /// function, compute derivatives, an imageblock slice write every invocation shares,
+    /// function, compute derivatives,
     /// `flat_grid`, `folded_groups` and `replay_bindings` are `Unsupported{PartialThreadgroups,
     /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
     /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of

@@ -4740,8 +4740,8 @@ cache is answered compile-required on both.
   emulated SIMD groups (site `SimdGroups`), and for a kernel that observes its threadgroup
   partition and whose partial-threadgroups variant the translator refuses, the site naming why:
   the vote word below (`VoteWord`), a structure of the kernel's the variant does not take
-  (`Structure`, its `PartialThreadgroupsCause`: compute derivatives, an imageblock slice write
-  every invocation shares, a tile function), or another refusal of the variant's (`Translator`).
+  (`Structure`, its `PartialThreadgroupsCause`: compute derivatives or a tile function), or another
+  refusal of the variant's (`Translator`).
   The cache directory keeps the site with the refusal. It refuses the variant of a kernel whose
   barriers in a
   loop need a vote word that does not fit beside its threadgroup memory in
