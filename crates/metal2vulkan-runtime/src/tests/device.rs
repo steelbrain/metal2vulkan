@@ -472,20 +472,16 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
             unsafe { vk_instance.get_physical_device_features2(physical.raw(), &mut features) };
         }
         let barycentric = weights.fragment_shader_barycentric == vk::TRUE;
-        // So is the mesh stages' one, beside the two core features they take.
+        // So is the mesh stages' one, beside the core feature they take.
         let mut stages = vk::PhysicalDeviceMeshShaderFeaturesEXT::default();
-        let mut vulkan12 = vk::PhysicalDeviceVulkan12Features::default();
-        let mut features = vk::PhysicalDeviceFeatures2::default().push_next(&mut vulkan12);
+        let mut features = vk::PhysicalDeviceFeatures2::default();
         if lists(ash::ext::mesh_shader::NAME) {
             features = features.push_next(&mut stages);
         }
-        // SAFETY: as above; `stages` and `vulkan12` live through the call.
+        // SAFETY: as above; `stages` lives through the call.
         unsafe { vk_instance.get_physical_device_features2(physical.raw(), &mut features) };
         let multi_draw = features.features.multi_draw_indirect == vk::TRUE;
-        let mesh = stages.task_shader == vk::TRUE
-            && stages.mesh_shader == vk::TRUE
-            && multi_draw
-            && vulkan12.draw_indirect_count == vk::TRUE;
+        let mesh = stages.task_shader == vk::TRUE && stages.mesh_shader == vk::TRUE && multi_draw;
 
         let mut asked = vec![
             DeviceExtension::new(missing),
@@ -532,7 +528,7 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if device.core().indirect.is_some() {
             expected.extend(floor::INDIRECT_COMMANDS);
         }
-        // The mesh stages' one, where the device reports all four of their features.
+        // The mesh stages' one, where the device reports all three of their features.
         if mesh {
             expected.extend(floor::MESH_EXTENSIONS);
         }

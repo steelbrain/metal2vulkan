@@ -6578,7 +6578,7 @@ Presenting runs on the runtime's own device; nothing is exported or imported.
 | `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs (Indirect command buffers, above) |
 | `VK_KHR_maintenance5` | device, with indirect command buffers | the preprocess buffers' usage flag (`VkBufferUsageFlags2CreateInfoKHR`), through `maintenance5`, enabled with the extension above alone |
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
-| `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all four |
+| `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
 
 ### Features
 
@@ -7074,19 +7074,18 @@ covers them all. This was read in the release's source, not reproduced in the la
 
 ### Mesh stages
 
-Where the device lists `VK_EXT_mesh_shader` and reports all four features below, device creation
-enables the extension and the four, and none of them otherwise (`floor::MESH_EXTENSIONS`). An
-object function is a task shader and a mesh function a mesh shader, and a mesh draw runs its grid
-as pieces of one multi-draw, whose count a GPU-written draw reads from a buffer, so a device that
-lacks any one of the four takes no mesh render pipeline state: the translator refuses it,
-`Unsupported{MeshShading}` naming what the device lacks. No answer chooses a second form.
+Where the device lists `VK_EXT_mesh_shader` and reports all three features below, device creation
+enables the extension and the three, and none of them otherwise (`floor::MESH_EXTENSIONS`). An
+object function is a task shader and a mesh function a mesh shader, and an object grid past the
+task limits runs in pieces of one multi-draw, so a device that lacks any one of the three takes no
+mesh render pipeline state: the translator refuses it, `Unsupported{MeshShading}` naming what the
+device lacks. No answer chooses a second form.
 
 | Mesh-stage feature | Structure | Used for |
 |---|---|---|
 | `taskShader` | `VkPhysicalDeviceMeshShaderFeaturesEXT` | an object function, as a task shader |
 | `meshShader` | `VkPhysicalDeviceMeshShaderFeaturesEXT` | a mesh function, as a mesh shader |
-| `multiDrawIndirect` | `VkPhysicalDeviceFeatures` | a mesh draw's grid, drawn as pieces of one multi-draw within the task stage's limits |
-| `drawIndirectCount` | `VkPhysicalDeviceVulkan12Features` | an indirect mesh draw's count of pieces, which the GPU writes |
+| `multiDrawIndirect` | `VkPhysicalDeviceFeatures` | an object grid past the task stage's limits, drawn as pieces of one multi-draw of host-written records |
 
 ### Not enabled
 

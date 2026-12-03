@@ -479,8 +479,8 @@ impl Device {
     /// grid whose counts its draw's `PushField::GroupCountsAddress` points at, within Metal's and
     /// the device's mesh limits; `link::mesh::Launcher`): it has no vertex input and no input assembly (its
     /// `GraphicsState::topology` is unused), and Metal's draws of it are `drawMeshThreadgroups` and
-    /// `drawMeshThreads`. A device without `VK_EXT_mesh_shader`, `taskShader`, `meshShader`,
-    /// `multiDrawIndirect` and `drawIndirectCount`, all enabled together, refuses it, with or
+    /// `drawMeshThreads`. A device without `VK_EXT_mesh_shader`, `taskShader`, `meshShader` and
+    /// `multiDrawIndirect`, all enabled together, refuses it, with or
     /// without an object function (`Unsupported{MeshShading}` naming the missing ones). A `Compiled`
     /// stage must
     /// have been compiled under the same inputs and Metal's call stack depth of 1.

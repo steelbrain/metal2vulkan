@@ -319,13 +319,12 @@ fn mesh_outputs<'e>(cx: &SelectCx<'e>) -> Option<&'e MeshOutputs> {
 
 /// The features object and mesh functions need enabled with `VK_EXT_mesh_shader`, all of them for
 /// either stage: `taskShader` and `meshShader` (a mesh render pipeline holds a mesh stage and may
-/// hold an object stage), and `multiDrawIndirect` and `drawIndirectCount`, which a mesh draw's
-/// pieces take (`bind::mesh_arguments`).
-pub const FEATURES: [VkFeature; 4] = [
+/// hold an object stage), and `multiDrawIndirect`, which an object grid's pieces past the task
+/// limits take (one multi-draw of host-written records).
+pub const FEATURES: [VkFeature; 3] = [
     VkFeature::TaskShader,
     VkFeature::MeshShader,
     VkFeature::MultiDrawIndirect,
-    VkFeature::DrawIndirectCount,
 ];
 
 /// What profile `p` lacks of what an object (`TaskEXT`) or mesh (`MeshEXT`) entry needs enabled,

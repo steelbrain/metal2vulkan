@@ -1173,9 +1173,9 @@ each instance. A fragment function compiled to read Vulkan's `PrimitiveId` behin
 `Device::compile_mesh_pipeline` compiles a `MeshPipelineDescriptor` (an optional object function,
 a mesh function and a fragment function). It draws mesh draws only (`drawMeshThreadgroups:`,
 `drawMeshThreads:` and their indirect forms). The
-stages are task and mesh shaders, which need `VK_EXT_mesh_shader` with `taskShader`, `meshShader`,
-`multiDrawIndirect` and `drawIndirectCount`, all enabled together, whether or not the pipeline has
-an object function (a mesh draw's pieces take the two draw features). A device without any one of
+stages are task and mesh shaders, which need `VK_EXT_mesh_shader` with `taskShader`, `meshShader`
+and `multiDrawIndirect`, all enabled together, whether or not the pipeline has an object function
+(an object grid's pieces past the task limits are one multi-draw). A device without any one of
 them (MoltenVK, older ANV) refuses the pipeline and each of its object and mesh functions
 (`Unsupported{MeshShading}`, naming what it lacks).
 

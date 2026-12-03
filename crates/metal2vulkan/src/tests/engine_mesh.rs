@@ -7,7 +7,7 @@
 //! `engine/mesh_simd` object and mesh functions of SIMD-group and quad-group operations.
 //! Each mesh function that lowers compiles, on every committed profile whose device lists
 //! `VK_EXT_mesh_shader` (which enables it with `taskShader` and `meshShader`, beside
-//! `multiDrawIndirect` and `drawIndirectCount`), to a `MeshEXT`
+//! `multiDrawIndirect`), to a `MeshEXT`
 //! entry that passes L3 (`spirv-val` and requirements within the profile); the entry states its
 //! counts and topology, initializes its outputs and culls past its count, its threadgroup memory
 //! is its workgroup's, and its stage interface lists its user outputs, per vertex or per
@@ -166,13 +166,12 @@ fn without_the_extension_a_mesh_pipeline_is_refused() {
 }
 
 /// The features a device enables with `VK_EXT_mesh_shader` for object and mesh functions, needed
-/// all together: `taskShader` and `meshShader`, and `multiDrawIndirect` and `drawIndirectCount`,
-/// which a mesh draw's pieces take.
-const MESH_FEATURES: [VkFeature; 4] = [
+/// all together: `taskShader` and `meshShader`, and `multiDrawIndirect`, which an object grid's
+/// pieces take.
+const MESH_FEATURES: [VkFeature; 3] = [
     VkFeature::TaskShader,
     VkFeature::MeshShader,
     VkFeature::MultiDrawIndirect,
-    VkFeature::DrawIndirectCount,
 ];
 
 /// The device of committed profile `stem` without `feature`.

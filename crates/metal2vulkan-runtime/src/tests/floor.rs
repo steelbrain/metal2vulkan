@@ -1707,13 +1707,13 @@ fn barycentrics_are_enabled_where_listed_and_reported() {
     assert_eq!(answer(&device), (false, false), "reported, not listed");
 }
 
-/// A device that lists `VK_EXT_mesh_shader` and reports `taskShader`, `meshShader`,
-/// `multiDrawIndirect` and `drawIndirectCount` is given the extension and all four, and the
-/// translator sees them; one that lacks any one of the four, or reports them without listing the
-/// extension, is given none of them, so the extension is named among those enabled only with its
-/// stages.
+/// A device that lists `VK_EXT_mesh_shader` and reports `taskShader`, `meshShader` and
+/// `multiDrawIndirect` is given the extension and all three, and the translator sees them; one
+/// that lacks any one of the three, or reports them without listing the extension, is given none
+/// of them, so the extension is named among those enabled only with its stages. `drawIndirectCount`
+/// is not among them: a device without it is given the mesh stages.
 #[test]
-fn mesh_stages_are_enabled_where_listed_with_all_four_features() {
+fn mesh_stages_are_enabled_where_listed_with_all_three_features() {
     use crate::floor::{shader_enables, MESH_EXTENSIONS, MESH_STAGES};
     use metal2vulkan::device::{VkExtension, VkFeature};
     let answer = |device: &Queried| {
@@ -1729,7 +1729,6 @@ fn mesh_stages_are_enabled_where_listed_with_all_four_features() {
             VkFeature::TaskShader,
             VkFeature::MeshShader,
             VkFeature::MultiDrawIndirect,
-            VkFeature::DrawIndirectCount,
         ]
         .iter()
         .filter(|feature| enables.features.contains(feature))
@@ -1746,7 +1745,6 @@ fn mesh_stages_are_enabled_where_listed_with_all_four_features() {
         device.features.mesh.task_shader = vk::TRUE;
         device.features.mesh.mesh_shader = vk::TRUE;
         device.features.core.multi_draw_indirect = vk::TRUE;
-        device.features.vulkan12.draw_indirect_count = vk::TRUE;
     };
     let mut device = at_the_floor();
     assert_eq!(answer(&device), (0, 0), "at the floor");
@@ -1755,7 +1753,9 @@ fn mesh_stages_are_enabled_where_listed_with_all_four_features() {
     device
         .extensions
         .push(ash::ext::mesh_shader::NAME.to_owned());
-    assert_eq!(answer(&device), (1, 4), "listed and reported");
+    assert_eq!(answer(&device), (1, 3), "listed and reported");
+    device.features.vulkan12.draw_indirect_count = vk::FALSE;
+    assert_eq!(answer(&device), (1, 3), "without drawIndirectCount");
     for lacking in MESH_STAGES {
         let mut device = at_the_floor();
         device

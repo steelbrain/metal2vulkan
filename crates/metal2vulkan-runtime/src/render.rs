@@ -947,8 +947,8 @@ impl crate::Device {
     /// each call: the translator gives no key of a mesh descriptor before its compile, so neither
     /// the device's map of contents nor the cache directory holds one, and two states of one
     /// descriptor are two contents, each compiled. A device without the floor's mesh set
-    /// (`VK_EXT_mesh_shader` with `taskShader`, `meshShader`, `multiDrawIndirect` and
-    /// `drawIndirectCount`) refuses the descriptor through the translator. Each of the object and
+    /// (`VK_EXT_mesh_shader` with `taskShader`, `meshShader` and `multiDrawIndirect`) refuses the
+    /// descriptor through the translator. Each of the object and
     /// mesh stages runs each draw's threadgroup in one workgroup of the state's maximum for the
     /// stage
     /// ([`max_total_threads_per_object_threadgroup`](RenderPipelineState::max_total_threads_per_object_threadgroup),

@@ -1,7 +1,7 @@
 //! A mesh render pipeline state (`Device::new_mesh_render_pipeline_state`), under a device cfg on
 //! every device of the cfg's kind. Where device creation enabled the mesh set
-//! (`VK_EXT_mesh_shader` with `taskShader`, `meshShader`, `multiDrawIndirect` and
-//! `drawIndirectCount`), each state is made and its one `VkPipeline` with it
+//! (`VK_EXT_mesh_shader` with `taskShader`, `meshShader` and `multiDrawIndirect`), each state is
+//! made and its one `VkPipeline` with it
 //! (`finish_pipeline`), it answers Metal's thread maxima capped by its stage's device limits,
 //! Metal's widths and mesh-grid maximum, and a draw of primitives with it is
 //! `Refusal::MeshDraw`. Elsewhere each state is refused, naming `MeshShading`.

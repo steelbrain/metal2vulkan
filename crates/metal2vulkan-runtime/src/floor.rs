@@ -175,9 +175,8 @@ pub const BORDER_SWIZZLE_EXTENSIONS: &[&CStr] = &[
 pub const BARYCENTRIC_EXTENSIONS: &[&CStr] = &[ash::khr::fragment_shader_barycentric::NAME];
 
 /// The device extension of Metal's object and mesh functions (`VK_EXT_mesh_shader`): device
-/// creation enables it, with four features (`taskShader`, `meshShader`, `multiDrawIndirect` and
-/// `drawIndirectCount`), where the device lists it and reports all four, and none of them
-/// otherwise, so [`Device::extensions`](crate::Device::extensions) names it only with its stages. A device without them refuses every mesh render pipeline state
+/// creation enables it, with three features (`taskShader`, `meshShader` and `multiDrawIndirect`),
+/// where the device lists it and reports all three, and none of them otherwise, so [`Device::extensions`](crate::Device::extensions) names it only with its stages. A device without them refuses every mesh render pipeline state
 /// (the translator's `Unsupported{MeshShading}`, naming what the device lacks).
 pub const MESH_EXTENSIONS: &[&CStr] = &[ash::ext::mesh_shader::NAME];
 
@@ -470,8 +469,8 @@ pub struct Features {
     /// and enabled only where the device lists it ([`OPTIONAL_EXTENSIONS`]).
     pub extended_dynamic_state: vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static>,
     /// `VkPhysicalDeviceMeshShaderFeaturesEXT`, of `VK_EXT_mesh_shader`: read where the device
-    /// lists it, and `taskShader` and `meshShader` enabled with `multiDrawIndirect` and
-    /// `drawIndirectCount` ([`MESH_EXTENSIONS`]); none of its other features.
+    /// lists it, and `taskShader` and `meshShader` enabled with `multiDrawIndirect`
+    /// ([`MESH_EXTENSIONS`]); none of its other features.
     pub mesh: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
 }
 
@@ -895,16 +894,14 @@ pub(crate) const PIPELINE_ROBUSTNESS: &[Feature] =
 pub(crate) const EXTENDED_DYNAMIC_STATE: &[Feature] =
     &[feature!(extended_dynamic_state.extended_dynamic_state => ExtendedDynamicState)];
 /// The features of Metal's object and mesh functions ([`MESH_EXTENSIONS`]): enabled together where
-/// the device lists `VK_EXT_mesh_shader` and reports all four, and none otherwise. An object
-/// function is a task shader and a mesh function a mesh shader, and a mesh draw runs its grid as
-/// pieces through `multiDrawIndirect` and, for an indirect draw, `drawIndirectCount`, so a device
-/// that lacks any one of them takes no mesh render pipeline state. No answer chooses a second
-/// form.
+/// the device lists `VK_EXT_mesh_shader` and reports all three, and none otherwise. An object
+/// function is a task shader and a mesh function a mesh shader, and an object grid past the task
+/// limits runs in pieces of one multi-draw (`multiDrawIndirect`), so a device that lacks any one
+/// of them takes no mesh render pipeline state. No answer chooses a second form.
 pub(crate) const MESH_STAGES: &[Feature] = &[
     feature!(mesh.task_shader => TaskShader),
     feature!(mesh.mesh_shader => MeshShader),
     feature!(core.multi_draw_indirect => MultiDrawIndirect),
-    feature!(vulkan12.draw_indirect_count => DrawIndirectCount),
 ];
 
 /// The features of [`INDIRECT_COMMANDS`]: enabled together where the device offers indirect
@@ -1185,7 +1182,7 @@ pub struct Capabilities {
     /// and fault-report ones the device reports, the attachment-read ones where
     /// [`feedback_loop`](Self::feedback_loop) holds, the border-swizzle ones where the device reports
     /// both, the barycentric one where the device lists its extension and reports it, and the
-    /// mesh stages' four where the device lists `VK_EXT_mesh_shader` and reports all four.
+    /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three.
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -1194,8 +1191,8 @@ pub struct Capabilities {
     /// [`BARYCENTRIC_EXTENSIONS`] where the device lists it and reports its feature, then
     /// [`INDIRECT_COMMANDS`] where the device lists both and reports their features
     /// ([`indirect_commands`](Self::indirect_commands)), then [`MESH_EXTENSIONS`] where the device
-    /// lists it and reports its four features (`taskShader`, `meshShader`, `multiDrawIndirect`
-    /// and `drawIndirectCount`).
+    /// lists it and reports its three features (`taskShader`, `meshShader` and
+    /// `multiDrawIndirect`).
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,
