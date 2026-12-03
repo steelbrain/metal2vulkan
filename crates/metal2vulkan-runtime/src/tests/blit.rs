@@ -3197,6 +3197,99 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Two buffers placed over each other in a heap alias, and a copy between their ranges whose
+    /// bytes meet leaves the source's bytes from before the copy, as memmove does: the answer an
+    /// Apple M3 Max gives between two buffers at offset 0 of a placement heap, 64 KiB with the
+    /// destination 4 or 4096 bytes past the source and the source past the destination (probe
+    /// `overlapping_alias_copies.m` in the conformance crate, job m3-max-81544), where Metal's
+    /// validation names a copy between buffers among the defined copies between aliases. Each
+    /// shift takes chunks no longer than itself, one copy command a chunk, an execution barrier
+    /// between two: a blit barrier a chunk more than a copy's one. Two ranges on the same bytes
+    /// copy nothing. One buffer's ranges whose bytes meet stay refused
+    /// (`Refusal::BufferCopyOverlap`), and record nothing.
+    #[test]
+    fn every_device_copies_between_buffers_whose_bytes_meet_as_memmove() {
+        const LEN: u64 = 4096;
+        each_device("blit_buffer_aliases", |name, _, device| {
+            let block = (device.take_block(MemoryClass::Shared, LEN))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: LEN,
+            };
+            let placed = |offset, len| {
+                (device.new_heap_buffer(heap, offset, len))
+                    .unwrap_or_else(|error| panic!("{name}: at {offset}: {error}"))
+            };
+            let (whole, first, second, shifted) = (
+                placed(0, LEN),
+                placed(0, 2048),
+                placed(0, 2048),
+                placed(256, 1024),
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counters = device.counters();
+            // (case, source, its offset, destination, its offset, size, chunks)
+            let cases: [(&str, &Buffer, u64, &Buffer, u64, u64, u64); 5] = [
+                ("4 bytes on", &first, 0, &second, 4, 1024, 256),
+                ("4 bytes back", &first, 4, &second, 0, 1024, 256),
+                ("256 bytes on", &first, 0, &shifted, 0, 1024, 4),
+                ("256 bytes back", &shifted, 0, &first, 0, 1000, 4),
+                ("the same bytes", &first, 100, &second, 100, 512, 0),
+            ];
+            for (seed, (case, source, from, destination, to, size, chunks)) in (60..).zip(cases) {
+                let before = pattern(LEN as usize, seed);
+                write(&whole, &before);
+                settled(&device);
+                let metrics = counters.metrics();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                (encoder.copy_from_buffer_to_buffer(source, from, destination, to, size))
+                    .unwrap_or_else(|error| panic!("{name}: {case}: {error}"));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let after = counters.metrics();
+                let (at, into) = (source.offset() + from, destination.offset() + to);
+                let mut want = before.clone();
+                want.copy_within(at as usize..(at + size) as usize, into as usize);
+                assert_eq!(read(&whole), want, "{name}: {case}: the heap's bytes");
+                let barriers = match chunks {
+                    0 => 0,
+                    chunks => 1 + chunks,
+                };
+                assert_eq!(
+                    (
+                        after.blit_barriers - metrics.blit_barriers,
+                        after.bytes_copied - metrics.bytes_copied,
+                    ),
+                    (barriers, 0),
+                    "{name}: {case}: blit barriers, bytes copied"
+                );
+            }
+            // One buffer's ranges whose bytes meet: refused, nothing recorded.
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            let refused = encoder.copy_from_buffer_to_buffer(&first, 0, &first, 4, 64);
+            assert!(
+                matches!(
+                    refused,
+                    Err(Error::Refused(Refusal::BufferCopyOverlap {
+                        source_offset: 0,
+                        destination_offset: 4,
+                        size: 64
+                    }))
+                ),
+                "{name}: one buffer's ranges: {refused:?}"
+            );
+            encoder.end_encoding();
+            run(name, &command_buffer);
+            println!("blit_buffer_aliases: {name}: memmove's bytes in chunks of each shift");
+            drop((whole, first, second, shifted));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
     /// A copy between buffers at offsets and of sizes of no whole words lands each byte of its
     /// range and no other, as plain Metal's copy does on macOS (probe
     /// `blit_buffer_copy_unaligned.m` in the conformance crate: each of these copies exact on an
