@@ -351,16 +351,16 @@ fn a_pointer_whose_links_share_an_operand_is_answered_once_a_link() {
 }
 
 /// A loop steps a pointer into `out` by one float or by two, as `tid` decides, loading and
-/// storing through it: the `phi` that carries it reaches itself through both steps. A pointer on
-/// such a cycle roots in no buffer argument, so the store writes an unrooted pointer, and each
-/// value of the cycle is answered once.
+/// storing through it: the `phi` that carries it lists both steps, each reaching the `phi` again,
+/// before `out`. A pointer on such a cycle roots in no buffer argument, so the store writes an
+/// unrooted pointer, and each value of the cycle is answered once.
 #[test]
 fn a_pointer_a_loop_carries_on_two_paths_is_answered_once() {
     let test = "a_pointer_a_loop_carries_on_two_paths_is_answered_once";
     let body = "%f = uitofp i32 %tid to float
 br label %loop
 loop:
-%p = phi ptr addrspace(1) [ %out, %entry ], [ %q1, %one ], [ %q2, %two ]
+%p = phi ptr addrspace(1) [ %q1, %one ], [ %q2, %two ], [ %out, %entry ]
 %i = phi i32 [ 0, %entry ], [ %next, %one ], [ %next, %two ]
 %v = load float, ptr addrspace(1) %p, align 4
 %g = fmul float %v, %f
