@@ -2522,6 +2522,8 @@ field	metal2vulkan::pipeline::GraphicsState.fragment_writes_memory	pub fragment_
 field	metal2vulkan::pipeline::GraphicsState.interpolates_at_sample	pub interpolates_at_sample: bool
 field	metal2vulkan::pipeline::GraphicsState.line_band	pub line_band: Option<LineBandState>
 field	metal2vulkan::pipeline::GraphicsState.logic_op	pub logic_op: Option<vk::LogicOp>
+field	metal2vulkan::pipeline::GraphicsState.max_total_threads_per_mesh_threadgroup	pub max_total_threads_per_mesh_threadgroup: Option<u32>
+field	metal2vulkan::pipeline::GraphicsState.max_total_threads_per_object_threadgroup	pub max_total_threads_per_object_threadgroup: Option<u32>
 field	metal2vulkan::pipeline::GraphicsState.max_vertex_amplification_count	pub max_vertex_amplification_count: u32
 field	metal2vulkan::pipeline::GraphicsState.rasterization_samples	pub rasterization_samples: vk::SampleCountFlags
 field	metal2vulkan::pipeline::GraphicsState.rasterizer_discard	pub rasterizer_discard: bool

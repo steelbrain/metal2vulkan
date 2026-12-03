@@ -394,6 +394,8 @@ mod serde_round_trips {
             color_outputs: 0b101,
             sample_mask: Some(0b1001),
             logic_op: Some(vk::LogicOp::EQUIVALENT),
+            max_total_threads_per_object_threadgroup: Some(64),
+            max_total_threads_per_mesh_threadgroup: Some(1024),
             line_band: Some(crate::pipeline::LineBandState {
                 push_offset: 112,
                 primitive: crate::pipeline::BandPrimitive::Triangles,

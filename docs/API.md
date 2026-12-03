@@ -1188,6 +1188,16 @@ indirect, is `vkCmdDrawMeshTasksEXT(1, 1, 1)`: the counts are the guest's indire
 the draw names one, so the draw reads it in its pass, in order, with nothing written before it.
 Where the mesh function reads a payload, the launcher emits an arena of its size, never written.
 
+The pipeline states each stage's thread maximum by Metal's rule, before any device limit
+(`GraphicsState::max_total_threads_per_object_threadgroup` and
+`max_total_threads_per_mesh_threadgroup`): the descriptor's maximum where it states one, else the
+function's `[[max_total_threads_per_threadgroup(n)]]`, else 1024; the object one is `None` without
+an object function. A consumer answers the least of it and the stage's device limits
+(`maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, or the mesh stage's), and
+specializes the stage's workgroup to that many threads in one row (`SpecKey::ObjectLocalSize` and
+`ObjectFlatLocalSize`, or `LocalSize` and `FlatLocalSize`), rounded up to its
+`RuntimeFact::LocalSizeConstraint`.
+
 An object or mesh function's SIMD groups run on its stage's own subgroups, as a kernel's run on
 the compute stage's, read from Vulkan's task and mesh stage facts: the stage in
 `subgroupSupportedStages` with the operations' classes, full subgroups (`computeFullSubgroups`,

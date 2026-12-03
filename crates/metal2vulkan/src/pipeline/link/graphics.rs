@@ -699,6 +699,10 @@ pub fn graphics_state(
         // The pipeline's private logic operation, once compile decided it
         // (`private_state::logic_operation`).
         logic_op: None,
+        // A mesh pipeline's thread maxima, once its compile has its functions'
+        // (`Device::compile_mesh_pipeline`).
+        max_total_threads_per_object_threadgroup: None,
+        max_total_threads_per_mesh_threadgroup: None,
     };
     // The sample count against the attachments' sample counts.
     state.sample_count_properties(&p.fields().enabled.properties)?;

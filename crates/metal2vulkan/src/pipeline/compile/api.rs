@@ -588,7 +588,14 @@ impl Device {
             stages.insert(0, module);
         }
         let dependencies = dependencies(&artifacts, self);
-        let (graphics, requirements) = graphics_requirements(requirements, &linked, &artifacts, p)?;
+        let (mut graphics, requirements) =
+            graphics_requirements(requirements, &linked, &artifacts, p)?;
+        graphics.max_total_threads_per_object_threadgroup = (object.as_ref())
+            .map(|o| stated_threads(d.max_total_threads_per_object_threadgroup, o));
+        graphics.max_total_threads_per_mesh_threadgroup = Some(stated_threads(
+            d.max_total_threads_per_mesh_threadgroup,
+            &mesh,
+        ));
         let profile = self.profile_fingerprint();
         Ok(RenderPipeline {
             key: pipeline_key(
@@ -1372,6 +1379,17 @@ fn check_function_maxima(
         }
     }
     Ok(())
+}
+
+/// A mesh render pipeline stage's thread maximum by Metal's rule, before any device limit: the
+/// descriptor's `max` where it states one, else function `f`'s
+/// `[[max_total_threads_per_threadgroup(n)]]`, else [`METAL_MAX_THREADS`]
+/// (`GraphicsState::max_total_threads_per_object_threadgroup`). Where both are stated they are
+/// equal ([`check_function_maxima`]).
+fn stated_threads(max: Option<u32>, f: &CompiledFunction) -> u32 {
+    (max.filter(|&max| max > 0))
+        .or(f.artifact().kernel.max_total_threads.filter(|&n| n > 0))
+        .unwrap_or(METAL_MAX_THREADS)
 }
 
 /// The widest and tallest tile threadgroup (`bind::dispatch::TILE_THREADGROUP_SIDE`).

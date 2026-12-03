@@ -182,6 +182,21 @@ pub struct GraphicsState {
     /// attachments' states already draw them. `None` with the logic operation off, and for those.
     #[cfg_attr(feature = "serde", serde(default))]
     pub logic_op: Option<vk::LogicOp>,
+    /// A mesh render pipeline's `maxTotalThreadsPerObjectThreadgroup` by Metal's rule, before
+    /// any device limit: the descriptor's maximum where it states one, else the object
+    /// function's `[[max_total_threads_per_threadgroup(n)]]`, else Metal's 1024. `None` for a
+    /// pipeline without an object function. A consumer answers the least of it and the task
+    /// stage's `maxTaskWorkGroupInvocations` and `maxTaskWorkGroupSize[0]`, and specializes the
+    /// object stage's workgroup to that many threads (`SpecKey::ObjectLocalSize`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub max_total_threads_per_object_threadgroup: Option<u32>,
+    /// A mesh render pipeline's `maxTotalThreadsPerMeshThreadgroup` by Metal's rule, as
+    /// [`max_total_threads_per_object_threadgroup`](Self::max_total_threads_per_object_threadgroup)
+    /// states it for the mesh function, its device limits the mesh stage's
+    /// (`maxMeshWorkGroupInvocations`, `maxMeshWorkGroupSize[0]`) and its workgroup's keys
+    /// `SpecKey::LocalSize`. `None` for a pipeline without a mesh function.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub max_total_threads_per_mesh_threadgroup: Option<u32>,
 }
 
 /// What a consumer and the binder need of a tessellation pipeline.
@@ -328,6 +343,8 @@ impl GraphicsState {
             color_outputs: 0,
             sample_mask: None,
             logic_op: None,
+            max_total_threads_per_object_threadgroup: None,
+            max_total_threads_per_mesh_threadgroup: None,
         }
     }
 

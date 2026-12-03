@@ -405,6 +405,88 @@ fn a_mesh_pipeline_without_an_object_function_draws_through_a_launcher() {
     }
 }
 
+/// A mesh render pipeline states each stage's thread maximum by Metal's rule, before any device
+/// limit (`GraphicsState::max_total_threads_per_object_threadgroup` and
+/// `max_total_threads_per_mesh_threadgroup`): the descriptor's maximum where it states one, else
+/// the function's `[[max_total_threads_per_threadgroup(n)]]`, else 1024, and none for the object
+/// stage of a pipeline without an object function. On the first committed profile whose device
+/// lists the mesh stages, of `engine/mesh_pipeline_limits` (no function maximum) and
+/// `engine/mesh_outputs` (an object function's 64, a mesh function's 32), rasterization disabled.
+#[test]
+fn a_mesh_pipeline_states_its_thread_maxima_by_metal_s_rule() {
+    use crate::budget::Budget;
+    use crate::library::Library;
+    use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
+    let (Some(limits), Some(outputs)) = (fixture("mesh_pipeline_limits"), fixture("mesh_outputs"))
+    else {
+        return;
+    };
+    let stem = (threadgroup_profiles()
+        .expect("committed profiles")
+        .into_iter())
+    .map(|(stem, _)| stem)
+    .find(|stem| lists_mesh_shader(stem))
+    .expect("a committed profile lists the extension");
+    let dev = device(&stem);
+    let limits = Library::from_air(&limits).expect("library");
+    let outputs = Library::from_air(&outputs).expect("library");
+    let stage = |library: &Library, name: &str| {
+        StageSource::Function(FunctionDescriptor::new(
+            library.function(name).expect("function"),
+        ))
+    };
+    // The library, the object and the mesh function, the descriptor's two maxima and the stated
+    // ones.
+    let rows = [
+        (
+            &limits,
+            Some("mesh_pipeline_limits_object"),
+            "mesh_pipeline_limits_mesh",
+            (None, None),
+            (Some(1024), Some(1024)),
+        ),
+        (
+            &limits,
+            Some("mesh_pipeline_limits_object"),
+            "mesh_pipeline_limits_mesh",
+            (Some(64), Some(32)),
+            (Some(64), Some(32)),
+        ),
+        (
+            &limits,
+            None,
+            "mesh_pipeline_limits_mesh_alone",
+            (None, None),
+            (None, Some(1024)),
+        ),
+        (
+            &outputs,
+            Some("mesh_outputs_object"),
+            "mesh_outputs_triangles",
+            (None, None),
+            (Some(64), Some(32)),
+        ),
+    ];
+    for (library, object, mesh, (max_object, max_mesh), stated) in rows {
+        let mut d = MeshPipelineDescriptor::new(stage(library, mesh));
+        d.object = object.map(|o| stage(library, o));
+        d.rasterization_enabled = false;
+        d.max_total_threads_per_object_threadgroup = max_object;
+        d.max_total_threads_per_mesh_threadgroup = max_mesh;
+        let p = (dev.compile_mesh_pipeline(&d, &Budget::standard()))
+            .unwrap_or_else(|e| panic!("{stem} {object:?} {mesh}: {e}"));
+        let g = &p.graphics;
+        assert_eq!(
+            (
+                g.max_total_threads_per_object_threadgroup,
+                g.max_total_threads_per_mesh_threadgroup
+            ),
+            stated,
+            "{stem} {object:?} {mesh} stated {max_object:?} {max_mesh:?}"
+        );
+    }
+}
+
 /// The opcodes of module `words`, after its header.
 fn opcodes(words: &[u32]) -> Vec<u32> {
     let mut ops = Vec::new();

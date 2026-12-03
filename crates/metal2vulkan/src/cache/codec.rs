@@ -1326,6 +1326,7 @@ codec_struct! {
         reads_barycentric_coord, reads_primitive_id, interpolates_at_sample,
         fragment_writes_memory, color_outputs,
         sample_mask, logic_op, line_band,
+        max_total_threads_per_object_threadgroup, max_total_threads_per_mesh_threadgroup,
     }
     TessellationState {
         patch_control_points, domain, control_points, factor_step_function, push_offset,
