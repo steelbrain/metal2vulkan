@@ -97,6 +97,10 @@ cases=(
     9b9369bbfa1f905eb3e908740ae8d10f632ca0a73f020eb995fcce6666a60972
     ea3e144e1f7a0ea5a58a5951092b095d0b12f727411fce501e3ec8c950400d6b
     c93359f4c8d94d91be2e2f7335a9a235cf1a322dadb12344bd1b2ee0581dd396
+    # A texture of memory_coherence_device handed between two threadgroups through a release
+    # fence, a device-scope flag and an acquire fence (engine/coherent_texture_handoff): no read
+    # that saw every writer's flag reads the texel's earlier value.
+    32697a0895a8dcf85651da45ed7d6139ae86bc80f18f986eb28a72f06eb3b061
 )
 
 for case_id in "${cases[@]}"; do
