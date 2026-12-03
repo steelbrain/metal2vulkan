@@ -12,32 +12,32 @@ target triple = "air64_v28-apple-macosx26.0.0"
 
 ; Function Attrs: mustprogress nounwind willreturn
 define void @tb_word_formats(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, %struct._texture_buffer_1d_t addrspace(1)* %1, %struct._texture_buffer_1d_t addrspace(1)* %2, %struct._texture_buffer_1d_t addrspace(1)* %3, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %4, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %5, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %6, i32 noundef %7) local_unnamed_addr #0 {
-  %9 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #4
-  %10 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %1, %struct._sampler_t addrspace(2)* %9, i32 %7, i32 1) #5
+  %9 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #6
+  %10 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %1, %struct._sampler_t addrspace(2)* %9, i32 %7, i32 1) #7
   %11 = extractvalue { <4 x float>, i8 } %10, 0
   %12 = zext i32 %7 to i64
   %13 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %4, i64 %12
-  store <4 x float> %11, <4 x float> addrspace(1)* %13, align 16, !tbaa !35, !alias.scope !38, !noalias !41
+  store <4 x float> %11, <4 x float> addrspace(1)* %13, align 16, !tbaa !41, !alias.scope !44, !noalias !47
   %14 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %12
-  %15 = load <4 x float>, <4 x float> addrspace(1)* %14, align 16, !tbaa !35, !alias.scope !46, !noalias !47
-  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %2, i32 %7, <4 x float> %15, i32 2) #6, !alias.scope !48, !noalias !49
-  %16 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %3, %struct._sampler_t addrspace(2)* %9, i32 %7, i32 3) #5
+  %15 = load <4 x float>, <4 x float> addrspace(1)* %14, align 16, !tbaa !41, !alias.scope !52, !noalias !53
+  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %2, i32 %7, <4 x float> %15, i32 2) #8, !alias.scope !54, !noalias !55
+  %16 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %3, %struct._sampler_t addrspace(2)* %9, i32 %7, i32 3) #7
   %17 = extractvalue { <4 x float>, i8 } %16, 0
   %18 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %5, i64 %12
-  store <4 x float> %17, <4 x float> addrspace(1)* %18, align 16, !tbaa !35, !alias.scope !50, !noalias !51
-  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %3, i32 %7, <4 x float> %15, i32 3) #6, !alias.scope !48, !noalias !49
+  store <4 x float> %17, <4 x float> addrspace(1)* %18, align 16, !tbaa !41, !alias.scope !56, !noalias !57
+  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %3, i32 %7, <4 x float> %15, i32 3) #8, !alias.scope !54, !noalias !55
   %19 = icmp eq i32 %7, 0
   br i1 %19, label %20, label %26
 
 20:                                               ; preds = %8
-  %21 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %1) #5, !alias.scope !48, !noalias !49
-  store i32 %21, i32 addrspace(1)* %6, align 4, !tbaa !52, !alias.scope !54, !noalias !55
-  %22 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %2) #5, !alias.scope !48, !noalias !49
+  %21 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %1) #7, !alias.scope !54, !noalias !55
+  store i32 %21, i32 addrspace(1)* %6, align 4, !tbaa !58, !alias.scope !60, !noalias !61
+  %22 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %2) #7, !alias.scope !54, !noalias !55
   %23 = getelementptr inbounds i32, i32 addrspace(1)* %6, i64 1
-  store i32 %22, i32 addrspace(1)* %23, align 4, !tbaa !52, !alias.scope !54, !noalias !55
-  %24 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %3) #5, !alias.scope !48, !noalias !49
+  store i32 %22, i32 addrspace(1)* %23, align 4, !tbaa !58, !alias.scope !60, !noalias !61
+  %24 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %3) #7, !alias.scope !54, !noalias !55
   %25 = getelementptr inbounds i32, i32 addrspace(1)* %6, i64 2
-  store i32 %24, i32 addrspace(1)* %25, align 4, !tbaa !52, !alias.scope !54, !noalias !55
+  store i32 %24, i32 addrspace(1)* %25, align 4, !tbaa !58, !alias.scope !60, !noalias !61
   br label %26
 
 26:                                               ; preds = %20, %8
@@ -47,59 +47,77 @@ define void @tb_word_formats(<4 x float> addrspace(1)* nocapture noundef readonl
 ; Function Attrs: mustprogress nounwind willreturn
 define void @tb_word_formats_args(<4 x float> addrspace(1)* nocapture noundef readonly "air-buffer-no-alias" %0, <4 x float> addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %1, i32 addrspace(1)* nocapture noundef writeonly "air-buffer-no-alias" %2, %struct.TbArgs addrspace(2)* nocapture noundef readonly align 8 dereferenceable(16) "air-buffer-no-alias" %3, i32 noundef %4) local_unnamed_addr #0 {
   %6 = getelementptr inbounds %struct.TbArgs, %struct.TbArgs addrspace(2)* %3, i64 0, i32 0, i32 0
-  %7 = load %struct._texture_buffer_1d_t addrspace(1)*, %struct._texture_buffer_1d_t addrspace(1)* addrspace(2)* %6, align 8, !tbaa !56, !alias.scope !59, !noalias !62
-  %8 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #4
-  %9 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %7, %struct._sampler_t addrspace(2)* %8, i32 %4, i32 1) #5
+  %7 = load %struct._texture_buffer_1d_t addrspace(1)*, %struct._texture_buffer_1d_t addrspace(1)* addrspace(2)* %6, align 8, !tbaa !62, !alias.scope !65, !noalias !68
+  %8 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #6
+  %9 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %7, %struct._sampler_t addrspace(2)* %8, i32 %4, i32 1) #7
   %10 = extractvalue { <4 x float>, i8 } %9, 0
   %11 = zext i32 %4 to i64
   %12 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %1, i64 %11
-  store <4 x float> %10, <4 x float> addrspace(1)* %12, align 16, !tbaa !35, !alias.scope !66, !noalias !67
+  store <4 x float> %10, <4 x float> addrspace(1)* %12, align 16, !tbaa !41, !alias.scope !72, !noalias !73
   %13 = getelementptr inbounds <4 x float>, <4 x float> addrspace(1)* %0, i64 %11
-  %14 = load <4 x float>, <4 x float> addrspace(1)* %13, align 16, !tbaa !35, !alias.scope !68, !noalias !69
+  %14 = load <4 x float>, <4 x float> addrspace(1)* %13, align 16, !tbaa !41, !alias.scope !74, !noalias !75
   %15 = getelementptr inbounds %struct.TbArgs, %struct.TbArgs addrspace(2)* %3, i64 0, i32 1, i32 0
-  %16 = load %struct._texture_buffer_1d_t addrspace(1)*, %struct._texture_buffer_1d_t addrspace(1)* addrspace(2)* %15, align 8, !tbaa !70, !alias.scope !59, !noalias !62
-  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %16, i32 %4, <4 x float> %14, i32 2) #6
+  %16 = load %struct._texture_buffer_1d_t addrspace(1)*, %struct._texture_buffer_1d_t addrspace(1)* addrspace(2)* %15, align 8, !tbaa !76, !alias.scope !65, !noalias !68
+  tail call void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture %16, i32 %4, <4 x float> %14, i32 2) #8
   %17 = icmp eq i32 %4, 0
   br i1 %17, label %18, label %22
 
 18:                                               ; preds = %5
   %19 = getelementptr inbounds i32, i32 addrspace(1)* %2, i64 1
-  %20 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %7) #5
-  store i32 %20, i32 addrspace(1)* %2, align 4, !tbaa !52, !alias.scope !72, !noalias !73
-  %21 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %16) #5
-  store i32 %21, i32 addrspace(1)* %19, align 4, !tbaa !52, !alias.scope !72, !noalias !73
+  %20 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %7) #7
+  store i32 %20, i32 addrspace(1)* %2, align 4, !tbaa !58, !alias.scope !78, !noalias !79
+  %21 = tail call i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %16) #7
+  store i32 %21, i32 addrspace(1)* %19, align 4, !tbaa !58, !alias.scope !78, !noalias !79
   br label %22
 
 22:                                               ; preds = %18, %5
   ret void
 }
 
+; Function Attrs: mustprogress nofree nounwind readonly willreturn
+define <4 x float> @tb_word_fragment(<4 x float> noundef %0, %struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %1) local_unnamed_addr #1 {
+  %3 = extractelement <4 x float> %0, i64 0
+  %4 = tail call i32 @air.convert.u.i32.f.f32(float %3) #9
+  %5 = urem i32 %4, 5
+  %6 = tail call %struct._sampler_t addrspace(2)* @air.get_read_sampler() #6
+  %7 = tail call { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly %1, %struct._sampler_t addrspace(2)* %6, i32 %5, i32 1) #7
+  %8 = extractvalue { <4 x float>, i8 } %7, 0
+  ret <4 x float> %8
+}
+
+; Function Attrs: mustprogress nofree nosync nounwind readnone willreturn
+declare i32 @air.convert.u.i32.f.f32(float) local_unnamed_addr #2
+
 ; Function Attrs: inaccessiblememonly mustprogress nofree nounwind readonly willreturn
-declare %struct._sampler_t addrspace(2)* @air.get_read_sampler() local_unnamed_addr #1
+declare %struct._sampler_t addrspace(2)* @air.get_read_sampler() local_unnamed_addr #3
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind readonly willreturn
-declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, i32, i32) local_unnamed_addr #2
+declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly, %struct._sampler_t addrspace(2)*, i32, i32) local_unnamed_addr #4
 
 ; Function Attrs: argmemonly mustprogress nounwind willreturn
-declare void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture, i32, <4 x float>, i32) local_unnamed_addr #3
+declare void @air.write_texture_buffer_1d.v4f32(%struct._texture_buffer_1d_t addrspace(1)* nocapture, i32, <4 x float>, i32) local_unnamed_addr #5
 
 ; Function Attrs: argmemonly mustprogress nofree nounwind readonly willreturn
-declare i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly) local_unnamed_addr #2
+declare i32 @air.get_width_texture_buffer_1d(%struct._texture_buffer_1d_t addrspace(1)* nocapture readonly) local_unnamed_addr #4
 
 attributes #0 = { mustprogress nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #1 = { inaccessiblememonly mustprogress nofree nounwind readonly willreturn }
-attributes #2 = { argmemonly mustprogress nofree nounwind readonly willreturn }
-attributes #3 = { argmemonly mustprogress nounwind willreturn }
-attributes #4 = { inaccessiblememonly nounwind readonly willreturn }
-attributes #5 = { argmemonly nounwind readonly willreturn }
-attributes #6 = { argmemonly nounwind willreturn }
+attributes #1 = { mustprogress nofree nounwind readonly willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="128" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #2 = { mustprogress nofree nosync nounwind readnone willreturn }
+attributes #3 = { inaccessiblememonly mustprogress nofree nounwind readonly willreturn }
+attributes #4 = { argmemonly mustprogress nofree nounwind readonly willreturn }
+attributes #5 = { argmemonly mustprogress nounwind willreturn }
+attributes #6 = { inaccessiblememonly nounwind readonly willreturn }
+attributes #7 = { argmemonly nounwind readonly willreturn }
+attributes #8 = { argmemonly nounwind willreturn }
+attributes #9 = { nounwind readnone willreturn }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
 !air.kernel = !{!9, !20}
-!air.compile_options = !{!29, !30, !31}
-!llvm.ident = !{!32}
-!air.version = !{!33}
-!air.language_version = !{!34}
+!air.fragment = !{!29}
+!air.compile_options = !{!35, !36, !37}
+!llvm.ident = !{!38}
+!air.version = !{!39}
+!air.language_version = !{!40}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 2]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -130,48 +148,54 @@ attributes #6 = { argmemonly nounwind willreturn }
 !26 = !{i32 0, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture_buffer<float, read>", !"air.arg_name", !"src"}
 !27 = !{i32 1, !"air.texture", !"air.location_index", i32 1, i32 1, !"air.write", !"air.arg_type_name", !"texture_buffer<float, write>", !"air.arg_name", !"dst"}
 !28 = !{i32 4, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
-!29 = !{!"air.compile.denorms_disable"}
-!30 = !{!"air.compile.fast_math_enable"}
-!31 = !{!"air.compile.framebuffer_fetch_enable"}
-!32 = !{!"Apple metal version 32023.922 (metalfe-32023.922.4)"}
-!33 = !{i32 2, i32 8, i32 0}
-!34 = !{!"Metal", i32 4, i32 0, i32 0}
-!35 = !{!36, !36, i64 0}
-!36 = !{!"omnipotent char", !37, i64 0}
-!37 = !{!"Simple C++ TBAA"}
-!38 = !{!39}
-!39 = distinct !{!39, !40, !"air-alias-scope-arg(4)"}
-!40 = distinct !{!40, !"air-alias-scopes(tb_word_formats)"}
-!41 = !{!42, !43, !44, !45}
-!42 = distinct !{!42, !40, !"air-alias-scope-arg(0)"}
-!43 = distinct !{!43, !40, !"air-alias-scope-textures"}
-!44 = distinct !{!44, !40, !"air-alias-scope-arg(5)"}
-!45 = distinct !{!45, !40, !"air-alias-scope-arg(6)"}
-!46 = !{!42}
-!47 = !{!43, !39, !44, !45}
-!48 = !{!43}
-!49 = !{!42, !39, !44, !45}
-!50 = !{!44}
-!51 = !{!42, !43, !39, !45}
-!52 = !{!53, !53, i64 0}
-!53 = !{!"int", !36, i64 0}
-!54 = !{!45}
-!55 = !{!42, !43, !39, !44}
-!56 = !{!57, !58, i64 0}
-!57 = !{!"_ZTSN5metal14texture_bufferIfLNS_6accessE1ELNS_16memory_coherenceE0EvEE", !58, i64 0}
-!58 = !{!"__metal_texture_buffer_1d_t", !36, i64 0}
-!59 = !{!60}
-!60 = distinct !{!60, !61, !"air-alias-scope-arg(3)"}
-!61 = distinct !{!61, !"air-alias-scopes(tb_word_formats_args)"}
-!62 = !{!63, !64, !65}
-!63 = distinct !{!63, !61, !"air-alias-scope-arg(0)"}
-!64 = distinct !{!64, !61, !"air-alias-scope-arg(1)"}
-!65 = distinct !{!65, !61, !"air-alias-scope-arg(2)"}
-!66 = !{!64}
-!67 = !{!63, !65, !60}
-!68 = !{!63}
-!69 = !{!64, !65, !60}
-!70 = !{!71, !58, i64 0}
-!71 = !{!"_ZTSN5metal14texture_bufferIfLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !58, i64 0}
-!72 = !{!65}
-!73 = !{!63, !64, !60}
+!29 = !{<4 x float> (<4 x float>, %struct._texture_buffer_1d_t addrspace(1)*)* @tb_word_fragment, !30, !32}
+!30 = !{!31}
+!31 = !{!"air.render_target", i32 0, i32 0, !"air.arg_type_name", !"float4"}
+!32 = !{!33, !34}
+!33 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"pos"}
+!34 = !{i32 1, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.read", !"air.arg_type_name", !"texture_buffer<float, read>", !"air.arg_name", !"t"}
+!35 = !{!"air.compile.denorms_disable"}
+!36 = !{!"air.compile.fast_math_enable"}
+!37 = !{!"air.compile.framebuffer_fetch_enable"}
+!38 = !{!"Apple metal version 32023.922 (metalfe-32023.922.4)"}
+!39 = !{i32 2, i32 8, i32 0}
+!40 = !{!"Metal", i32 4, i32 0, i32 0}
+!41 = !{!42, !42, i64 0}
+!42 = !{!"omnipotent char", !43, i64 0}
+!43 = !{!"Simple C++ TBAA"}
+!44 = !{!45}
+!45 = distinct !{!45, !46, !"air-alias-scope-arg(4)"}
+!46 = distinct !{!46, !"air-alias-scopes(tb_word_formats)"}
+!47 = !{!48, !49, !50, !51}
+!48 = distinct !{!48, !46, !"air-alias-scope-arg(0)"}
+!49 = distinct !{!49, !46, !"air-alias-scope-textures"}
+!50 = distinct !{!50, !46, !"air-alias-scope-arg(5)"}
+!51 = distinct !{!51, !46, !"air-alias-scope-arg(6)"}
+!52 = !{!48}
+!53 = !{!49, !45, !50, !51}
+!54 = !{!49}
+!55 = !{!48, !45, !50, !51}
+!56 = !{!50}
+!57 = !{!48, !49, !45, !51}
+!58 = !{!59, !59, i64 0}
+!59 = !{!"int", !42, i64 0}
+!60 = !{!51}
+!61 = !{!48, !49, !45, !50}
+!62 = !{!63, !64, i64 0}
+!63 = !{!"_ZTSN5metal14texture_bufferIfLNS_6accessE1ELNS_16memory_coherenceE0EvEE", !64, i64 0}
+!64 = !{!"__metal_texture_buffer_1d_t", !42, i64 0}
+!65 = !{!66}
+!66 = distinct !{!66, !67, !"air-alias-scope-arg(3)"}
+!67 = distinct !{!67, !"air-alias-scopes(tb_word_formats_args)"}
+!68 = !{!69, !70, !71}
+!69 = distinct !{!69, !67, !"air-alias-scope-arg(0)"}
+!70 = distinct !{!70, !67, !"air-alias-scope-arg(1)"}
+!71 = distinct !{!71, !67, !"air-alias-scope-arg(2)"}
+!72 = !{!70}
+!73 = !{!69, !71, !66}
+!74 = !{!69}
+!75 = !{!70, !71, !66}
+!76 = !{!77, !64, i64 0}
+!77 = !{!"_ZTSN5metal14texture_bufferIfLNS_6accessE2ELNS_16memory_coherenceE0EvEE", !64, i64 0}
+!78 = !{!71}
+!79 = !{!69, !70, !66}

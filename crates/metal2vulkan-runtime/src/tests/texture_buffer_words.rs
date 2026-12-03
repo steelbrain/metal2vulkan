@@ -26,6 +26,10 @@
 //! words twin (`pipeline::Twins`) exactly where the device holds the format as words; the one
 //! through handles runs it there too.
 //!
+//! A draw whose fragment function `tb_word_fragment` reads a texture buffer, of `R8Unorm` and of
+//! `B5G6R5Unorm`, colours each pixel with the texel the CPU decodes, and runs the render content's
+//! words twin exactly where the device holds the format as words.
+//!
 //! `llvm-as` assembles the fixture; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -712,6 +716,115 @@ mod on_device {
                 }
             }
             assert!(failed.is_empty(), "{name}: formats that differ: {failed:?}");
+        });
+    }
+
+    /// The colour a fragment reads of `texel`, of `R8Unorm` or of `B5G6R5Unorm` (red in bits 11
+    /// to 15, green in 5 to 10, blue in 0 to 4).
+    fn draw_colour(format: PixelFormat, texel: &[u8]) -> [f64; 4] {
+        match format {
+            PixelFormat::R8Unorm => [f64::from(texel[0]) / 255.0, 0.0, 0.0, 1.0],
+            _ => {
+                let t = u32::from(u16::from_le_bytes([texel[0], texel[1]]));
+                let field = |shift: u32, bits: u32| {
+                    let max = (1u32 << bits) - 1;
+                    f64::from(t >> shift & max) / f64::from(max)
+                };
+                [field(11, 5), field(5, 6), field(0, 5), 1.0]
+            }
+        }
+    }
+
+    /// A draw whose fragment function reads a texture buffer colours each pixel with the texel
+    /// the CPU decodes, and runs the content's words twin exactly where the device holds the
+    /// format as words.
+    #[test]
+    fn draws_read_texture_buffers_through_the_twin_where_held_as_words() {
+        use crate::tests::draw::on_device::{
+            descriptor, examples, floats, library, pass, read, run, state, target, Buffers, SIDE,
+        };
+        use crate::PrimitiveType;
+        let (Some(examples), Some(words)) = (
+            examples(),
+            library(&engine_dir().join("tb_word_formats.ll")),
+        ) else {
+            return;
+        };
+        let mut d = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
+        d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+            words.function("tb_word_fragment").expect("the function"),
+        )));
+        let b5g6r5: Vec<u8> = [0x0000u16, 0xf800, 0x07e0, 0x001f, 0xffff]
+            .iter()
+            .flat_map(|t| t.to_le_bytes())
+            .collect();
+        let cases = [
+            (PixelFormat::R8Unorm, vec![0u8, 51, 102, 204, 255]),
+            (PixelFormat::B5G6R5Unorm, b5g6r5),
+        ];
+        each_device("texture buffer words draw", |name, _, device| {
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let state = state(name, &device, &d);
+            let counters = &device.core().counters;
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            for (index, (format, texels)) in (1..).zip(&cases) {
+                let held = matches!(
+                    formats::texel_buffer_form(*format, device.translator().profile()),
+                    Some(formats::TexelBufferForm::Words(_))
+                );
+                let data = buffers.of(&device, texels);
+                let mut td = TextureDescriptor::new(TextureType::TextureBuffer, *format, 5, 1);
+                td.usage = TextureUsage::SHADER_READ;
+                let texture = (data.new_texture(&td, Some(index), 0, 256))
+                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let ok = |result: Result<(), crate::Error>| {
+                    result.unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"))
+                };
+                let twins = counters.twin_runs();
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&state));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(encoder.set_fragment_texture(Some(&texture), 0));
+                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                encoder.end_encoding();
+                run(name, &command_buffer);
+                let ran = counters.twin_runs() - twins;
+                assert_eq!(
+                    ran,
+                    u64::from(held),
+                    "{name}: {format:?}: draws that ran the words twin, held as words: {held}"
+                );
+                let pixels = read(&color, 4);
+                for (at, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                    let x = at % SIDE as usize % 5;
+                    let want = draw_colour(
+                        *format,
+                        &texels[x * (texels.len() / 5)..][..texels.len() / 5],
+                    );
+                    let near = (pixel.iter().zip(want))
+                        .all(|(&got, w)| (f64::from(got) - w * 255.0).abs() <= 1.0);
+                    assert!(
+                        near,
+                        "{name}: {format:?}: pixel {at}: {pixel:?}, the CPU's {want:?}"
+                    );
+                }
+                let form = if held { "words" } else { "own view" };
+                println!(
+                    "texture buffer words draw: {name}: {format:?} ({form}): every pixel the CPU's"
+                );
+            }
         });
     }
 }
