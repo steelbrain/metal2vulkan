@@ -1,21 +1,38 @@
-//! Sequentially consistent fences: a `seq_cst` `air.atomic.fence` (at device or threadgroup scope)
-//! and an LLVM `fence seq_cst` are refused as `Unsupported{IdentityDomains}` naming
-//! `IdentityCause::SeqCstFence`: Vulkan's `SequentiallyConsistent` is `AcquireRelease`, which lets
-//! a store-buffering pair both read the old values, as Metal's `seq_cst` fence forbids. An
-//! `acq_rel` fence is the barrier alone.
+//! Sequentially consistent fences: a `seq_cst` `air.atomic.fence` (at simdgroup, threadgroup or
+//! device scope), a `seq_cst` barrier of the MSL 4.1 form whose memory scope is the device, and an
+//! LLVM `fence seq_cst` keep the acquire-release barrier their order maps to and add one
+//! acquire-release atomic add of 1, with the barrier's semantics, on one word every fence of its
+//! scope shares (`lower::sync::barrier`'s total order): the threadgroup's word for a simdgroup or
+//! threadgroup fence in a kernel, at `Workgroup` scope, and the device's fence word past
+//! `PushField::ZeroAddress` (`pipeline::SEQ_CST_FENCE_WORD`) for a device one, at `Device` scope. An
+//! `acq_rel`, `acquire` or `release` fence is the barrier alone.
 //!
 //! The kernel is the store-buffering litmus of our probe
 //! (`metal2vulkan_devtools::litmus::store_buffering`).
 
-use crate::error::{Cause, Error, Feature, IdentityCause};
-use crate::pipeline::testing::{compile, link_and_validate};
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::pipeline::sym::PushField;
+use crate::pipeline::testing::{compile_kept, link_and_validate};
 use crate::spirv::testing::committed_profiles;
 use metal2vulkan_devtools::litmus::store_buffering;
 use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
 
+const OP_VARIABLE: u32 = 59;
 const OP_CONSTANT: u32 = 43;
+const OP_TYPE_POINTER: u32 = 32;
+const OP_ACCESS_CHAIN: u32 = 65;
+const OP_CONVERT_U_TO_PTR: u32 = 120;
+const OP_CONTROL_BARRIER: u32 = 224;
 const OP_MEMORY_BARRIER: u32 = 225;
 const OP_ATOMIC_IADD: u32 = 234;
+
+/// SPIR-V's `Device` and `Workgroup` scopes, and the `Workgroup` and `PhysicalStorageBuffer`
+/// storage classes.
+const DEVICE: u32 = 1;
+const WORKGROUP: u32 = 2;
+const CLASS_WORKGROUP: u32 = 4;
+const CLASS_PSB: u32 = 5349;
 
 /// Bitcode of `text` through `llvm-as`, or `None` (printing why) where it is missing.
 fn assemble(text: &str) -> Option<Vec<u8>> {
@@ -29,10 +46,24 @@ fn assemble(text: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// The scope constant of every `OpAtomicIAdd` of `words`, and the count of `OpMemoryBarrier`s.
-fn increments_and_fences(words: &[u32]) -> (Vec<u32>, usize) {
-    let mut constants = std::collections::BTreeMap::new();
-    let (mut scopes, mut fences) = (Vec::new(), 0);
+/// One `OpAtomicIAdd`: its scope, its semantics, the value it adds and its pointer's storage
+/// class.
+#[derive(Debug, PartialEq, Eq)]
+struct Add {
+    scope: u32,
+    sem: u32,
+    value: u32,
+    class: u32,
+}
+
+/// The adds of `words`, and the semantics of each barrier (`OpMemoryBarrier` and
+/// `OpControlBarrier`).
+fn adds_and_barriers(words: &[u32]) -> (Vec<Add>, Vec<u32>) {
+    let mut constants = BTreeMap::new();
+    let mut pointer_class = BTreeMap::new();
+    let mut result_type = BTreeMap::new();
+    let (mut adds, mut barriers) = (Vec::new(), Vec::new());
+    let mut raw = Vec::new();
     let mut i = 5;
     while let Some(&w) = words.get(i) {
         let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
@@ -43,11 +74,19 @@ fn increments_and_fences(words: &[u32]) -> (Vec<u32>, usize) {
                     constants.insert(id, v);
                 }
             }
-            OP_ATOMIC_IADD => {
-                let scope = operand(4).and_then(|id| constants.get(&id).copied());
-                scopes.push(scope.expect("an atomic's scope is a constant"));
+            OP_TYPE_POINTER => {
+                if let (Some(id), Some(class)) = (operand(1), operand(2)) {
+                    pointer_class.insert(id, class);
+                }
             }
-            OP_MEMORY_BARRIER => fences += 1,
+            OP_VARIABLE | OP_ACCESS_CHAIN | OP_CONVERT_U_TO_PTR => {
+                if let (Some(ty), Some(id)) = (operand(1), operand(2)) {
+                    result_type.insert(id, ty);
+                }
+            }
+            OP_ATOMIC_IADD => raw.push((operand(3), operand(4), operand(5), operand(6))),
+            OP_MEMORY_BARRIER => barriers.push(operand(2)),
+            OP_CONTROL_BARRIER => barriers.push(operand(3)),
             _ => {}
         }
         if len == 0 {
@@ -55,49 +94,103 @@ fn increments_and_fences(words: &[u32]) -> (Vec<u32>, usize) {
         }
         i += len;
     }
-    (scopes, fences)
+    let constant = |id: Option<u32>| id.and_then(|id| constants.get(&id).copied());
+    for (ptr, scope, sem, value) in raw {
+        let class = ptr
+            .and_then(|p| result_type.get(&p))
+            .and_then(|ty| pointer_class.get(ty))
+            .copied();
+        adds.push(Add {
+            scope: constant(scope).expect("an add's scope is a constant"),
+            sem: constant(sem).expect("an add's semantics are a constant"),
+            value: constant(value).expect("an add's value is a constant"),
+            class: class.expect("an add's pointer has a pointer type"),
+        });
+    }
+    let barriers = (barriers.into_iter())
+        .map(|s| constant(s).expect("a barrier's semantics are a constant"))
+        .collect();
+    (adds, barriers)
 }
 
-/// On every committed profile, each `seq_cst` fence of the store-buffering kernel
-/// (`air.atomic.fence` at device and at threadgroup scope, and an LLVM `fence seq_cst`) is refused
-/// naming its cause, and an `acq_rel` fence is an `OpMemoryBarrier` a side with no atomic.
+/// On every committed profile, each `seq_cst` fence of the store-buffering kernel keeps its
+/// barrier and adds 1 at its scope to its scope's word, with the barrier's semantics: a device
+/// fence (an `air.atomic.fence` at device scope, an LLVM `fence seq_cst`, and a `seq_cst` barrier
+/// whose memory scope is the device) at `Device` scope through a `PhysicalStorageBuffer` pointer,
+/// the function reading `PushField::ZeroAddress`; a threadgroup or simdgroup fence at `Workgroup`
+/// scope on a `Workgroup` word. An `acq_rel`, `acquire` or `release` fence is its barrier alone,
+/// with no add and no zero range. Every module passes the validator.
 #[test]
-fn a_seq_cst_fence_is_refused_and_an_acq_rel_fence_is_a_barrier() {
-    let device = "  tail call void @air.atomic.fence(i32 1, i32 5, i32 2)";
-    let threadgroup = "  tail call void @air.atomic.fence(i32 1, i32 5, i32 1)";
-    let llvm = "  fence seq_cst";
-    let acq_rel = "  tail call void @air.atomic.fence(i32 1, i32 4, i32 2)";
+fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
+    // (fence, the adds' scope and pointer class, or none)
+    let cases: [(&str, Option<(u32, u32)>); 8] = [
+        (
+            "  tail call void @air.atomic.fence(i32 1, i32 5, i32 2)",
+            Some((DEVICE, CLASS_PSB)),
+        ),
+        ("  fence seq_cst", Some((DEVICE, CLASS_PSB))),
+        (
+            "  tail call void @air.wg.barrier(i32 1, i32 5, i32 2)",
+            Some((DEVICE, CLASS_PSB)),
+        ),
+        (
+            "  tail call void @air.atomic.fence(i32 1, i32 5, i32 1)",
+            Some((WORKGROUP, CLASS_WORKGROUP)),
+        ),
+        (
+            "  tail call void @air.atomic.fence(i32 1, i32 5, i32 4)",
+            Some((WORKGROUP, CLASS_WORKGROUP)),
+        ),
+        (
+            "  tail call void @air.atomic.fence(i32 1, i32 4, i32 2)",
+            None,
+        ),
+        (
+            "  tail call void @air.atomic.fence(i32 1, i32 2, i32 2)",
+            None,
+        ),
+        (
+            "  tail call void @air.atomic.fence(i32 1, i32 3, i32 2)",
+            None,
+        ),
+    ];
     let mut kernels = Vec::new();
-    for (fence, seq_cst) in [
-        (device, true),
-        (threadgroup, true),
-        (llvm, true),
-        (acq_rel, false),
-    ] {
+    for (fence, want) in cases {
         let Some(bc) = assemble(&store_buffering(fence)) else {
             return;
         };
-        kernels.push((fence, seq_cst, bc));
+        kernels.push((fence, want, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {
-        for (fence, seq_cst, bc) in &kernels {
+        for (fence, want, bc) in &kernels {
             let what = format!("{stem}, {}", fence.trim());
-            match (compile(bc, "sb", &p), seq_cst) {
-                (Err(Error::Unsupported(u)), true) => {
-                    assert_eq!(u.feature, Feature::IdentityDomains, "{what}");
+            let (a, plan, _) = compile_kept(bc, "sb", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let (adds, barriers) = adds_and_barriers(&a.module.words);
+            assert_eq!(barriers.len(), 2, "{what}: one barrier a side");
+            let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
+            match want {
+                Some((scope, class)) => {
+                    assert_eq!(adds.len(), 2, "{what}: one add a side: {adds:?}");
+                    for (add, &sem) in adds.iter().zip(&barriers) {
+                        let expected = Add {
+                            scope: *scope,
+                            sem,
+                            value: 1,
+                            class: *class,
+                        };
+                        assert_eq!(add, &expected, "{what}");
+                    }
                     assert_eq!(
-                        u.cause,
-                        Some(Cause::Identity(IdentityCause::SeqCstFence)),
-                        "{what}"
+                        fields.contains(&PushField::ZeroAddress),
+                        *scope == DEVICE,
+                        "{what}: {fields:?}"
                     );
                 }
-                (Ok(a), false) => {
-                    let (scopes, fences) = increments_and_fences(&a.module.words);
-                    assert_eq!(fences, 2, "{what}: one barrier a side");
-                    assert!(scopes.is_empty(), "{what}: {scopes:?}");
-                    link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                None => {
+                    assert!(adds.is_empty(), "{what}: {adds:?}");
+                    assert!(!fields.contains(&PushField::ZeroAddress), "{what}");
                 }
-                (other, _) => panic!("{what}: {:?}", other.map(|_| ())),
             }
         }
     }
