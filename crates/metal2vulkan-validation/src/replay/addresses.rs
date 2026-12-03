@@ -160,20 +160,33 @@ impl AddressMap {
     /// innermost live range's new address plus its offset into that range. The count is the words
     /// moved, those whose new value is their own among them.
     pub fn move_noted(&self, bytes: &mut [u8], offset: u64, noted: impl Fn(u64) -> bool) -> u64 {
+        let moves = self.noted(bytes, offset, noted);
+        for &(at, to) in &moves {
+            bytes[at..at + 8].copy_from_slice(&to.to_le_bytes());
+        }
+        moves.len() as u64
+    }
+
+    /// The words of `bytes` [`move_noted`](Self::move_noted) would move, counted, and none moved.
+    pub fn count_noted(&self, bytes: &[u8], offset: u64, noted: impl Fn(u64) -> bool) -> u64 {
+        self.noted(bytes, offset, noted).len() as u64
+    }
+
+    /// Each word of `bytes` [`move_noted`](Self::move_noted) moves: its index in `bytes` and where
+    /// it goes.
+    fn noted(&self, bytes: &[u8], offset: u64, noted: impl Fn(u64) -> bool) -> Vec<(usize, u64)> {
         let first = ((8 - offset % 8) % 8) as usize;
-        let mut moved = 0;
+        let mut moves = Vec::new();
         for at in (first..bytes.len().saturating_sub(7)).step_by(8) {
-            let word = &mut bytes[at..at + 8];
-            let value = u64::from_le_bytes((&*word).try_into().expect("8 bytes"));
+            let value = u64::from_le_bytes(bytes[at..at + 8].try_into().expect("8 bytes"));
             let Some(to) = self.relocated(value) else {
                 continue;
             };
             if self.holders(value).any(&noted) {
-                word.copy_from_slice(&to.to_le_bytes());
-                moved += 1;
+                moves.push((at, to));
             }
         }
-        moved
+        moves
     }
 
     /// The objects whose live ranges hold `value`, outermost first.

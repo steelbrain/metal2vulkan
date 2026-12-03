@@ -1498,6 +1498,7 @@ fn frames_releases_and_splits() {
         ("misaligned_address_words", 0),
         ("address_looking_words", 0),
         ("noted_words", 0),
+        ("texel_only_words", 0),
         ("written_bytes", 0),
         ("address_arguments", 0),
         ("relocated_words", 0),
@@ -1686,6 +1687,7 @@ fn the_stream_fixes_its_calls_commits_encoders_draws_dispatches_blits_and_binds(
             ("misaligned_address_words", 0),
             ("address_looking_words", 0),
             ("noted_words", 0),
+            ("texel_only_words", 0),
             ("written_bytes", 0),
             ("address_arguments", 0),
             ("relocated_words", 0),
@@ -1709,7 +1711,7 @@ fn the_stream_fixes_its_calls_commits_encoders_draws_dispatches_blits_and_binds(
          commits=1 compute_buffer_binds=5 compute_buffer_changes=2 compute_offset_changes=2 \
          dispatches=1 draws=2 encoders=3 misaligned_address_words=0 noted_words=0 \
          relocated_words=0 render_buffer_binds=4 render_buffer_changes=3 render_offset_changes=1 \
-         written_bytes=0 executed submissions=1"
+         texel_only_words=0 written_bytes=0 executed submissions=1"
     );
 }
 

@@ -1026,11 +1026,13 @@ fn run<B: Backend>(
     };
     report.line(&format!(
         "addresses address_looking_words={} misaligned_address_words={} noted_words={} \
-         address_arguments={} relocated_words={} differing_ids={differing_ids}: written words play \
-         as recorded, the noted ones moved; {notes}",
+         texel_only_words={} address_arguments={} relocated_words={} \
+         differing_ids={differing_ids}: written words play as recorded, the noted ones moved; \
+         {notes}",
         fixed("address_looking_words"),
         fixed("misaligned_address_words"),
         fixed("noted_words"),
+        fixed("texel_only_words"),
         fixed("address_arguments"),
         fixed("relocated_words"),
     ));

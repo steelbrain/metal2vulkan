@@ -64,6 +64,10 @@ const ADDRESS_LOOKING_WORDS: &str = "address_looking_words";
 /// Of those, the words whose value lies in the recorded range of a buffer the stream noted escaped
 /// (`m2v.bufferEscaped`), each moved to where the play put that range's object, plus its offset.
 const NOTED_WORDS: &str = "noted_words";
+/// The words that would be noted but lie in a buffer the stream reaches only as texels, through
+/// textures over it (`read_ahead`'s `texel_only`): no shader loads an address from it, and they
+/// play as recorded.
+const TEXEL_ONLY_WORDS: &str = "texel_only_words";
 const MISALIGNED_WORDS: &str = "misaligned_address_words";
 const WRITTEN_BYTES: &str = "written_bytes";
 /// The address arguments of the calls played.
@@ -71,7 +75,7 @@ const ADDRESS_ARGUMENTS: &str = "address_arguments";
 /// The address arguments the address map moved: those in a live range whose object the runtime
 /// made at another address than the recorded one (none where the backend makes each at its own).
 const RELOCATED_WORDS: &str = "relocated_words";
-const FIXED: [&str; 18] = [
+const FIXED: [&str; 19] = [
     CALLS,
     COMMITS,
     ENCODERS,
@@ -86,6 +90,7 @@ const FIXED: [&str; 18] = [
     BINDS[5],
     ADDRESS_LOOKING_WORDS,
     NOTED_WORDS,
+    TEXEL_ONLY_WORDS,
     MISALIGNED_WORDS,
     WRITTEN_BYTES,
     ADDRESS_ARGUMENTS,
@@ -955,6 +960,36 @@ fn makes_texture_descriptor(selector: &str) -> bool {
     selector == "m2v.textureDescriptor" || selector.starts_with("MTLTextureDescriptor.")
 }
 
+/// Whether `selector` makes a texture over its receiver, a buffer (`docs/REPLAY-STREAM.md`,
+/// section 5).
+fn makes_texture_over_buffer(selector: &str) -> bool {
+    matches!(
+        selector,
+        "newTextureWithDescriptor:offset:bytesPerRow:"
+            | "newTiledTextureWithDescriptor:offset:bytesPerRow:"
+            | "newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:"
+    )
+}
+
+/// Whether `selector` copies between a buffer and a texture, in either direction: the buffer's
+/// bytes are a texture's texels there, not memory a shader loads from.
+fn copies_between_buffer_and_texture(selector: &str) -> bool {
+    (selector.starts_with("copyFromBuffer:") && selector.contains("toTexture:"))
+        || (selector.starts_with("copyFromTexture:") && selector.contains("toBuffer:"))
+}
+
+/// Push every object `value` names, at any depth of its lists and maps.
+fn objects_in(value: &Value, objects: &mut Vec<u64>) {
+    match value {
+        Value::Object(object) if *object != 0 => objects.push(*object),
+        Value::List(values) => values.iter().for_each(|value| objects_in(value, objects)),
+        Value::Map(fields) => fields
+            .iter()
+            .for_each(|(_, value)| objects_in(value, objects)),
+        _ => {}
+    }
+}
+
 /// Plays one stream on one backend.
 pub struct Player<'b, B: Backend> {
     backend: &'b mut B,
@@ -990,6 +1025,12 @@ pub struct Player<'b, B: Backend> {
     /// The ID the program saw of each object, read ahead: its first `gpuResourceID` record's
     /// answer, by the object and the position of the call that made it.
     recorded_ids: HashMap<(u64, u64), u64>,
+    /// The buffers the stream reaches only as texels, read ahead, by the object and the position
+    /// of the call that made it: a texture is made over each, and no call names it as an argument
+    /// in its life but a copy between it and a texture (section 5).
+    texel_only: HashSet<(u64, u64)>,
+    /// The live objects of `texel_only`, by the object.
+    texel_only_live: HashSet<u64>,
     /// The next call's position: the calls stepped so far.
     position: u64,
     /// The compute dispatches to prepare, read ahead, by the position they are due at.
@@ -1238,6 +1279,8 @@ impl<'b, B: Backend> Player<'b, B> {
             layouts: HashMap::new(),
             guest_device: None,
             recorded_ids: HashMap::new(),
+            texel_only: HashSet::new(),
+            texel_only_live: HashSet::new(),
             position: 0,
             prepass: Prepass::default(),
             baseline,
@@ -1416,9 +1459,10 @@ impl<'b, B: Backend> Player<'b, B> {
         }
     }
 
-    /// Note the dispatch each `m2v.privateBytes` record names, which comes before it, and
-    /// the ID the program saw of each object by its making (`recorded_ids`), and lay out each
-    /// placement heap for the runtime's answers (`relay`). A stream error ends the reading: the
+    /// Note the dispatch each `m2v.privateBytes` record names, which comes before it, the ID
+    /// the program saw of each object by its making (`recorded_ids`) and the buffers the stream
+    /// reaches only as texels (`texel_only`), and lay out each placement heap for the runtime's
+    /// answers (`relay`). A stream error ends the reading: the
     /// play meets it where it lies, as it meets a placement whose size the runtime does not answer.
     fn read_ahead(&mut self, stream: &StreamReader) -> Result<(), PlayError> {
         let mut ahead = stream.reopened()?;
@@ -1432,6 +1476,10 @@ impl<'b, B: Backend> Player<'b, B> {
         let mut heaps: HashMap<u64, (u64, Placements)> = HashMap::new();
         // The objects made on each recorded device.
         let mut made_on: BTreeMap<u64, u64> = BTreeMap::new();
+        // The buffers a texture is made over, and the objects a call names as an argument but a
+        // copy between a buffer and a texture, by the object and its making's position.
+        let mut over: HashSet<(u64, u64)> = HashSet::new();
+        let mut named: HashSet<(u64, u64)> = HashSet::new();
         while let Ok(Some(call)) = ahead.next_call() {
             self.prepass.see(position, &call);
             if &*call.selector == "MTLCreateSystemDefaultDevice" {
@@ -1443,6 +1491,22 @@ impl<'b, B: Backend> Player<'b, B> {
             }
             if call.result != 0 {
                 made_at.insert(call.result, position);
+            }
+            if makes_texture_over_buffer(&call.selector) {
+                if let Some(&at) = made_at.get(&call.receiver) {
+                    over.insert((call.receiver, at));
+                }
+            }
+            if !copies_between_buffer_and_texture(&call.selector) {
+                let mut objects = Vec::new();
+                for arg in &call.args {
+                    objects_in(arg, &mut objects);
+                }
+                for object in objects {
+                    if let Some(&at) = made_at.get(&object) {
+                        named.insert((object, at));
+                    }
+                }
             }
             let answer = call.answer("gpuResourceID").and_then(Value::as_uint);
             if let (Some(id), "gpuResourceID") = (answer, &*call.selector) {
@@ -1499,6 +1563,7 @@ impl<'b, B: Backend> Player<'b, B> {
             }
             position += 1;
         }
+        self.texel_only = over.difference(&named).copied().collect();
         let most = made_on.iter().filter(|(_, &made)| made > 0);
         let most = most.max_by_key(|&(&device, &made)| (made, std::cmp::Reverse(device)));
         self.guest_device = most.map(|(&device, _)| device);
@@ -1995,7 +2060,7 @@ impl<'b, B: Backend> Player<'b, B> {
             args.iter().map(addresses).sum::<u64>();
         if sets_bytes(&call.selector) {
             if let Some(Value::Bytes(data)) = args.first_mut() {
-                self.place_words(data, 0);
+                self.place_words(data, 0, None);
             }
         }
         let resolved = self.placed(Call { args, ..call });
@@ -2068,7 +2133,7 @@ impl<'b, B: Backend> Player<'b, B> {
                 unreachable!("a piece's bytes");
             };
             if censused {
-                self.place_words(data, at);
+                self.place_words(data, at, Some(upload.target));
             }
             (self.covers).written(upload.target, Some((at, data.len() as u64)));
             *self.fixed.entry(WRITTEN_BYTES).or_default() += data.len() as u64;
@@ -2078,6 +2143,10 @@ impl<'b, B: Backend> Player<'b, B> {
 
     /// Record what `call` made: its kind and its device.
     fn made(&mut self, call: &Call, object: u64) {
+        match self.texel_only.contains(&(object, self.position)) {
+            true => self.texel_only_live.insert(object),
+            false => self.texel_only_live.remove(&object),
+        };
         let selector = &*call.selector;
         let kind = match selector {
             "MTLCreateSystemDefaultDevice" => Kind::Device,
@@ -2187,7 +2256,7 @@ impl<'b, B: Backend> Player<'b, B> {
     /// bytes.
     fn put(&mut self, target: u64, offset: u64, mut data: Vec<u8>) -> Result<(), PlayError> {
         if self.addresses.holds(target) {
-            self.place_words(&mut data, offset);
+            self.place_words(&mut data, offset, Some(target));
         }
         *self.fixed.entry(WRITTEN_BYTES).or_default() += data.len() as u64;
         self.covers
@@ -2195,12 +2264,14 @@ impl<'b, B: Backend> Player<'b, B> {
         self.write_bytes(target, offset, &data)
     }
 
-    /// Count the address-looking words of `data`, which starts `offset` bytes into its target, as
-    /// the stream holds them (`AddressMap::census`); then move each whose value lies in the range
-    /// of a buffer the stream noted escaped to where the play put the object of the range it lies
-    /// in, plus its offset into it (`AddressMap::move_noted`), counted: the word may be that
-    /// buffer's address, which the program holds in memory.
-    fn place_words(&mut self, data: &mut [u8], offset: u64) {
+    /// Count the address-looking words of `data`, which starts `offset` bytes into its target
+    /// (none for `set*Bytes` data), as the stream holds them (`AddressMap::census`); then move each
+    /// whose value lies in the range of a buffer the stream noted escaped to where the play put
+    /// the object of the range it lies in, plus its offset into it (`AddressMap::move_noted`),
+    /// counted: the word may be that buffer's address, which the program holds in memory. Into a
+    /// target the stream reaches only as texels (`texel_only`), those words play as recorded and
+    /// are counted apart: no shader loads an address from it.
+    fn place_words(&mut self, data: &mut [u8], offset: u64, target: Option<u64>) {
         let (aligned, misaligned) = self.addresses.census(data, offset);
         *self.fixed.entry(ADDRESS_LOOKING_WORDS).or_default() += aligned;
         *self.fixed.entry(MISALIGNED_WORDS).or_default() += misaligned;
@@ -2209,6 +2280,11 @@ impl<'b, B: Backend> Player<'b, B> {
         }
         let escaped = &self.escaped;
         let noted = |object| escaped.contains_key(&object);
+        if target.is_some_and(|target| self.texel_only_live.contains(&target)) {
+            let kept = self.addresses.count_noted(data, offset, noted);
+            *self.fixed.entry(TEXEL_ONLY_WORDS).or_default() += kept;
+            return;
+        }
         let moved = self.addresses.move_noted(data, offset, noted);
         *self.fixed.entry(NOTED_WORDS).or_default() += moved;
     }

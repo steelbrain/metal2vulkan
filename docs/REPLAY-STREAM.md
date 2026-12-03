@@ -212,7 +212,15 @@ and the (name id, value) answer pairs.
   address: the player moves it before the bytes reach the runtime, as it moves an address
   argument, to the address the play put the object of the innermost live range the value lies in,
   plus its offset into that range (the buffer's, or a buffer's inside it), and counts it
-  (`noted_words`). A word that points into memory no live range holds (a buffer the stream never
+  (`noted_words`). A word written into a buffer the stream reaches only as texels plays as
+  recorded, and is counted apart (`texel_only_words`): one a texture is made over (a
+  `newTextureWithDescriptor:offset:bytesPerRow:`, its tiled form or its linear form) and that no
+  call names as an argument in its life, but a copy between it and a texture. A shader loads an
+  address only from memory its command reaches as a buffer (bound, encoded into an argument or
+  indirect command buffer, or made resident by `useResource:`, `useHeap:` or a residency set),
+  and each of those calls names the buffer; a texture's read gives texel values. The player
+  learns this by reading the stream ahead, before it plays the first write. A word that points
+  into memory no live range holds (a buffer the stream never
   made, one released, a range a newer object parted) cannot be told from data, and plays as
   recorded. Where the play put the object elsewhere, a buffer whose bytes hold a moved word reads
   back other bytes than the recording's, and its `m2v.check` differs by those words. A note of a
@@ -777,7 +785,8 @@ contract (below) where the surface is made, and each check matches where the sta
     offset); a set of the buffer and offset the slot holds is neither. The written words that look like addresses
     (`address_looking_words`) and the 8-byte values at offsets 4 past a multiple of 8 that lie in
     a live range (`misaligned_address_words`), both played as recorded (section 5), but those of
-    the first in a noted buffer's range, moved (`noted_words`), the address
+    the first in a noted buffer's range, moved (`noted_words`), but those written into a buffer
+    reached only as texels (`texel_only_words`, section 5), the address
     arguments (`address_arguments`) and those it moved (`relocated_words`), and the bytes it
     wrote or copied in, `m2v.write`, the copied
     buffers' `contents` and the copies from the guest's RAM (`written_bytes`). A group's calls are those played before it completed:
@@ -1124,11 +1133,12 @@ sidecar`, `the player's table, stream LABEL` or `no sidecar and no table row`, t
 `device NAME runtime rt buffer alignment N` (the alignment Vulkan's memory requirements give the
 runtime's buffers, `Device::buffer_alignment`), then on a device that keeps a
 device copy of each Managed buffer, `managed digests: ...` (above), then
-`addresses address_looking_words=N misaligned_address_words=N noted_words=N address_arguments=N
-relocated_words=N differing_ids=N: written words play as recorded, the noted ones moved; NOTES`
-(the census of the written words that look like addresses, at a multiple of 8 and 4 past one,
-which play as the stream holds them, and of the first those a noted buffer's range holds, which
-move; the address arguments and those moved; `NOTES` `the stream predates the escape
+`addresses address_looking_words=N misaligned_address_words=N noted_words=N texel_only_words=N
+address_arguments=N relocated_words=N differing_ids=N: written words play as recorded, the noted
+ones moved; NOTES` (the census of the written words that look like addresses, at a multiple of 8
+and 4 past one, which play as the stream holds them, and of the first those a noted buffer's
+range holds, which move, but those in a buffer reached only as texels, which play as recorded
+(section 5); the address arguments and those moved; `NOTES` `the stream predates the escape
 note` where it holds no `m2v.bufferEscaped` record, else `escape notes N`; and the objects
 whose ID differs from the recording's, those of the compute pipeline states' typed gap and of
 the skipped objects aside: any such object makes the play an error, as a word that names it
