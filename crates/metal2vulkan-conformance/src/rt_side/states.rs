@@ -20,7 +20,7 @@ fn of_rt(error: rt::Error) -> crate::case::Failure {
 
 /// Whether the runtime's error is Metal's own refusal of the descriptor: its validation's
 /// (`Refused`) or the translator's refusal of a descriptor Metal refuses (`InvalidDescriptor`).
-fn refuses_as_metal(error: &rt::Error) -> bool {
+pub(super) fn refuses_as_metal(error: &rt::Error) -> bool {
     matches!(
         error,
         rt::Error::Refused(_)

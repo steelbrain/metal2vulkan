@@ -1,26 +1,31 @@
 //! The translator's pipeline descriptors as a side states and reads them for the descriptor
-//! families ([`crate::render_descriptors`], [`crate::compute_descriptors`]), and the stage lists
-//! and buffer mutability every pipeline descriptor family reads.
+//! families ([`crate::render_descriptors`], [`crate::compute_descriptors`],
+//! [`crate::mesh_descriptors`]), and the stage lists and buffer mutability every pipeline
+//! descriptor family reads.
 //!
 //! The runtime takes Metal's pipeline descriptors as the translator's
-//! ([`RenderPipelineDescriptor`], [`ComputePipelineDescriptor`]), so the stating and the reading
-//! are one walk. What neither descriptor holds, its `label` and its `binaryArchives`, the side
+//! ([`RenderPipelineDescriptor`], [`ComputePipelineDescriptor`], [`MeshPipelineDescriptor`]), so
+//! the stating and the reading are one walk. What neither descriptor holds, its `label` and its `binaryArchives`, the side
 //! answers itself as a [`Field`].
 
 use crate::case::Field;
 use crate::compute_descriptors::{
     ComputeDescriptorFacts, SuppliedLists as ComputeSuppliedLists, AWAY as COMPUTE_AWAY,
 };
+use crate::mesh_descriptors::{
+    DescriptorLimits as MeshDescriptorLimits, MeshDescriptorFacts,
+    SuppliedLists as MeshSuppliedLists, AWAY as MESH_AWAY,
+};
 use crate::render_descriptors::{
-    AttributeFacts as DescriptorAttributeFacts, ColorFacts, LayoutFacts, LinkedCounts,
+    AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, LayoutFacts, LinkedCounts,
     RenderDescriptorFacts, SuppliedLists, VertexDescriptorFacts, AWAY, READ_BUFFERS, READ_COLORS,
     READ_VERTEX_SLOTS,
 };
 use metal2vulkan::metal::{Mutability, PixelFormat};
 use metal2vulkan::pipeline::{
-    ColorAttachmentDescriptor, ComputePipelineDescriptor, RenderPipelineDescriptor, StageSource,
-    TessellationDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
-    VertexDescriptor,
+    ColorAttachmentDescriptor, ComputePipelineDescriptor, MeshPipelineDescriptor,
+    RenderPipelineDescriptor, StageSource, TessellationDescriptor, VertexAttributeDescriptor,
+    VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 
 /// Set every field of the translator's descriptor that [`AWAY`] states, each away from Metal's
@@ -54,20 +59,7 @@ pub(crate) fn state_render(descriptor: &mut RenderPipelineDescriptor) {
         AWAY.support_adding_fragment_binary_functions;
     descriptor.max_vertex_call_stack_depth = AWAY.max_vertex_call_stack_depth;
     descriptor.max_fragment_call_stack_depth = AWAY.max_fragment_call_stack_depth;
-    for color in AWAY.colors {
-        let mut attachment = ColorAttachmentDescriptor::new(color.pixel_format);
-        attachment.blending_enabled = color.blending_enabled;
-        attachment.source_rgb_blend_factor = color.source_rgb;
-        attachment.destination_rgb_blend_factor = color.destination_rgb;
-        attachment.rgb_blend_operation = color.rgb_operation;
-        attachment.source_alpha_blend_factor = color.source_alpha;
-        attachment.destination_alpha_blend_factor = color.destination_alpha;
-        attachment.alpha_blend_operation = color.alpha_operation;
-        attachment.write_mask = color.write_mask;
-        if let Some(slot) = descriptor.color_attachments.get_mut(color.index as usize) {
-            *slot = Some(attachment);
-        }
-    }
+    state_colors(&mut descriptor.color_attachments, AWAY.colors);
     for (index, mutability) in AWAY.vertex_buffers {
         descriptor.vertex_buffers.insert(*index, *mutability);
     }
@@ -112,27 +104,7 @@ pub(crate) fn read_render(
 ) -> RenderDescriptorFacts {
     let (vertex_libraries, vertex_linked) = stage_lists(Some(&descriptor.vertex));
     let (fragment_libraries, fragment_linked) = stage_lists(descriptor.fragment.as_ref());
-    let colors = (0..READ_COLORS)
-        .map(|index| {
-            let held = descriptor
-                .color_attachments
-                .get(index as usize)
-                .and_then(Option::as_ref)
-                .copied()
-                .unwrap_or_else(|| ColorAttachmentDescriptor::new(PixelFormat::Invalid));
-            ColorFacts {
-                pixel_format: held.pixel_format.as_raw(),
-                blending_enabled: held.blending_enabled,
-                source_rgb: held.source_rgb_blend_factor.as_raw(),
-                destination_rgb: held.destination_rgb_blend_factor.as_raw(),
-                rgb_operation: held.rgb_blend_operation.as_raw(),
-                source_alpha: held.source_alpha_blend_factor.as_raw(),
-                destination_alpha: held.destination_alpha_blend_factor.as_raw(),
-                alpha_operation: held.alpha_blend_operation.as_raw(),
-                write_mask: held.write_mask.as_raw(),
-            }
-        })
-        .collect();
+    let colors = read_colors(&descriptor.color_attachments);
     let tessellation = descriptor.tessellation.unwrap_or_default();
     RenderDescriptorFacts {
         label,
@@ -180,6 +152,145 @@ pub(crate) fn read_render(
             .support_adding_fragment_binary_functions,
         max_vertex_call_stack_depth: u64::from(descriptor.max_vertex_call_stack_depth),
         max_fragment_call_stack_depth: u64::from(descriptor.max_fragment_call_stack_depth),
+    }
+}
+
+/// Set each stated colour attachment of `colors` in `attachments`, at its index.
+fn state_colors(attachments: &mut [Option<ColorAttachmentDescriptor>], colors: &[ColorAway]) {
+    for color in colors {
+        let mut attachment = ColorAttachmentDescriptor::new(color.pixel_format);
+        attachment.blending_enabled = color.blending_enabled;
+        attachment.source_rgb_blend_factor = color.source_rgb;
+        attachment.destination_rgb_blend_factor = color.destination_rgb;
+        attachment.rgb_blend_operation = color.rgb_operation;
+        attachment.source_alpha_blend_factor = color.source_alpha;
+        attachment.destination_alpha_blend_factor = color.destination_alpha;
+        attachment.alpha_blend_operation = color.alpha_operation;
+        attachment.write_mask = color.write_mask;
+        if let Some(slot) = attachments.get_mut(color.index as usize) {
+            *slot = Some(attachment);
+        }
+    }
+}
+
+/// The first [`READ_COLORS`] colour attachments of `attachments`, each slot nothing set Metal's
+/// `MTLPixelFormatInvalid` with blending off and every channel written (the runtime's claim about
+/// Metal's default, which each family's Metal recording checks).
+fn read_colors(attachments: &[Option<ColorAttachmentDescriptor>]) -> Vec<ColorFacts> {
+    (0..READ_COLORS)
+        .map(|index| {
+            let held = attachments
+                .get(index as usize)
+                .and_then(Option::as_ref)
+                .copied()
+                .unwrap_or_else(|| ColorAttachmentDescriptor::new(PixelFormat::Invalid));
+            ColorFacts {
+                pixel_format: held.pixel_format.as_raw(),
+                blending_enabled: held.blending_enabled,
+                source_rgb: held.source_rgb_blend_factor.as_raw(),
+                destination_rgb: held.destination_rgb_blend_factor.as_raw(),
+                rgb_operation: held.rgb_blend_operation.as_raw(),
+                source_alpha: held.source_alpha_blend_factor.as_raw(),
+                destination_alpha: held.destination_alpha_blend_factor.as_raw(),
+                alpha_operation: held.alpha_blend_operation.as_raw(),
+                write_mask: held.write_mask.as_raw(),
+            }
+        })
+        .collect()
+}
+
+/// Set every field of the translator's mesh descriptor that [`MESH_AWAY`] states, each away from
+/// Metal's own default. A limit Metal holds as 0 or a zero size is the runtime's `None`, so a
+/// stated one is `Some`.
+///
+/// The label is no field of the translator's descriptor, as [`state_render`] says.
+pub(crate) fn state_mesh(descriptor: &mut MeshPipelineDescriptor) {
+    let stated = |held: u32| (held != 0).then_some(held);
+    let sized = |held: [u32; 3]| (held != [0; 3]).then_some(held);
+    descriptor.raster_sample_count = MESH_AWAY.raster_sample_count;
+    descriptor.alpha_to_coverage = MESH_AWAY.alpha_to_coverage;
+    descriptor.alpha_to_one = MESH_AWAY.alpha_to_one;
+    descriptor.rasterization_enabled = MESH_AWAY.rasterization_enabled;
+    descriptor.depth_format = Some(MESH_AWAY.depth_format);
+    descriptor.stencil_format = Some(MESH_AWAY.stencil_format);
+    descriptor.support_indirect_command_buffers = MESH_AWAY.support_indirect_command_buffers;
+    let limits = MESH_AWAY.limits;
+    descriptor.max_total_threads_per_object_threadgroup =
+        stated(limits.max_total_threads_per_object_threadgroup);
+    descriptor.max_total_threads_per_mesh_threadgroup =
+        stated(limits.max_total_threads_per_mesh_threadgroup);
+    descriptor.object_threadgroup_size_is_multiple_of_thread_execution_width =
+        limits.object_threadgroup_size_is_multiple_of_thread_execution_width;
+    descriptor.mesh_threadgroup_size_is_multiple_of_thread_execution_width =
+        limits.mesh_threadgroup_size_is_multiple_of_thread_execution_width;
+    descriptor.payload_memory_length = stated(limits.payload_memory_length);
+    descriptor.max_total_threadgroups_per_mesh_grid =
+        stated(limits.max_total_threadgroups_per_mesh_grid);
+    descriptor.max_vertex_amplification_count = limits.max_vertex_amplification_count;
+    descriptor.required_threads_per_object_threadgroup =
+        sized(limits.required_threads_per_object_threadgroup);
+    descriptor.required_threads_per_mesh_threadgroup =
+        sized(limits.required_threads_per_mesh_threadgroup);
+    state_colors(&mut descriptor.color_attachments, MESH_AWAY.colors);
+}
+
+/// What the translator's mesh `descriptor` answers of itself, beside the `label` and
+/// `binary_archives` the side answers, as [`read_render`] reads a render one: a limit the
+/// descriptor holds as `None` is Metal's 0 or zero size.
+pub(crate) fn read_mesh(
+    descriptor: &MeshPipelineDescriptor,
+    label: Field<Option<String>>,
+    binary_archives: Field<u64>,
+    supplied: bool,
+) -> MeshDescriptorFacts {
+    MeshDescriptorFacts {
+        label,
+        object_function: descriptor.object.as_ref().map(stage_entry),
+        mesh_function: Some(stage_entry(&descriptor.mesh)),
+        fragment_function: descriptor.fragment.as_ref().map(stage_entry),
+        raster_sample_count: u64::from(descriptor.raster_sample_count),
+        alpha_to_coverage_enabled: descriptor.alpha_to_coverage,
+        alpha_to_one_enabled: descriptor.alpha_to_one,
+        rasterization_enabled: descriptor.rasterization_enabled,
+        colors: read_colors(&descriptor.color_attachments),
+        depth_attachment_pixel_format: descriptor
+            .depth_format
+            .unwrap_or(PixelFormat::Invalid)
+            .as_raw(),
+        stencil_attachment_pixel_format: descriptor
+            .stencil_format
+            .unwrap_or(PixelFormat::Invalid)
+            .as_raw(),
+        support_indirect_command_buffers: descriptor.support_indirect_command_buffers,
+        binary_archives,
+        limits: MeshDescriptorLimits {
+            max_total_threads_per_object_threadgroup: descriptor
+                .max_total_threads_per_object_threadgroup
+                .unwrap_or(0),
+            max_total_threads_per_mesh_threadgroup: descriptor
+                .max_total_threads_per_mesh_threadgroup
+                .unwrap_or(0),
+            object_threadgroup_size_is_multiple_of_thread_execution_width: descriptor
+                .object_threadgroup_size_is_multiple_of_thread_execution_width,
+            mesh_threadgroup_size_is_multiple_of_thread_execution_width: descriptor
+                .mesh_threadgroup_size_is_multiple_of_thread_execution_width,
+            payload_memory_length: descriptor.payload_memory_length.unwrap_or(0),
+            max_total_threadgroups_per_mesh_grid: descriptor
+                .max_total_threadgroups_per_mesh_grid
+                .unwrap_or(0),
+            max_vertex_amplification_count: descriptor.max_vertex_amplification_count,
+            required_threads_per_object_threadgroup: descriptor
+                .required_threads_per_object_threadgroup
+                .unwrap_or([0; 3]),
+            required_threads_per_mesh_threadgroup: descriptor
+                .required_threads_per_mesh_threadgroup
+                .unwrap_or([0; 3]),
+        },
+        supplied: supplied.then(|| MeshSuppliedLists {
+            object_linked_functions: stage_lists(descriptor.object.as_ref()).1,
+            mesh_linked_functions: stage_lists(Some(&descriptor.mesh)).1,
+            fragment_linked_functions: stage_lists(descriptor.fragment.as_ref()).1,
+        }),
     }
 }
 

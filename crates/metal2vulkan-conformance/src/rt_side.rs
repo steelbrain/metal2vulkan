@@ -52,6 +52,7 @@ pub(crate) mod fields;
 mod functions;
 mod heap_sizes;
 mod managed_naming;
+mod mesh;
 mod render;
 mod state_facts;
 mod states;
@@ -1736,6 +1737,61 @@ impl Side for RtSide<'_> {
         self.mesh_target(width, height)
     }
 
+    fn mesh_pipeline(
+        &mut self,
+        library: Handle,
+        functions: &crate::case::MeshFunctions<'_>,
+    ) -> Answer<Handle> {
+        self.mesh_state(library, functions, false)
+    }
+
+    fn mesh_pipeline_for_commands(
+        &mut self,
+        library: Handle,
+        functions: &crate::case::MeshFunctions<'_>,
+    ) -> Answer<Handle> {
+        self.mesh_state(library, functions, true)
+    }
+
+    fn mesh_pass(
+        &mut self,
+        targets: &[Handle],
+        steps: &[crate::case::MeshStep],
+    ) -> Answer<crate::case::PassOutcome> {
+        self.run_mesh_pass(targets, steps)
+    }
+
+    fn mesh_pipeline_limits(
+        &mut self,
+        library: Handle,
+        spec: &crate::pipeline_limits::MeshLimitsSpec<'_>,
+    ) -> Answer<crate::pipeline_limits::Creation<crate::pipeline_limits::MeshStateLimits>> {
+        self.mesh_limits(library, spec)
+    }
+
+    fn mesh_descriptor_facts(
+        &mut self,
+        library: Handle,
+        spec: &crate::mesh_descriptors::DescriptorSpec<'_>,
+    ) -> Answer<crate::mesh_descriptors::MeshDescriptorFacts> {
+        self.mesh_descriptor(library, spec)
+    }
+
+    /// The consumer's own: a mesh pipeline's bindings are its reflection's
+    /// (`reflection_is_the_consumers`).
+    fn mesh_pipeline_bindings(
+        &mut self,
+        _library: Handle,
+        _spec: &crate::case::MeshReflectionSpec<'_>,
+        _options: u64,
+    ) -> Answer<crate::function_bindings::StageReflection> {
+        Err(reflection_is_the_consumers())
+    }
+
+    fn mesh_command_buffer(&mut self, commands: &[crate::case::MeshCommand]) -> Answer<Handle> {
+        self.mesh_commands(commands)
+    }
+
     fn visible_function_table(
         &mut self,
         caller: Handle,
@@ -1989,7 +2045,7 @@ mod answered {
     };
 
     /// Each call the side answers, with a case that reaches it.
-    const CALLS: [(&str, &str); 20] = [
+    const CALLS: [(&str, &str); 25] = [
         (
             "heap_buffer_size_and_align",
             crate::cases::device_queries::HEAP_BUFFERS,
@@ -2046,6 +2102,11 @@ mod answered {
             "newBufferWithBytesNoCopy",
             "host-page-writes-kernel-store-writable",
         ),
+        ("mesh_pipeline", "mesh-grid-draws"),
+        ("mesh_pass", "mesh-grid-draws"),
+        ("mesh_pipeline_limits", "mesh-limits-plain"),
+        ("mesh_descriptor_facts", "mesh-descriptor-defaults"),
+        ("mesh_pipeline_for_commands", "mesh-commands-own-state"),
     ];
 
     /// The calls `value` records as unavailable, wherever in it they sit.

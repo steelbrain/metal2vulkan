@@ -58,6 +58,7 @@
 //! own `init` left. The three stage functions are all **nullable** in `objc2-metal` 0.3.2, unlike
 //! the tile descriptor's, so a nil object function is a value the site records rather than a panic.
 
+use crate::case::{field, Field};
 use crate::render_descriptors::{optional, ordinal, ColorAway, ColorFacts, LinkedCounts, Shape};
 use crate::transcript::{Node, NodeName, Observed, Value};
 use metal2vulkan::metal;
@@ -343,11 +344,12 @@ pub struct SuppliedLists {
 }
 
 /// What a mesh render pipeline descriptor answers of itself. Each field is one Metal getter's
-/// answer, an enumeration by its raw ordinal so an ordinal neither side names still compares.
+/// answer, an enumeration by its raw ordinal so an ordinal neither side names still compares, and
+/// a [`Field`] one a side may refuse alone, the descriptor's other getters still compared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MeshDescriptorFacts {
     /// `label`; `None` is Metal's nil.
-    pub label: Option<String>,
+    pub label: Field<Option<String>>,
     /// `objectFunction`'s own `name`; `None` where the descriptor holds none.
     pub object_function: Option<String>,
     /// `meshFunction`'s own `name`.
@@ -364,7 +366,7 @@ pub struct MeshDescriptorFacts {
     pub stencil_attachment_pixel_format: u32,
     pub support_indirect_command_buffers: bool,
     /// `binaryArchives`' length; a nil list is 0.
-    pub binary_archives: u64,
+    pub binary_archives: Field<u64>,
     /// The limit fields.
     pub limits: DescriptorLimits,
     /// The three per-stage linked-function lists, which [`Shape::Reset`] does not read.
@@ -376,7 +378,7 @@ impl MeshDescriptorFacts {
     pub fn node(&self, name: impl Into<NodeName>) -> Node {
         let value = Observed::value;
         let mut node = Node::branch(name, Vec::new())
-            .with(Node::leaf("label", value(optional(&self.label))))
+            .with(Node::leaf("label", field(&self.label, optional)))
             .with(Node::leaf(
                 "object_function",
                 value(optional(&self.object_function)),
@@ -431,7 +433,7 @@ impl MeshDescriptorFacts {
             ))
             .with(Node::leaf(
                 "binary_archives",
-                value(Value::Uint(self.binary_archives)),
+                field(&self.binary_archives, |count| Value::Uint(*count)),
             ))
             .with(self.limits.node("limits"));
         if let Some(supplied) = &self.supplied {

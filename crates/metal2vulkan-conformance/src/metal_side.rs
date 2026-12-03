@@ -1933,7 +1933,7 @@ fn read_mesh_descriptor(
     let mesh: Option<Retained<ProtocolObject<dyn MTLFunction>>> = descriptor.meshFunction();
     let fragment: Option<Retained<ProtocolObject<dyn MTLFunction>>> = descriptor.fragmentFunction();
     MeshDescriptorFacts {
-        label: descriptor.label().map(|label| label.to_string()),
+        label: Ok(descriptor.label().map(|label| label.to_string())),
         object_function: object.map(|held| held.name().to_string()),
         mesh_function: mesh.map(|held| held.name().to_string()),
         fragment_function: fragment.map(|held| held.name().to_string()),
@@ -1945,7 +1945,7 @@ fn read_mesh_descriptor(
         depth_attachment_pixel_format: descriptor.depthAttachmentPixelFormat().0 as u32,
         stencil_attachment_pixel_format: descriptor.stencilAttachmentPixelFormat().0 as u32,
         support_indirect_command_buffers: descriptor.supportIndirectCommandBuffers(),
-        binary_archives: archives.map_or(0, |held| held.len() as u64),
+        binary_archives: Ok(archives.map_or(0, |held| held.len() as u64)),
         limits: read_mesh_limits(descriptor),
         supplied: supplied.then(|| read_mesh_supplied(descriptor)),
     }
@@ -3893,7 +3893,7 @@ impl Side for MetalSide {
                 state.requiredThreadsPerObjectThreadgroup(),
             ),
             required_threads_per_mesh_threadgroup: axes(state.requiredThreadsPerMeshThreadgroup()),
-            max_total_threads_per_threadgroup: state.maxTotalThreadsPerThreadgroup() as u64,
+            max_total_threads_per_threadgroup: Ok(state.maxTotalThreadsPerThreadgroup() as u64),
         }))
     }
 

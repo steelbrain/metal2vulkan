@@ -38,6 +38,7 @@
 //! for both (docs/API.md, accepted differences): such a state's two object-stage getters are not
 //! read.
 
+use crate::case::{field, Field};
 use crate::pipeline_facts::size;
 use crate::transcript::{Node, NodeName, Observed, Value};
 
@@ -165,8 +166,9 @@ pub struct MeshStateLimits {
     pub required_threads_per_object_threadgroup: [u64; 3],
     /// `requiredThreadsPerMeshThreadgroup`.
     pub required_threads_per_mesh_threadgroup: [u64; 3],
-    /// `maxTotalThreadsPerThreadgroup`, which a drawing state answers 0 for.
-    pub max_total_threads_per_threadgroup: u64,
+    /// `maxTotalThreadsPerThreadgroup`, a tile threadgroup's, which a drawing state answers 0
+    /// for: a [`Field`] a side without tile render states refuses alone.
+    pub max_total_threads_per_threadgroup: Field<u64>,
 }
 
 /// What a made compute pipeline state answers of its limit.
@@ -230,7 +232,9 @@ impl Creation<MeshStateLimits> {
                 ))
                 .with(Node::leaf(
                     "max_total_threads_per_threadgroup",
-                    value(Value::Uint(state.max_total_threads_per_threadgroup)),
+                    field(&state.max_total_threads_per_threadgroup, |threads| {
+                        Value::Uint(*threads)
+                    }),
                 ));
         }
         node
