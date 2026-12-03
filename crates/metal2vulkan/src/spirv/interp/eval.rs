@@ -817,7 +817,7 @@ fn binary(p: &Prog<'_>, op: BinOp, a: Value, va: &Val, vb: &Val) -> IResult<Val>
                 )))
             })
         }
-        B::IAddCarry | B::ISubBorrow | B::UMulExtended | B::SMulExtended => {
+        B::IAddCarry | B::UMulExtended | B::SMulExtended => {
             let w = p.t.num_of(a)?.width;
             let (xs, ys) = (va.comps()?, vb.comps()?);
             let (mut lo, mut hi) = (Vec::new(), Vec::new());
@@ -827,7 +827,6 @@ fn binary(p: &Prog<'_>, op: BinOp, a: Value, va: &Val, vb: &Val) -> IResult<Val>
                         let s = u128::from(x) + u128::from(y);
                         (s as u64 & mask(w), u64::from(s >> w != 0))
                     }
-                    B::ISubBorrow => ((x.wrapping_sub(y)) & mask(w), u64::from(x < y)),
                     B::UMulExtended => {
                         let pr = u128::from(x) * u128::from(y);
                         (pr as u64 & mask(w), (pr >> w) as u64 & mask(w))

@@ -683,8 +683,7 @@ fn a_gated_off_attribute_in_use_reads_zero() {
 
 /// Metal rejects `long`/`ulong` as a vertex attribute, a varying, a stage builtin, a color output,
 /// and a color input ("type 'long' is not valid for attribute"), so a 64-bit integer there is
-/// invalid input on every committed profile, never `Int64Arithmetic` (which `shaderInt64` would not
-/// fix). Each case edits one fixture entry's value to `i64`.
+/// invalid input on every committed profile. Each case edits one fixture entry's value to `i64`.
 #[test]
 fn sixty_four_bit_interface_values_are_not_metal() {
     use crate::air::error::AbiError;

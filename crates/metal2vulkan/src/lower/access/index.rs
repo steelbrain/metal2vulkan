@@ -4,7 +4,7 @@
 //! with `zext`/`sext i32 %x to i64` followed by the GEP. A static-root offset is a `u32`: the GEP
 //! only needs each index modulo 2³², and the low word of a zero or sign extension of a value of at
 //! most 32 bits is that value zero- or sign-extended to 32 bits. The 64-bit extension is therefore
-//! dead arithmetic that would need `shaderInt64`.
+//! dead arithmetic.
 //!
 //! The rule is structural: an **index extension** is a scalar `zext`/`sext` instruction whose
 //! operand is a non-constant integer of 1 to 32 bits and whose result is an integer of 33 to 64
@@ -24,7 +24,7 @@
 //! pointer's offset is 64-bit, so an index of one needs the whole value and keeps its 64-bit form.
 //! Both sets are the largest fixed point of these rules ([`index_values`]). Any other `i64` index
 //! (a 64-bit load, a shift right, arithmetic with any other use) is a 64-bit value of the arith
-//! family and still needs `shaderInt64`.
+//! family.
 //!
 //! **Across blocks**. An index extension has no value of its own: a use of it reads its operand,
 //! where the use stands. `select` computes the block-crossing values and `lower::emit` each block's

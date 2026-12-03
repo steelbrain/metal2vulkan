@@ -42,7 +42,7 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Resources};
 use crate::spirv::ir::{GlobalKind, TypedModule};
 
-/// Profiles with and without 64-bit integers and 8/16-bit storage.
+/// Profiles with and without 8/16-bit storage.
 const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
 
 /// Committed profile `stem`.
@@ -356,8 +356,8 @@ fn leaf_kernels() -> Vec<LeafKernel> {
         k("load_half5_bytes", "<5 x half>", 10, 1),
         k("load_uchar8", "<8 x i8>", 8, 8),
         // A 16-byte leaf aligned to 16 is one `uvec4` of the slot's `uvec4` view: one bitcast for
-        // four 32-bit or two 64-bit lanes (two words each without `shaderInt64`), the vector's
-        // words for a chunked one; aligned to 4 it moves word by word.
+        // four 32-bit or two 64-bit lanes, the vector's words for a chunked one; aligned to 4 it
+        // moves word by word.
         k("load_float4", "<4 x float>", 16, 16),
         k("load_long2", "<2 x i64>", 16, 16),
         k("load_half8", "<8 x half>", 16, 16),

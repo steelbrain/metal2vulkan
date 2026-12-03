@@ -775,8 +775,7 @@ impl<'a> EmitCx<'a> {
         if let Some(b) = val.and_then(|val| access::handle::absent_param(entry, val)) {
             return access::handle::absent_param_value(self, fb, b);
         }
-        let wide = &self.plan.families.arith;
-        let Some(k) = val.and_then(|val| arith::constant_in(self.entry, wide, val)) else {
+        let Some(k) = val.and_then(|val| arith::constant(self.entry, val)) else {
             // A null buffer pointer constant is the null fat pointer.
             if let Some(x) = access::pointer::null_operand(self, fb, v)? {
                 return Ok(x);
@@ -1565,14 +1564,6 @@ impl CodeEmitter for Emitter<'_> {
                 let zero = wide(fb, 0)?;
                 let fits = fb.binary(BinOp::IEqual, high, zero)?;
                 let low = fb.convert(ConvOp::UConvert, x, u32_)?;
-                let miss = k(fb, miss)?;
-                fb.select(fits, low, miss)
-            }
-            SelectorForm::Words { miss } => {
-                let low = fb.composite_extract(x, &[0])?;
-                let high = fb.composite_extract(x, &[1])?;
-                let zero = k(fb, 0)?;
-                let fits = fb.binary(BinOp::IEqual, high, zero)?;
                 let miss = k(fb, miss)?;
                 fb.select(fits, low, miss)
             }

@@ -1,20 +1,18 @@
 //! Value legality: how every non-pointer AIR value is held in SPIR-V.
 //!
-//! The representation depends on the AIR type and one profile bit, `shaderInt64`; constants are
-//! selected without a profile and widened where emission's plan holds words ([`widen_const`]).
-//! Otherwise the profile only decides whether a representation is available ([`check`]):
+//! The representation depends on the AIR type alone; constants are selected without a profile. The
+//! profile only decides whether a representation is available ([`check`]):
 //!
 //! - `i1` is `bool`; every other integer is held **zero-extended** in an unsigned 32-bit
-//!   container (`i2`..`i32`) or 64-bit container (`i33`..`i64`), or, without `shaderInt64`, as
-//!   two `u32` words ([`Held::Wide`], [`widen`], `super::wide`). The bits above the AIR width are
+//!   container (`i2`..`i32`) or 64-bit container (`i33`..`i64`). The bits above the AIR width are
 //!   zero in every value that is not poison, so an operation that can set them (add, sub, mul,
 //!   shl, signed results) masks its result, and a signed operation sign-extends its operands
 //!   first. An add, sub, mul or shl the AIR marks `nuw` in a container is not masked: its only
 //!   results that would set them are poison (`super::ops::int_binary`; a loop counter's
 //!   increment is one, and a masked latch hides the loop's trip count from the driver). Where a
 //!   value must be defined although its operand is poison, it is masked: `freeze`, the bytes a
-//!   store writes (`memory::leaf`), a narrow atomic's operand, and a bitcast's packed lanes. The
-//!   two-word form keeps its masks. `i8`/`i16` therefore never need `Int8`/`Int16`.
+//!   store writes (`memory::leaf`), a narrow atomic's operand, and a bitcast's packed lanes.
+//!   `i8`/`i16` therefore never need `Int8`/`Int16`.
 //! - `float` is `f32` and `double` is `f64` (needs `shaderFloat64`, else refused). `half` and
 //!   `bfloat` are **held widened** in an `f32` that is always exactly a value of the narrow format,
 //!   on every profile ([`super::narrow`]): no profile needs `shaderFloat16`, and a constant
@@ -68,13 +66,6 @@ pub enum Held {
         container: u8,
     },
     Float(FloatFmt),
-    /// An `i<bits>` (33 to 64 bits) held zero-extended as two `u32` words, low word first, on a
-    /// profile without `shaderInt64` ([`super::wide`]): a scalar is a `uvec2`, a vector of `n`
-    /// lanes a struct of two `u32` vectors of `n` lanes (the low words, then the high words). Only
-    /// [`wide_form_on`] produces it; [`form_on`] keeps refusing such a type.
-    Wide {
-        bits: u8,
-    },
 }
 
 /// A float format and its container.
@@ -228,16 +219,11 @@ impl Form {
             Held::Float(f) => ScalarTy::Float {
                 bits: f.container(),
             },
-            // The element of each of its two words.
-            Held::Wide { .. } => ScalarTy::Int { bits: 32 },
         }
     }
 
     /// The lowered representation.
     pub fn demote(self) -> DemoteTy {
-        if let Held::Wide { .. } = self.held {
-            return wide_demote(self.lanes);
-        }
         if self.lanes == 1 {
             DemoteTy::Scalar(self.scalar())
         } else {
@@ -257,18 +243,17 @@ impl Form {
     pub fn bits(self) -> u8 {
         match self.held {
             Held::Bool => 1,
-            Held::Int { bits, .. } | Held::Wide { bits } => bits,
+            Held::Int { bits, .. } => bits,
             Held::Float(f) => f.bits(),
         }
     }
 
-    /// The container width in bits (a wide integer's two words are 64 bits).
+    /// The container width in bits.
     pub fn container(self) -> u8 {
         match self.held {
             Held::Bool => 1,
             Held::Int { container, .. } => container,
             Held::Float(f) => f.container(),
-            Held::Wide { .. } => 64,
         }
     }
 
@@ -282,11 +267,6 @@ impl Form {
 
     pub fn is_float(self) -> bool {
         matches!(self.held, Held::Float { .. })
-    }
-
-    /// An integer held as two words.
-    pub fn is_wide(self) -> bool {
-        matches!(self.held, Held::Wide { .. })
     }
 
     /// An integer held in a container wider than its AIR width.
@@ -319,76 +299,6 @@ impl Form {
             Held::Float(f) => f.const_bits(x),
             _ => x as u64,
         }
-    }
-}
-
-/// The representation of a wide integer of `lanes` lanes: a `uvec2` (low, high) for a scalar, else
-/// a struct of the low-word vector and the high-word vector.
-pub fn wide_demote(lanes: u8) -> DemoteTy {
-    let word = ScalarTy::Int { bits: 32 };
-    if lanes == 1 {
-        DemoteTy::Vector { elem: word, len: 2 }
-    } else {
-        let v = DemoteTy::Vector {
-            elem: word,
-            len: lanes,
-        };
-        DemoteTy::Composite(vec![v.clone(), v].into())
-    }
-}
-
-/// `d` with every 64-bit integer scalar or vector replaced by its wide representation.
-pub fn widen(d: &DemoteTy) -> DemoteTy {
-    match d {
-        DemoteTy::Scalar(ScalarTy::Int { bits: 64 }) => wide_demote(1),
-        DemoteTy::Vector {
-            elem: ScalarTy::Int { bits: 64 },
-            len,
-        } => wide_demote(*len),
-        DemoteTy::Composite(parts) => DemoteTy::Composite(parts.iter().map(widen).collect()),
-        other => other.clone(),
-    }
-}
-
-/// Constant `k` with every 64-bit integer scalar or vector in its wide representation.
-pub fn widen_const(k: LoweredConst) -> LoweredConst {
-    let word = ScalarTy::Int { bits: 32 };
-    let lo = |b: u64| b & 0xFFFF_FFFF;
-    let hi = |b: u64| b >> 32;
-    match k {
-        LoweredConst::Scalar {
-            ty: ScalarTy::Int { bits: 64 },
-            bits,
-        } => LoweredConst::Vector {
-            elem: word,
-            lanes: vec![lo(bits), hi(bits)].into(),
-        },
-        LoweredConst::Vector {
-            elem: ScalarTy::Int { bits: 64 },
-            lanes,
-        } => {
-            let n = u8::try_from(lanes.len()).unwrap_or(u8::MAX);
-            LoweredConst::Composite {
-                ty: wide_demote(n),
-                parts: vec![
-                    LoweredConst::Vector {
-                        elem: word,
-                        lanes: lanes.iter().map(|b| lo(*b)).collect(),
-                    },
-                    LoweredConst::Vector {
-                        elem: word,
-                        lanes: lanes.iter().map(|b| hi(*b)).collect(),
-                    },
-                ]
-                .into(),
-            }
-        }
-        LoweredConst::Composite { ty, parts } => LoweredConst::Composite {
-            ty: widen(&ty),
-            parts: parts.into_vec().into_iter().map(widen_const).collect(),
-        },
-        LoweredConst::Undef(d) => LoweredConst::Undef(widen(&d)),
-        other => other,
     }
 }
 
@@ -428,7 +338,7 @@ pub fn held_of(t: &Type) -> Option<Held> {
 }
 
 /// Whether AIR type `ty` is an integer or 2-4-lane integer vector of 33 to 64 bits: a type held
-/// in a 64-bit container, or as two words without `shaderInt64`.
+/// in a 64-bit container.
 pub fn is_wide_int(types: &TypeTable, ty: AirTypeId) -> bool {
     match types.get(ty) {
         Some(Type::Int(33..=64)) => true,
@@ -582,18 +492,12 @@ pub fn bool_lanes(types: &TypeTable, ty: AirTypeId) -> Option<u8> {
     }
 }
 
-/// Whether profile `p` can hold scalar `s`: 64-bit integers need `shaderInt64`, 64-bit floats
-/// `shaderFloat64` (both refused naming the feature). No lowered representation is a 16-bit float
-/// (narrow floats are held widened), so one is not this family's.
+/// Whether profile `p` can hold scalar `s`: 64-bit floats need `shaderFloat64` (refused naming
+/// the feature). No lowered representation is a 16-bit float (narrow floats are held widened), so
+/// one is not this family's.
 pub fn check_scalar(p: &DeviceProfile, s: ScalarTy) -> Result<(), Error> {
-    let leaf = &p.fields().leaf;
     match s {
-        ScalarTy::Int { bits: 64 } if !leaf.int64 => Err(Unsupported::needs(
-            Feature::Int64Arithmetic,
-            Capability::Feature(VkFeature::ShaderInt64),
-        )
-        .into()),
-        ScalarTy::Float { bits: 64 } if !leaf.float64 => Err(Unsupported::needs(
+        ScalarTy::Float { bits: 64 } if !p.fields().leaf.float64 => Err(Unsupported::needs(
             Feature::Float64Arithmetic,
             Capability::Feature(VkFeature::ShaderFloat64),
         )
@@ -617,19 +521,6 @@ pub fn form_on(e: &Entry, p: &DeviceProfile, ty: AirTypeId) -> Result<Form, Erro
     let f = form_of(e.module.types(), ty)?;
     check_scalar(p, f.scalar())?;
     Ok(f)
-}
-
-/// Whether profile `p` holds 64-bit integers as two words: it lacks `shaderInt64`.
-pub fn holds_wide(p: &DeviceProfile) -> bool {
-    !p.fields().leaf.int64
-}
-
-/// [`form_on`], except that an integer of 33 to 64 bits is [`Held::Wide`] on a profile without
-/// `shaderInt64`. Only families that lower the wide form call it; every other family keeps refusing
-/// such a type through [`form_on`].
-pub fn wide_form_on(e: &Entry, p: &DeviceProfile, ty: AirTypeId) -> Result<Form, Error> {
-    let f = form_of(e.module.types(), ty)?;
-    Ok(f.with(held_on(p, f.held)?))
 }
 
 /// Refuse a 64-bit integer (a scalar or 2-4-lane vector of AIR type `ty`) as a stage interface
@@ -669,20 +560,11 @@ pub fn refuse_bfloat_color(e: &Entry, ty: AirTypeId) -> Result<(), Error> {
     )))
 }
 
-/// How profile `p` holds an element held as `h` profile-independently: an integer of 33 to 64
-/// bits as [`Held::Wide`] without `shaderInt64`, anything else as it is once `p` can hold its
-/// scalar ([`check_scalar`]). The element of a chunked vector takes its form here.
+/// Element form `h`, once profile `p` can hold its scalar ([`check_scalar`]). The element of a
+/// chunked vector takes its form here.
 pub fn held_on(p: &DeviceProfile, h: Held) -> Result<Held, Error> {
-    match h {
-        Held::Int {
-            bits,
-            container: 64,
-        } if holds_wide(p) => Ok(Held::Wide { bits }),
-        _ => {
-            check_scalar(p, Form { held: h, lanes: 1 }.scalar())?;
-            Ok(h)
-        }
-    }
+    check_scalar(p, Form { held: h, lanes: 1 }.scalar())?;
+    Ok(h)
 }
 
 // ---- Constants ----

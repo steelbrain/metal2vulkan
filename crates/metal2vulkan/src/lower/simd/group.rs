@@ -97,7 +97,7 @@ pub(super) fn check(g: &GroupPlan) -> Result<(), ()> {
     let form = match (g.scope, g.op) {
         (_, G::All | G::Any | G::IsFirst) => f.is_bool() && f.lanes == 1,
         (GroupScope::Simdgroup, G::Ballot | G::ActiveThreadsMask) => {
-            (f.is_int() || f.is_wide()) && f.container() == 64 && f.lanes == 1
+            f.is_int() && f.container() == 64 && f.lanes == 1
         }
         (GroupScope::Quad, G::Ballot | G::ActiveThreadsMask) => {
             f.is_int() && f.container() == 32 && f.lanes == 1
@@ -956,7 +956,7 @@ fn simd_op(
         // Metal's `simd_vote`: bit `i` is Metal lane `i`, zero-extended to the 64-bit result.
         G::Ballot => {
             let w = ln.word(fb, v()?)?;
-            crate::lower::arith::wide::zext_word(fb, g.form, w)
+            crate::lower::arith::ops::zext_word(fb, g.form, w)
         }
         G::IsFirst if ln.cluster => {
             let act = ln.active(fb)?;
@@ -968,7 +968,7 @@ fn simd_op(
         // Metal's `simd_active_threads_mask`: the ballot of `true`, bit `i` Metal lane `i`.
         G::ActiveThreadsMask => {
             let w = ln.active(fb)?;
-            crate::lower::arith::wide::zext_word(fb, g.form, w)
+            crate::lower::arith::ops::zext_word(fb, g.form, w)
         }
     }
 }

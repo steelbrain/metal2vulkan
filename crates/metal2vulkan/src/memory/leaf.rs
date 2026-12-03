@@ -129,10 +129,9 @@ use crate::air::ir::{Type, TypeId as AirTypeId, TypeLayouts};
 use crate::air::Entry;
 use crate::device::DeviceProfile;
 use crate::error::{AccessCause, Error, Unsupported};
-use crate::lower::arith::legal::{self, wide_form_on};
+use crate::lower::arith::legal::{self, form_on};
 use crate::lower::arith::narrow;
 use crate::lower::arith::ops;
-use crate::lower::arith::wide;
 use crate::lower::arith::{FloatFmt, Form, Held};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
 use crate::spirv::builder::FunctionBuilder;
@@ -346,7 +345,6 @@ pub fn leaf_of(
     align: u64,
     proven: u64,
 ) -> Result<Leaf, Error> {
-    // A 64-bit integer is two words on a profile without `shaderInt64`, in a chunk too.
     let form = match legal::chunked(e.module.types(), ty) {
         Some((held, lanes)) => Form {
             held: legal::held_on(p, held)?,
@@ -355,7 +353,7 @@ pub fn leaf_of(
                 .filter(|l| *l > 4)
                 .ok_or_else(|| not_lowered(AccessCause::AccessType))?,
         },
-        None => wide_form_on(e, p, ty)?,
+        None => form_on(e, p, ty)?,
     };
     let bytes = layouts
         .store_size(ty)
@@ -363,7 +361,7 @@ pub fn leaf_of(
     let bytes = u32::try_from(bytes).map_err(|_| not_lowered(AccessCause::AccessType))?;
     if form.lanes > 1 {
         let lane_bits = match form.held {
-            Held::Int { bits, .. } | Held::Wide { bits } => bits,
+            Held::Int { bits, .. } => bits,
             Held::Float(f) => f.bits(),
             Held::Bool => return Err(not_lowered(AccessCause::AccessType)),
         };
@@ -823,10 +821,6 @@ pub fn value_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, words: &[Value]) -> B
         let ty = chunked_ty(fb, form)?;
         return fb.composite_construct(ty, &parts);
     }
-    if form.is_wide() {
-        // Two words per lane, low first.
-        return wide::from_words(fb, form, words);
-    }
     if form.lanes > 1 {
         if let Some(v) = vector_of(fb, form, words)? {
             return Ok(v);
@@ -875,7 +869,6 @@ pub fn value_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, words: &[Value]) -> B
                 };
                 join64(fb, lo, hi, elem)
             }
-            Held::Wide { .. } => Err(dangling()),
             Held::Float(FloatFmt::Half | FloatFmt::BFloat) => {
                 // A narrow float is held widened: its 16 format bits (`from_bits` reads only the
                 // low 16 bits), a `half` widened from its word where the device widens it.
@@ -992,12 +985,6 @@ pub fn words_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<
         }
         return Ok(out);
     }
-    if form.is_wide() {
-        // Its words are the value's; an `i33..i63` high word covers fewer bytes.
-        let mut ws = wide::to_words(fb, form, v)?;
-        ws.truncate(leaf.words() as usize);
-        return Ok(ws);
-    }
     if form.lanes > 1 {
         if let Some(ws) = vector_words(fb, leaf, v)? {
             return Ok(ws);
@@ -1034,7 +1021,6 @@ pub fn words_of(fb: &mut FunctionBuilder<'_>, leaf: &Leaf, v: Value) -> BResult<
                 let x = ops::mask(fb, scalar, x)?;
                 put(fb, &mut out, i * lane_bytes, x)?;
             }
-            Held::Wide { .. } => return Err(dangling()),
             Held::Int { .. } | Held::Float(FloatFmt::F64) => {
                 let x = ops::mask(fb, scalar, x)?;
                 let (lo, hi) = split64(fb, x)?;
@@ -1150,12 +1136,11 @@ fn vector_words(
 }
 
 /// Whether a vector unit's leaf (8 or 16 bytes) has a register value of the `uvecN`'s bits:
-/// 32-bit lanes, or 64-bit ones, filling its bytes, held natively (not chunked, nor as word pairs).
+/// 32-bit lanes, or 64-bit ones, filling its bytes, held natively (not chunked).
 fn vec_bits(leaf: &Leaf) -> bool {
     let form = leaf.form;
     let lanes = u32::from(form.lanes);
     !leaf.chunked()
-        && !form.is_wide()
         && match form.held {
             Held::Int {
                 bits: 32,

@@ -97,8 +97,6 @@ pub enum BinOp {
     FUnordGreaterThanEqual,
     /// Result: `struct { T, T }` (sum, carry).
     IAddCarry,
-    /// Result: `struct { T, T }` (difference, borrow).
-    ISubBorrow,
     /// Result: `struct { T, T }` (low, high).
     UMulExtended,
     /// Result: `struct { T, T }` (low, high).
@@ -184,7 +182,6 @@ impl BinOp {
             BinOp::FOrdGreaterThanEqual => Op::FOrdGreaterThanEqual,
             BinOp::FUnordGreaterThanEqual => Op::FUnordGreaterThanEqual,
             BinOp::IAddCarry => Op::IAddCarry,
-            BinOp::ISubBorrow => Op::ISubBorrow,
             BinOp::UMulExtended => Op::UMulExtended,
             BinOp::SMulExtended => Op::SMulExtended,
             BinOp::VectorTimesScalar => Op::VectorTimesScalar,

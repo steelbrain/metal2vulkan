@@ -70,7 +70,6 @@ use crate::error::{
     AccessCause, Error, Feature, InternalError, InternalKind, LowerFamily, Unsupported,
 };
 use crate::memory::leaf::k32;
-use crate::memory::views::{self, View};
 use crate::pipeline::sym::ImageAccess;
 use crate::pipeline::sym::ResourceSlot;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
@@ -374,19 +373,6 @@ fn walk_roots(
 pub const NEUTRAL_ELEMENT: u32 = 0;
 /// Bytes of one handle-table entry.
 pub const TABLE_ENTRY_BYTES: u32 = 16;
-/// Words of one handle-table entry: the resource id's low and high words, the element, the flags.
-const ENTRY_WORDS: u32 = 4;
-/// Word of an entry holding the resource id's low 32 bits.
-pub const ENTRY_ID_LO: u32 = 0;
-/// Word of an entry holding the resource id's high 32 bits.
-pub const ENTRY_ID_HI: u32 = 1;
-/// Word of an entry holding the heap element.
-pub const ENTRY_ELEMENT: u32 = 2;
-/// Word of an entry holding the flags: for a sampler, its
-/// [`SamplerWord`](crate::metal::sampler::SamplerWord); for a texture,
-/// [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], [`FLAG_RED_BLUE`], the index of its texel class in
-/// [`FLAG_TEXEL_CLASS`], and [`FLAG_STORAGE_UNREADABLE`], every other bit 0.
-pub const ENTRY_FLAGS: u32 = 3;
 /// The flag of a texture entry whose pixel format has no alpha
 /// (`metal::format::out_of_bounds_alpha_one`): Metal's out-of-bounds read of such a texture
 /// bound to a slot returns alpha 1 (MSL 4.1 section 2.9.1), which a read through the table takes
@@ -1250,24 +1236,13 @@ impl Working {
 pub struct Table {
     global: SGlobalId,
     u32_ty: TypeId,
-    /// The `u64` type when the table is an entry array `{ Entry entries[]; }`, `Entry { u64 id;
-    /// u32 element; u32 flags; }` (a profile with `shaderInt64`), whose search compares each id
-    /// in one instruction; `None` for a word view `{ u32 words[]; }`, which compares an id's two
-    /// words.
-    u64_ty: Option<TypeId>,
+    /// The `u64` type of the entry array `{ Entry entries[]; }`, `Entry { u64 id; u32 element;
+    /// u32 flags; }`, whose search compares each id in one instruction.
+    u64_ty: TypeId,
 }
 
-/// Declare the handle table at binding symbol `sym`: an entry array when `int64` (the profile
-/// has `shaderInt64`), else a word storage view.
-pub fn declare_table(mb: &mut ModuleBuilder, sym: ResourceSlot, int64: bool) -> BResult<Table> {
-    if !int64 {
-        let v = views::declare_at(mb, sym)?;
-        return Ok(Table {
-            global: v.global,
-            u32_ty: v.u32_ty,
-            u64_ty: None,
-        });
-    }
+/// Declare the handle table at binding symbol `sym`: an entry array.
+pub fn declare_table(mb: &mut ModuleBuilder, sym: ResourceSlot) -> BResult<Table> {
     let int = |width| SType::Int {
         width,
         signed: false,
@@ -1292,30 +1267,8 @@ pub fn declare_table(mb: &mut ModuleBuilder, sym: ResourceSlot, int64: bool) -> 
     Ok(Table {
         global,
         u32_ty,
-        u64_ty: Some(u64_ty),
+        u64_ty,
     })
-}
-
-/// `a ≤ b` for two 64-bit values held as `(low, high)` word pairs.
-fn le64(fb: &mut FunctionBuilder<'_>, a: (SValue, SValue), b: (SValue, SValue)) -> BResult<SValue> {
-    let hi_lt = fb.binary(BinOp::ULessThan, a.1, b.1)?;
-    let hi_eq = fb.binary(BinOp::IEqual, a.1, b.1)?;
-    let lo_le = fb.binary(BinOp::ULessThanEqual, a.0, b.0)?;
-    let tie = fb.binary(BinOp::LogicalAnd, hi_eq, lo_le)?;
-    fb.binary(BinOp::LogicalOr, hi_lt, tie)
-}
-
-/// Word `field` of entry `k` (a `u32`) of the word view `table`.
-fn entry_word(fb: &mut FunctionBuilder<'_>, table: View, k: SValue, field: u32) -> BResult<SValue> {
-    let stride = k32(fb, ENTRY_WORDS)?;
-    let at = fb.binary(BinOp::IMul, k, stride)?;
-    let at = if field == 0 {
-        at
-    } else {
-        let f = k32(fb, field)?;
-        fb.binary(BinOp::IAdd, at, f)?
-    };
-    views::read_word(fb, table, at)
 }
 
 /// Member `member` of entry `k` of the entry array `t` (0 the id, 1 the element, 2 the flags).
@@ -1419,12 +1372,13 @@ fn carry(
 pub enum EntryField {
     /// The heap element.
     Element,
-    /// The flags: a sampler entry's [`SamplerWord`](crate::metal::sampler::SamplerWord).
+    /// The flags: for a sampler, its [`SamplerWord`](crate::metal::sampler::SamplerWord); for a
+    /// texture, [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`], [`FLAG_RED_BLUE`], the index of its texel class
+    /// in [`FLAG_TEXEL_CLASS`], and [`FLAG_STORAGE_UNREADABLE`], every other bit 0.
     Flags,
 }
 
-/// An upper estimate of [`entry_field`]'s words: over a word view, the index's scaling and offset,
-/// the access chain, and the load; over an entry array, the access chain and the load; with their
+/// An upper estimate of [`entry_field`]'s words: the access chain and the load, with their
 /// constants.
 pub const ENTRY_FIELD_WORDS: u32 = 32;
 
@@ -1436,34 +1390,18 @@ pub fn entry_field(
     k: SValue,
     field: EntryField,
 ) -> BResult<SValue> {
-    let (member, word) = match field {
-        EntryField::Element => (1, ENTRY_ELEMENT),
-        EntryField::Flags => (2, ENTRY_FLAGS),
+    let member = match field {
+        EntryField::Element => 1,
+        EntryField::Flags => 2,
     };
-    match t.u64_ty {
-        Some(_) => entry_member(fb, t, k, member),
-        None => {
-            let words = View {
-                global: t.global,
-                u32_ty: t.u32_ty,
-            };
-            entry_word(fb, words, k, word)
-        }
-    }
+    entry_member(fb, t, k, member)
 }
 
 /// The index of the last entry of the handle table `t` (its largest id's), from its length
 /// (`OpArrayLength`): the null entry's, 0, where the table holds no other.
 pub fn last_entry(fb: &mut FunctionBuilder<'_>, t: Table) -> BResult<SValue> {
     let base_ptr = fb.module().global_value(t.global)?;
-    let len = fb.array_length(base_ptr, 0)?;
-    let count = match t.u64_ty {
-        Some(_) => len,
-        None => {
-            let two = k32(fb, 2)?;
-            fb.binary(BinOp::ShiftRightLogical, len, two)?
-        }
-    };
+    let count = fb.array_length(base_ptr, 0)?;
     let one = k32(fb, 1)?;
     fb.binary(BinOp::ISub, count, one)
 }
@@ -1472,10 +1410,10 @@ pub fn last_entry(fb: &mut FunctionBuilder<'_>, t: Table) -> BResult<SValue> {
 /// (the module docs' layout): a branch-free binary search of [`SEARCH_STEPS`] steps for the last
 /// entry whose id is at most the key, then the entry's element if its id is the key, else
 /// [`NEUTRAL_ELEMENT`]. Entry 0 is the null entry (id 0), so the search always finds an entry,
-/// and every entry it reads is below the table's length (`OpArrayLength`). An entry array
-/// compares each id as one `u64`; a word view compares its two words. [`Lookup::Flagged`] also
-/// moves the found entry's flags it carries into their handle bits (a miss is
-/// [`NEUTRAL_ELEMENT`] without them), and [`Lookup::Entry`] yields the found entry's index in place of its element, 0 for a miss.
+/// and every entry it reads is below the table's length (`OpArrayLength`). It compares each id as
+/// one `u64`. [`Lookup::Flagged`] also moves the found entry's flags it carries into their handle
+/// bits (a miss is [`NEUTRAL_ELEMENT`] without them), and [`Lookup::Entry`] yields the found
+/// entry's index in place of its element, 0 for a miss.
 pub fn lookup(
     fb: &mut FunctionBuilder<'_>,
     t: Table,
@@ -1487,39 +1425,18 @@ pub fn lookup(
     let len = fb.array_length(base_ptr, 0)?;
     let one = k32(fb, 1)?;
     let zero = k32(fb, 0)?;
-    let words = View {
-        global: t.global,
-        u32_ty: t.u32_ty,
-    };
-    // The key, and the id of an entry, in the table's form.
-    let (key, count) = match t.u64_ty {
-        Some(u64_ty) => {
-            let l = fb.convert(ConvOp::UConvert, lo, u64_ty)?;
-            let h = fb.convert(ConvOp::UConvert, hi, u64_ty)?;
-            let s = k32(fb, 32)?;
-            let h = fb.binary(BinOp::ShiftLeftLogical, h, s)?;
-            (fb.binary(BinOp::BitwiseOr, h, l)?, len)
-        }
-        None => {
-            let two = k32(fb, 2)?;
-            (lo, fb.binary(BinOp::ShiftRightLogical, len, two)?)
-        }
-    };
+    // The key as one `u64`.
+    let l = fb.convert(ConvOp::UConvert, lo, t.u64_ty)?;
+    let h = fb.convert(ConvOp::UConvert, hi, t.u64_ty)?;
+    let s = k32(fb, 32)?;
+    let h = fb.binary(BinOp::ShiftLeftLogical, h, s)?;
+    let key = fb.binary(BinOp::BitwiseOr, h, l)?;
     let at_most_key = |fb: &mut FunctionBuilder<'_>, k: SValue| -> BResult<SValue> {
-        match t.u64_ty {
-            Some(_) => {
-                let id = entry_member(fb, t, k, 0)?;
-                fb.binary(BinOp::ULessThanEqual, id, key)
-            }
-            None => {
-                let id_lo = entry_word(fb, words, k, ENTRY_ID_LO)?;
-                let id_hi = entry_word(fb, words, k, ENTRY_ID_HI)?;
-                le64(fb, (id_lo, id_hi), (lo, hi))
-            }
-        }
+        let id = entry_member(fb, t, k, 0)?;
+        fb.binary(BinOp::ULessThanEqual, id, key)
     };
     let mut base = zero;
-    let mut len = count;
+    let mut len = len;
     for _ in 0..SEARCH_STEPS {
         let half = fb.binary(BinOp::ShiftRightLogical, len, one)?;
         let mid = fb.binary(BinOp::IAdd, base, half)?;
@@ -1527,19 +1444,8 @@ pub fn lookup(
         base = fb.select(take, mid, base)?;
         len = fb.binary(BinOp::ISub, len, half)?;
     }
-    let hit = match t.u64_ty {
-        Some(_) => {
-            let id = entry_member(fb, t, base, 0)?;
-            fb.binary(BinOp::IEqual, id, key)?
-        }
-        None => {
-            let id_lo = entry_word(fb, words, base, ENTRY_ID_LO)?;
-            let id_hi = entry_word(fb, words, base, ENTRY_ID_HI)?;
-            let eq_lo = fb.binary(BinOp::IEqual, id_lo, lo)?;
-            let eq_hi = fb.binary(BinOp::IEqual, id_hi, hi)?;
-            fb.binary(BinOp::LogicalAnd, eq_lo, eq_hi)?
-        }
-    };
+    let id = entry_member(fb, t, base, 0)?;
+    let hit = fb.binary(BinOp::IEqual, id, key)?;
     if form == Lookup::Entry {
         // The null entry, index 0, for a miss.
         return fb.select(hit, base, zero);
@@ -1556,14 +1462,13 @@ pub fn lookup(
     fb.select(hit, handle, neutral)
 }
 
-/// An upper estimate of [`define_lookup`]'s words, counted once per module: per search step, over
-/// an entry array, the id's access chain and load, the compare, and the step's arithmetic, or, over
-/// a word view, two word reads (about 20 words each) and a five-instruction compare; then the
+/// An upper estimate of [`define_lookup`]'s words, counted once per module: per search step, the
+/// id's access chain and load, the compare, and the step's arithmetic; then the
 /// entry's id and element, and the function's own instructions and types. The flagged form also
 /// reads the entry's flags (a word read) and moves each carried field (three instructions and two
 /// constants); the entry form reads no element.
-pub fn lookup_routine_words(int64: bool, form: Lookup) -> u32 {
-    let step = if int64 { 48 } else { 96 };
+pub fn lookup_routine_words(form: Lookup) -> u32 {
+    let step = 48;
     let carried = 48 * form.carried().len() as u32;
     SEARCH_STEPS * step + 160 + carried
 }
@@ -1584,6 +1489,7 @@ pub fn define_lookup(mb: &mut ModuleBuilder, t: Table, form: Lookup) -> BResult<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::views;
 
     #[test]
     fn handle_indices_keep_the_classes_apart() {
@@ -1755,16 +1661,14 @@ mod tests {
 
     /// A kernel that looks up the [`KEYS`] ids (low, high word pairs) at the start of the
     /// buffer at slot 1 in the handle table at slot 0 by calling [`define_lookup`]'s search in
-    /// `form`, and writes each element after them. The table is an entry array when `int64`, else
-    /// a word view.
-    fn lookup_module(int64: bool, form: Lookup) -> BResult<crate::spirv::ir::TypedModule> {
-        search_module(int64, form, |_, _, h| Ok(vec![h]))
+    /// `form`, and writes each element after them.
+    fn lookup_module(form: Lookup) -> BResult<crate::spirv::ir::TypedModule> {
+        search_module(form, |_, _, h| Ok(vec![h]))
     }
 
     /// [`lookup_module`] writing the words `per_key` makes of each key's handle (`per_key` of the
     /// function, the table and the handle), each key's words after the keys in turn.
     fn search_module(
-        int64: bool,
         form: Lookup,
         per_key: impl Fn(&mut FunctionBuilder<'_>, Table, SValue) -> BResult<Vec<SValue>>,
     ) -> BResult<crate::spirv::ir::TypedModule> {
@@ -1777,7 +1681,7 @@ mod tests {
             index,
         };
         let mut b = ModuleBuilder::new();
-        let t = declare_table(&mut b, sym(0), int64)?;
+        let t = declare_table(&mut b, sym(0))?;
         let io = views::declare_at(&mut b, sym(1))?;
         let search = define_lookup(&mut b, t, form)?;
         let void = b.ty(Type::Void)?;
@@ -1810,34 +1714,32 @@ mod tests {
 
     /// The emitted search is the host model: over the CPU interpreter, every key of tables of
     /// several sizes up to [`TABLE_CAPACITY`] entries (the null id, present ids, absent ids between
-    /// and beyond them) gets [`reference`]'s element, through an entry array (`u64` ids) and a
-    /// word view. [`Lookup::Flagged`] also carries a found entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]
+    /// and beyond them) gets [`reference`]'s element, through an entry array (`u64` ids).
+    /// [`Lookup::Flagged`] also carries a found entry's [`FLAG_OUT_OF_BOUNDS_ALPHA_ONE`]
     /// in [`HANDLE_ALPHA_ONE`] where it carries the alpha, its texel class where it carries that,
     /// and its [`FLAG_RED_BLUE`] in [`HANDLE_RED_BLUE`] where it carries that, carrying no other
     /// bit of the entry; and [`Lookup::Entry`] yields the index of the last entry of the key's id,
     /// 0 for a miss.
     #[test]
     fn the_emitted_search_matches_the_host_model() {
-        for int64 in [true, false] {
-            let flagged = |alpha, class, red_blue, unreadable| Lookup::Flagged {
-                alpha,
-                class,
-                red_blue,
-                unreadable,
-            };
-            for form in [
-                Lookup::Element,
-                flagged(true, false, false, false),
-                flagged(false, true, false, false),
-                flagged(false, false, true, false),
-                flagged(false, false, false, true),
-                flagged(true, true, false, false),
-                flagged(true, true, true, false),
-                flagged(true, true, true, true),
-                Lookup::Entry,
-            ] {
-                emitted_search_matches_the_host_model(int64, form);
-            }
+        let flagged = |alpha, class, red_blue, unreadable| Lookup::Flagged {
+            alpha,
+            class,
+            red_blue,
+            unreadable,
+        };
+        for form in [
+            Lookup::Element,
+            flagged(true, false, false, false),
+            flagged(false, true, false, false),
+            flagged(false, false, true, false),
+            flagged(false, false, false, true),
+            flagged(true, true, false, false),
+            flagged(true, true, true, false),
+            flagged(true, true, true, true),
+            Lookup::Entry,
+        ] {
+            emitted_search_matches_the_host_model(form);
         }
     }
 
@@ -1918,10 +1820,10 @@ mod tests {
             .collect()
     }
 
-    fn emitted_search_matches_the_host_model(int64: bool, form: Lookup) {
+    fn emitted_search_matches_the_host_model(form: Lookup) {
         use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
         use crate::spirv::interp::{run, Buffer, Config, Resources};
-        let m = lookup_module(int64, form).expect("module");
+        let m = lookup_module(form).expect("module");
         let sym = |index| ResourceSlot {
             stage: Stage::Kernel,
             kind: ResourceKind::Buffer,
@@ -1998,7 +1900,7 @@ mod tests {
                             t.iter().rposition(|(k, _)| k == id).map_or(0, |i| i as u32)
                         }
                     };
-                    assert_eq!(got, want, "int64 {int64} {form:?} n {n} id {id:#x}");
+                    assert_eq!(got, want, "{form:?} n {n} id {id:#x}");
                 }
             }
         }

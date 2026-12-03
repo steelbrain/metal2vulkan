@@ -82,7 +82,7 @@ use crate::air::ir::{BinOp as AirBin, ValueId};
 use crate::budget::Meter;
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::legal::{Form, Held};
-use crate::lower::arith::{narrow, ops, wide};
+use crate::lower::arith::{narrow, ops};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::lower::strategy::Strategy;
@@ -1429,7 +1429,7 @@ pub(super) fn simd_op(
         }
         G::Ballot => {
             let (w, _) = word(fb, ln, e, base, v()?, false)?;
-            wide::zext_word(fb, g.form, w)
+            ops::zext_word(fb, g.form, w)
         }
         // The ballot of `true`: in a divergent block the active lanes; else every lane of the
         // simdgroup below the thread count.
@@ -1441,7 +1441,7 @@ pub(super) fn simd_op(
                 }
                 None => present(fb, e, base, SIMD_WIDTH)?,
             };
-            wide::zext_word(fb, g.form, w)
+            ops::zext_word(fb, g.form, w)
         }
     }
 }

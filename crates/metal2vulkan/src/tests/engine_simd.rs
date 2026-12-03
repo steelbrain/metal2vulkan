@@ -511,12 +511,6 @@ fn simd_kernels_compile_or_refuse_with_the_tier() {
                         emulated += 1;
                     }
                 }
-                Err(Error::Unsupported(u)) => match u.feature {
-                    // A value the profile cannot hold (the ballot's 64-bit result) is refused
-                    // while selecting, before the tier.
-                    Feature::Int64Arithmetic => {}
-                    _ => panic!("{stem} {kernel}: {u:?}"),
-                },
                 Err(e) => panic!("{stem} {kernel}: {e}"),
             }
         }
@@ -978,8 +972,8 @@ fn compute_derivatives_with_a_simd_operation_are_refused() {
 
 /// Metal has no simdgroup or quad function of 64-bit integers but the ballot (its `metal_simdgroup`
 /// and `metal_quadgroup` headers enable them for 8- to 32-bit integers, `half`, `float`, and
-/// `double` only), so a call of one is invalid input on every committed profile, never
-/// `Int64Arithmetic` or a subgroup capability.
+/// `double` only), so a call of one is invalid input on every committed profile, never a subgroup
+/// capability.
 #[test]
 fn sixty_four_bit_group_operations_are_not_metal() {
     let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).expect("read");

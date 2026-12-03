@@ -591,7 +591,6 @@ fn an_i64_index_that_is_not_an_extension_is_a_64_bit_value() {
         };
         for stem in PROFILES {
             let p = profile_with(stem);
-            assert!(p.fields().leaf.int64, "{stem}");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
             assert!(
                 !a.strategies.entries.contains_key("arith.index_extension"),

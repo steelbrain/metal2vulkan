@@ -9628,7 +9628,6 @@ variant	metal2vulkan::error::Feature::IndependentBlending	IndependentBlending
 variant	metal2vulkan::error::Feature::IndirectRenderState	IndirectRenderState
 variant	metal2vulkan::error::Feature::InlineAsm	InlineAsm
 variant	metal2vulkan::error::Feature::Instruction	Instruction { code: u32 }
-variant	metal2vulkan::error::Feature::Int64Arithmetic	Int64Arithmetic
 variant	metal2vulkan::error::Feature::Int64Atomics	Int64Atomics
 variant	metal2vulkan::error::Feature::InterfaceComponents	InterfaceComponents
 variant	metal2vulkan::error::Feature::IntersectionFunctionTable	IntersectionFunctionTable
@@ -9644,7 +9643,6 @@ variant	metal2vulkan::error::Feature::ModuleRecord	ModuleRecord { code: u32 }
 variant	metal2vulkan::error::Feature::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::error::Feature::PixelCoverageAtSampleRate	PixelCoverageAtSampleRate
 variant	metal2vulkan::error::Feature::PixelSamplerCompare	PixelSamplerCompare
-variant	metal2vulkan::error::Feature::PointerCompare	PointerCompare
 variant	metal2vulkan::error::Feature::PostDepthCoverage	PostDepthCoverage
 variant	metal2vulkan::error::Feature::PrimitiveId	PrimitiveId
 variant	metal2vulkan::error::Feature::PrivateMemory	PrivateMemory

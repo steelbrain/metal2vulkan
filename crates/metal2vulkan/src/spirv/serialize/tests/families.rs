@@ -253,7 +253,7 @@ fn binary_operations() {
                 }
             }
             for (a, b) in [(u, u), (uv, uv)] {
-                for op in [IAddCarry, ISubBorrow, UMulExtended] {
+                for op in [IAddCarry, UMulExtended] {
                     f.binary(op, *a, *b)
                         .unwrap_or_else(|e| panic!("{op:?}: {e}"));
                 }

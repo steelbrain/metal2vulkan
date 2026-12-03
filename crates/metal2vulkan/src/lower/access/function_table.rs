@@ -41,7 +41,6 @@ use std::borrow::Cow;
 use crate::air::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::air::ir::{Callee, Inst, InstKind, ValueId};
 use crate::error::Error;
-use crate::lower::arith::legal;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{DescriptorCounts, Plan, SelectCx};
 use crate::memory::handles::{self, EntryField};
@@ -55,7 +54,6 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::FuncId;
 use crate::spirv::ir::{BinOp, ConvOp, Type as SType};
 
-use super::handle::HandleIds;
 use super::psb::{k64, PsbMem};
 
 /// Where a function's table reads find the tables' words.
@@ -71,9 +69,6 @@ pub enum TableWords {
 /// How a function reads tables by their resource ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TableReads {
-    /// How the directory's ids are held: one `u64`, or two words on a profile without
-    /// `shaderInt64`.
-    pub ids: HandleIds,
     /// Where the words are.
     pub words: TableWords,
 }
@@ -170,16 +165,12 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<TableWord>, E
     let [id, word] = call.args[..] else {
         return Err(cx.invariant("a table word read of another arity"));
     };
-    let ids = match legal::holds_wide(cx.profile) {
-        true => HandleIds::Words,
-        false => HandleIds::U64,
-    };
     let addressed = cx.inputs.addressed_function_tables;
     let (words, storage_buffers) = match addressed {
         true => (TableWords::Addressed, 1),
         false => (TableWords::Snapshot, 2),
     };
-    let reads = TableReads { ids, words };
+    let reads = TableReads { words };
     if cx.families.access.function_tables.is_none() {
         cx.families.access.function_tables = Some(reads);
         cx.descriptors = cx.descriptors.plus(&DescriptorCounts {
@@ -206,8 +197,7 @@ pub fn select(cx: &mut SelectCx<'_>, inst: &Inst) -> Result<Option<TableWord>, E
 pub fn routine_words(tables: Option<TableReads>) -> impl Iterator<Item = (&'static str, u64)> {
     tables
         .map(|reads| {
-            let words =
-                handles::lookup_routine_words(reads.ids == HandleIds::U64, lookup_form(reads));
+            let words = handles::lookup_routine_words(lookup_form(reads));
             ("access.function_table.word", u64::from(words))
         })
         .into_iter()
@@ -222,18 +212,14 @@ fn lookup_form(reads: TableReads) -> handles::Lookup {
     }
 }
 
-/// Declare the stage's function-table directory (an entry array, or a word view on a profile
-/// without `shaderInt64`), the module's search of it, and the stage's snapshot (none for an
-/// addressed read), when the plan reads a table by its resource id.
+/// Declare the stage's function-table directory (an entry array), the module's search of it, and
+/// the stage's snapshot (none for an addressed read), when the plan reads a table by its resource
+/// id.
 pub fn declare(mb: &mut ModuleBuilder, plan: &Plan) -> BResult<Option<FunctionTables>> {
     let Some(reads) = plan.families.access.function_tables else {
         return Ok(None);
     };
-    let directory = handles::declare_table(
-        mb,
-        directory_symbol(plan.stage),
-        reads.ids == HandleIds::U64,
-    )?;
+    let directory = handles::declare_table(mb, directory_symbol(plan.stage))?;
     let lookup = handles::define_lookup(mb, directory, lookup_form(reads))?;
     if reads.words == TableWords::Addressed {
         return Ok(Some(FunctionTables {
@@ -261,22 +247,14 @@ pub fn emit(
         return Err(cx.fail("a table word read without its directory"));
     };
     let id = cx.operand(fb, s.id)?;
-    let (lo, hi) = match s.reads.ids {
-        HandleIds::Words => (
-            fb.composite_extract(id, &[0])?,
-            fb.composite_extract(id, &[1])?,
-        ),
-        HandleIds::U64 => {
-            let u32_ty = fb.module().ty(SType::Int {
-                width: 32,
-                signed: false,
-            })?;
-            let lo = fb.convert(ConvOp::UConvert, id, u32_ty)?;
-            let shift = k32(fb, 32)?;
-            let high = fb.binary(BinOp::ShiftRightLogical, id, shift)?;
-            (lo, fb.convert(ConvOp::UConvert, high, u32_ty)?)
-        }
-    };
+    let u32_ty = fb.module().ty(SType::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let lo = fb.convert(ConvOp::UConvert, id, u32_ty)?;
+    let shift = k32(fb, 32)?;
+    let high = fb.binary(BinOp::ShiftRightLogical, id, shift)?;
+    let hi = fb.convert(ConvOp::UConvert, high, u32_ty)?;
     let Some(element) = fb.call(tables.lookup, &[lo, hi])? else {
         return Err(cx.fail("a directory search without a result"));
     };

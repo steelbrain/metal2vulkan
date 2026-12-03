@@ -638,8 +638,6 @@ pub enum Feature {
     ArgumentBufferObjects,
     /// Dereferencing a pointer loaded from memory or made from an integer.
     DereferenceLoadedPointer,
-    /// Comparing pointers with different roots.
-    PointerCompare,
     /// A resource handle used as a byte pointer, or conflicting handle provenance.
     HandleAsPointer,
     /// A constant global whose address escapes.
@@ -660,8 +658,6 @@ pub enum Feature {
     DescriptorCount,
 
     // ---- Arithmetic ----
-    /// 64-bit integer arithmetic.
-    Int64Arithmetic,
     /// 64-bit float arithmetic.
     Float64Arithmetic,
 

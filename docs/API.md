@@ -1151,8 +1151,8 @@ measured on the M3 Max) draws nothing: an object function's wrapper launches not
 grid.
 
 An object grid runs at any count Metal runs, past the task stage's limits too, on a device with
-device addresses, `shaderInt64`, `multiDrawIndirect` and `drawIndirectCount` (every committed
-profile with the extension): the object function is compiled folded, its object stage reading the
+`multiDrawIndirect` and `drawIndirectCount` (every committed profile with the extension): the
+object function is compiled folded, its object stage reading the
 threadgroups Metal runs and its grid from a 32-byte region record at its
 `PushField::ReplayRegionAddress`, so a draw runs its grid in pieces within the task limits. Metal's
 threads per grid wrap to 32 bits along each axis, as its builtins report them. The lowering takes

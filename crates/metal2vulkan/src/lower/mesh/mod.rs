@@ -343,13 +343,12 @@ pub fn mesh_stages(p: &DeviceProfile) -> bool {
 
 /// Whether profile `p` compiles an object function folded (`LoweringInputs::folded_groups`), so
 /// that its draws run any object grid Metal runs in pieces within the task stage's limits
-/// (`bind::mesh_arguments`): it runs mesh functions natively, and has 64-bit integers (the
-/// threadgroup's number), `multiDrawIndirect` (a direct draw's pieces, and `maxDrawIndirectCount`
-/// at least 65,535) and `drawIndirectCount` (an indirect draw's).
+/// (`bind::mesh_arguments`): it runs mesh functions natively, and has `multiDrawIndirect` (a
+/// direct draw's pieces, and `maxDrawIndirectCount` at least 65,535) and `drawIndirectCount` (an
+/// indirect draw's).
 pub fn folds_object_grids(p: &DeviceProfile) -> bool {
     let features = &p.enabled().features;
     mesh_stages(p)
-        && features.contains(&VkFeature::ShaderInt64)
         && features.contains(&VkFeature::MultiDrawIndirect)
         && features.contains(&VkFeature::DrawIndirectCount)
 }

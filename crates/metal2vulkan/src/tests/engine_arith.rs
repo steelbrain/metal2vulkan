@@ -1,9 +1,9 @@
 //! The arith family end to end: owned kernels go through the whole new pipeline (decode →
 //! specialize → analyze → select → emit → verify → serialize → link) on committed profiles and pass
 //! L3, and their typed modules compute the Metal/LLVM result on the CPU SPIR-V interpreter.
-//! Profiles without `shaderInt64` hold 64-bit integers as two words, a switch on one included, and
-//! profiles without `shaderFloat64` refuse `double` with the typed capability; `half` and `bfloat`
-//! are held widened on every profile.
+//! 64-bit integers, a switch on one included, are `u64`s on every profile; profiles without
+//! `shaderFloat64` refuse `double` with the typed capability; `half` and `bfloat` are held widened
+//! on every profile.
 //!
 //! Each kernel stores one word to buffer 0 (the skeleton's static-root store). Canonicalization
 //! folds integer arithmetic on constants but never float arithmetic, so each kernel makes its
@@ -327,8 +327,7 @@ fn kernels() -> Vec<Kernel> {
         ),
         13,
     ));
-    // Without `shaderInt64` the selector is two words; a nonzero high word matches no (32-bit) case
-    // literal.
+    // A selector whose high word is nonzero matches no (32-bit) case literal.
     v.push(k(
         "switch_on_an_i40",
         format!(
@@ -385,8 +384,7 @@ fn kernels() -> Vec<Kernel> {
         needs: &[],
         note: None,
     });
-    // Without `shaderInt64` 64-bit integers are two words; division is the exact word division
-    // (`udivrem`), with no loop.
+    // 64-bit division and remainder, signed and unsigned, of scalars and vectors.
     v.push(k(
         "i64_division_as_words",
         format!(
@@ -420,10 +418,9 @@ fn kernels() -> Vec<Kernel> {
         ),
         0x00BC_614D,
     ));
-    // Chunked vectors of 64-bit integers are chunks of two-word lanes without `shaderInt64`:
-    // lane-wise operations per chunk, constant and `i64` dynamic lane moves, a shuffle into a
-    // five-lane vector (its last chunk one lane), a lane-wise intrinsic, a word bitcast, and a
-    // truncation.
+    // Chunked vectors of 64-bit integers: lane-wise operations per chunk, constant and `i64` dynamic
+    // lane moves, a shuffle into a five-lane vector (its last chunk one lane), a lane-wise
+    // intrinsic, a word bitcast, and a truncation.
     v.push(k(
         "chunked_i64_lanes",
         format!(
@@ -793,8 +790,8 @@ fn kernels() -> Vec<Kernel> {
         note: None,
     });
     // An 8-bit float to an integer is its value under the saturating rule (448 to `char` is 127,
-    // -1.0 to `uint` is 0, 57344 and -2.0 to 64 bits, held as two words where the profile lacks
-    // `shaderInt64`), and records `Fp8Value`; a widening to a float does not.
+    // -1.0 to `uint` is 0, 57344 and -2.0 to 64 bits), and records `Fp8Value`; a widening to a float
+    // does not.
     for (name, call, bits, wide, want) in [
         (
             "fp8_e4m3fn_to_char_saturates",

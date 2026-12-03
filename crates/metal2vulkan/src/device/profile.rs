@@ -457,7 +457,6 @@ impl EnabledCaps {
 pub struct LeafCaps {
     pub int8: bool,
     pub int16: bool,
-    pub int64: bool,
     pub float16: bool,
     pub float64: bool,
     pub storage_buffer_8bit: bool,

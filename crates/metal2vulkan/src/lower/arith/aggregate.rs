@@ -733,17 +733,10 @@ fn emit_build(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, b: &Build) -> B
             }
             fb.composite_extract(x, path)
         }
-        Build::Const(k) => {
-            let k = if cx.plan.families.arith.wide {
-                legal::widen_const(k.clone())
-            } else {
-                k.clone()
-            };
-            match super::materialize(fb, &k)? {
-                Some(x) => Ok(x),
-                None => Err(cx.fail("a member constant arith does not materialize")),
-            }
-        }
+        Build::Const(k) => match super::materialize(fb, k)? {
+            Some(x) => Ok(x),
+            None => Err(cx.fail("a member constant arith does not materialize")),
+        },
         Build::Zero(d) => zero_value(cx, fb, d),
         Build::Parts { ty, parts } => {
             let mut xs = Vec::with_capacity(parts.len());

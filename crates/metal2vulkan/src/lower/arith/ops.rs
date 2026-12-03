@@ -22,16 +22,12 @@ pub fn ones(bits: u8) -> u64 {
     }
 }
 
-/// The SPIR-V element type of `h` (a wide integer's: its words').
+/// The SPIR-V element type of `h`.
 pub fn elem_ty(fb: &mut FunctionBuilder<'_>, h: Held) -> BResult<TypeId> {
     fb.module().ty(match h {
         Held::Bool => Type::Bool,
         Held::Int { container, .. } => Type::Int {
             width: container,
-            signed: false,
-        },
-        Held::Wide { .. } => Type::Int {
-            width: 32,
             signed: false,
         },
         Held::Float(f) => Type::Float {
@@ -40,23 +36,8 @@ pub fn elem_ty(fb: &mut FunctionBuilder<'_>, h: Held) -> BResult<TypeId> {
     })
 }
 
-/// The SPIR-V type of `f` (a wide integer's: [`super::legal::wide_demote`]).
+/// The SPIR-V type of `f`.
 pub fn ty(fb: &mut FunctionBuilder<'_>, f: Form) -> BResult<TypeId> {
-    if f.is_wide() {
-        let words = f.with(Held::Int {
-            bits: 32,
-            container: 32,
-        });
-        let w = ty(fb, words)?;
-        return if f.lanes == 1 {
-            fb.module().ty(Type::Vector { elem: w, len: 2 })
-        } else {
-            fb.module().ty(Type::Struct {
-                members: vec![w, w].into(),
-                layout: None,
-            })
-        };
-    }
     let e = elem_ty(fb, f.held)?;
     if f.lanes == 1 {
         Ok(e)
@@ -68,11 +49,26 @@ pub fn ty(fb: &mut FunctionBuilder<'_>, f: Form) -> BResult<TypeId> {
     }
 }
 
+/// The low word of 64-bit integer `x` (a GEP's index word).
+pub fn low_word(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Value> {
+    let u = fb.module().ty(Type::Int {
+        width: 32,
+        signed: false,
+    })?;
+    fb.convert(ConvOp::UConvert, x, u)
+}
+
+/// `u32` value `w` zero-extended to integer form `f` (a 32- or 64-bit container).
+pub fn zext_word(fb: &mut FunctionBuilder<'_>, f: Form, w: Value) -> BResult<Value> {
+    if f.container() == 32 {
+        return Ok(w);
+    }
+    let t = ty(fb, f)?;
+    fb.convert(ConvOp::UConvert, w, t)
+}
+
 /// The constant of form `f` with `bits` (in the container) in every lane.
 pub fn splat(fb: &mut FunctionBuilder<'_>, f: Form, bits: u64) -> BResult<Value> {
-    if f.is_wide() {
-        return super::wide::splat(fb, f, bits);
-    }
     let e = elem_ty(fb, f.held)?;
     let bits = match f.held {
         Held::Bool => bits & 1,

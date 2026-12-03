@@ -30,8 +30,7 @@ fn shape_type(mb: &mut ModuleBuilder, sh: FieldShape) -> BResult<TypeId> {
     })?;
     match sh {
         FieldShape::U32 => Ok(u32_),
-        // Only address fields are 64-bit; they are placed only where device addresses (and
-        // `shaderInt64`) are.
+        // Only address fields are 64-bit.
         FieldShape::U64 => mb.ty(Type::Int {
             width: 64,
             signed: false,

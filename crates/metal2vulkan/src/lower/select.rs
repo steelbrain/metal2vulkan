@@ -48,7 +48,7 @@ use crate::air::Entry;
 use crate::budget::{tree_bytes, Growth, Meter};
 use crate::device::function_storage;
 use crate::device::profile::Limits;
-use crate::device::requirements::{VkFeature, VkLimit};
+use crate::device::requirements::VkLimit;
 use crate::device::subgroup::{self, SimdClass, SubgroupRequirement, Tier};
 use crate::device::DeviceProfile;
 use crate::error::{
@@ -86,9 +86,6 @@ pub enum SelectorForm {
     /// An `i64`: its low word when the high word is 0, else `miss`, a `u32` that is no case
     /// literal of any switch on the value (literals fit 32 bits, WideSwitchLiteral).
     Narrow64 { miss: u32 },
-    /// An `i33`..`i64` held as two words without `shaderInt64`: the low word when the high word is
-    /// 0, else `miss`, as [`SelectorForm::Narrow64`] reads the 64-bit container.
-    Words { miss: u32 },
 }
 
 /// A slot's selected form with its proven use.
@@ -1025,23 +1022,13 @@ pub fn miss_literal(literals: &BTreeSet<u64>) -> Option<u32> {
 ///
 /// Each form assumes the lowered value holds the AIR integer zero-extended, so its bits are the
 /// case literals': an `i8`/`i16` held at its own width, an `Int(2..=32)` in the 32-bit container,
-/// an `Int(33..=64)` in the 64-bit one, or, without `shaderInt64`, as two words (a `uvec2`, low
-/// word first). Any other pairing of AIR type and representation is not a form this function knows
-/// and is refused until one is added for it.
+/// an `Int(33..=64)` in the 64-bit one. Any other pairing of AIR type and representation is not a
+/// form this function knows and is refused until one is added for it.
 pub fn selector_form(
     air: &Type,
     lowered: &DemoteTy,
-    int64: bool,
     literals: &BTreeSet<u64>,
 ) -> Result<SelectorForm, Error> {
-    let words = DemoteTy::Vector {
-        elem: ScalarTy::Int { bits: 32 },
-        len: 2,
-    };
-    if matches!(air, Type::Int(33..=64)) && !int64 && *lowered == words {
-        let miss = miss_literal(literals).ok_or_else(|| not_lowered(LowerFamily::Arith))?;
-        return Ok(SelectorForm::Words { miss });
-    }
     let DemoteTy::Scalar(repr) = lowered else {
         return Err(not_lowered(LowerFamily::Arith));
     };
@@ -1054,13 +1041,6 @@ pub fn selector_form(
         // zero-extended bit patterns: the container is the selector.
         (Type::Int(2..=32), ScalarTy::Int { bits: 32 }) => Ok(SelectorForm::Direct),
         (Type::Int(33..=64), ScalarTy::Int { bits: 64 }) => {
-            if !int64 {
-                return Err(Unsupported::needs(
-                    Feature::Int64Arithmetic,
-                    Capability::Feature(VkFeature::ShaderInt64),
-                )
-                .into());
-            }
             let miss = miss_literal(literals).ok_or_else(|| not_lowered(LowerFamily::Arith))?;
             Ok(SelectorForm::Narrow64 { miss })
         }
@@ -1459,8 +1439,7 @@ fn select_body(
                     .and_then(|t| cx.entry.module.types().get(t))
                     .ok_or_else(|| invariant("a switch selector without a type"))?;
                 let lits = switch_literals.get(v).cloned().unwrap_or_default();
-                let int64 = cx.profile.fields().leaf.int64;
-                let form = selector_form(air, &lowered, int64, &lits)
+                let form = selector_form(air, &lowered, &lits)
                     .map_err(|e| located(e, cx, b.raw(), tid))?;
                 let id = values
                     .id(*v)
@@ -1942,79 +1921,41 @@ mod tests {
     fn selector_forms_follow_the_lowered_representation() {
         let int = |bits| DemoteTy::Scalar(ScalarTy::Int { bits });
         let lits: BTreeSet<u64> = [0, 1, 5].into_iter().collect();
-        let form =
-            |air: Type, lowered: &DemoteTy, int64| selector_form(&air, lowered, int64, &lits);
+        let form = |air: Type, lowered: &DemoteTy| selector_form(&air, lowered, &lits);
         assert_eq!(
-            form(Type::Int(1), &DemoteTy::Scalar(ScalarTy::Bool), false),
+            form(Type::Int(1), &DemoteTy::Scalar(ScalarTy::Bool)),
             Ok(SelectorForm::Bool)
         );
-        assert_eq!(
-            form(Type::Int(8), &int(8), false),
-            Ok(SelectorForm::ZeroExtend)
-        );
-        assert_eq!(
-            form(Type::Int(16), &int(16), false),
-            Ok(SelectorForm::ZeroExtend)
-        );
-        assert_eq!(
-            form(Type::Int(32), &int(32), false),
-            Ok(SelectorForm::Direct)
-        );
-        assert_eq!(
-            form(Type::Int(64), &int(64), true),
-            Ok(SelectorForm::Narrow64 { miss: 2 })
-        );
-        assert_eq!(
-            form(Type::Int(64), &int(64), false),
-            Err(Unsupported::needs(
-                Feature::Int64Arithmetic,
-                Capability::Feature(VkFeature::ShaderInt64),
-            )
-            .into())
-        );
+        assert_eq!(form(Type::Int(8), &int(8)), Ok(SelectorForm::ZeroExtend));
+        assert_eq!(form(Type::Int(16), &int(16)), Ok(SelectorForm::ZeroExtend));
+        assert_eq!(form(Type::Int(32), &int(32)), Ok(SelectorForm::Direct));
         // The held forms: narrow widths are zero-extended in their container.
         for w in [2, 8, 16, 24, 31] {
             assert_eq!(
-                form(Type::Int(w), &int(32), false),
+                form(Type::Int(w), &int(32)),
                 Ok(SelectorForm::Direct),
                 "i{w}"
             );
         }
-        // Without `shaderInt64` the selector is two words.
+        // Two words are not a representation of any integer.
         let words = DemoteTy::Vector {
             elem: ScalarTy::Int { bits: 32 },
             len: 2,
         };
         for w in [33, 40, 63, 64] {
             assert_eq!(
-                form(Type::Int(w), &int(64), true),
+                form(Type::Int(w), &int(64)),
                 Ok(SelectorForm::Narrow64 { miss: 2 }),
                 "i{w}"
             );
             assert_eq!(
-                form(Type::Int(w), &int(64), false),
-                Err(Unsupported::needs(
-                    Feature::Int64Arithmetic,
-                    Capability::Feature(VkFeature::ShaderInt64),
-                )
-                .into()),
-                "i{w}"
-            );
-            assert_eq!(
-                form(Type::Int(w), &words, false),
-                Ok(SelectorForm::Words { miss: 2 }),
-                "i{w}"
-            );
-            // Two words are the representation only without `shaderInt64`.
-            assert_eq!(
-                form(Type::Int(w), &words, true),
+                form(Type::Int(w), &words),
                 Err(not_lowered(LowerFamily::Arith)),
                 "i{w}"
             );
         }
-        // A two-word representation of a narrower integer is not a selector form.
         assert_eq!(
-            form(Type::Int(32), &words, false),
+            form(Type::Int(32), &words),
             Err(not_lowered(LowerFamily::Arith))
         );
         for (air, lowered) in [
@@ -2033,7 +1974,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                form(air, &lowered, true),
+                form(air, &lowered),
                 Err(not_lowered(LowerFamily::Arith)),
                 "{lowered:?}"
             );

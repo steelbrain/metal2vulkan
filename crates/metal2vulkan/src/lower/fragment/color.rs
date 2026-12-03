@@ -95,7 +95,7 @@ pub(super) fn form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     let held32 = match form.held {
         Held::Int { container, .. } => container == 32,
         Held::Float(f) => f.container() == 32,
-        Held::Bool | Held::Wide { .. } => false,
+        Held::Bool => false,
     };
     if !held32 || !(1..=4).contains(&form.lanes) {
         return Err(not_lowered());

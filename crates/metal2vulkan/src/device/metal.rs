@@ -245,7 +245,6 @@ fn unsupported_features(profile: &DeviceProfile) -> Vec<Unsupported> {
     let f = profile.fields();
     let feature = Capability::Feature;
     let mut out = Vec::new();
-    // 64-bit integer arithmetic needs no `shaderInt64`: it is held as two words.
     if !f.leaf.float64 {
         out.push(Unsupported::needs(
             Feature::Float64Arithmetic,

@@ -168,8 +168,7 @@
 //! sums, products and prefix sums and products of a simdgroup record
 //! `PrecisionNote::ReductionOrder`. A `double` needs `shaderSubgroupExtendedTypes`. Metal has no
 //! simdgroup or quad function that moves or combines 64-bit integers, so a call of one is
-//! `InvalidInput` on every profile; a 64-bit mask is not such a value (the ballot's is two words
-//! without `shaderInt64`).
+//! `InvalidInput` on every profile; a 64-bit mask is not such a value.
 //!
 //! **Not subgroup operations.** `air.all`/`air.any` of a `bool` vector are `OpAll`/`OpAny`, and
 //! `air.is_uniform` (Metal's `uniform<T>` assertion, whose result the frontend feeds to
@@ -226,7 +225,7 @@ use crate::error::{
     Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily, Unsupported,
 };
 use crate::lower::arith;
-use crate::lower::arith::legal::{form_on, wide_form_on, Form, Held, LoweredConst};
+use crate::lower::arith::legal::{form_on, Form, Held, LoweredConst};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::strategy::{FamilyStrategy, Strategy};
@@ -1195,13 +1194,7 @@ fn select_group(
             Location::function(cx.entry.ep.name.clone(), None, Some(at.raw())),
         )));
     }
-    // A simdgroup's 64-bit ballot or active mask is two words without `shaderInt64`.
-    let mask = matches!(g.op, GroupOp::Ballot | GroupOp::ActiveThreadsMask);
-    let form = if mask && g.scope == GroupScope::Simdgroup {
-        wide_form_on(cx.entry, cx.profile, inst.ty)?
-    } else {
-        form_on(cx.entry, cx.profile, inst.ty)?
-    };
+    let form = form_on(cx.entry, cx.profile, inst.ty)?;
     if form.container() == 64
         && moves_values(g.op)
         && !cx

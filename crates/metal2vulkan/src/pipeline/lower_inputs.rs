@@ -88,13 +88,11 @@ pub struct LoweringInputs {
     /// So everything the function reads of its buffers is in the root table, which the device
     /// replay's preprocess writes per replayed command from the command's record (`bind::replay`).
     /// A vertex or fragment function compiles so too, for a replayed draw: its buffers are the
-    /// command's, in the slot table at its own stage's `RootTableAddress`. It needs device
-    /// addresses (`bufferDeviceAddress` and `shaderInt64`: `GpuEncodedIndirectCommands` names
-    /// them otherwise); a tile, object or mesh function, a kernel with a stage-input descriptor,
-    /// and a vertex function that fetches an attribute in fixed function are
-    /// `Unsupported{GpuEncodedIndirectCommands, NotImplemented}` under it (a replayed command is a
-    /// compute dispatch with no stage-in region, or a draw whose buffers no fixed-function input
-    /// reads: a pulled attribute reads its slot table).
+    /// command's, in the slot table at its own stage's `RootTableAddress`. A tile, object or mesh
+    /// function, a kernel with a stage-input descriptor, and a vertex function that fetches an
+    /// attribute in fixed function are `Unsupported{GpuEncodedIndirectCommands, NotImplemented}`
+    /// under it (a replayed command is a compute dispatch with no stage-in region, or a draw whose
+    /// buffers no fixed-function input reads: a pulled attribute reads its slot table).
     #[cfg_attr(feature = "serde", serde(default))]
     pub replay_bindings: bool,
     /// With `replay_bindings`, the vertex function of a draw replay merged into one draw
@@ -285,8 +283,7 @@ pub struct LoweringInputs {
     /// `PushField::IndirectBase`, in its first block, and an invocation of a command outside the
     /// range (`command - location >= length`, in `u32`) stores its `[[position]]` as `(2, 2, 2,
     /// 1)`, outside every clip volume, and returns before the body, so its command draws nothing
-    /// and writes no memory. A direct draw of the state is pushed a range of every command. Refused
-    /// on a device without device addresses (`Feature::GpuEncodedIndirectCommands`).
+    /// and writes no memory. A direct draw of the state is pushed a range of every command.
     /// `Device::compile_render_pipeline` sets it for a `Function` vertex stage of a descriptor that
     /// sets the flag, whose vertex function then pulls every attribute it reads. Any other function
     /// compiles as without it.

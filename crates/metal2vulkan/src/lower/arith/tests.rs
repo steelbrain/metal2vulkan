@@ -149,15 +149,6 @@ fn const_of(fb: &mut FunctionBuilder<'_>, ty: TypeId, bits: u64) -> BResult<Valu
 
 /// Load one operand of form `f` from word `at + k` on.
 fn load(fb: &mut FunctionBuilder<'_>, f: Form, buf: GlobalId, at: Value, k: u32) -> BResult<Value> {
-    if f.is_wide() {
-        // Two words per lane, low first.
-        let mut ws = Vec::new();
-        for j in 0..2 * u32::from(f.lanes) {
-            let p = word_ptr(fb, buf, at, k + j)?;
-            ws.push(fb.load(p, MemAccess::default())?);
-        }
-        return super::wide::from_words(fb, f, &ws);
-    }
     let lane = f.scalar_form();
     let et = ops::ty(fb, lane)?;
     let mut lanes = Vec::new();
@@ -218,14 +209,6 @@ fn store(
     v: Value,
     lanes: bool,
 ) -> BResult<()> {
-    if f.is_wide() {
-        let ws = super::wide::to_words(fb, f, v)?;
-        for (j, w) in ws.into_iter().enumerate() {
-            let p = word_ptr(fb, buf, at, j as u32)?;
-            fb.store(p, w, MemAccess::default())?;
-        }
-        return Ok(());
-    }
     let lane = f.scalar_form();
     let u32_ = u32_ty(fb.module())?;
     // A narrow vector encodes once, as the memory leaf's store does; with `lanes`, each lane is
@@ -378,16 +361,16 @@ fn kernel_defs(
     Ok(m)
 }
 
-/// A committed profile with 64-bit integers and floats and 16-bit floats (for L3).
+/// A committed profile with 64-bit floats and 16-bit floats (for L3).
 fn wide_profile() -> DeviceProfile {
     let all = committed_profiles().expect("profiles");
     all.into_iter()
         .map(|(_, p)| p)
         .find(|p| {
             let l = &p.fields().leaf;
-            l.int64 && l.float64 && l.float16
+            l.float64 && l.float16
         })
-        .expect("a committed profile with int64, float64, and float16")
+        .expect("a committed profile with float64 and float16")
 }
 
 /// One case: per operand, per lane, the held bits.
@@ -4125,6 +4108,7 @@ fn aggregate_leaf_total_is_capped_before_expansion() {
 
 mod atan2;
 mod bicubic;
+mod chunk;
 mod color_write;
 mod convert_suffix;
 mod divide;
@@ -4136,7 +4120,6 @@ mod pack;
 mod round_texel;
 mod specials;
 mod texel_round;
-mod wide;
 
 /// `air.convert` from an integer to `bool` is C++'s `x != 0`, lane by lane, at every width and
 /// whatever the source's sign: the values that differ from the low bit (2, 0x80, the top bit) are

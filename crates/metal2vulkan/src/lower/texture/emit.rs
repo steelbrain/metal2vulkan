@@ -266,24 +266,10 @@ fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
 
 /// Metal's `ulong` texel `(R | G << 32, 0, 0, 1)` of `RG32` image texel `x`: the low word in R and
 /// the high word in G (measured on Apple M3 Max), and Metal's constant lanes past the first, which
-/// out of bounds, where R and G are 0, are the same. `wide`: held as the low words `(R, 0, 0, 1)`
-/// and the high words `(G, 0, 0, 0)`.
-fn join_words(fb: &mut FunctionBuilder<'_>, x: SValue, wide: bool) -> BResult<SValue> {
+/// out of bounds, where R and G are 0, are the same.
+fn join_words(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
     let lo = fb.composite_extract(x, &[0])?;
     let hi = fb.composite_extract(x, &[1])?;
-    if wide {
-        let u = u32_ty(fb)?;
-        let uvec = vec(fb, u, 4)?;
-        let zero = u32s(fb, 1, 0)?;
-        let one = u32s(fb, 1, 1)?;
-        let low = fb.composite_construct(uvec, &[lo, zero, zero, one])?;
-        let high = fb.composite_construct(uvec, &[hi, zero, zero, zero])?;
-        let ty = fb.module().ty(SType::Struct {
-            members: vec![uvec, uvec].into(),
-            layout: None,
-        })?;
-        return fb.composite_construct(ty, &[low, high]);
-    }
     let u64_ = u64_ty(fb)?;
     let lo = fb.convert(ConvOp::UConvert, lo, u64_)?;
     let hi = fb.convert(ConvOp::UConvert, hi, u64_)?;
@@ -297,23 +283,15 @@ fn join_words(fb: &mut FunctionBuilder<'_>, x: SValue, wide: bool) -> BResult<SV
 }
 
 /// The `RG32` image texel `(low, high, 0, 0)` of lane 0 of held `ulong` texel `v`: Metal's write
-/// stores that lane only, its low word in R and its high word in G. `wide`: `v` is held as its low
-/// words and its high words.
-fn split_words(fb: &mut FunctionBuilder<'_>, v: SValue, wide: bool) -> BResult<SValue> {
+/// stores that lane only, its low word in R and its high word in G.
+fn split_words(fb: &mut FunctionBuilder<'_>, v: SValue) -> BResult<SValue> {
     let u = u32_ty(fb)?;
-    let (lo, hi) = if wide {
-        (
-            fb.composite_extract(v, &[0, 0])?,
-            fb.composite_extract(v, &[1, 0])?,
-        )
-    } else {
-        let u64_ = u64_ty(fb)?;
-        let x = fb.composite_extract(v, &[0])?;
-        let lo = fb.convert(ConvOp::UConvert, x, u)?;
-        let shift = splat(fb, u64_, 1, 32)?;
-        let hi = fb.binary(BinOp::ShiftRightLogical, x, shift)?;
-        (lo, fb.convert(ConvOp::UConvert, hi, u)?)
-    };
+    let u64_ = u64_ty(fb)?;
+    let x = fb.composite_extract(v, &[0])?;
+    let lo = fb.convert(ConvOp::UConvert, x, u)?;
+    let shift = splat(fb, u64_, 1, 32)?;
+    let hi = fb.binary(BinOp::ShiftRightLogical, x, shift)?;
+    let hi = fb.convert(ConvOp::UConvert, hi, u)?;
     let zero = u32s(fb, 1, 0)?;
     let ty = vec(fb, u, 4)?;
     fb.composite_construct(ty, &[lo, hi, zero, zero])
@@ -963,7 +941,7 @@ pub fn held_texel(
             let mask = u32s(fb, n, 0xFFFF)?;
             fb.binary(BinOp::BitwiseAnd, x, mask)
         }
-        TexelConv::U64Words { wide } => join_words(fb, x, wide),
+        TexelConv::U64Words => join_words(fb, x),
     }
 }
 
@@ -1103,7 +1081,7 @@ pub fn to_image(
             fb.binary(BinOp::ShiftRightArithmetic, s, sixteen)?
         }
         TexelConv::I16 { .. } => v,
-        TexelConv::U64Words { wide } => split_words(fb, v, wide)?,
+        TexelConv::U64Words => split_words(fb, v)?,
     };
     let x = match decl.class {
         StorageImageClass::Identity => x,
@@ -1354,7 +1332,7 @@ fn held_lane(
     match form.conv {
         TexelConv::F32 | TexelConv::F16 => Ok((f32_ty(fb)?, u64::from(1.0f32.to_bits()))),
         TexelConv::I32 | TexelConv::I16 { .. } => Ok((u32_ty(fb)?, 1)),
-        TexelConv::U64Words { .. } => Err(cx.fail("a swizzled `ulong` texel")),
+        TexelConv::U64Words => Err(cx.fail("a swizzled `ulong` texel")),
     }
 }
 
@@ -2399,7 +2377,7 @@ fn slice_texel(fb: &mut FunctionBuilder<'_>, form: TexelForm, v: SValue) -> BRes
     let elem = match form.conv {
         TexelConv::F32 | TexelConv::F16 => f32_ty(fb)?,
         TexelConv::I32 | TexelConv::I16 { .. } => u32_ty(fb)?,
-        TexelConv::U64Words { .. } => u64_ty(fb)?,
+        TexelConv::U64Words => u64_ty(fb)?,
     };
     let ty = vec(fb, elem, 4)?;
     let zero = |fb: &mut FunctionBuilder<'_>| -> BResult<SValue> {

@@ -1151,14 +1151,6 @@ fn lookup(
 /// handle's arithmetic (`OpCompositeExtract` of 5 words each, and the rest's).
 const LOOKUP_CALL_WORDS: u32 = 24;
 
-/// How a function-table directory search reads an entry's resource id: as one `u64` on a profile
-/// with `shaderInt64`, else as two words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HandleIds {
-    U64,
-    Words,
-}
-
 /// Emit handle strategy `s`, defining value `vid`.
 pub fn emit(
     cx: &mut EmitCx<'_>,

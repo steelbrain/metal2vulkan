@@ -70,7 +70,7 @@ use crate::lower::access::copy::{self, Delta, Endpoint};
 use crate::lower::access::AccessPlan;
 use crate::lower::arith::legal::{self, FloatFmt, Form, Held, LoweredConst};
 use crate::lower::arith::narrow::{self, Fp8Layout};
-use crate::lower::arith::{self, ops, wide};
+use crate::lower::arith::{self, ops};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::leaf::{k32, Leaf, Path};
@@ -165,11 +165,11 @@ pub struct Mac {
 }
 
 /// A block descriptor (`stride` or `origin`): a constant `(x, y)`, or a runtime `<2 x i64>`
-/// held as a `u64` vector or, without `shaderInt64`, as two words per lane (`wide`).
+/// held as a `u64` vector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Desc {
     Const([u64; 2]),
-    Value { id: ValueId, wide: bool },
+    Value { id: ValueId },
 }
 
 /// How a block addresses its cells.
@@ -420,26 +420,21 @@ fn descriptor(cx: &SelectCx<'_>, v: Value) -> Result<Desc, Error> {
     let ty = cx
         .value_ty(v)
         .ok_or_else(|| cx.invariant("a matrix descriptor without a type"))?;
-    let wide = match legal::wide_form_on(cx.entry, cx.profile, ty)? {
-        Form {
-            held: Held::Int {
-                bits: 64,
-                container: 64,
-            },
-            lanes: 2,
-        } => false,
-        Form {
-            held: Held::Wide { bits: 64 },
-            lanes: 2,
-        } => true,
-        _ => return Err(cx.invariant("a matrix descriptor outside its signature")),
+    let descriptor = Form {
+        held: Held::Int {
+            bits: 64,
+            container: 64,
+        },
+        lanes: 2,
     };
+    if legal::form_on(cx.entry, cx.profile, ty)? != descriptor {
+        return Err(cx.invariant("a matrix descriptor outside its signature"));
+    }
     if matches!(v, Value::Const(_)) {
         return Err(cx.invariant("a matrix descriptor constant without lanes"));
     }
     Ok(Desc::Value {
         id: value_id(cx, v)?,
-        wide,
     })
 }
 
@@ -919,14 +914,10 @@ fn component(
 ) -> BResult<SValue> {
     match d {
         Desc::Const([x, y]) => k32(fb, if j == 0 { x } else { y } as u32),
-        Desc::Value { id, wide: true } => {
-            let x = cx.operand(fb, id)?;
-            fb.composite_extract(x, &[0, j])
-        }
-        Desc::Value { id, wide: false } => {
+        Desc::Value { id } => {
             let x = cx.operand(fb, id)?;
             let l = fb.composite_extract(x, &[j])?;
-            wide::low_word(fb, l)
+            ops::low_word(fb, l)
         }
     }
 }

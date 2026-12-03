@@ -28,9 +28,7 @@ const STEM: &str = "kernel_bit_manipulation";
 
 /// The committed `moltenvk-m3` profile: 64-bit operands in 64-bit containers.
 fn m3() -> DeviceProfile {
-    let p = profile("moltenvk-m3").expect("profile");
-    assert!(p.fields().leaf.int64);
-    p
+    profile("moltenvk-m3").expect("profile")
 }
 
 fn mask(n: u32) -> u64 {

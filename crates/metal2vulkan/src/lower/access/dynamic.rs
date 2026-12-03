@@ -66,7 +66,7 @@ use crate::air::ir::{
 };
 use crate::budget::Meter;
 use crate::device::requirements::VkFeature;
-use crate::error::{AccessCause, Capability, Error, Feature, LowerFamily, Unsupported};
+use crate::error::{AccessCause, Error, LowerFamily};
 use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
@@ -1147,20 +1147,8 @@ pub(super) fn static_guest_address(
 }
 
 /// Plan the Metal addresses of the static-root candidates `targets` ([`static_guest_address`]):
-/// their `SlotGuestBase` push fields, summed with displacements in `u64` arithmetic that needs
-/// `shaderInt64` (named in the refusal of `feature` otherwise).
-pub(super) fn plan_static_guest(
-    cx: &mut SelectCx<'_>,
-    targets: &[Target],
-    feature: Feature,
-) -> Result<(), Error> {
-    if !cx.profile.fields().leaf.int64 {
-        return Err(Unsupported::needs(
-            feature,
-            Capability::Feature(crate::device::requirements::VkFeature::ShaderInt64),
-        )
-        .into());
-    }
+/// their `SlotGuestBase` push fields, summed with displacements in `u64` arithmetic.
+pub(super) fn plan_static_guest(cx: &mut SelectCx<'_>, targets: &[Target]) -> Result<(), Error> {
     for t in targets {
         let slot = cx
             .memory

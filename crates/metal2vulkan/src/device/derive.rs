@@ -155,7 +155,6 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
     let leaf = LeafCaps {
         int8: has(VkFeature::ShaderInt8),
         int16: has(VkFeature::ShaderInt16),
-        int64: has(VkFeature::ShaderInt64),
         float16: has(VkFeature::ShaderFloat16),
         float64: has(VkFeature::ShaderFloat64),
         storage_buffer_8bit: has(VkFeature::StorageBuffer8BitAccess),

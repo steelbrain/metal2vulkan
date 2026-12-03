@@ -308,12 +308,6 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
                 !a.strategies.entries.contains_key("arith.index_word"),
                 "{name} {stem}"
             );
-            let words = a
-                .strategies
-                .entries
-                .keys()
-                .any(|n| n.starts_with("arith.wide"));
-            assert!(!words, "{name} {stem}");
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name} {stem}: L3: {e}"));
         }
     }

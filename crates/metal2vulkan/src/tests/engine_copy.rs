@@ -11,7 +11,7 @@
 //!   the direction the offsets require; a `volatile` `memcpy` lowers as a plain one; a dynamic
 //!   `memmove` between two slots compares their Metal addresses.
 //! - `i64` lengths (Metal's `size_t`), loaded or scaled from a `uint` count, are exact on every
-//!   profile, with `shaderInt64` and without it (the length is two words there); one of 2³² or more
+//!   profile; one of 2³² or more
 //!   counts as `u32::MAX` bytes and every access it makes at a device address is contained (the
 //!   CPU interpreter's step limit stops the run; no execution bound does; a bound buffer's view is
 //!   the device's robust buffer access, which the interpreter does not model). The Metal-compiled
@@ -25,8 +25,6 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::profile::DeviceProfile;
-use crate::device::requirements::VkFeature;
-use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
@@ -590,35 +588,22 @@ declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1
 
 /// A dynamic `memmove` between two buffer slots (possibly one buffer bound twice, with no
 /// comparable offsets) compares the endpoints' Metal addresses (each slot's `SlotGuestBase`), never
-/// a guessed direction: it passes L3 where the profile has `shaderInt64` for those `u64` addresses
-/// and is refused naming it elsewhere (`engine_pointer_memory` executes it).
+/// a guessed direction: it passes L3 on every profile (`engine_pointer_memory` executes it).
 #[test]
 fn a_dynamic_move_between_slots_compares_metal_addresses() {
     let Some(bc) = assemble("aliased", ALIASED_MOVE) else {
         return;
     };
     for (what, prof) in profiles() {
-        if prof.fields().leaf.int64 {
-            l3(&bc, "aliased", &prof, &what);
-            let (plan, _) = typed_module(&bc, "aliased", &prof).expect("module");
-            assert!(
-                plan.push
-                    .fields
-                    .iter()
-                    .any(|f| matches!(f.field, PushField::SlotGuestBase(_))),
-                "{what}"
-            );
-            continue;
-        }
-        let e = compile(&bc, "aliased", &prof).expect_err("refused");
-        let Error::Unsupported(u) = e else {
-            panic!("{what}: {e:?}");
-        };
-        let want = Unsupported::needs(
-            Feature::PointerCompare,
-            Capability::Feature(VkFeature::ShaderInt64),
+        l3(&bc, "aliased", &prof, &what);
+        let (plan, _) = typed_module(&bc, "aliased", &prof).expect("module");
+        assert!(
+            plan.push
+                .fields
+                .iter()
+                .any(|f| matches!(f.field, PushField::SlotGuestBase(_))),
+            "{what}"
         );
-        assert_eq!((u.feature, u.needs), (want.feature, want.needs), "{what}");
     }
 }
 

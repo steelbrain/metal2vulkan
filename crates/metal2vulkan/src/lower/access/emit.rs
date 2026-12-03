@@ -653,8 +653,8 @@ pub(super) fn index_u32(
             let zero = k32(fb, 0)?;
             fb.select(x, one, zero)
         }
-        // A `u64`, or two words without `shaderInt64`.
-        IndexForm::Wide => crate::lower::arith::wide::low_word(fb, x),
+        // A `u64`.
+        IndexForm::Wide => crate::lower::arith::ops::low_word(fb, x),
     }
 }
 

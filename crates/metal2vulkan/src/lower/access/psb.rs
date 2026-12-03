@@ -46,7 +46,6 @@
 
 use super::SLOT_ADDRESS_BIAS;
 use crate::device::DeviceProfile;
-use crate::lower::arith::wide;
 use crate::memory::leaf::{k32, u32_op, Units, WordMem, WordOps};
 use crate::spirv::builder::FunctionBuilder;
 use crate::spirv::error::BResult;
@@ -62,19 +61,39 @@ fn u64_ty(fb: &mut FunctionBuilder<'_>) -> BResult<TypeId> {
     })
 }
 
+/// A `u64` as its two `u32` words, low word first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pair {
+    pub lo: Value,
+    pub hi: Value,
+}
+
+/// The two words of `uvec2` `x`, low word first.
+pub fn split(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Pair> {
+    Ok(Pair {
+        lo: fb.composite_extract(x, &[0])?,
+        hi: fb.composite_extract(x, &[1])?,
+    })
+}
+
 /// A device address as a `u64`: `base` (its low and high words) plus the `u32` `offset` read as
 /// unsigned, added to the low word with the carry into the high word, so no 64-bit add takes a
 /// constant. One `OpIAddCarry`, its two words, one add of the carry, and the words joined.
 pub(super) fn add_slot_offset(
     fb: &mut FunctionBuilder<'_>,
-    base: wide::Pair,
+    base: Pair,
     offset: Value,
 ) -> BResult<Value> {
     let sum = fb.binary(BinOp::IAddCarry, base.lo, offset)?;
     let lo = fb.composite_extract(sum, &[0])?;
     let carry = fb.composite_extract(sum, &[1])?;
     let hi = fb.binary(BinOp::IAdd, base.hi, carry)?;
-    let words = wide::join(fb, wide::wide_form(64, 1), wide::Pair { lo, hi })?;
+    let u32_ = fb.module().ty(Type::Int {
+        width: 32,
+        signed: false,
+    })?;
+    let uvec2 = fb.module().ty(Type::Vector { elem: u32_, len: 2 })?;
+    let words = fb.composite_construct(uvec2, &[lo, hi])?;
     let address = u64_ty(fb)?;
     fb.convert(ConvOp::Bitcast, words, address)
 }
@@ -163,7 +182,7 @@ enum Reach {
     /// ([`add_slot_offset`]); the base's words are made once where they dominate
     /// (`pointer::direct_base`). The address holds the binder's alignment
     /// (`RuntimeFact::AddressAlignment`), the first field.
-    Direct(u32, wide::Pair),
+    Direct(u32, Pair),
 }
 
 /// Prepare an access of a static slot at the `u32` displacement `m` from its bind offset, read as
@@ -197,7 +216,7 @@ pub fn prepare_at(fb: &mut FunctionBuilder<'_>, address: Value, m: Value) -> BRe
 /// buffer lies within 2^31 bytes of each bind address in it, the runtime making no buffer longer
 /// than 2 GiB (`metal2vulkan_runtime::MAX_BUFFER_LENGTH`), so the offset is exact whatever the
 /// slot's window. Nothing is rounded. The check, where the access takes one, is `emit::prepare`'s.
-pub fn prepare_direct(base: wide::Pair, m: Value, held: u32) -> PsbAccess {
+pub fn prepare_direct(base: Pair, m: Value, held: u32) -> PsbAccess {
     PsbAccess {
         mem: PsbMem {
             reach: Reach::Direct(held, base),

@@ -239,9 +239,8 @@ pub enum TexelConv {
     /// Metal's `ulong` texel as the two 32-bit words of an `RG32` image texel, the low word in R
     /// (measured on Apple M3 Max): a read is `(R | G << 32, 0, 0, 1)` (Metal's lanes, the same out
     /// of bounds, where R and G are 0), and a write stores lane 0's low word in R and its high word
-    /// in G. Held in `u64`s, or, `wide` on a profile without `shaderInt64`, as the low words' and
-    /// the high words' `uvec4`s.
-    U64Words { wide: bool },
+    /// in G. Held in `u64`s.
+    U64Words,
 }
 
 /// The texel an operation reads or writes: its conversion and lane count (4, or 1 for a depth
@@ -1209,16 +1208,11 @@ pub(crate) fn texel_conv(elem: Elem, sign: Option<Sign>) -> Result<(TexelConv, T
     })
 }
 
-/// [`texel_conv`] of a read, write, or atomic on profile `p`, which also takes Metal's `ulong`
-/// texel (no sampling takes it), held as `p` holds 64-bit integers.
-fn image_texel_conv(
-    elem: Elem,
-    sign: Option<Sign>,
-    p: &crate::device::profile::DeviceProfile,
-) -> Result<(TexelConv, TexelClass), Error> {
+/// [`texel_conv`] of a read, write, or atomic, which also takes Metal's `ulong` texel (no sampling
+/// takes it).
+fn image_texel_conv(elem: Elem, sign: Option<Sign>) -> Result<(TexelConv, TexelClass), Error> {
     if (elem, sign) == (Elem::I64, Some(Sign::Unsigned)) {
-        let wide = crate::lower::arith::legal::holds_wide(p);
-        return Ok((TexelConv::U64Words { wide }, TexelClass::Uint64));
+        return Ok((TexelConv::U64Words, TexelClass::Uint64));
     }
     texel_conv(elem, sign)
 }
@@ -1860,12 +1854,12 @@ fn select_image(
 ) -> Result<TextureStrategy, Error> {
     let shape = t.image;
     let texel = match t.texel {
-        Some(x) if matches!(t.op, TexOp::Read | TexOp::Write | TexOp::Atomic(_)) => Some(
-            image_texel_conv(x.ty.elem, x.sign, cx.profile).map(|(c, class)| {
+        Some(x) if matches!(t.op, TexOp::Read | TexOp::Write | TexOp::Atomic(_)) => {
+            Some(image_texel_conv(x.ty.elem, x.sign).map(|(c, class)| {
                 let lanes = u8::try_from(x.ty.lanes).unwrap_or(0);
                 (TexelForm { conv: c, lanes }, class)
-            })?,
-        ),
+            })?)
+        }
         _ => None,
     };
     observe(cx, image, shape, texel.map(|(_, c)| c))?;
@@ -2101,7 +2095,7 @@ fn select_read(
     // to the decoded texel. So does a packed normalized sampled slot of the
     // variant, to the texel its class converts: the variant holds no other sampled slot.
     let storage_swizzle = shape.dim != ImageDim::Buffer && swizzled_storage(cx, image)?;
-    if storage_swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words { .. })) {
+    if storage_swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words)) {
         return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
     }
     // A `ulong` read's lanes past the first are Metal's constants `(0, 0, 1)` in and out of
@@ -2109,7 +2103,7 @@ fn select_read(
     // the alpha wherever the function reads a lane.
     let observed = (check == ReadCheck::Shader || level_views || residency)
         && texel.lanes == 4
-        && !matches!(texel.conv, TexelConv::U64Words { .. })
+        && !matches!(texel.conv, TexelConv::U64Words)
         && (storage_swizzle || alpha_read(cx, at));
     let alpha = match image {
         ImageRef::Slot(index) if observed => {
@@ -2280,7 +2274,7 @@ fn select_through(
     if !t.sampler.bordered() {
         return Ok(());
     }
-    if matches!(texel.conv, TexelConv::U64Words { .. }) {
+    if matches!(texel.conv, TexelConv::U64Words) {
         return Err(Unsupported::not_implemented(Feature::Lowering(LowerFamily::Texture)).into());
     }
     match image {
@@ -2370,7 +2364,7 @@ fn select_write(
     // A storage slot bound to a swizzled texture stores each channel from the lane the swizzle
     // takes it to, under its variant, as plain Metal writes it. A `ulong` texel's is not measured.
     let swizzle = shape.dim != ImageDim::Buffer && swizzled_storage(cx, image)?;
-    if swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words { .. })) {
+    if swizzle && (texel.lanes != 4 || matches!(texel.conv, TexelConv::U64Words)) {
         return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
     }
     if let (true, ImageRef::Slot(index)) = (swizzle, image) {

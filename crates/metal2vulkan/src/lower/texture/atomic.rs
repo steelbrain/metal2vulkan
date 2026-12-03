@@ -136,7 +136,7 @@ pub(super) fn select(
     // which no form is built for (the module's docs).
     match texel.0.conv {
         TexelConv::I32 => {}
-        TexelConv::U64Words { .. } if matches!(op, AirOp::Min | AirOp::Max) => {
+        TexelConv::U64Words if matches!(op, AirOp::Min | AirOp::Max) => {
             return Err(Unsupported::not_implemented(Feature::ImageAtomics).into());
         }
         _ => return Err(refuse()),

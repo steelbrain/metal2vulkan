@@ -1959,7 +1959,7 @@ fn select_one(
         ImageRef::Slot(index)
             if texel_op && !shape.depth && crate::lower::texture::swizzled_storage(cx, image)? =>
         {
-            if form.is_none_or(|f| f.lanes != 4 || matches!(f.conv, TexelConv::U64Words { .. })) {
+            if form.is_none_or(|f| f.lanes != 4 || matches!(f.conv, TexelConv::U64Words)) {
                 return Err(Unsupported::not_implemented(Feature::TextureSwizzle).into());
             }
             crate::lower::texture::swizzles(cx, index)?;

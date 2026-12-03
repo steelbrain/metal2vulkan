@@ -46,9 +46,7 @@
 //! which is exact for any overlap. Buffer endpoints with different or several candidate slots may
 //! alias through the binding (one buffer bound at two slots), and a wide endpoint may reach any
 //! buffer: those compare the endpoints' Metal addresses instead (`Overlap::Addressed`; a static
-//! candidate's is its `SlotGuestBase` plus its displacement, a wide pointer's its root entry's
-//! `guest + bind_offset + offset`), which needs `shaderInt64` for the `u64` addresses
-//! (`Unsupported{PointerCompare}` naming it otherwise).
+//! candidate's is its `SlotGuestBase` plus its displacement, a wide pointer's the `u64` it holds).
 //!
 //! **Volatile** intrinsics lower as the others, every unit accessed exactly once and in order, with
 //! every word load and store of a unit carrying `Volatile` (a volatile load or store's operand; the
@@ -184,8 +182,7 @@ pub enum Source {
 pub enum Length {
     /// `count` whole units, then `tail` bytes (below the unit).
     Const { count: u32, tail: u32 },
-    /// The operand `len`, an `i32` (held in a `u32`) or an `i64` (`wide`, held in a `u64`, or as
-    /// two `u32` words without `shaderInt64`).
+    /// The operand `len`, an `i32` (held in a `u32`) or an `i64` (`wide`, held in a `u64`).
     Dynamic { len: ValueId, wide: bool },
 }
 
@@ -538,11 +535,6 @@ pub fn select(
             let wide = match cx.lowered_repr(n, ty)? {
                 DemoteTy::Scalar(ScalarTy::Int { bits: 32 }) => false,
                 DemoteTy::Scalar(ScalarTy::Int { bits: 64 }) => true,
-                // An `i64` held as two words without `shaderInt64`.
-                DemoteTy::Vector {
-                    elem: ScalarTy::Int { bits: 32 },
-                    len: 2,
-                } => true,
                 _ => return Err(refuse(AccessCause::AccessType)),
             };
             Span::Dynamic(Length::Dynamic {
@@ -739,7 +731,7 @@ fn directed(cx: &mut SelectCx<'_>, dst: &Endpoint, from: &Endpoint) -> Result<Ov
 /// `SlotGuestBase`.
 fn addressed(cx: &mut SelectCx<'_>, statics: &[&Access]) -> Result<Overlap, Error> {
     for a in statics {
-        dynamic::plan_static_guest(cx, &a.targets, crate::error::Feature::PointerCompare)?;
+        dynamic::plan_static_guest(cx, &a.targets)?;
     }
     Ok(Overlap::Addressed)
 }
@@ -1026,7 +1018,7 @@ fn span(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, op: &MemOp) -> BResul
         width: 32,
         signed: false,
     })?;
-    if wide && !cx.plan.families.arith.wide && op.only_wide() {
+    if wide && op.only_wide() {
         // A `u64` length between wide endpoints, counted exactly.
         if op.unit == 1 {
             return Ok((Count::Wide(len), Count::Const(0)));
@@ -1039,19 +1031,12 @@ fn span(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, op: &MemOp) -> BResul
         return Ok((Count::Wide(units), Count::Value(tail)));
     }
     let len = if wide {
-        // A `u64`, or the two words `(low, high)` of a profile without `shaderInt64`.
-        let (low, over) = if cx.plan.families.arith.wide {
-            let low = fb.composite_extract(len, &[0])?;
-            let high = fb.composite_extract(len, &[1])?;
-            let zero = k32(fb, 0)?;
-            (low, fb.binary(BinOp::INotEqual, high, zero)?)
-        } else {
-            let low = fb.convert(ConvOp::UConvert, len, u32_)?;
-            let k = psb::k64(fb, 32)?;
-            let high = fb.binary(BinOp::ShiftRightLogical, len, k)?;
-            let zero = psb::k64(fb, 0)?;
-            (low, fb.binary(BinOp::INotEqual, high, zero)?)
-        };
+        // A `u64`: its low word, or `u32::MAX` where its high word is not zero.
+        let low = fb.convert(ConvOp::UConvert, len, u32_)?;
+        let k = psb::k64(fb, 32)?;
+        let high = fb.binary(BinOp::ShiftRightLogical, len, k)?;
+        let zero = psb::k64(fb, 0)?;
+        let over = fb.binary(BinOp::INotEqual, high, zero)?;
         let max = k32(fb, u32::MAX)?;
         fb.select(over, max, low)?
     } else {

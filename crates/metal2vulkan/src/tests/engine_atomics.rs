@@ -40,7 +40,7 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources};
 use crate::spirv::ir::TypedModule;
 
-/// Profiles with and without 64-bit integers.
+/// Profiles with and without 64-bit atomics.
 const PROFILES: [&str; 4] = [
     "moltenvk-m3",
     "runtime-floor",
@@ -537,11 +537,6 @@ fn int64_atomics_refuse_by_the_profiles_features() {
             let Error::Unsupported(u) = e else {
                 panic!("{stem} {space}: {e:?}");
             };
-            // Without Int64 the `zext` is held as two words, so the refusal is the atomic's own: a
-            // 64-bit atomic needs its int64-atomic feature, which such a profile lacks.
-            if !prof.fields().leaf.int64 {
-                assert!(!have, "{stem} {space}");
-            }
             let want = if have {
                 Unsupported::not_implemented(Feature::Lowering(LowerFamily::Access))
             } else {

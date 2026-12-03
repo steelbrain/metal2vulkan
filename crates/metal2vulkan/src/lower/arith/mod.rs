@@ -16,11 +16,8 @@
 //! [`lowered_type`] is what `select` demotes block-crossing values and phis to and what it requires
 //! of terminator operands, [`constant`] is which constants lowering materializes, and
 //! [`spirv_type`] and [`materialize`] are their emission. The representation depends on the AIR
-//! type and `shaderInt64` only: `i1` is `bool`, other integers are held zero-extended in a 32- or
-//! 64-bit unsigned container (so `i8`/`i16`/`i2`/`i40` need no narrow capability), `i33`..`i64` as
-//! two `u32` words without `shaderInt64` ([`wide`]: every operation on them is
-//! `ArithStrategy::Wide`, per chunk in a chunked vector; division unrolled without a loop), `float`
-//! and `double` are native (`f64` needs `shaderFloat64`), and `half` and `bfloat` are held widened
+//! type only: `i1` is `bool`, other integers are held zero-extended in a 32- or 64-bit unsigned
+//! container (so `i8`/`i16`/`i2`/`i40` need no narrow capability), `float` and `double` are native (`f64` needs `shaderFloat64`), and `half` and `bfloat` are held widened
 //! in an `f32` that is always a value of the narrow format ([`narrow`]): each operation rounds its
 //! `f32` result back to the format, so no profile needs `shaderFloat16`; where the device's 16-bit
 //! `+ - *`, kept apart, is Metal's `half` arithmetic and the profile has `shaderFloat16`, a `half`
@@ -83,7 +80,6 @@ pub mod output_precision;
 pub mod pack;
 pub mod srgb;
 pub mod texel_round;
-pub mod wide;
 
 #[cfg(test)]
 mod tests;
@@ -122,42 +118,24 @@ use ops::{BitcastPlan, CastKind};
 /// lowered value of `ty` has, which is always demotable. A type this family does not lower yet is
 /// `Unsupported{Lowering(Arith), NotImplemented}`; a type that needs a capability the profile lacks
 /// is a typed refusal naming it.
-///
-/// On a profile without `shaderInt64` every 64-bit integer scalar or vector is held as two words
-/// ([`legal::widen`]), each chunk of a chunked vector of them too.
 pub fn lowered_type(e: &Entry, p: &DeviceProfile, ty: AirTypeId) -> Result<DemoteTy, Error> {
-    let mut d = demote_of(e.module.types(), ty)?;
-    if legal::holds_wide(p) {
-        d = legal::widen(&d);
-    }
+    let d = demote_of(e.module.types(), ty)?;
     check(p, &d)?;
     Ok(d)
 }
 
-/// `v` as a constant lowering materializes, in its profile-independent representation (64-bit
-/// integers native). It is `Some` only for constants of a type [`lowered_type`] lowers on some
-/// profile; `select` checks the profile. Emission materializes [`constant_in`].
+/// `v` as a constant lowering materializes, in its lowered representation. It is `Some` only for
+/// constants of a type [`lowered_type`] lowers on some profile; `select` checks the profile.
+/// Emission materializes it.
 pub fn constant(e: &Entry, v: Value) -> Option<LoweredConst> {
     let Value::Const(c) = v else { return None };
     legal::lower_const(e, c)
 }
 
-/// [`constant`] in the representation of the plan's profile: 64-bit integers as two words where
-/// the plan holds them so.
-pub fn constant_in(e: &Entry, plan: &ArithPlan, v: Value) -> Option<LoweredConst> {
-    let k = constant(e, v)?;
-    Some(if plan.wide { legal::widen_const(k) } else { k })
-}
-
-/// [`constant`] in lowered representation `d`: the constant itself, or its wide form when `d` is
-/// the wide representation of its type; `None` when neither is `d`.
+/// [`constant`], when its lowered representation is `d`; `None` otherwise.
 pub fn constant_as(e: &Entry, v: Value, d: &DemoteTy) -> Option<LoweredConst> {
     let k = constant(e, v)?;
-    if k.demote() == *d {
-        return Some(k);
-    }
-    let w = legal::widen_const(k);
-    (w.demote() == *d).then_some(w)
+    (k.demote() == *d).then_some(k)
 }
 
 /// The SPIR-V type of lowered representation `ty`, or `None` for one this family does not
@@ -385,9 +363,6 @@ pub enum ArithStrategy {
         elem: Form,
         contract: Contraction,
     },
-    /// An operation with a wide integer operand or result on a profile without `shaderInt64`,
-    /// on the two words of each value ([`wide`]).
-    Wide(wide::WideOp),
     /// An `insertvalue` or `extractvalue` whose result is an aggregate that holds a pointer: no
     /// SPIR-V value ([`aggregate`]).
     PointerAggregate,
@@ -504,7 +479,6 @@ impl FamilyStrategy for ArithStrategy {
             S::LaneShuffle { fragment: true, .. } => "arith.shuffle.fragment",
             S::LaneShuffle { .. } => "arith.shuffle.chunked",
             S::WordBitcast { .. } => "arith.bitcast.chunked",
-            S::Wide(w) => w.name(),
             S::PointerAggregate => "arith.aggregate.pointer",
             S::Handle(_) => "arith.aggregate.handle",
             S::Forward(_) => "arith.aggregate.forward",
@@ -616,7 +590,6 @@ impl FamilyStrategy for ArithStrategy {
             } => chunk::fragment_shuffle_words(*out),
             S::LaneShuffle { out, .. } => chunk::move_words(*out, chunk::LaneMove::Shuffle, false),
             S::WordBitcast { from, to } => chunk::bitcast_words(*from, *to),
-            S::Wide(w) => w.words(),
         }
     }
 
@@ -693,11 +666,6 @@ pub struct ArithPlan {
     /// The widths whose `SignedZeroInfNanPreserve` execution mode the entry declares: those of
     /// `preserve` the profile supports.
     pub modes: BTreeSet<u8>,
-    /// Whether 64-bit integers are held as two words (the profile lacks `shaderInt64`), so emission
-    /// materializes their constants in that form ([`constant_in`]).
-    pub wide: bool,
-    /// The shared division routines the wide divisions call, each defined once by [`declare`].
-    pub divides: BTreeSet<wide::Divide>,
     /// The value each forwarding `extractvalue` reads ([`aggregate::forwarded`]), and the
     /// member-wise phi each member extraction reads.
     pub forwards: BTreeMap<InstId, Value>,
@@ -762,10 +730,7 @@ pub fn routine_words(plan: &ArithPlan) -> impl Iterator<Item = (&'static str, u6
     let fmod = plan
         .fmod
         .then_some((libm::FMOD_NAME, u64::from(libm::FMOD_WORDS)));
-    plan.divides
-        .iter()
-        .map(|d| (wide::DIVIDE, u64::from(d.words())))
-        .chain(fmod)
+    fmod.into_iter()
 }
 
 /// The census name of `air.fast_fmod` on `float` ([`ArithStrategy::FastFmod`]).
@@ -780,7 +745,6 @@ pub const FAST_DIVIDE: &str = "arith.fdiv.fast";
 /// ([`ArithPlan::native_fma`]), and `NativeNanEncoding` where the entry reaches a signalling
 /// `float` NaN constant ([`nan::holds_signalling_float`]).
 pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
-    cx.families.arith.wide = legal::holds_wide(cx.profile);
     cx.families.arith.quantize = narrow::quantize_form(cx.profile);
     cx.families.arith.native_half = narrow::native_rounding(cx.families.arith.quantize).is_some();
     // Under the float controls a `half`'s NaN is the device's conversion's.
@@ -814,19 +778,16 @@ pub fn finish(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     Ok(())
 }
 
-/// The arith family's module-scope objects: the shared wide division routines and precise
-/// `fmod`'s routine (the `GLSL.std.450` import is the serializer's, and constants are
-/// interned where they are used).
+/// The arith family's module-scope objects: precise `fmod`'s routine (the `GLSL.std.450` import is
+/// the serializer's, and constants are interned where they are used).
 #[derive(Clone, Debug, Default)]
 pub struct Declared {
-    /// The function of each of the plan's [`ArithPlan::divides`].
-    pub divides: BTreeMap<wide::Divide, FuncId>,
     /// Precise `fmod`'s routine, when [`ArithPlan::fmod`].
     pub fmod: Option<FuncId>,
 }
 
-/// Declare the arith family's module-scope objects and entry execution modes: one function per
-/// shared division routine the plan calls, and one `SignedZeroInfNanPreserve` per width the plan
+/// Declare the arith family's module-scope objects and entry execution modes: precise `fmod`'s
+/// routine where the plan calls it, and one `SignedZeroInfNanPreserve` per width the plan
 /// selected.
 pub fn declare(
     mb: &mut ModuleBuilder,
@@ -837,9 +798,6 @@ pub fn declare(
         modes.push(ExecMode::SignedZeroInfNanPreserve { width: *w });
     }
     let mut decl = Declared::default();
-    for d in &plan.families.arith.divides {
-        decl.divides.insert(*d, wide::define_divide(mb, *d)?);
-    }
     if plan.families.arith.fmod {
         decl.fmod = Some(libm::define_fmod(mb)?);
     }
@@ -1189,9 +1147,6 @@ pub fn select(
     if chunk::involved(cx, inst) {
         return chunk::select(cx, at, inst, m);
     }
-    if wide::involved(cx, inst) {
-        return wide::select(cx, at, inst);
-    }
     select_in(cx, at, inst, None, m)
 }
 
@@ -1250,8 +1205,7 @@ fn select_in(
         return select_call(cx, at, inst, call, chunk, m);
     }
     let mut ops = operands_of(&inst.kind);
-    // A constant element index is a literal of the instruction, never a materialized value (an
-    // `i64` index needs no `shaderInt64`).
+    // A constant element index is a literal of the instruction, never a materialized value.
     if let InstKind::ExtractElement { idx, .. } | InstKind::InsertElement { idx, .. } = &inst.kind {
         if matches!(idx, Value::Const(_)) {
             ops.retain(|v| v != idx);
@@ -2616,7 +2570,6 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         | S::Null(_)
         | S::Member { .. } => Some(0),
         S::Chunked { parts, .. } => parts.first().and_then(|(_, p)| arity(p)),
-        S::Wide(w) => w.arity(),
         _ => None,
     }
 }
@@ -2792,16 +2745,6 @@ fn value(
         }
         S::IntFn { f, form } => math::int_fn(fb, *f, *form, xs)?,
         S::IntFnBy { f, k, form } => math::funnel_by(fb, *f, *form, *k, xs)?,
-        S::Wide(w) => {
-            let routine = match w.routine() {
-                Some(d) => match cx.decl.families.arith.divides.get(&d) {
-                    Some(f) => Some(*f),
-                    None => return Err(cx.fail("a wide division whose routine is not declared")),
-                },
-                None => None,
-            };
-            wide::emit(fb, w, xs, routine)?
-        }
         S::FloatFn { f, form, contract } => {
             let lib = lib(cx);
             math::float_fn(fb, *f, *form, *contract, xs, &lib)?

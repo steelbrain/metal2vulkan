@@ -203,7 +203,7 @@ fn address(cx: &mut SelectCx<'_>, v: Value, m: &mut Meter) -> Result<Address, Er
             if in_blob {
                 return Err(refuse(AccessCause::ConstantAddress));
             }
-            dynamic::plan_static_guest(cx, &targets, Feature::GpuEncodedIndirectCommands)?;
+            dynamic::plan_static_guest(cx, &targets)?;
             Ok(Address::Static {
                 ptr: operand(cx, v)?,
                 targets,

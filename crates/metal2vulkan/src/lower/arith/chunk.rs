@@ -22,12 +22,6 @@
 //!   moves as its format bits, a 64-bit lane as a word pair), so no 64-bit integer is needed
 //!   for the move itself.
 //!
-//! - **Two-word lanes**: without `shaderInt64` a chunk of 64-bit integer lanes is their wide
-//!   representation (a `uvec2` for a one-lane chunk, else a struct of the low-word and high-word
-//!   vectors), a lane-wise operation is the wide lowering's per chunk (`wide::select_in`), a lane
-//!   move moves both words of the lane, a dynamic index of 64 bits reads its low word (an index of
-//!   `2^32` or more is out of range), and a bitcast takes the lane's words as they are.
-//!
 //! - **`dot`** of chunked vectors sums each chunk's `OpDot` (a product for a one-lane chunk) in
 //!   `f32` and rounds a narrow result once; **`sincos`** of one takes each chunk's sine and
 //!   cosine, and its cosine is stored as one chunked leaf (`memory::leaf`).
@@ -42,7 +36,7 @@ use crate::error::Error;
 use crate::lower::arith::legal::{self, chunk_lanes, not_lowered, Form, Held};
 use crate::lower::arith::libm::Lib;
 use crate::lower::arith::math::{self, FloatFn};
-use crate::lower::arith::{narrow, operands_of, ops, wide, ArithStrategy};
+use crate::lower::arith::{narrow, operands_of, ops, ArithStrategy};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::spirv::builder::FunctionBuilder;
@@ -68,9 +62,8 @@ impl Shape {
         }
     }
 
-    /// Where lane `i` lives: its member path, or, for a lane of two words inside a vector of two
-    /// or more lanes, the paths of its low and high words.
-    fn path(self, i: u32) -> LanePath {
+    /// Where lane `i` lives: its member path (the value itself when empty).
+    fn path(self, i: u32) -> Vec<u32> {
         let (mut prefix, size, j) = if self.chunked {
             let c = i / 4;
             let sizes = chunk_lanes(u32::from(self.lanes));
@@ -78,17 +71,10 @@ impl Shape {
         } else {
             (Vec::new(), u8::try_from(self.lanes).unwrap_or(1), i)
         };
-        if size == 1 {
-            return LanePath::Whole(prefix);
+        if size > 1 {
+            prefix.push(j);
         }
-        if matches!(self.held, Held::Wide { .. }) {
-            let mut hi = prefix.clone();
-            prefix.extend([0, j]);
-            hi.extend([1, j]);
-            return LanePath::Words(prefix, hi);
-        }
-        prefix.push(j);
-        LanePath::Whole(prefix)
+        prefix
     }
 
     /// The form of one lane.
@@ -109,8 +95,7 @@ impl Shape {
     }
 }
 
-/// The shape of AIR type `ty` on the profile (64-bit integer lanes as two words without
-/// `shaderInt64`), or the refusal of one arith does not hold.
+/// The shape of AIR type `ty` on the profile, or the refusal of one arith does not hold.
 pub(super) fn shape_of(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Shape, Error> {
     if let Some((held, lanes)) = legal::chunked(cx.entry.module.types(), ty) {
         let held = legal::held_on(cx.profile, held)?;
@@ -121,20 +106,12 @@ pub(super) fn shape_of(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Shape, Error>
             chunked: true,
         });
     }
-    let f = legal::wide_form_on(cx.entry, cx.profile, ty)?;
+    let f = legal::form_on(cx.entry, cx.profile, ty)?;
     Ok(Shape {
         held: f.held,
         lanes: u16::from(f.lanes),
         chunked: false,
     })
-}
-
-/// Where one lane of a scalar, vector, or chunked value lives ([`Shape::path`]).
-enum LanePath {
-    /// The member at this path (the value itself when empty).
-    Whole(Vec<u32>),
-    /// A two-word lane: its low word and its high word, each a component of a word vector.
-    Words(Vec<u32>, Vec<u32>),
 }
 
 /// Whether `ty` is a chunked vector type.
@@ -183,14 +160,13 @@ fn lanes_of(cx: &SelectCx<'_>, inst: &Inst) -> Option<u32> {
         .map(|(_, n)| n)
 }
 
-/// The integer form of a dynamic lane index `v` (a held integer, or two words, of which the low
-/// one names the lane: an index of `2^32` or more is out of range), or a refusal.
+/// The integer form of a dynamic lane index `v` (a held integer), or a refusal.
 fn index_form(cx: &SelectCx<'_>, v: Value) -> Result<Form, Error> {
     let t = cx
         .value_ty(v)
         .ok_or_else(|| cx.invariant("a lane index without a type"))?;
-    let f = legal::wide_form_on(cx.entry, cx.profile, t)?;
-    if !(f.is_int() || f.is_wide()) || f.lanes != 1 {
+    let f = legal::form_on(cx.entry, cx.profile, t)?;
+    if !f.is_int() || f.lanes != 1 {
         return Err(not_lowered());
     }
     Ok(f)
@@ -325,16 +301,10 @@ pub fn select(
                 // (`dot`) is not lowered per chunk.
                 return Err(not_lowered());
             }
-            // Chunks of two-word lanes are the wide lowering's.
-            let wide_lanes = wide::involved_chunked(cx, inst);
             let mut parts: Vec<(u8, ArithStrategy)> = Vec::new();
             for k in chunk_lanes(n) {
                 if parts.iter().all(|(s, _)| *s != k) {
-                    let part = if wide_lanes {
-                        wide::select_in(cx, at, inst, Some(k))?
-                    } else {
-                        super::select_in(cx, at, inst, Some(k), m)?
-                    };
+                    let part = super::select_in(cx, at, inst, Some(k), m)?;
                     parts.push((k, part));
                 }
             }
@@ -534,39 +504,16 @@ pub enum LaneMove {
     Shuffle,
 }
 
-/// Words to read a two-word lane ([`lane`]): two `OpCompositeExtract` of at most 3 indices (7
-/// words each) and the `uvec2` construct (5).
-const WIDE_READ: u32 = 2 * 7 + 5;
-/// Words to write a two-word lane ([`with_lane`]): its split (two 1-index extracts, 5 words each)
-/// and two `OpCompositeInsert` of at most 3 indices (8 each).
-const WIDE_WRITE: u32 = 2 * 5 + 2 * 8;
-/// A two-word lane's share of building a vector ([`build`]): its split (10 words), its
-/// constituent in the low-word and high-word constructs (2), and at most half of a 2-lane
-/// chunk's two construct headers, join, and member constituent (`(2 * 3 + 5 + 1) / 2`).
-const WIDE_BUILD: u32 = 2 * 5 + 2 + 6;
-/// Words per lane of a dynamic index: the lane constant (4), `OpIEqual` (5), `OpSelect` (6).
-const PICK: u32 = 4 + 5 + 6;
-
 /// An upper estimate of the SPIR-V words of lane move `m` on shape `s` (dynamic: by a dynamic
-/// index), from the emission below. A lane held whole is one extract or insert (the flat bounds); a
-/// two-word lane is read, written, and gathered word by word (19, 26, and 18 words, and 15 per lane
-/// of a dynamic index), each move with 8 words of slack for a new type.
+/// index), from the emission below: a lane is held whole, so a constant move is one extract or
+/// insert.
 pub fn move_words(s: Shape, m: LaneMove, dynamic: bool) -> u32 {
     let n = s.lanes;
-    if !matches!(s.held, Held::Wide { .. }) {
-        return match (m, dynamic) {
-            (LaneMove::Extract | LaneMove::Insert, false) => 8,
-            (LaneMove::Extract, true) => lane_words(n, 24),
-            (LaneMove::Insert, true) => lane_words(n, 40),
-            (LaneMove::Shuffle, _) => lane_words(n, 16),
-        };
-    }
     match (m, dynamic) {
-        (LaneMove::Extract, false) => WIDE_READ + 8,
-        (LaneMove::Insert, false) => WIDE_WRITE + 8,
-        (LaneMove::Extract, true) => lane_words(n, WIDE_READ + PICK) + 8,
-        (LaneMove::Insert, true) => lane_words(n, WIDE_READ + PICK + WIDE_BUILD) + 8,
-        (LaneMove::Shuffle, _) => lane_words(n, WIDE_READ + WIDE_BUILD) + 8,
+        (LaneMove::Extract | LaneMove::Insert, false) => 8,
+        (LaneMove::Extract, true) => lane_words(n, 24),
+        (LaneMove::Insert, true) => lane_words(n, 40),
+        (LaneMove::Shuffle, _) => lane_words(n, 16),
     }
 }
 
@@ -585,17 +532,13 @@ fn operand_error() -> BuildError {
     }
 }
 
-/// Lane `i` of `v` (shape `s`) as a scalar (a two-word lane as its `uvec2`).
+/// Lane `i` of `v` (shape `s`) as a scalar.
 fn lane(fb: &mut FunctionBuilder<'_>, s: Shape, v: SValue, i: u32) -> BResult<SValue> {
-    match s.path(i) {
-        LanePath::Whole(p) if p.is_empty() => Ok(v),
-        LanePath::Whole(p) => fb.composite_extract(v, &p),
-        LanePath::Words(lo, hi) => {
-            let lo = fb.composite_extract(v, &lo)?;
-            let hi = fb.composite_extract(v, &hi)?;
-            wide::join(fb, s.lane_form(), wide::Pair { lo, hi })
-        }
+    let p = s.path(i);
+    if p.is_empty() {
+        return Ok(v);
     }
+    fb.composite_extract(v, &p)
 }
 
 /// `v` (shape `s`) with lane `i` replaced by scalar `x`.
@@ -606,15 +549,11 @@ fn with_lane(
     i: u32,
     x: SValue,
 ) -> BResult<SValue> {
-    match s.path(i) {
-        LanePath::Whole(p) if p.is_empty() => Ok(x),
-        LanePath::Whole(p) => fb.composite_insert(x, v, &p),
-        LanePath::Words(lo, hi) => {
-            let w = wide::split(fb, x)?;
-            let v = fb.composite_insert(w.lo, v, &lo)?;
-            fb.composite_insert(w.hi, v, &hi)
-        }
+    let p = s.path(i);
+    if p.is_empty() {
+        return Ok(x);
     }
+    fb.composite_insert(x, v, &p)
 }
 
 /// Every lane of `v` (shape `s`) as a scalar.
@@ -626,28 +565,14 @@ fn lanes(fb: &mut FunctionBuilder<'_>, s: Shape, v: SValue) -> BResult<Vec<SValu
     Ok(out)
 }
 
-/// The scalar or vector of `xs.len()` lanes of `held` with scalar lanes `xs` (two-word lanes
-/// gathered into their low-word and high-word vectors).
+/// The scalar or vector of `xs.len()` lanes of `held` with scalar lanes `xs`.
 fn vector_of(fb: &mut FunctionBuilder<'_>, held: Held, xs: &[SValue]) -> BResult<SValue> {
     let lanes = u8::try_from(xs.len()).map_err(|_| operand_error())?;
     if lanes == 1 {
         return xs.first().copied().ok_or_else(operand_error);
     }
-    let f = Form { held, lanes };
-    if !f.is_wide() {
-        let t = ops::ty(fb, f)?;
-        return fb.composite_construct(t, xs);
-    }
-    let t = ops::ty(fb, wide::words_form(lanes))?;
-    let (mut los, mut his) = (Vec::with_capacity(xs.len()), Vec::with_capacity(xs.len()));
-    for x in xs {
-        let w = wide::split(fb, *x)?;
-        los.push(w.lo);
-        his.push(w.hi);
-    }
-    let lo = fb.composite_construct(t, &los)?;
-    let hi = fb.composite_construct(t, &his)?;
-    wide::join(fb, f, wide::Pair { lo, hi })
+    let t = ops::ty(fb, Form { held, lanes })?;
+    fb.composite_construct(t, xs)
 }
 
 /// The value of shape `s` with scalar lanes `xs`.
@@ -666,16 +591,6 @@ fn build(fb: &mut FunctionBuilder<'_>, s: Shape, xs: &[SValue]) -> BResult<SValu
         return Err(operand_error());
     };
     fb.composite_construct(t, &members)
-}
-
-/// A dynamic lane index `i` of form `index` as a held integer: a two-word index's low word (an
-/// index of `2^32` or more is out of range, so any lane or none will do).
-fn index_value(fb: &mut FunctionBuilder<'_>, index: Form, i: SValue) -> BResult<(Form, SValue)> {
-    if index.is_wide() {
-        Ok((wide::words_form(1), wide::low_word(fb, i)?))
-    } else {
-        Ok((index, i))
-    }
 }
 
 /// Emit a lane-wise operation per chunk: `parts` holds the operation per chunk size, `wide`
@@ -734,7 +649,6 @@ pub fn extract(
         (Some(i), _) => lane(fb, src, v, i),
         (None, Some(f)) => {
             let i = xs.get(1).copied().ok_or_else(operand_error)?;
-            let (f, i) = index_value(fb, f, i)?;
             let ls = lanes(fb, src, v)?;
             pick(fb, f, i, &ls)
         }
@@ -756,7 +670,6 @@ pub fn insert(
         (Some(i), _) => with_lane(fb, dst, v, i, e),
         (None, Some(f)) => {
             let i = xs.get(2).copied().ok_or_else(operand_error)?;
-            let (f, i) = index_value(fb, f, i)?;
             let mut ls = lanes(fb, dst, v)?;
             for (k, l) in ls.iter_mut().enumerate() {
                 let kk = ops::splat(fb, f, k as u64)?;
@@ -800,7 +713,6 @@ const FRAGMENT_LANES: usize = 2;
 fn fragment_shape(s: Shape) -> bool {
     s.chunked
         && s.lanes == 64
-        && !matches!(s.held, Held::Wide { .. })
         && chunk_lanes(u32::from(s.lanes))
             .first()
             .is_some_and(|&k| usize::from(k) >= FRAGMENT_LANES)
@@ -877,11 +789,6 @@ fn words_of(fb: &mut FunctionBuilder<'_>, s: Shape, v: SValue) -> BResult<Vec<SV
     let mut at = 0u32;
     for x in lanes(fb, s, v)? {
         match (bits, lane.held) {
-            // Two words already.
-            (_, Held::Wide { .. }) => {
-                words.push(fb.composite_extract(x, &[0])?);
-                words.push(fb.composite_extract(x, &[1])?);
-            }
             (64, _) => {
                 let pair = ops::ty(
                     fb,
@@ -950,12 +857,7 @@ fn from_words(fb: &mut FunctionBuilder<'_>, s: Shape, ws: &[SValue]) -> BResult<
                     },
                 )?;
                 let p = fb.composite_construct(pair, &[lo, hi])?;
-                // A two-word lane is the pair itself.
-                xs.push(if lane.is_wide() {
-                    p
-                } else {
-                    fb.convert(ConvOp::Bitcast, p, lt)?
-                });
+                xs.push(fb.convert(ConvOp::Bitcast, p, lt)?);
             }
             (32, Held::Float(_)) => {
                 let w = next.next().ok_or_else(operand_error)?;

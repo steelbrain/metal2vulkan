@@ -172,7 +172,7 @@ impl FunctionBuilder<'_> {
                 }
                 self.bool_ty(x.n)?
             }
-            BinOp::IAddCarry | BinOp::ISubBorrow | BinOp::UMulExtended | BinOp::SMulExtended => {
+            BinOp::IAddCarry | BinOp::UMulExtended | BinOp::SMulExtended => {
                 // The struct members, and so both operands, share one type; all but
                 // `SMulExtended` require it unsigned.
                 let unsigned = op != BinOp::SMulExtended;
