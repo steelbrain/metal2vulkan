@@ -590,7 +590,9 @@ pub enum Refusal {
     /// what the function's access there asks: `ShaderRead` for a `sample` or `read` slot, whatever
     /// the function does there (a size query alone included), `ShaderWrite` for a `write` or
     /// `read_write` slot, and both for a `read_write` slot it reads. The usage is the texture's:
-    /// Metal's unknown usage takes every use, and a view's is its texture's, a view made with a
+    /// Metal's unknown usage takes every use, the private bit `BlockWritesOnly` (`0x10000`) takes
+    /// a write as `ShaderWrite` does (Metal's validation passes the write, an Apple M3 Max, macOS
+    /// 27.0.1, job m3-max-83917), and a view's is its texture's, a view made with a
     /// swizzle included (the runtime's known gap: its write runs, where Metal's validation stops
     /// it). The bind takes the texture, as Metal's does; the command binds and records nothing.
     /// Without the usage a slot reaches no element of the texture's (a texture no shader reaches

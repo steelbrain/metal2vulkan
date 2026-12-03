@@ -2319,7 +2319,11 @@ made, with no lock, and never rewritten for layouts.
   included (M3 Max, macOS 27.0.1, job m3-max-80068); the runtime asks `ShaderWrite` alone at such a
   slot, as its write reaches the storage element alone, so a texture of `ShaderWrite` alone runs
   there, as plain Metal runs it. The usage is the texture's: Metal's unknown usage takes every
-  access, and a view's is its texture's, a view made with a swizzle included (Known gaps of
+  access; the private bit `BlockWritesOnly` (`0x10000`), which the public header does not define,
+  takes a write as `ShaderWrite` does, with the storage element (a kernel's write to an
+  `RGBA8Unorm` texture of `ShaderRead | RenderTarget | BlockWritesOnly` lands, Shared and Private,
+  and Metal's validation passes it where it stops the same write without the bit: M3 Max, macOS
+  27.0.1, job m3-max-83917); and a view's is its texture's, a view made with a swizzle included (Known gaps of
   textures: its write runs, where Metal's validation stops it). Any texture binds, as Metal's does;
   a dispatch or a draw whose function uses a slot whose texture lacks the usage is
   `Refusal::TextureUsageAtSlot` (the stage, the slot and the usage), found when the pipeline state

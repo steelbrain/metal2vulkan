@@ -111,7 +111,10 @@ pub struct TextureDescriptor {
     /// `arrayLength`: the slices of an array type (a cube array's cubes); 1 otherwise.
     pub array_length: u32,
     /// `usage`. `Unknown` (no bits) is taken as Metal takes it: shader read, shader write,
-    /// render target and pixel-format view. The runtime keeps the field as given and answers no
+    /// render target and pixel-format view. The private bit `BlockWritesOnly` (`0x10000`), which
+    /// the public header does not define, is taken as also `ShaderWrite`: a kernel's write to such
+    /// a texture lands and Metal's validation passes it (an Apple M3 Max, macOS 27.0.1, job
+    /// m3-max-83917). The runtime keeps the field as given and answers no
     /// `usage` getter; Metal's texture reports its usage by three rules (measured on an Apple M3
     /// Max under macOS 27.0.1): no bits report those four usages (`0x17`), bits that name no
     /// usage are dropped (`0x8` reports `0`), and `ShaderAtomic` is dropped (an `R32Uint`
@@ -3059,8 +3062,13 @@ fn checked(d: &TextureDescriptor) -> Result<(Shape, TextureUsage), Error> {
     Ok((shape, usage_taken(d)))
 }
 
-/// The usage a descriptor takes: its own, and every usage for Metal's unknown usage, as Metal
-/// takes it.
+/// The usage a descriptor takes: its own, every usage for Metal's unknown usage, and
+/// `ShaderWrite` beside the private bit `BlockWritesOnly` (`0x10000`), as Metal takes them. The
+/// public `MTLTexture.h` of macOS 27.0.1 does not define that bit. On an Apple M3 Max under macOS
+/// 27.0.1 (job m3-max-83917), a kernel's write through an `access::write` slot to an `RGBA8Unorm`
+/// texture of `ShaderRead | RenderTarget | BlockWritesOnly` (`0x10005`) lands, Shared and Private,
+/// and Metal's validation passes it, where it stops the same write to a texture of `0x5`. So the
+/// texture takes the storage element and the writes of a `ShaderWrite` one.
 fn usage_taken(d: &TextureDescriptor) -> TextureUsage {
     match d.usage.is_empty() {
         true => {
@@ -3068,6 +3076,9 @@ fn usage_taken(d: &TextureDescriptor) -> TextureUsage {
                 | TextureUsage::SHADER_WRITE
                 | TextureUsage::RENDER_TARGET
                 | TextureUsage::PIXEL_FORMAT_VIEW
+        }
+        false if d.usage.contains(TextureUsage::BLOCK_WRITES_ONLY) => {
+            d.usage | TextureUsage::SHADER_WRITE
         }
         false => d.usage,
     }
@@ -6458,16 +6469,16 @@ pub(crate) trait TextureObject {
         }
     }
 
-    /// Where it is made for shader writes (`ShaderWrite`, or Metal's unknown usage) but has no
-    /// storage element, which shaders write it and read it as storage through
+    /// Where it is made for shader writes (`ShaderWrite`, `BlockWritesOnly` or Metal's unknown
+    /// usage, [`usage_taken`]) but has no storage element, which shaders write it and read it as storage through
     /// (`Arrays::place_texture`), or has its sRGB twin's ([`encodes`](Self::encodes)), which only
     /// a write at a slot of its kernel's sRGB variant encodes: its pixel format, which
     /// [`Gap::StorageElement`] names. Never a multisampled texture, which no shader writes
     /// (`multisampled`).
     fn unstored(&self) -> Option<PixelFormat> {
         let d = &self.object().descriptor;
-        let written = (d.usage.is_empty() || d.usage.contains(TextureUsage::SHADER_WRITE))
-            && !multisampled(d.texture_type);
+        let written =
+            usage_taken(d).contains(TextureUsage::SHADER_WRITE) && !multisampled(d.texture_type);
         let stored = self.object().stores() && !self.encodes();
         (written && !stored).then_some(d.pixel_format)
     }
@@ -6566,7 +6577,8 @@ pub(crate) trait TextureObject {
 
     /// The usage a function's use of it at a texture slot asks of it
     /// (`crate::pipeline::slot_usage`, [`Refusal::TextureUsageAtSlot`]): its descriptor's, Metal's
-    /// unknown usage as the four uses Metal answers for it. A view's descriptor reports its base
+    /// unknown usage as the four uses Metal answers for it, and `BlockWritesOnly` with
+    /// `ShaderWrite` beside it, whose write Metal's validation passes ([`usage_taken`]). A view's descriptor reports its base
     /// texture's usage, a view made with a swizzle included, whose write runs and stores the
     /// texels unswizzled (the runtime's known gap of swizzles), where Metal answers such a view's
     /// usage as `ShaderRead` and `PixelFormatView` alone and its validation stops the write.
