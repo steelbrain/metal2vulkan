@@ -1178,7 +1178,7 @@ impl NewRuntime {
         id: u64,
         call: &Call,
         named: [Option<(u64, u64)>; N],
-    ) -> Result<Option<[Option<(rt::Buffer, u64)>; N]>, PlayError> {
+    ) -> Result<Option<[AtOffset; N]>, PlayError> {
         if (named.iter().flatten()).any(|&(buffer, _)| self.skipped(buffer)) {
             self.skips.draws += 1;
             return Ok(None);
@@ -1248,8 +1248,11 @@ fn patch_indices(call: &Call, at: usize) -> Result<Option<(u64, u64)>, PlayError
     }
 }
 
+/// A buffer a draw names, as the runtime's, at its offset; none where the draw names none.
+type AtOffset = Option<(rt::Buffer, u64)>;
+
 /// A buffer at its offset, as the runtime's draws take it.
-fn at_offset(buffer: &Option<(rt::Buffer, u64)>) -> Option<(&rt::Buffer, u64)> {
+fn at_offset(buffer: &AtOffset) -> Option<(&rt::Buffer, u64)> {
     buffer.as_ref().map(|(buffer, offset)| (buffer, *offset))
 }
 
