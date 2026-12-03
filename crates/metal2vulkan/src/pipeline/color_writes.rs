@@ -488,7 +488,9 @@ pub(crate) fn alpha_in_red_colors(
 /// in a render pipeline whose color attachments are `colors` on `p`: [`alpha_in_red_colors`]'s,
 /// for the attachments it writes through output variables of either dual-source index or reads
 /// through an input attachment, the set it must have compiled under
-/// (`StageIo::alpha_in_red_colors`).
+/// (`StageIo::alpha_in_red_colors`). A read through the element pushed for the attachment under
+/// the identity domains (`PushField::FetchedColor`) is none of them: the element's view presents
+/// Metal's alpha, which the function reads with no conversion and records nowhere.
 pub(crate) fn wanted_alpha_in_red(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],
@@ -651,7 +653,10 @@ pub(crate) fn wanted_rotated_blends(
 /// The extended-range writes and reads the fragment stage `fragment` compiles under in a render
 /// pipeline whose color attachments are `colors` and whose `textureWriteRoundingMode` is
 /// `rounding`: [`extended_range_colors`]'s, for the attachments it writes through output
-/// variables of dual-source index 0 or reads through input attachments.
+/// variables of dual-source index 0 or reads through input attachments. A read through the element
+/// pushed for the attachment under the identity domains (`PushField::FetchedColor`) is none of
+/// them: such a read of an extended-range attachment is refused, by the lowering
+/// (`lower::fragment::color`) and by link.
 pub(crate) fn wanted_extended_range(
     fragment: &FunctionArtifact,
     colors: &[Option<ColorAttachmentDescriptor>],

@@ -375,16 +375,13 @@ surface! {
         enum BufferKind N;
         struct BufferSlot N;
         struct CommandWrites E;
-        struct LevelReads N;
         enum NumberedSampler N;
         enum PatchDomain N;
         struct PipelineInterface N;
         struct PlacedField N;
         enum PushLoc N;
         struct PushPlacement N;
-        struct SampledLevels N;
         struct SamplerArray N;
-        struct SamplerLevels N;
         struct SamplerSlot N;
         enum SlotInterface N;
         struct TextureAccess N;
@@ -608,6 +605,7 @@ surface! {
         fn required_storage_texel_buffer;
         fn texel_buffer_words;
         fn texel_buffer_form;
+        fn texel_buffer_read_write;
         const WORD_FORMATS;
         fn texel_words;
         fn word_format;

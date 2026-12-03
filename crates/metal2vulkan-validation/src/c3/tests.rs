@@ -282,6 +282,7 @@ fn noting(mut row: CandidateObservation, notes: &[PrecisionNote]) -> CandidateOb
         out_of_bounds: None,
         rate_map_pass: None,
         artifact: None,
+        output_words: None,
     });
     row
 }
@@ -1115,9 +1116,9 @@ fn a_device_interpolation_row_stays_a_mismatch() {
                 containment: None,
             }],
             artifact: None,
+            output_words: None,
         });
-        row.comparison = ComparisonClass::Unbounded([note].into());
-        row.status = noted_if_different(row.status);
+        row.comparison = ComparisonClass::Exact;
         assert!(row.class_holds());
         row
     };
@@ -1223,9 +1224,16 @@ fn deferred_and_never_reviewed(note: PrecisionNote, label: &str) {
                 containment: None,
             }],
             artifact: None,
+            output_words: None,
         });
-        row.comparison = ComparisonClass::Unbounded([note].into());
-        row.status = noted_if_different(row.status);
+        // The class the census derives: unbounded by a note that explains a difference, exact
+        // under one only recorded, whose difference stays a mismatch.
+        row.comparison = row.census.as_ref().unwrap().comparison_class();
+        if row.comparison != ComparisonClass::Exact {
+            row.status = noted_if_different(row.status);
+        }
+        // A mismatch names the answer gap its words decide, as the engine records it.
+        row.held_open_by = AnswerGap::held_by_words(&row.judgement(&sampled, &METAL, output));
         assert!(row.class_holds());
         row
     };
@@ -2018,8 +2026,9 @@ fn unbounded_by(row: CandidateObservation, notes: &[PrecisionNote]) -> Candidate
 
 /// A row left unbounded by `HalfOutputFastMathBlend` (a fast-math function's `half` color output
 /// into a blend Metal's compiler fuses and regroups per pipeline) shows the fast-math regrouping
-/// cause, as one left unbounded by `FastMathRewrites` does; one left unbounded by
-/// `HalfOutputPrecision` alone (a module without fast math) does not.
+/// cause, as one left unbounded by `FastMathRewrites` does; one that records only
+/// `HalfOutputPrecision` (a module without fast math; a recorded note, its row's class exact) does
+/// not.
 #[test]
 fn a_fast_math_blend_of_a_half_output_shows_the_regrouping_cause() {
     let blend = case(1, "half_blend");
@@ -2027,7 +2036,13 @@ fn a_fast_math_blend_of_a_half_output_shows_the_regrouping_cause() {
     let regrouping = Cause::FastMathRegrouping;
     assert!(regrouping.shown_by(&row(&[PrecisionNote::HalfOutputFastMathBlend])));
     assert!(regrouping.shown_by(&row(&[PrecisionNote::FastMathRewrites])));
-    assert!(!regrouping.shown_by(&row(&[PrecisionNote::HalfOutputPrecision])));
+    let mut recorded = noting(
+        new_row(&blend, GPU, &DEVICE, &METAL),
+        &[PrecisionNote::HalfOutputPrecision],
+    );
+    recorded.comparison = recorded.census.as_ref().unwrap().comparison_class();
+    assert!(recorded.class_holds());
+    assert!(!regrouping.shown_by(&recorded));
     assert!(!Cause::AppleReading.shown_by(&row(&[PrecisionNote::HalfOutputFastMathBlend])));
 }
 
@@ -2365,8 +2380,8 @@ fn each_venue_keys_its_slots_with_its_profiles_key() {
 
 /// Each answer gap is decided from each venue's committed profile. Of the committed venues, arm64
 /// lavapipe alone runs fragment subgroups of fewer than two quads (its 4-lane subgroups); x86
-/// lavapipe's 8 and the GPUs' hold two or more. Every venue has the clipped-primitive split. The
-/// venue keys record each for the venue's slot.
+/// lavapipe's 8 and the GPUs' hold two or more. Every venue has the clipped-primitive split, and
+/// the two gaps a row's words decide. The venue keys record each for the venue's slot.
 #[test]
 fn each_answer_gap_is_decided_from_each_venues_profile() {
     let committed = Venues::load(&Venues::committed_path()).unwrap();
@@ -2386,6 +2401,8 @@ fn each_answer_gap_is_decided_from_each_venues_profile() {
             AnswerGap::QuadsSplitByClipping,
             BTreeSet::from(["gate-lavapipe", "gate-lavapipe-x86_64"]),
         ),
+        (AnswerGap::HelperThreadWords, all.clone()),
+        (AnswerGap::OrderedFetchWithinDraw, all.clone()),
     ] {
         let mut with = BTreeSet::new();
         for venue in &committed.venues {
@@ -2448,6 +2465,18 @@ fn a_subgroup_gap_names_a_mismatch_only_where_the_device_has_it() {
         ..ReviewedList::default()
     };
     assert_eq!(list.check(), Ok(()));
+    // A gap a row's words decide is never listed.
+    for gap in [
+        AnswerGap::HelperThreadWords,
+        AnswerGap::OrderedFetchWithinDraw,
+    ] {
+        let mut listed = list.clone();
+        listed.answer_gaps[0].gap = gap;
+        assert!(listed
+            .check()
+            .unwrap_err()
+            .contains("which a row's words decide"));
+    }
     let mut keys = VenueKeys::default();
     let judged = |input: &C3Input, keys: &VenueKeys, list: &ReviewedList| {
         report_of(input, list, &C1List::default(), &venues(), keys)
@@ -3017,6 +3046,7 @@ fn a_deferred_near_equivalent_stays_open_with_its_reason() {
             containment: None,
         }],
         artifact: None,
+        output_words: None,
     });
     row.comparison = ComparisonClass::Unbounded([PrecisionNote::SparseResidency].into());
     row.status = noted_if_different(row.status);

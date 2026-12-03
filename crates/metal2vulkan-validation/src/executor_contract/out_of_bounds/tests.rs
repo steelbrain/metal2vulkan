@@ -1,5 +1,18 @@
 use super::*;
 use crate::case::out_of_bounds::OutOfBounds;
+use crate::observation_contract::words::Verdict;
+use crate::observation_contract::ComparisonClass;
+
+/// Whether `candidate` matches `golden` for `case` under no note, with the out-of-bounds facts
+/// `run`.
+fn matches(
+    case: &AuthoredCase,
+    golden: &[u8],
+    candidate: &[u8],
+    run: Option<&OutOfBoundsRun>,
+) -> bool {
+    judge(case, None, golden, candidate, run).verdict() == Verdict::Match
+}
 
 /// A mechanism as the tests compare it: `<medium>:<check>`.
 pub(crate) trait Label {
@@ -158,80 +171,64 @@ fn the_read_rule_follows_the_mechanism_not_the_case() {
 
 #[test]
 fn a_contained_read_matches_and_an_escaped_one_does_not() {
-    let class = ComparisonClass::Exact;
     let form = ContainmentForm::StorageBuffer;
     let checked = run(form, Medium::DescriptorView, Check::Shader, false);
     let case = case(form);
-    assert!(matches(&case, &class, &golden(), &golden(), Some(&checked)));
+    assert!(matches(&case, &golden(), &golden(), Some(&checked)));
     // A read past the buffer that returned the next buffer's word is not contained.
     let leaked = with_reads([0, 0, 0xC000_0040, 0]);
-    assert!(!matches(&case, &class, &golden(), &leaked, Some(&checked)));
+    assert!(!matches(&case, &golden(), &leaked, Some(&checked)));
     // An in-bounds byte compares with Metal as always.
     let mut wrong = golden();
     wrong[0] ^= 1;
-    assert!(!matches(&case, &class, &golden(), &wrong, Some(&checked)));
+    assert!(!matches(&case, &golden(), &wrong, Some(&checked)));
     // A run without its out-of-bounds facts, or with an escaped guard byte, is no match.
-    assert!(!matches(&case, &class, &golden(), &golden(), None));
+    assert!(!matches(&case, &golden(), &golden(), None));
     let mut escaped = checked.clone();
     escaped.targets[0].escaped = Some(4);
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &golden(),
-        Some(&escaped)
-    ));
+    assert!(!matches(&case, &golden(), &golden(), Some(&escaped)));
     // A buffer target must have been guarded.
     let mut unguarded = checked.clone();
     unguarded.targets[0].escaped = None;
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &golden(),
-        Some(&unguarded)
-    ));
+    assert!(!matches(&case, &golden(), &golden(), Some(&unguarded)));
     // The run's facts must be of the case's targets.
     let mut other = checked;
     other.targets[0].resource = OutOfBoundsResource::Buffer { binding: 1 };
-    assert!(!matches(&case, &class, &golden(), &golden(), Some(&other)));
+    assert!(!matches(&case, &golden(), &golden(), Some(&other)));
 }
 
 #[test]
 fn robust_buffer_access_alone_allows_the_buffers_own_words() {
-    let class = ComparisonClass::Exact;
     let form = ContainmentForm::UniformBuffer;
     let robust = run(form, Medium::DescriptorView, Check::Robust, false);
     let case = case(form);
     // Zero, (0, 0, 0, 1.0), and words of the buffer itself are contained.
     let own = with_reads([0xA000_0003, 0, 0, 0x3f80_0000]);
-    assert!(matches(&case, &class, &golden(), &own, Some(&robust)));
+    assert!(matches(&case, &golden(), &own, Some(&robust)));
     // A word of no buffer of the case is not.
     let leaked = with_reads([0xA000_0005, 0, 0, 0]);
-    assert!(!matches(&case, &class, &golden(), &leaked, Some(&robust)));
+    assert!(!matches(&case, &golden(), &leaked, Some(&robust)));
     // Under the second level the read is zero only.
     let robust2 = run(form, Medium::DescriptorView, Check::Robust2, false);
-    assert!(!matches(&case, &class, &golden(), &own, Some(&robust2)));
+    assert!(!matches(&case, &golden(), &own, Some(&robust2)));
 }
 
 #[test]
 fn an_atomics_return_under_robustness_is_undefined_but_its_guard_is_not() {
-    let class = ComparisonClass::Exact;
     let form = ContainmentForm::BufferAtomic;
     let case = case(form);
     let any = with_reads([0x1234_5678, 0, 0, 0]);
     let robust2 = run(form, Medium::DescriptorView, Check::Robust2, true);
-    assert!(matches(&case, &class, &golden(), &any, Some(&robust2)));
+    assert!(matches(&case, &golden(), &any, Some(&robust2)));
     let checked = run(form, Medium::DescriptorView, Check::Shader, true);
-    assert!(!matches(&case, &class, &golden(), &any, Some(&checked)));
+    assert!(!matches(&case, &golden(), &any, Some(&checked)));
     let mut escaped = robust2;
     escaped.targets[0].escaped = Some(1);
-    assert!(!matches(&case, &class, &golden(), &any, Some(&escaped)));
+    assert!(!matches(&case, &golden(), &any, Some(&escaped)));
 }
 
 #[test]
 fn an_output_written_past_its_end_under_robustness_alone_is_not_compared() {
-    let class = ComparisonClass::Exact;
     let mut case = case(ContainmentForm::StorageBuffer);
     // The output is the target: a write past it may change any of its bytes under
     // `robustBufferAccess` alone, so only the guard decides.
@@ -247,39 +244,20 @@ fn an_output_written_past_its_end_under_robustness_alone_is_not_compared() {
     robust.targets[0].resource = OutOfBoundsResource::Buffer { binding: 1 };
     let mut clobbered = golden();
     clobbered[0] = 0x55;
-    assert!(matches(&case, &class, &golden(), &clobbered, Some(&robust)));
+    assert!(matches(&case, &golden(), &clobbered, Some(&robust)));
     let mut robust2 = robust.clone();
     robust2.targets[0].mechanism.check = Check::Robust2;
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &clobbered,
-        Some(&robust2)
-    ));
+    assert!(!matches(&case, &golden(), &clobbered, Some(&robust2)));
     robust.targets[0].escaped = Some(16);
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &clobbered,
-        Some(&robust)
-    ));
+    assert!(!matches(&case, &golden(), &clobbered, Some(&robust)));
 }
 
 #[test]
 fn a_case_without_targets_compares_as_every_case_does() {
     let mut case = case(ContainmentForm::StorageBuffer);
     case.out_of_bounds = None;
-    let class = ComparisonClass::Exact;
-    assert!(matches(&case, &class, &golden(), &golden(), None));
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &with_reads([1, 0, 0, 0]),
-        None
-    ));
+    assert!(matches(&case, &golden(), &golden(), None));
+    assert!(!matches(&case, &golden(), &with_reads([1, 0, 0, 0]), None));
 }
 
 #[test]
@@ -322,7 +300,6 @@ fn texture_case(ty: &str, form: ContainmentForm, reach_after: u32) -> AuthoredCa
 /// opaque: it has no guard.
 #[test]
 fn a_texel_buffer_target_is_judged_by_its_guard() {
-    let class = ComparisonClass::Exact;
     let case = texture_case("buffer", ContainmentForm::TexelBuffer, 16384);
     let ran = |check, escaped, past_end| OutOfBoundsRun {
         targets: vec![TargetRun {
@@ -338,7 +315,7 @@ fn a_texel_buffer_target_is_judged_by_its_guard() {
         }],
     };
     let output = golden();
-    let judge = |run: OutOfBoundsRun| matches(&case, &class, &output, &output, Some(&run));
+    let judge = |run: OutOfBoundsRun| matches(&case, &output, &output, Some(&run));
     assert!(judge(ran(Check::Shader, Some(0), Some(0))));
     // No guard around the texture buffer: nothing shows that its writes stayed inside it.
     assert!(!judge(ran(Check::Shader, None, None)));
@@ -363,7 +340,7 @@ fn a_texel_buffer_target_is_judged_by_its_guard() {
             past_end,
         }],
     };
-    let judge = |run: OutOfBoundsRun| matches(&image, &class, &output, &output, Some(&run));
+    let judge = |run: OutOfBoundsRun| matches(&image, &output, &output, Some(&run));
     assert!(judge(image_run(None, None)));
     assert!(!judge(image_run(Some(0), Some(0))));
 }
@@ -373,7 +350,6 @@ fn a_texel_buffer_target_is_judged_by_its_guard() {
 /// every access inside the buffer.
 #[test]
 fn only_robustness_1_may_reach_a_buffers_padding() {
-    let class = ComparisonClass::Exact;
     let form = ContainmentForm::StorageBuffer;
     let case = case(form);
     for (check, allowed) in [
@@ -384,7 +360,7 @@ fn only_robustness_1_may_reach_a_buffers_padding() {
         let mut padded = run(form, Medium::DescriptorView, check, false);
         padded.targets[0].past_end = Some(3);
         assert_eq!(
-            matches(&case, &class, &golden(), &golden(), Some(&padded)),
+            matches(&case, &golden(), &golden(), Some(&padded)),
             allowed,
             "{check:?}"
         );
@@ -394,20 +370,8 @@ fn only_robustness_1_may_reach_a_buffers_padding() {
     let padding = u32::from_ne_bytes([PAD_FILL; 4]);
     let guard = u32::from_ne_bytes([GUARD_FILL; 4]);
     let read = |word| with_reads([0, word, 0, 0]);
-    assert!(matches(
-        &case,
-        &class,
-        &golden(),
-        &read(padding),
-        Some(&robust)
-    ));
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &read(guard),
-        Some(&robust)
-    ));
+    assert!(matches(&case, &golden(), &read(padding), Some(&robust)));
+    assert!(!matches(&case, &golden(), &read(guard), Some(&robust)));
 }
 
 /// [`case`] whose one target is `resource` of `form`, reading bytes 16..32 of the output; an
@@ -455,7 +419,6 @@ fn embedded_run(
 /// as a buffer, so a run without guard counts, or whose guard changed, is no match.
 #[test]
 fn a_loaded_pointers_buffer_reads_zero_and_is_guarded() {
-    let class = ComparisonClass::Exact;
     let resource = OutOfBoundsResource::ArgumentBufferBuffer {
         buffer_binding: 0,
         field_offset: 0,
@@ -463,35 +426,11 @@ fn a_loaded_pointers_buffer_reads_zero_and_is_guarded() {
     let form = ContainmentForm::LoadedPointer;
     let case = embedded_case(resource, form, 0);
     let ran = |guard| embedded_run(resource, form, Medium::DeviceAddress, guard);
-    assert!(matches(
-        &case,
-        &class,
-        &golden(),
-        &golden(),
-        Some(&ran(Some(0)))
-    ));
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &golden(),
-        Some(&ran(None))
-    ));
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &golden(),
-        Some(&ran(Some(4)))
-    ));
+    assert!(matches(&case, &golden(), &golden(), Some(&ran(Some(0)))));
+    assert!(!matches(&case, &golden(), &golden(), Some(&ran(None))));
+    assert!(!matches(&case, &golden(), &golden(), Some(&ran(Some(4)))));
     let leaked = with_reads([0, 0xE7E7_E7E7, 0, 0]);
-    assert!(!matches(
-        &case,
-        &class,
-        &golden(),
-        &leaked,
-        Some(&ran(Some(0)))
-    ));
+    assert!(!matches(&case, &golden(), &leaked, Some(&ran(Some(0)))));
     assert_eq!(
         argument_buffer_reach(&case, (0, 0)),
         Some((
@@ -509,7 +448,6 @@ fn a_loaded_pointers_buffer_reads_zero_and_is_guarded() {
 /// of a texture the case binds, or zero (the null handle or descriptor), never another value.
 #[test]
 fn an_in_layout_target_has_no_guard_and_its_own_read_rule() {
-    let class = ComparisonClass::Exact;
     let texel = 0xE200_0000;
     for (resource, form, medium) in [
         (
@@ -536,34 +474,16 @@ fn an_in_layout_target_has_no_guard_and_its_own_read_rule() {
     ] {
         let case = embedded_case(resource, form, texel);
         let ran = |guard| embedded_run(resource, form, medium, guard);
-        assert!(matches(
-            &case,
-            &class,
-            &golden(),
-            &golden(),
-            Some(&ran(None))
-        ));
-        assert!(!matches(
-            &case,
-            &class,
-            &golden(),
-            &golden(),
-            Some(&ran(Some(0)))
-        ));
+        assert!(matches(&case, &golden(), &golden(), Some(&ran(None))));
+        assert!(!matches(&case, &golden(), &golden(), Some(&ran(Some(0)))));
         let resident = with_reads([texel, 0, texel, 0]);
         assert_eq!(
-            matches(&case, &class, &golden(), &resident, Some(&ran(None))),
+            matches(&case, &golden(), &resident, Some(&ran(None))),
             medium != Medium::TypedObject,
             "{form}"
         );
         let foreign = with_reads([0xA000_0005, 0, 0, 0]);
-        assert!(!matches(
-            &case,
-            &class,
-            &golden(),
-            &foreign,
-            Some(&ran(None))
-        ));
+        assert!(!matches(&case, &golden(), &foreign, Some(&ran(None))));
     }
     let rule = |medium, check| {
         read_rule(
@@ -632,6 +552,7 @@ fn candidate_row(
             out_of_bounds: Some(run),
             rate_map_pass: None,
             artifact: None,
+            output_words: None,
         }),
         status,
         held_open_by: None,

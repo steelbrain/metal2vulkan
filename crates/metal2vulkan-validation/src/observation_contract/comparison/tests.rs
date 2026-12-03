@@ -16,14 +16,6 @@ fn class(notes: &[PrecisionNote], strategies: &[&str]) -> ComparisonClass {
     ComparisonClass::derive(notes.iter().copied(), strategies.iter().copied())
 }
 
-fn halves(lanes: &[u16]) -> Vec<u8> {
-    lanes.iter().flat_map(|lane| lane.to_le_bytes()).collect()
-}
-
-fn floats(lanes: &[u32]) -> Vec<u8> {
-    lanes.iter().flat_map(|lane| lane.to_le_bytes()).collect()
-}
-
 /// Every note the product records today, with its row of the derivation table. A note added to
 /// the product without a row here derives `Unbounded` (the wildcard arm), never a tolerance.
 #[test]
@@ -40,7 +32,12 @@ fn every_precision_note_has_its_table_row() {
         (N::ReductionOrder, Allowance::Reduction),
         (N::GradFromBias, Allowance::Unbounded),
         (N::DeviceTranscendentals, Allowance::Unbounded),
-        (N::DeviceDenormals, Allowance::Recorded),
+        (N::DeviceDenormals, Allowance::DenormalBoundary),
+        (N::NativeNanEncoding, Allowance::BothNan),
+        (N::NativeFma, Allowance::Unbounded),
+        (N::NativeDot, Allowance::Unbounded),
+        (N::NativeMix, Allowance::Unbounded),
+        (N::NativeDivision, Allowance::Unbounded),
         (N::PixelSamplerScaling, Allowance::Unbounded),
         (N::ArgumentPixelSamplerScaling, Allowance::Unbounded),
         (N::DeviceArithmetic, Allowance::Unbounded),
@@ -59,21 +56,21 @@ fn every_precision_note_has_its_table_row() {
         (N::DeviceNanEncoding, Allowance::Recorded),
         (N::RestrictedDepthRange, Allowance::Unbounded),
         (N::CubeGradientFootprint, Allowance::Unbounded),
-        (N::HalfTexelConversion, Allowance::Unbounded),
+        (N::HalfTexelConversion, Allowance::HalfTexel),
         (N::SrgbTexelDecode, Allowance::Unbounded),
         (N::FunctionStorageAssumed, Allowance::Recorded),
         (N::ViewBaseTexelOffset, Allowance::Recorded),
         (N::DeviceColorConversion, Allowance::Recorded),
-        (N::DeviceInterpolation, Allowance::Unbounded),
-        (N::ExtrapolatedInterpolation, Allowance::Unbounded),
-        (N::QuadsSplitByClipping, Allowance::Unbounded),
-        (N::FragmentSimdgroupGrouping, Allowance::Unbounded),
-        (N::BlendedWriteRounding, Allowance::Unbounded),
-        (N::CoverageReadsRoundedAlpha, Allowance::Unbounded),
-        (N::DeviceAlphaCoverage, Allowance::Unbounded),
-        (N::RotatedBlendRounding, Allowance::Unbounded),
-        (N::UnorderedFetchWithinDraw, Allowance::Unbounded),
-        (N::NativeLogicOperation, Allowance::Unbounded),
+        (N::DeviceInterpolation, Allowance::Recorded),
+        (N::ExtrapolatedInterpolation, Allowance::Recorded),
+        (N::QuadsSplitByClipping, Allowance::Recorded),
+        (N::FragmentSimdgroupGrouping, Allowance::Recorded),
+        (N::BlendedWriteRounding, Allowance::Recorded),
+        (N::CoverageReadsRoundedAlpha, Allowance::Recorded),
+        (N::DeviceAlphaCoverage, Allowance::Recorded),
+        (N::RotatedBlendRounding, Allowance::Recorded),
+        (N::UnorderedFetchWithinDraw, Allowance::Recorded),
+        (N::NativeLogicOperation, Allowance::Recorded),
         (N::CappedLodBias, Allowance::Unbounded),
         (N::DeviceReconvergence, Allowance::Unbounded),
         (N::SnormMinimumKept, Allowance::Unbounded),
@@ -92,6 +89,9 @@ fn every_precision_note_has_its_table_row() {
         (N::RestrictedDepthUpload, Allowance::Unbounded),
         (N::StencilOutputOverlap, Allowance::Unbounded),
         (N::DeviceHalfDenormals, Allowance::Unbounded),
+        (N::HalfOutputPrecision, Allowance::Recorded),
+        (N::DevicePointSize, Allowance::Recorded),
+        (N::LoopedSampleOutputs, Allowance::Recorded),
     ];
     for (note, expected) in rows {
         assert_eq!(allowance(note), expected, "{note:?}");
@@ -249,47 +249,6 @@ fn reassociation_bounds_follow_the_unit_roundoff() {
 }
 
 #[test]
-fn a_tolerance_applies_only_to_typed_float_lanes() {
-    let one_ulp = class(&[N::F16FmaDoubleRounding], &[]);
-    let (golden, candidate) = (halves(&[0x3c00, 0x4000]), halves(&[0x3c01, 0x4000]));
-    assert!(one_ulp.matches(
-        ObservationLanes::Float(FloatLane::Half),
-        &golden,
-        &candidate
-    ));
-    for lanes in [ObservationLanes::Untyped, ObservationLanes::Integer] {
-        assert!(!one_ulp.matches(lanes, &golden, &candidate), "{lanes:?}");
-        assert!(one_ulp.matches(lanes, &golden, &golden));
-    }
-    // The half table does not reach float lanes.
-    assert!(!one_ulp.matches(
-        ObservationLanes::Float(FloatLane::Float),
-        &floats(&[0x3f80_0000]),
-        &floats(&[0x3f80_0001])
-    ));
-    // An unbounded class never accepts a difference.
-    let unbounded = class(&[N::DeviceTranscendentals], &[]);
-    assert!(!unbounded.tolerates_differences());
-    assert!(!unbounded.matches(
-        ObservationLanes::Float(FloatLane::Half),
-        &golden,
-        &candidate
-    ));
-    assert!(unbounded.matches(ObservationLanes::Untyped, &golden, &golden));
-    // Lengths that do not split into lanes, or differ, never match.
-    assert!(!one_ulp.matches(
-        ObservationLanes::Float(FloatLane::Half),
-        &[0x00, 0x3c, 0x00],
-        &[0x01, 0x3c, 0x00]
-    ));
-    assert!(!one_ulp.matches(
-        ObservationLanes::Float(FloatLane::Half),
-        &golden,
-        &candidate[..2]
-    ));
-}
-
-#[test]
 fn lanes_compare_by_distance_within_one_sign() {
     let two = LaneTolerance { ulps: 2 };
     let f = FloatLane::Float;
@@ -382,25 +341,40 @@ fn classes_serialize_compatibly_with_stored_observations() {
     }
 }
 
-/// `DeviceDenormals` and `DeviceNanEncoding` are recorded, not allowances: a module that records
-/// them derives the class it derives without them, so they neither explain a difference nor take
-/// away the tolerance another note derives.
+/// `DeviceNanEncoding` is only recorded: a module that records it derives the class it derives
+/// without it. `DeviceDenormals` bounds a word by its structure alone: it widens no lane, so beside
+/// another note the class is that note's, and alone it is `UlpBounded` with every lane exact.
 #[test]
 fn recorded_notes_leave_the_class_as_it_is() {
-    let recorded = [N::DeviceDenormals, N::DeviceNanEncoding];
+    let strategies = ["simd.reduce.fadd.float"];
     for others in [
         vec![],
         vec![N::F16FmaDoubleRounding],
         vec![N::ReductionOrder],
         vec![N::DeviceArithmetic],
     ] {
-        let strategies = ["simd.reduce.fadd.float"];
         let without = ComparisonClass::derive(others.iter().copied(), strategies);
-        let with = ComparisonClass::derive(others.iter().copied().chain(recorded), strategies);
-        assert_eq!(with, without, "{others:?}");
+        let recorded = others.iter().copied().chain([N::DeviceNanEncoding]);
+        assert_eq!(
+            ComparisonClass::derive(recorded, strategies),
+            without,
+            "{others:?}"
+        );
+        if !others.is_empty() {
+            let bounded = others.iter().copied().chain([N::DeviceDenormals]);
+            assert_eq!(
+                ComparisonClass::derive(bounded, strategies),
+                without,
+                "{others:?}"
+            );
+        }
     }
     assert_eq!(
-        ComparisonClass::derive(recorded, std::iter::empty()),
+        ComparisonClass::derive([N::DeviceNanEncoding], std::iter::empty()),
         ComparisonClass::Exact
+    );
+    assert_eq!(
+        ComparisonClass::derive([N::DeviceDenormals], std::iter::empty()),
+        ComparisonClass::UlpBounded(UlpTable::default())
     );
 }

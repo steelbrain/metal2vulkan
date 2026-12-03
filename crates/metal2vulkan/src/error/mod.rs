@@ -993,13 +993,6 @@ pub enum PrivateRenderField {
     /// depth comparison through an argument buffer's sampler, which no bit of the mask names
     /// (Metal's answer unmeasured).
     FragmentDepthCompareClamp,
-    /// `textureWriteRoundingMode` 2 (`TextureWriteRoundingMode::NearestEven`) in a pipeline whose
-    /// fragment function writes a texel that Metal's mode 2 stores otherwise than its default (a
-    /// `float` texel into a half-float or packed small-float texture, `RG11B10Float` or
-    /// `RGB9E5Float`, or a `half` texel into a packed small-float one), whose mode-2 rounding the
-    /// translation has not built: refused at the pipeline's making where the write's slot
-    /// declares such a format, and at the draw where the bound texture decides and is one.
-    TextureWriteRounding,
 }
 
 /// A family of AIR operations the translator lowers, as `Feature::Lowering` names it in a

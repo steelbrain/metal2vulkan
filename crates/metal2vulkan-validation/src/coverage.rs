@@ -19,8 +19,9 @@
 //! selects the in-shader ones. Buffers are checked in the shader on both legs.
 
 use crate::candidate::engine::artifact::ExecutedArtifact;
-use crate::case::Stage;
-use crate::observation_contract::ComparisonClass;
+use crate::case::{AuthoredCase, Stage};
+use crate::observation_contract::words::{judge, Judgement, OutputWords, RecordedNote};
+use crate::observation_contract::{allowance, reduction_table, Allowance, ComparisonClass};
 use metal2vulkan::device::DeviceDescription;
 use metal2vulkan::device::VkFeature;
 use metal2vulkan::pipeline::PrecisionNote;
@@ -204,6 +205,11 @@ pub struct ExecutedCensus {
     /// computes for that build. `None` for a run of an executor before ABI v129.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<ExecutedArtifact>,
+    /// What the case's AIR shows of each word of its output (`check::output_words`): which notes
+    /// reach a differing word ([`ExecutedCensus::judge`]). `None` for a run of an executor before
+    /// ABI v215, whose words every note reaches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_words: Option<OutputWords>,
 }
 
 /// How a candidate drew a rate-mapped render pass: region by region (the option (a), on every
@@ -225,6 +231,83 @@ pub struct RateMapPassRun {
 }
 
 impl ExecutedCensus {
+    /// Every note the run recorded, with whether its module is the entry of `case`'s stage, which
+    /// writes the output: the pass's notes and other stages' reach every word.
+    pub fn recorded_notes(&self, case: &AuthoredCase) -> Vec<RecordedNote> {
+        let mut notes = self
+            .modules
+            .iter()
+            .flat_map(|module| {
+                let writer = module.stage == case.stage;
+                module
+                    .precision
+                    .iter()
+                    .map(move |&note| RecordedNote { note, writer })
+            })
+            .chain(self.rate_map_pass.iter().flat_map(|pass| {
+                pass.precision.iter().map(|&note| RecordedNote {
+                    note,
+                    writer: false,
+                })
+            }))
+            .collect::<Vec<_>>();
+        notes.sort();
+        notes.dedup();
+        notes
+    }
+
+    /// Whether a note the run recorded can excuse a difference within a bound, so a differing
+    /// output may match.
+    pub fn bounds_any(&self) -> bool {
+        self.all_notes().any(|note| allowance(note).is_bounded())
+    }
+
+    /// Whether a note the run recorded can explain a difference without a bound, so a differing
+    /// output may be a noted difference: an unbounded note, or a reduction no table bounds.
+    pub fn explains_any(&self) -> bool {
+        self.all_notes().any(|note| match allowance(note) {
+            Allowance::Unbounded => true,
+            Allowance::Reduction => reduction_table(self.strategy_names()).is_none(),
+            _ => false,
+        })
+    }
+
+    /// Every note the run's modules and its rate-map pass recorded.
+    pub fn all_notes(&self) -> impl Iterator<Item = PrecisionNote> + '_ {
+        self.modules
+            .iter()
+            .flat_map(|module| module.precision.iter().copied())
+            .chain(
+                self.rate_map_pass
+                    .iter()
+                    .flat_map(|pass| pass.precision.iter().copied()),
+            )
+    }
+
+    fn strategy_names(&self) -> impl Iterator<Item = &str> + '_ {
+        self.modules
+            .iter()
+            .flat_map(|module| module.strategies.iter().map(String::as_str))
+    }
+
+    /// `candidate` judged against Metal's `golden` word by word ([`judge`]) for an observation of
+    /// `case`: by the notes the run recorded that reach each word, over the words its
+    /// [`ExecutedCensus::output_words`] describes, or, for a row without them, words of the
+    /// output's declared lanes that every note reaches.
+    pub fn judge(&self, case: &AuthoredCase, golden: &[u8], candidate: &[u8]) -> Judgement {
+        let words = self
+            .output_words
+            .clone()
+            .unwrap_or_else(|| crate::check::output_words::output_words_by_format(case));
+        judge(
+            &self.recorded_notes(case),
+            reduction_table(self.strategy_names()),
+            &words,
+            golden,
+            candidate,
+        )
+    }
+
     /// The comparison class of an observation of these modules, derived from their notes and
     /// strategies: what a recorded class must equal.
     pub fn comparison_class(&self) -> ComparisonClass {

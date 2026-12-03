@@ -51,9 +51,10 @@ use crate::library_module::{ResolvedFunctionTable, ResolvedLinkedFunctions};
 use crate::literal::{LiteralDepthStencil, LiteralResources, LiteralTexture};
 use crate::metal::ORACLE_ABI;
 use crate::observation::{
-    may_be_noted, CandidateDependencies, CandidateObservation, CandidateStatus, CaseTiming,
-    MetalObservation, RUNTIME_CRATE_FINGERPRINT, TRANSLATOR_FINGERPRINT,
+    CandidateDependencies, CandidateObservation, CandidateStatus, CaseTiming, MetalObservation,
+    RUNTIME_CRATE_FINGERPRINT, TRANSLATOR_FINGERPRINT,
 };
+use crate::observation_contract::words::{Judgement, Verdict};
 use crate::observation_contract::ComparisonClass;
 use crate::refusal::{Refusal, RefusalObservation};
 use crate::requirement::{Executor, ToolingRequirement};
@@ -94,7 +95,7 @@ pub mod variants;
 /// how it decides a match. A change no recorded row can observe (a case kind no earlier executor
 /// ran, or one it refused) needs no bump; its commit says why. The commit that bumps it says what
 /// changed; this comment keeps no history.
-pub const ENGINE_EXECUTOR_ABI: &str = "vulkan-engine-v214";
+pub const ENGINE_EXECUTOR_ABI: &str = "vulkan-engine-v217";
 
 /// One kernel case in the terms the runtime route takes: what this executor supports of an
 /// [`AuthoredCase`] (buffers, device buffer arrays, argument-buffer buffers and textures,
@@ -1575,7 +1576,7 @@ pub fn execute_prepared(
         source_index: crate::source::source_index(),
     };
     let DeviceOutcome { result, refused_on } = crate::worker::device::execute(worker, &input);
-    let run = match result {
+    let mut run = match result {
         Ok(run) => run,
         // A typed refusal on an opened device is evidence too: stored in the slot the row would
         // have taken, with that device's facts.
@@ -1598,29 +1599,26 @@ pub fn execute_prepared(
         }
         Err(error) => return Err(error),
     };
+    // Which notes reach each word of the output is the case's AIR's fact, read where the case was
+    // checked.
+    run.census.output_words = Some(checked.primary.interface.output_words(case));
     let slot = engine_slot(environment_id, run.census.restricted_to.as_deref());
     let candidate_output_sha256 = sha256_bytes(&run.output);
     let golden = base64::engine::general_purpose::STANDARD
         .decode(&metal.output_b64)
         .map_err(|error| format!("decode the Metal observation's output: {error}"))?;
-    // A case with out-of-bounds targets is judged by their containment property.
-    let (status, held_open_by) = if crate::executor_contract::out_of_bounds::matches(
+    // Each word is judged by the notes that reach it; a case with out-of-bounds targets first by
+    // their containment property.
+    let judgement = crate::executor_contract::out_of_bounds::judge(
         case,
-        &run.comparison,
+        Some(&run.census),
         &golden,
         &run.output,
         run.census.out_of_bounds.as_ref(),
-    ) {
-        (CandidateStatus::Match, None)
-    } else {
-        difference_status(
-            &checked,
-            candidate_output_sha256 != metal.metal_output_sha256,
-            &run.comparison,
-            run.census.out_of_bounds.as_ref(),
-            || ReviewedList::load(&ReviewedList::committed_path()),
-        )?
-    };
+    );
+    let (status, held_open_by) = difference_status(&checked, &judgement, || {
+        ReviewedList::load(&ReviewedList::committed_path())
+    })?;
     let observation = CandidateObservation {
         case_id: case.case_id.clone(),
         air_sha256: case.air_sha256.clone(),
@@ -1657,22 +1655,27 @@ pub fn execute_prepared(
     Ok(observation)
 }
 
-/// The status of a run of `checked` whose output does not match Metal's under its class
-/// `comparison` (`differs`: its bytes differ; `run`: its out-of-bounds facts), and the answer gap
-/// that holds it open: a noted difference where it may be one ([`may_be_noted`]), unless the C3
+/// The status of a run of `checked` whose words were judged `judgement`, and the answer gap that
+/// holds it open: a match; a mismatch, held open by the gap whose note reaches every word no note
+/// excuses ([`AnswerGap::held_by_words`]), if one does; or a noted difference unless the C3
 /// reviewed list (`list`, read only then) holds the case under an answer gap its structure meets
 /// ([`AnswerGap::met_by`]), which keeps it a mismatch (the user's decision of 2026-10-06). Which
 /// venues' devices have the gap is C3's to judge; here the case's difference is a mismatch on every
 /// device, which hides none.
 pub fn difference_status(
     checked: &CheckedCase,
-    differs: bool,
-    comparison: &ComparisonClass,
-    run: Option<&OutOfBoundsRun>,
+    judgement: &Judgement,
     list: impl FnOnce() -> Result<ReviewedList, String>,
 ) -> Result<(CandidateStatus, Option<AnswerGap>), String> {
-    if !may_be_noted(differs, comparison, run) {
-        return Ok((CandidateStatus::Mismatch, None));
+    match judgement.verdict() {
+        Verdict::Match => return Ok((CandidateStatus::Match, None)),
+        Verdict::Mismatch => {
+            return Ok((
+                CandidateStatus::Mismatch,
+                AnswerGap::held_by_words(judgement),
+            ))
+        }
+        Verdict::Noted => {}
     }
     let case_id = &checked.primary.case.case_id;
     Ok(

@@ -443,20 +443,6 @@ pub enum RuntimeFact {
     /// say), or one bound to a format the variant does not take, binds the declared type's
     /// neutral, and the plan says so (`PlanDiagnostic::CrossClassNeutral`).
     CrossClassReads { slot: SlotRef },
-    /// The fragment function, compiled under `TextureWriteRoundingMode::NearestEven`, writes the
-    /// storage texture or texture buffer bound to the slot, whose storage choice declares no
-    /// format, by a write Metal's mode 2 stores otherwise there and the translation has not built:
-    /// a `half` texel into an `RG11B10Float` or `RGB9E5Float` texture, and where `halves` (a
-    /// `float` texel) a half-float one too (`metal::texel_format::half_channels`). The planner
-    /// refuses the slot bound to such a texture
-    /// (`NotImplemented(PrivateRenderState(TextureWriteRounding))`); any other texture and a
-    /// neutral draw as Metal's.
-    StorageTextureWriteRounding { slot: SlotRef, halves: bool },
-    /// The `stage` function, compiled under `TextureWriteRoundingMode::NearestEven`, writes heap
-    /// textures by such writes (`StorageTextureWriteRounding`, `halves` likewise). The planner
-    /// refuses a texture of such a format that the stage reaches in a storage class of the plan
-    /// (a member it names, or one resident for the command) with the same refusal.
-    HeapWriteRounding { stage: Stage, halves: bool },
     /// The `stage` function reads members of the heap array of `class`, its group's own, and a
     /// member of another numeric class than the class's reads the neutral there, where plain
     /// Metal reads it in its own class: where `every_member`, every such member (an access has
@@ -693,8 +679,6 @@ impl RuntimeFact {
             RuntimeFact::CubicArgumentSampler { .. } => "CubicArgumentSampler",
             RuntimeFact::HeapRawSamples { .. } => "HeapRawSamples",
             RuntimeFact::CrossClassReads { .. } => "CrossClassReads",
-            RuntimeFact::StorageTextureWriteRounding { .. } => "StorageTextureWriteRounding",
-            RuntimeFact::HeapWriteRounding { .. } => "HeapWriteRounding",
             RuntimeFact::HeapCrossClassNeutral { .. } => "HeapCrossClassNeutral",
             RuntimeFact::HeapResidency { .. } => "HeapResidency",
             RuntimeFact::HeapStorageReads { .. } => "HeapStorageReads",

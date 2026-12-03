@@ -7,20 +7,24 @@
 //! `VK_KHR_maintenance5`, which the floor does not require, a view takes its buffer's usages
 //! (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`), so its format must hold both; a shader
 //! writes it through a storage texel buffer declared without a format, so its format must take
-//! that write too. [`texel_buffer_form`] is the one place that decides, for each format on each
-//! device: the format's own view where the device holds it directly as a uniform texel buffer, a
-//! storage texel buffer and a storage texel buffer written without a format, else words where the
+//! that write too, and reads one made both to be read and to be written through that storage
+//! texel buffer (`access::read_write`), so its format must take that read too.
+//! [`texel_buffer_form`] is the one place that decides, for each format and usage on each device:
+//! the format's own view where the device holds it directly as a uniform texel buffer, a storage
+//! texel buffer and a storage texel buffer written without a format, and, made both to be read
+//! and to be written ([`texel_buffer_read_write`]), read without a format; else words where the
 //! format has a word layout ([`texel_buffer_words`]), else its own view of the first two, whose
-//! writes the runtime refuses. Vulkan requires the first two of few formats
+//! writes and reads without a format the runtime refuses where the format lacks them. Vulkan requires the first two of few formats
 //! (its mandatory format tables: the 8-bit four-channel and the 32-bit formats, and the 16-bit
 //! four-channel float and integer ones, [`required_storage_texel_buffer`]), which have no word
 //! layout. `R32_UINT` is among them, and its storage texel buffer atomics are required too; a word
 //! view's storage element is declared `R32ui`, so its writes ask no format's bit.
 //!
 //! A texture buffer's resource ID word carries its format's code wherever the format has a word
-//! layout, on every device, so a program's IDs are the same on every device; a module takes the
-//! codes its device holds as words from the profile it is compiled for
-//! ([`texel_buffer_word_codes`]), and reaches the format's own view for any other.
+//! layout, and whether it was made both to be read and to be written, on every device, so a
+//! program's IDs are the same on every device; a module takes the codes its device holds as words
+//! for each usage from the profile it is compiled for ([`texel_buffer_word_codes`]), and reaches
+//! the format's own view for any other.
 //!
 //! The view's elements are words: a texel of one or two bytes shares its word with its
 //! neighbours, read by shifting it out and written by an atomic AND that clears its bits and an
@@ -37,7 +41,7 @@ use std::collections::BTreeSet;
 use crate::device::requirements::FormatUsage;
 use crate::device::DeviceProfile;
 use crate::metal::format::{ExtendedRange, FormatEmulation};
-use crate::metal::PixelFormat;
+use crate::metal::{PixelFormat, TextureUsage};
 use crate::vk;
 
 /// How a texture buffer of a format held as words holds a texel (the module docs).
@@ -203,33 +207,56 @@ const VIEW_USES: [FormatUsage; 2] = [
 
 /// The further uses a device holds a format for where a texture buffer of a format with a word
 /// layout is its own view rather than words: the storage texel buffer's write without a format.
-/// With [`VIEW_USES`] these are the three checks [`texel_buffer_form`] makes: a read
-/// (`access::read`) through the uniform texel buffer, the storage texel buffer the view's usage
-/// takes, and a write through it declared without a format. A read through that storage texel
-/// buffer (`access::read_write`) is not among them: where the own view lacks the read without a
-/// format, the runtime refuses that read (`Gap::StorageElement`).
+/// With [`VIEW_USES`] these are the three checks [`texel_buffer_form`] makes of every texture
+/// buffer: a read (`access::read`) through the uniform texel buffer, the storage texel buffer the
+/// view's usage takes, and a write through it declared without a format.
 const NATIVE_USES: [FormatUsage; 1] = [FormatUsage::StorageTexelBufferWriteWithoutFormat];
 
-/// How a texture buffer of `pf` holds its texels on a device of `profile`, the one place that
-/// decides it (the module docs). Its own view ([`TexelBufferForm::View`]) where the device holds
-/// the format directly (with no component mapping or conversion), of one colour texel an element,
-/// as a uniform texel buffer, a storage texel buffer and a storage texel buffer written without a
-/// format; else words ([`TexelBufferForm::Words`]) where the format has a word layout
-/// ([`texel_buffer_words`]); else its own view where the device holds it so as the two texel
-/// buffers alone (a format Vulkan requires, on a device that writes none without a format, whose
-/// write the runtime then refuses). `None` for any other format, whose texture
-/// buffer is refused.
-pub fn texel_buffer_form(pf: PixelFormat, profile: &DeviceProfile) -> Option<TexelBufferForm> {
+/// The fourth check [`texel_buffer_form`] makes of a texture buffer made both to be read and to
+/// be written ([`texel_buffer_read_write`]): a read through its storage texel buffer declared
+/// without a format (`access::read_write`). A texture buffer made otherwise is never read so (a
+/// slot's `access::read_write` needs both usages), and one of a format without a word layout whose
+/// own view lacks it is refused that read at the draw or dispatch (`Gap::StorageElement`).
+const READ_WRITE_USES: [FormatUsage; 1] = [FormatUsage::StorageTexelBufferReadWithoutFormat];
+
+/// Whether a texture buffer made with `usage` (`MTLTextureUsage`, fixed at its making) is made
+/// both to be read and to be written by shaders: its usage holds `ShaderRead` and `ShaderWrite`,
+/// or is Metal's unknown usage, which allows every use. [`texel_buffer_form`] checks a fourth use
+/// of such a texture buffer's format, and its resource ID word says so
+/// (`resource_word::TextureWord::TEXEL_BUFFER_READ_WRITE`).
+pub const fn texel_buffer_read_write(usage: TextureUsage) -> bool {
+    usage.is_empty()
+        || (usage.contains(TextureUsage::SHADER_READ) && usage.contains(TextureUsage::SHADER_WRITE))
+}
+
+/// How a texture buffer of `pf` made with `usage` holds its texels on a device of `profile`, the
+/// one place that decides it (the module docs): one answer per format and usage per device. Its
+/// own view ([`TexelBufferForm::View`]) where the device holds the format directly (with no
+/// component mapping or conversion), of one colour texel an element, as a uniform texel buffer, a
+/// storage texel buffer and a storage texel buffer written without a format, and, for a texture
+/// buffer made both to be read and to be written ([`texel_buffer_read_write`]), a storage texel
+/// buffer read without a format; else words ([`TexelBufferForm::Words`]) where the format has a
+/// word layout ([`texel_buffer_words`]); else its own view where the device holds it so as the
+/// two texel buffers alone (a format Vulkan requires, on a device that writes or reads none
+/// without a format, whose write or read the runtime then refuses). `None` for any other format,
+/// whose texture buffer is refused.
+pub fn texel_buffer_form(
+    pf: PixelFormat,
+    usage: TextureUsage,
+    profile: &DeviceProfile,
+) -> Option<TexelBufferForm> {
     let uses: BTreeSet<FormatUsage> = VIEW_USES.into_iter().collect();
     let own = super::vk_format(pf, &uses, profile).ok().filter(|m| {
         m.emulation == FormatEmulation::Direct
             && m.aspects == vk::ImageAspectFlags::COLOR
             && super::block_extent(pf).is_none()
     });
+    let read_write: &[FormatUsage] = match texel_buffer_read_write(usage) {
+        true => &READ_WRITE_USES,
+        false => &[],
+    };
     let native = own.filter(|m| {
-        NATIVE_USES
-            .iter()
-            .all(|&u| profile.supports_format(m.format, u))
+        (NATIVE_USES.iter().chain(read_write)).all(|&u| profile.supports_format(m.format, u))
     });
     match (native, texel_buffer_words(pf), own) {
         (Some(m), _, _) => Some(TexelBufferForm::View(m.format)),
@@ -238,16 +265,42 @@ pub fn texel_buffer_form(pf: PixelFormat, profile: &DeviceProfile) -> Option<Tex
     }
 }
 
-/// The codes of the formats a device of `profile` holds texture buffers of as words
-/// ([`texel_buffer_form`]): bit `c` set for code `c`.
-pub(crate) fn texel_buffer_word_codes(profile: &DeviceProfile) -> u64 {
-    WORD_FORMATS
-        .iter()
-        .filter_map(|&pf| match texel_buffer_form(pf, profile)? {
-            TexelBufferForm::Words(w) => Some(1u64 << w.code),
-            TexelBufferForm::View(_) => None,
-        })
-        .fold(0, |codes, bit| codes | bit)
+/// The codes of the formats a device holds texture buffers of as words ([`texel_buffer_form`]),
+/// bit `c` set for code `c`, by usage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WordCodes {
+    /// Of a texture buffer made to be read or written alone.
+    pub(crate) alone: u64,
+    /// Of one made both to be read and to be written ([`texel_buffer_read_write`]): those of
+    /// [`alone`](Self::alone) and those whose own view a device holds for the three uses but not
+    /// the fourth.
+    pub(crate) read_write: u64,
+}
+
+impl WordCodes {
+    /// The codes held as words for either usage: [`read_write`](Self::read_write)'s, which hold
+    /// [`alone`](Self::alone)'s.
+    pub(crate) fn any(self) -> u64 {
+        self.alone | self.read_write
+    }
+}
+
+/// The codes of the formats a device of `profile` holds texture buffers of as words, by usage
+/// ([`WordCodes`]).
+pub(crate) fn texel_buffer_word_codes(profile: &DeviceProfile) -> WordCodes {
+    let codes = |usage| {
+        WORD_FORMATS
+            .iter()
+            .filter_map(|&pf| match texel_buffer_form(pf, usage, profile)? {
+                TexelBufferForm::Words(w) => Some(1u64 << w.code),
+                TexelBufferForm::View(_) => None,
+            })
+            .fold(0, |codes, bit| codes | bit)
+    };
+    WordCodes {
+        alone: codes(TextureUsage::SHADER_READ),
+        read_write: codes(TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE),
+    }
 }
 
 /// The formats a texture buffer may hold as words, in the order of their codes (1 for the first):
@@ -433,45 +486,118 @@ mod tests {
         }
     }
 
-    /// On every committed profile, a format Vulkan requires as a storage texel buffer is its own
-    /// view, each format with a word layout is words or its own view, the latter only where the
-    /// profile holds it directly for the three uses `NATIVE_USES` and `VIEW_USES` name, and the
-    /// module's codes are the formats held as words. Prints each profile's formats held as words.
+    /// On every committed profile, for a texture buffer made to be read alone, written alone, and
+    /// both read and written (and Metal's unknown usage, which is both), a format Vulkan requires
+    /// as a storage texel buffer is its own view, each format with a word layout is words or its
+    /// own view, the latter only where the profile holds it directly for the uses `VIEW_USES` and
+    /// `NATIVE_USES` name and, made both to be read and to be written, `READ_WRITE_USES`, and the
+    /// module's codes for each usage are the formats held as words for it, those made to be read
+    /// alone among those made both. Prints each profile's formats held as words by usage.
     #[test]
-    fn each_profile_holds_each_format_one_way() {
+    fn each_profile_holds_each_format_one_way_for_each_usage() {
         use PixelFormat as P;
+        use TextureUsage as U;
         let profiles = crate::spirv::testing::committed_profiles().expect("committed profiles");
         assert!(!profiles.is_empty());
+        let usages = [
+            U::SHADER_READ,
+            U::SHADER_WRITE,
+            U::SHADER_READ | U::SHADER_WRITE,
+            U::UNKNOWN,
+        ];
         for (stem, profile) in &profiles {
-            for pf in [P::RGBA8Unorm, P::R32Uint, P::RG32Float, P::RGBA16Float] {
-                let form = texel_buffer_form(pf, profile);
-                assert!(
-                    matches!(form, Some(TexelBufferForm::View(_))),
-                    "{stem}: {pf:?}"
-                );
+            let held = texel_buffer_word_codes(profile);
+            assert_eq!(held.alone & !held.read_write, 0, "{stem}: {held:?}");
+            for usage in usages {
+                let read_write = texel_buffer_read_write(usage);
+                for pf in [P::RGBA8Unorm, P::R32Uint, P::RG32Float, P::RGBA16Float] {
+                    let form = texel_buffer_form(pf, usage, profile);
+                    assert!(
+                        matches!(form, Some(TexelBufferForm::View(_))),
+                        "{stem}: {pf:?} {usage:?}"
+                    );
+                }
+                let mut words = Vec::new();
+                let mut codes = 0u64;
+                for &pf in &WORD_FORMATS {
+                    match texel_buffer_form(pf, usage, profile) {
+                        Some(TexelBufferForm::Words(w)) => {
+                            assert_eq!(Some(w), texel_words(pf), "{stem}: {pf:?}");
+                            codes |= 1 << w.code;
+                            words.push(format!("{pf:?}"));
+                        }
+                        Some(TexelBufferForm::View(f)) => {
+                            let fourth: &[FormatUsage] = match read_write {
+                                true => &READ_WRITE_USES,
+                                false => &[],
+                            };
+                            let mut uses = VIEW_USES.iter().chain(&NATIVE_USES).chain(fourth);
+                            assert!(
+                                uses.all(|&u| profile.supports_format(f, u)),
+                                "{stem}: {pf:?} {usage:?}"
+                            );
+                        }
+                        None => panic!("{stem}: {pf:?} {usage:?} has no form"),
+                    }
+                }
+                let want = match read_write {
+                    true => held.read_write,
+                    false => held.alone,
+                };
+                assert_eq!(want, codes, "{stem}: {usage:?}");
+                eprintln!("{stem}: {usage:?}: held as words: {}", words.join(" "));
             }
-            let mut words = Vec::new();
+        }
+    }
+
+    /// Made both to be read and to be written, a texture buffer of a format whose own view takes
+    /// the three uses but not the read without a format is words, and made to be read or written
+    /// alone it is that own view: on ANV's Iris Xe (RPL-P), whose buffer features lack
+    /// `STORAGE_READ_WITHOUT_FORMAT` for `B5G6R5Unorm`, `BGR5A1Unorm`, `BGRA8Unorm`,
+    /// `RGB10A2Unorm`, `RGB10A2Uint`, `BGR10A2Unorm` and `RG11B10Float`, those seven are the codes
+    /// held as words for that usage alone. On a profile whose `shaderStorageImageReadWithoutFormat`
+    /// holds, the two usages' codes are the same.
+    #[test]
+    fn a_texture_buffer_made_to_be_read_and_written_is_words_where_its_own_view_reads_none_so() {
+        use PixelFormat as P;
+        use TextureUsage as U;
+        let profiles = crate::spirv::testing::committed_profiles().expect("committed profiles");
+        let both = U::SHADER_READ | U::SHADER_WRITE;
+        let moved = [
+            P::B5G6R5Unorm,
+            P::BGR5A1Unorm,
+            P::BGRA8Unorm,
+            P::RGB10A2Unorm,
+            P::RGB10A2Uint,
+            P::BGR10A2Unorm,
+            P::RG11B10Float,
+        ];
+        let mut iris = false;
+        for (stem, profile) in &profiles {
+            let held = texel_buffer_word_codes(profile);
+            if profile.images().storage_read_without_format {
+                assert_eq!(held.alone, held.read_write, "{stem}");
+            }
+            if stem != "intel-irisxe-rplp-anv" {
+                continue;
+            }
+            iris = true;
             let mut codes = 0u64;
-            for &pf in &WORD_FORMATS {
-                match texel_buffer_form(pf, profile) {
-                    Some(TexelBufferForm::Words(w)) => {
-                        assert_eq!(Some(w), texel_words(pf), "{stem}: {pf:?}");
-                        codes |= 1 << w.code;
-                        words.push(format!("{pf:?}"));
-                    }
-                    Some(TexelBufferForm::View(f)) => {
-                        let uses = VIEW_USES.iter().chain(&NATIVE_USES);
-                        assert!(
-                            uses.into_iter().all(|&u| profile.supports_format(f, u)),
-                            "{stem}: {pf:?}"
-                        );
-                    }
-                    None => panic!("{stem}: {pf:?} has no form"),
+            for pf in moved {
+                let words = texel_buffer_words(pf).expect("a word layout");
+                codes |= 1 << words.code;
+                for alone in [U::SHADER_READ, U::SHADER_WRITE] {
+                    let form = texel_buffer_form(pf, alone, profile);
+                    assert!(matches!(form, Some(TexelBufferForm::View(_))), "{pf:?}");
+                }
+                for usage in [both, U::UNKNOWN] {
+                    let form = texel_buffer_form(pf, usage, profile);
+                    assert_eq!(form, Some(TexelBufferForm::Words(words)), "{pf:?}");
                 }
             }
-            assert_eq!(texel_buffer_word_codes(profile), codes, "{stem}");
-            eprintln!("{stem}: held as words: {}", words.join(" "));
+            assert_eq!(held.read_write & !held.alone, codes);
         }
+        assert!(iris, "no intel-irisxe-rplp-anv profile");
     }
 
     /// Each layout's fields lie inside its texel and never cross a 32-bit word, so a texel of

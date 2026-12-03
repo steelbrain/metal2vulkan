@@ -206,12 +206,6 @@ pub fn mechanism(fact: &RuntimeFact, profile: &DeviceProfile) -> Mechanism {
         // Keyed by the slots bound in a format of another numeric class than the declared one,
         // whose texels the function reads in that class.
         RuntimeFact::CrossClassReads { .. } => Mechanism::Variant,
-        // The planner refuses a half-float or packed small-float texture bound to the slot, or
-        // reached in a heap's storage class by the stage, that a mode-2 write the translation has
-        // not built would write.
-        RuntimeFact::StorageTextureWriteRounding { .. } | RuntimeFact::HeapWriteRounding { .. } => {
-            Mechanism::PlanTimeCheck
-        }
         // The planner reports a member of another numeric class the stage reaches in the class.
         RuntimeFact::HeapCrossClassNeutral { .. } => Mechanism::PlanTimeCheck,
         // The planner refuses a sparse texture the stage's handle tables reach.

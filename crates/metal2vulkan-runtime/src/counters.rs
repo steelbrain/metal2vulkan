@@ -3837,9 +3837,10 @@ pub struct Gauges {
     /// [`kernel_variants`](Self::kernel_variants)' kernels' variants and in a render content's
     /// pipelines. Only a device that holds some format's texture buffer as words makes them.
     pub word_pipelines: u64,
-    /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form`): while
-    /// any lives, a draw or dispatch of a stage that reaches a texture buffer through a handle runs
-    /// its words twin ([`word_pipelines`](Self::word_pipelines)).
+    /// Texture buffers held as words (`metal2vulkan::metal::format::texel_buffer_form` of each
+    /// one's format and usage): while any lives, a draw or dispatch of a stage that reaches a
+    /// texture buffer through a handle runs its words twin
+    /// ([`word_pipelines`](Self::word_pipelines)).
     pub word_texture_buffers: u64,
     /// Entries of the device's map of compiled contents, compute and render, which holds at most
     /// 1,024 and forgets the least recently used past them.

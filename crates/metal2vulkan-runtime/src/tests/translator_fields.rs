@@ -151,10 +151,6 @@ const STAGE_MODULE: &[(&str, Verdict)] = &[
     ),
     ("own_pixel_textures", Applied),
     (
-        "level_reads",
-        Fact("the runtime takes a read of a texture as one of its whole bound view"),
-    ),
-    (
         "private_bytes",
         Fact("the bytes FunctionStorageAssumed's announcement may name"),
     ),

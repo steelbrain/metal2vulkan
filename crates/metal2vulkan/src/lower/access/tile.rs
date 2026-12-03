@@ -1259,15 +1259,11 @@ fn cells_pass<'c>(
                             return Err(cx.fail("a tile cell load without a value"));
                         };
                         let held = widen(fb, held, s)?;
-                        let texel = to_image(
-                            fb,
-                            &image_decl(s),
-                            TexelForm {
-                                conv: s.conv,
-                                lanes: 4,
-                            },
-                            held,
-                        )?;
+                        let form = TexelForm {
+                            conv: s.conv,
+                            lanes: 4,
+                        };
+                        let texel = to_image(fb, &image_decl(s), (form, false), held)?;
                         let mem = crate::lower::sync::memory_model::coherence(cx.plan).texel(fb)?;
                         fb.write(img, pixel, texel, &ImageOperands::default(), mem)?;
                     }

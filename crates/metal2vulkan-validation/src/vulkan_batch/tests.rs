@@ -138,13 +138,30 @@ fn row(
     }
 }
 
-/// `row` under a class unbounded by `note`, with the status the executor gives it: a difference
-/// is a noted one unless the answer gap `held_open_by` keeps it a mismatch.
+/// `row` of a run whose one module records `note`, under the class unbounded by it, with the
+/// status the executor gives it: a difference is a noted one unless the answer gap `held_open_by`
+/// keeps it a mismatch.
 fn under_note(
     mut row: CandidateObservation,
     note: PrecisionNote,
     held_open_by: Option<crate::c3::AnswerGap>,
 ) -> CandidateObservation {
+    row.census = Some(crate::coverage::ExecutedCensus {
+        out_of_bounds: None,
+        rate_map_pass: None,
+        device: None,
+        product: "44".repeat(32),
+        restricted_to: None,
+        modules: vec![crate::coverage::ModuleCensus {
+            stage: Stage::Kernel,
+            subgroup: Default::default(),
+            strategies: Default::default(),
+            precision: [note].into(),
+            containment: None,
+        }],
+        artifact: None,
+        output_words: None,
+    });
     row.comparison = ComparisonClass::Unbounded([note].into());
     row.status = match held_open_by {
         Some(_) => CandidateStatus::Mismatch,
@@ -931,17 +948,28 @@ fn the_report_counts_by_family_and_class_and_names_each_non_match() {
     expect(&format!(
         "batch-run case={} scope=private family=kernel.buffers outcome=mismatch \
          seconds=2.000 name=b detail=Mismatch comparison={} held_open_by=clipped_primitive_split \
-         words=1/2 first=1:00000002/00000003",
+         words=1/2 first=1:00000002/00000003 judged=1/0/1/0 noted=ClippedCoverageSplit:1 \
+         fallback=1",
         mismatching.case_id,
         class(&held)
     ));
     expect(&format!(
         "batch-run case={} scope=private family=kernel.buffers outcome=noted_difference \
          seconds=1.500 name=e detail=NotedDifference comparison={} words=1/2 \
-         first=1:00000002/00000003",
+         first=1:00000002/00000003 judged=1/0/1/0 noted=DeviceSampling:1 fallback=1",
         noted.case_id,
         class(&differs)
     ));
+    // The word judgements of the two rows: each output's second word differs, and the rows record
+    // no output words, so every note reaches both words.
+    expect(
+        "batch-words noted_cases=2 bounded_only_cases=0 mismatch_cases=0 exact=2 bounded=0 \
+         noted=2 unexcused=0 fallback_cases=2 fallback_word_cases=2",
+    );
+    expect(
+        "batch-note note=DeviceSampling bounded_cases=0 bounded_words=0 noted_cases=1 \
+         noted_words=1",
+    );
     expect(&format!(
         "batch-run case={} scope=public family=kernel.buffers \
          outcome=not_supported seconds=0.500 name=c detail=not_supported{{x}} refusal=device",

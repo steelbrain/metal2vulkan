@@ -2,13 +2,16 @@
 //!
 //! Under the identity domains a texture buffer of a colour format the device does not hold
 //! directly as a uniform texel buffer, a storage texel buffer and a storage texel buffer written
-//! without a format is a view of its bytes as `R32_UINT`. Its
+//! without a format, and, for one made both to be read and to be written, read without a format,
+//! is a view of its bytes as `R32_UINT`. Its
 //! resource ID's word carries, on every device, its format's code wherever the format has a word
 //! layout, its texels per word, whether a texel is two words, and the texels its last word holds
-//! past its width (`resource_word::TextureWord::of_texture_buffer`); the module takes the codes its
-//! device holds as words from its profile (`metal::format::texel_buffer_word_codes`), and declares
-//! nothing of this where there are none. A texture-buffer slot's read, write and width query test
-//! the code against those ([`Words`]), under the stage's `SpecKey::TexelBufferWords` ([`gate`]):
+//! past its width, and whether it was made both to be read and to be written
+//! (`resource_word::TextureWord::of_texture_buffer`); the module takes the codes its device holds
+//! as words for each usage from its profile (`metal::format::texel_buffer_word_codes`), and
+//! declares nothing of this where there are none. A texture-buffer slot's read, write and width
+//! query test the code, and where the two usages' codes differ the usage bit, against those
+//! ([`Words`]), under the stage's `SpecKey::TexelBufferWords` ([`gate`]):
 //! where that is false, as it is by default, the test and every arm of the words are dead code at
 //! pipeline creation and each access is the texture's own view's alone. Where the device does
 //! not hold the code as words the access is the texture's own view's, as it is for every other
@@ -71,7 +74,7 @@ use crate::lower::select::SelectCx;
 use crate::memory::leaf::Coherence;
 use crate::metal::format::{
     texel_buffer_word_codes, texel_words, ExtendedRange, FieldKind, TexelField, TexelWords,
-    WordLayout, WORD_FORMATS,
+    WordCodes, WordLayout, WORD_FORMATS,
 };
 use crate::metal::resource_word::TextureWord;
 use crate::pipeline::artifact::PrecisionNote;
@@ -132,9 +135,12 @@ pub struct WordsPlan {
     /// An access is of an argument buffer's texture buffer, whose handle then carries its word's
     /// low bits ([`HANDLE_WORD`]).
     pub heap: bool,
-    /// The codes the profile holds as words: bit `c` for code `c`
+    /// The codes the profile holds as words, by usage: bit `c` for code `c`
     /// (`metal::format::texel_buffer_word_codes`).
-    pub codes: u64,
+    pub codes: WordCodes,
+    /// Its writes store an `RGB9E5Float` word's mantissas rounded half up (`Write::half_up`: a
+    /// fragment function's, in a pipeline of `textureWriteRoundingMode` 2), else toward zero.
+    pub half_up: bool,
 }
 
 /// The formats of `codes` ([`WordsPlan::codes`]) with their word layouts.
@@ -232,7 +238,7 @@ pub(super) fn wrap(
         return Ok(s);
     }
     let codes = texel_buffer_word_codes(cx.profile);
-    if codes == 0 {
+    if codes.any() == 0 {
         return Ok(s);
     }
     let (storage, _) = super::image_access(cx, image)?;
@@ -265,7 +271,9 @@ pub(super) fn wrap(
         ) => None,
         _ => return Ok(s),
     };
+    let half_up = matches!(&s, TextureStrategy::Write(w) if w.half_up);
     let plan = &mut cx.families.texture.words;
+    plan.half_up |= half_up;
     match storage {
         true => plan.storage = true,
         false => plan.uniform = true,
@@ -274,11 +282,11 @@ pub(super) fn wrap(
     plan.codes = codes;
     // The conversions the routine's cases take: an 8-bit sRGB colour's and an extended-range
     // texel's are the device's.
-    let srgb = held(codes).any(|w| match w.layout {
+    let srgb = held(codes.any()).any(|w| match w.layout {
         WordLayout::Fields { fields, .. } => fields.iter().flatten().any(|f| f.srgb),
         _ => false,
     });
-    let extended = held(codes).any(|w| matches!(w.layout, WordLayout::Extended(_)));
+    let extended = held(codes.any()).any(|w| matches!(w.layout, WordLayout::Extended(_)));
     if let Some(r) = routine {
         plan.routines.insert(r);
         match r {
@@ -394,7 +402,7 @@ pub(super) fn declare(
                     storage,
                     nonuniform,
                 };
-                define_read(mb, (class, plan.codes), array, (coherence, volatile))?
+                define_read(mb, (class, plan.codes.any()), array, (coherence, volatile))?
             }
             Routine::Write { class, nonuniform } => {
                 let Some(g) = d.storage else { continue };
@@ -403,7 +411,12 @@ pub(super) fn declare(
                     storage: true,
                     nonuniform,
                 };
-                define_write(mb, (class, plan.codes), array, (coherence, volatile))?
+                define_write(
+                    mb,
+                    (class, plan.codes.any(), plan.half_up),
+                    array,
+                    (coherence, volatile),
+                )?
             }
         };
         d.routines.insert(r, f);
@@ -565,18 +578,32 @@ pub(crate) fn gate(cx: &EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<SVa
     fb.module().const_value(c)
 }
 
-/// Whether word `word` (`u32`) names a format of `codes` ([`WordsPlan::codes`]): a texture
+/// Whether word `word` (`u32`) names a format held as words ([`WordsPlan::codes`]): a texture
 /// buffer's word of a word layout (`TextureWord::TEXEL_BUFFER_LAYOUT`, which every other word
-/// clears, its bits 2-7 then a border texel's) where `codes` are every format's; else, besides,
-/// the code's bit of `codes`.
-fn held_test(fb: &mut FunctionBuilder<'_>, word: SValue, codes: u64) -> BResult<SValue> {
+/// clears, its bits 2-7 then a border texel's) whose code is held as words for its usage. Where
+/// the profile holds the same codes for either usage the word's usage bit
+/// (`TextureWord::TEXEL_BUFFER_READ_WRITE`) is not read: the code's bit of those codes, or
+/// nothing besides the layout where they are every format's. Else the code's bit of those held
+/// for a texture buffer made to be read or written alone, or the usage bit and the code's bit of
+/// those held only for one made both to be read and to be written.
+fn held_test(fb: &mut FunctionBuilder<'_>, word: SValue, codes: WordCodes) -> BResult<SValue> {
     let every = held(u64::MAX).fold(0u64, |all, w| all | 1 << w.code);
     let layout = layout_test(fb, word)?;
-    if codes == every {
+    if codes.alone == codes.read_write && codes.alone == every {
         return Ok(layout);
     }
     let code = code_of(fb, word)?;
-    let bit = code_in(fb, code, codes)?;
+    let mut bit = code_in(fb, code, codes.alone)?;
+    let read_write_alone = codes.read_write & !codes.alone;
+    if read_write_alone != 0 {
+        let flag = ku(fb, TextureWord::TEXEL_BUFFER_READ_WRITE)?;
+        let flag = fb.binary(BinOp::BitwiseAnd, word, flag)?;
+        let zero = ku(fb, 0)?;
+        let made = fb.binary(BinOp::INotEqual, flag, zero)?;
+        let moved = code_in(fb, code, read_write_alone)?;
+        let moved = fb.binary(BinOp::LogicalAnd, made, moved)?;
+        bit = fb.binary(BinOp::LogicalOr, bit, moved)?;
+    }
     fb.binary(BinOp::LogicalAnd, layout, bit)
 }
 
@@ -836,7 +863,7 @@ fn define_read(
 /// `codes`.
 fn define_write(
     mb: &mut ModuleBuilder,
-    (class, codes): (TexelClass, u64),
+    (class, codes, half_up): (TexelClass, u64, bool),
     array: Array,
     (coherence, volatile): (Coherence, bool),
 ) -> BResult<FuncId> {
@@ -868,7 +895,7 @@ fn define_write(
         cases.push((
             vec![w.code],
             Box::new(move |fb, _| {
-                let (lo, hi) = write_texel(fb, layout, v)?;
+                let (lo, hi) = write_texel(fb, (layout, half_up), v)?;
                 Ok(ArmEnd::FallThrough(vec![lo, hi]))
             }),
         ));
@@ -1012,10 +1039,11 @@ fn read_texel(
 }
 
 /// The words `(lo, hi)` of the texel of `layout` that a write of `v` (a `vec4` of `f32` for the
-/// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`.
+/// float class, of `u32` for an integer one) stores, a narrow texel's bits at the bottom of `lo`;
+/// an `RGB9E5Float` word's mantissas rounded half up where `half_up` (`emit::rgb9e5_word`).
 fn write_texel(
     fb: &mut FunctionBuilder<'_>,
-    layout: WordLayout,
+    (layout, half_up): (WordLayout, bool),
     v: SValue,
 ) -> BResult<(SValue, SValue)> {
     let f4 = Form {
@@ -1085,7 +1113,7 @@ fn write_texel(
             placed(fb, fields, c)
         }
         WordLayout::SharedExponent => {
-            let word = super::emit::rgb9e5_word(fb, v)?;
+            let word = super::emit::rgb9e5_word(fb, v, half_up)?;
             let zero = ku(fb, 0)?;
             Ok((word, zero))
         }

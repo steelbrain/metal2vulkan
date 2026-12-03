@@ -870,10 +870,13 @@ match ("Importing memory from a host pointer shares ownership of the memory betw
 Vulkan implementation", section 11.2.6). So the image's one move home goes between a copy of the
 bytes bound under it into a Private block of the runtime's and a copy of them back, inside the
 make: the make has the upload that holds them go at once, in the submit thread's next submission,
-and returns once that submission completed. That submission is the runtime's own where no queue's
-group goes at that turn; otherwise it is a group's, the upload ahead of the group's command buffers
-(of its first part, where the group goes member by member), so the make waits for those command
-buffers too. The upload records a barrier from every earlier
+and returns once that upload completed. That submission is the runtime's own where no queue's group
+goes at that turn; otherwise it is a group's, the upload in a batch of its own ahead of the group's
+command buffers (of its first part, where the group goes member by member), in the same
+`vkQueueSubmit2`, which signals a progress value of its own, so the make waits for none of those
+command buffers. Where an upload that goes with it uses memory another API shares (an exported
+block or a surface), the make waits for the group's first part, whose release ends it. The upload
+records a barrier from every earlier
 command's writes (earlier submissions on the runtime's one queue among them) to the save, the save,
 the move in a barrier that waits for the save's reads, the write-back, and a barrier from it to
 every later command and the host. Nothing of the consumer's runs between the save and the
@@ -901,12 +904,13 @@ The caller's fence. `Buffer::new_texture_fenced` and `Buffer::new_texture_in_pla
 texture as `new_texture` and `new_texture_in_place` do, and take a `RestoreFence`, two calls of the
 caller's that the runtime makes on this make alone, the one that restores, on the make's thread. In
 order: the make waits for the GPU work already submitted, calls `before`, adds the image's move home
-to the upload, flushes it, waits for the submission that carries it, and calls `after`. Between
-`before` and `after` the runtime saves, moves and writes back the block's bytes, so a host write to
-them in that span is lost, and a host read of them then may see them undefined. The span holds that
-whole submission, a group's command buffers too where one carries the upload. A caller that can have
-such a writer fences it there; a caller without one passes nothing, through the calls without a
-fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
+to the upload, flushes it, waits for the batch that carries it, and calls `after`. Between `before`
+and `after` the runtime saves, moves and writes back the block's bytes, so a host write to them in
+that span is lost, and a host read of them then may see them undefined. The span holds the upload's
+batch and the GPU work submitted ahead of it since the make's first wait. It holds no command buffer
+of a group that goes in the same submission, except where an upload in that batch uses memory
+another API shares. A caller that can have such a writer fences it there; a caller without one
+passes nothing, through the calls without a fence. Vulkan documents no form that keeps the bytes without the write-back: an acquire keeps a
 resource's bytes only after a release by their other owner (section 12.10.1, "Release exclusive
 ownership from the source instance or API", and section 7.7.6, the release and acquire of an
 ownership transfer), and the other owner of host memory is the host itself, whose accesses Vulkan
@@ -977,9 +981,12 @@ opaque handle, `VK_QUEUE_FAMILY_FOREIGN_EXT` for a dma-buf), one buffer barrier 
 `Metrics::external_releases`, in a command buffer of the runtime's own at the head of the
 runtime's submission that carries the next commit, ahead of every command buffer committed after
 the make. The make submits nothing and waits for nothing. Before the other API's first access,
-the consumer calls `Block::wait_until_ready()` on its own thread: it returns once that submission
-has completed, and has it go at once where it is not yet made, so it returns with no command
-buffer committed. It counts in `Metrics::surface_waits` as a surface's wait does (Exported
+the consumer calls `Block::wait_until_ready()` on its own thread: it has that submission go at once
+where it is not yet made, so it returns with no command buffer committed, and returns once the
+making has completed. Where the submission went before the call, that is once the submission has;
+where the call sends it, once the batch at its head that carries the making and the uploads has,
+ahead of the command buffers of a group that goes in it, which the call waits for only where an
+upload in that batch uses memory another API shares. It counts in `Metrics::surface_waits` as a surface's wait does (Exported
 surfaces). A block that is not exported is `Refusal::NotExported`.
 
 **Each submission hands it over.** From its making the other API owns the block between the
@@ -1117,9 +1124,9 @@ command buffer of the runtime's own at the head of the runtime's submission that
 commit, ahead of every command buffer committed after the make and of any acquire. That move may
 discard what the memory holds, so the other API accesses the surface's memory only once the
 making has completed: before the other API's first access, the consumer calls
-`Surface::wait_until_ready()` on its own thread, which returns once the making's submission has
-completed and has that submission go at once where it is not yet made. The runtime's own commands
-need no wait. Each call that waits, in either form, is counted in `Metrics::surface_waits`, with
+`Surface::wait_until_ready()` on its own thread, which has the making's submission go at once where
+it is not yet made and returns once the making has completed, as `Block::wait_until_ready()` does
+(above). The runtime's own commands need no wait. Each call that waits, in either form, is counted in `Metrics::surface_waits`, with
 its time in `surface_wait_nanos`, the longest in `surface_wait_max_nanos`, and in
 `surface_wait_submissions` the runtime's submissions it waited for: those not yet complete as it
 began, the one that carries the making among them unless it completed first (a submission made
@@ -1501,8 +1508,9 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   nothing: the save and the write-back of the bytes bound under its image around its move out of
   the undefined layout, the layout Vulkan makes such an image start in
   (`VUID-vkBindImageMemory-memory-02989`, `VUID-VkImageCreateInfo-pNext-01443`) and lets that move
-  discard the bytes. The make runs the pair in the submit thread's next submission, its own or a
-  group's, and returns once it completed (Imported blocks), so a host write before the make, or after it returns, holds. A
+  discard the bytes. The make runs the pair in the submit thread's next submission, its own or, in a
+  batch of its own ahead of the group's command buffers, a group's, and returns once that batch
+  completed (Imported blocks), so a host write before the make, or after it returns, holds. A
   host write to those bytes from another thread while the make runs may be lost, and a host read
   of them then may see them undefined, where Metal's make touches no bytes; the make waits for the
   GPU work already submitted, as well as for its own. A caller that can have such a writer gives
@@ -1519,10 +1527,12 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   M3 Max (KosmicKrisp 26.3.1, job m3-max-82721), 603 and 877 on the Radeon 780M (RADV PHOENIX,
   Mesa 26.2.6, job m3-max-82720) and 3267 and 3504 on the Iris Xe (ANV, Mesa 26.2.6, job
   m3-max-82734); for 16 by 4 RGBA8Unorm texels 328 and 396, 120 and 169, and 507 and 934. The
-  span holds the whole submission that carries the restore, so another thread's command buffers
-  in it lengthen it. In place, every read of the texture is a read of a linear image, as of
-  any texture over a Shared buffer in place, where the copy's image is optimal. The device type
-  chooses because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture
+  span holds the batch that carries the restore and the GPU work submitted ahead of it since the
+  make's first wait, so another thread's command buffers submitted in that time lengthen it. A
+  group's command buffers that go in the same submission, behind the restore's batch, do not,
+  except where an upload in that batch uses memory another API shares. In place, every read of the
+  texture is a read of a linear image, as of any texture over a Shared buffer in place, where the
+  copy's image is optimal. The device type chooses because of what a frame costs each way. Measured with a 1920 by 1080 RGBA8Unorm texture
   over host memory that the CPU writes whole each frame and a 1080p pass of 1 or 4 draws that read
   its every texel, the per-use copy against in place, in microseconds a frame (median of six
   alternating runs of 300 frames each):
@@ -2033,17 +2043,21 @@ made, with no lock, and never rewritten for layouts.
   its bytes, as Metal's heap does (the heap paragraph above). `offset` is a multiple of
   `Device::minimum_texture_buffer_alignment(pixel_format)`, `minimumTextureBufferAlignmentForPixelFormat:`
   (`Refusal::TextureBufferAlignment` otherwise): the device's texel-buffer offset alignment for
-  the format's texel, the larger of the uniform and the storage texel buffer's (Vulkan 1.3's
-  `…TexelBufferOffsetAlignmentBytes`, or the texel's bytes where the device's
-  `…TexelBufferOffsetSingleTexelAlignment` says one texel suffices), at most 256, so it divides
-  the multiple of 256 every buffer starts at. Metal documents the alignment for the row's bytes
+  the element of the format's view, the larger of the uniform and the storage texel buffer's
+  (Vulkan 1.3's `…TexelBufferOffsetAlignmentBytes`, or the element's bytes where the device's
+  `…TexelBufferOffsetSingleTexelAlignment` says one element suffices), at most 256, so it divides
+  the multiple of 256 every buffer starts at. Metal's query names no usage: where a texture
+  buffer of the format made both to be read and to be written is held as words and one made
+  otherwise is its own view (below), it answers the larger of the two views' alignments. Metal documents the alignment for the row's bytes
   too; a texture buffer's one row reads no other, so any `bytes_per_row` that covers the row is
   taken (`Refusal::BufferTextureLayout` below it, or for texels past the buffer). The view is of a
-  buffer of both usages, so its format takes both. One answer per format per device decides its
-  form (`metal::format::texel_buffer_form`): where the device holds the format directly, of one
-  colour texel an element, as a uniform texel buffer, a storage texel buffer and a storage texel
-  buffer written without a format, the view is of the format's own Vulkan format. Where it lacks
-  any of the three and the format has a word layout, 39 formats (docs/RESOURCE-ID.md, the texture
+  buffer of both usages, so its format takes both. One answer per format and usage per device
+  decides its form (`metal::format::texel_buffer_form`): where the device holds the format
+  directly, of one colour texel an element, as a uniform texel buffer, a storage texel buffer and
+  a storage texel buffer written without a format, and, for a texture buffer made both to be read
+  and to be written (`MTLTextureUsageShaderRead` with `MTLTextureUsageShaderWrite`, or
+  `MTLTextureUsageUnknown`), as a storage texel buffer read without a format, the view is of the
+  format's own Vulkan format. Where it lacks any of those and the format has a word layout, 39 formats (docs/RESOURCE-ID.md, the texture
   buffer word), the texture buffer is held as words: the view is of `R32_UINT` over the same
   bytes, its last word ending inside the buffer's block past the last texel, and shaders convert
   each texel themselves; a texel of one or two bytes shares its word with its neighbours, and a
@@ -2060,7 +2074,9 @@ made, with no lock, and never rewritten for layouts.
   or dispatch runs the plain pipeline. A format without a word layout (those Vulkan requires as a storage texel
   buffer) is its own view where the device holds it for the first two, and `Gap::TextureFormat`
   otherwise. The resource ID's word is the same on every device either way: it carries the
-  format's code wherever the format has a word layout, and the shader holds the device's answer.
+  format's code wherever the format has a word layout, and whether the texture buffer was made
+  both to be read and to be written (bit 11), and the shader holds the device's answers, testing
+  that bit only where they differ for some format.
   A width whose view's elements pass `maxTexelBufferElements` is `Limit::TextureSize`. Its view is
   the element of the uniform texel-buffer array at its index
   where shaders read it, and of the storage one where they write it (the known gaps say where a
@@ -2326,10 +2342,10 @@ made, with no lock, and never rewritten for layouts.
   two device-scope atomics on its word. An `R8Unorm` texture buffer of 2^24 texels written one
   texel a thread took 7.3 times the GPU time of the format's own view on an RTX 3090 (p50 658 us
   against 90.3 us; harness row `texel_buffer_r8_write`, job m3-max-80580). A device holds a format
-  so only where it lacks the format's own view for one of a texture buffer's accesses;
-  `metal::format::texel_buffer_form` says which formats a device's profile holds so. On such a
-  device each pipeline of a function that reaches a texture buffer is made twice, its words twin
-  beside it, in the same make: a second driver compile and a second `VkPipeline` held while the
+  so only where it lacks the format's own view for one of the accesses a texture buffer of its
+  usage makes; `metal::format::texel_buffer_form` says, for each format and usage, which a
+  device's profile holds so. On such a device each pipeline of a function that reaches a texture
+  buffer is made twice, its words twin beside it, in the same make: a second driver compile and a second `VkPipeline` held while the
   first is. The twin compiles longer than the plain pipeline, whose word arms the driver folds
   away: a program that binds a texture buffer pays it at each such state's make. On lavapipe
   (llvmpipe, job m3-max-80997) a kernel state of the fixture `tb_word_formats` spent 16.9 to
@@ -2431,35 +2447,49 @@ made, with no lock, and never rewritten for layouts.
   through `access::read_write` where they lack the read bit, is `Gap::StorageElement`
   (`VUID-vkCmdDispatch-OpTypeImage-07029`, `-07030`), whatever its format; so is, with no slot,
   one that may reach it beyond its slots after `use_resource` declared a write of it where they
-  lack the write bit. A write through an argument buffer or a resource ID with no such
-  declaration is outside documented Metal and is not refused: where they lack the write bit it
-  writes the texture buffer's storage element without a format, outside Vulkan's valid usage
+  lack the write bit. The slot's declaration without a format is made on every device, whatever
+  its formats' buffer features: the floor's Vulkan 1.3 enables the SPIR-V capabilities
+  `StorageImageReadWithoutFormat` and `StorageImageWriteWithoutFormat` whatever
+  `shaderStorageImageReadWithoutFormat` answers, so a state over such a function is made, and the
+  refusal is the draw's or dispatch's, per texture buffer it binds. A nil texture at the slot
+  reads a texel-buffer element no object owns, a null descriptor (the floor's `nullDescriptor`),
+  which is no view and asks no format's bit. A write through an argument buffer or a resource ID with no
+  such declaration is outside documented Metal and is not refused: where they lack the write bit
+  it writes the texture buffer's storage element without a format, outside Vulkan's valid usage
   (`VUID-vkCmdDispatch-OpTypeImage-07029`), as such a read is (`-07030`), and Vulkan does not
   define what it does. The UHD Graphics 630's Windows
   driver (101.2145) answers neither bit for any format: there it holds every format with a word
-  layout as words, and a texture buffer of a format without one (those Vulkan requires as a
-  storage texel buffer) that a function writes or reads through `access::read_write` is refused,
-  but at a slot a texture atomic updates, and one it reads through `access::read` runs. A device
-  that holds a format with a word layout as its own view, which takes the write bit, and lacks
-  the read bit refuses a read of it through `access::read_write` alike. No further form is built
-  for these; that changes on a second device above the floor whose formats lack those buffer
-  features, or on a guest's walk that meets the refusal on any device.
-- ANV on an Intel Iris Xe Graphics (RPL-P) holds `BGRA8Unorm`, `B5G6R5Unorm`, `BGR5A1Unorm` and
-  `BGR10A2Unorm` as their own views: their Vulkan formats' buffer features take a uniform texel
-  buffer, a storage texel buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, the
-  three uses `metal::format::texel_buffer_form` asks. They lack
-  `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT`, the read without a format on the format's
-  own view, so there a draw or dispatch whose function reads a texture buffer of one of them through
-  `access::read_write` at a slot is `Gap::StorageElement` (case `ReadWithoutFormat`; jobs
-  m3-max-81883 and m3-max-82116). Its committed profile (`intel-irisxe-rplp-anv`) answers the same
-  for `RG11B10Float`, `RGB10A2Unorm` and `RGB10A2Uint`, and so do `intel-irisxe-anv` and
-  `intel-uhd770-rpls-anv` for all seven (job m3-max-82025). Holding those formats as words would
-  serve that read and slows every other: on that Iris Xe (ANV, Mesa 26.2.6) the harness rows
-  `texel_buffer_bgra8_read` and `texel_buffer_b5g6r5_read` take a GPU p50 of 11857.1 us and 12133.8
-  us as words against 9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median
-  of 8 rounds of 500 runs each, the two forms' builds alternating, the own views' build against
-  itself within 0.1%; job m3-max-82136). No further form is built for this; that changes on a
-  guest's run or stream that meets this refusal.
+  layout as words, which a function writes and reads through `access::read_write` at a slot
+  through the words (the device test `texture_buffer_words`'
+  `every_device_reads_and_writes_texture_buffers_of_formats_held_as_words`), and a texture buffer
+  of a format without one (those Vulkan requires as a storage texel buffer) that a function writes
+  or reads through `access::read_write` is refused at that draw or dispatch, but at a slot a
+  texture atomic updates, and one it reads through `access::read` runs. On any device whose
+  buffer features lack `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for a format without
+  a word layout, a read of a texture buffer of that format through `access::read_write` at a slot
+  is refused at the draw or dispatch alike. A format with a word layout whose own view lacks that
+  bit is held as words for a texture buffer made both to be read and to be written (below), so
+  its read through `access::read_write` runs; one made to be read or written alone, which Metal
+  does not let a function reach through `access::read_write`, keeps its own view and that refusal.
+  No further form is built for these; that changes on a second device
+  above the floor whose formats lack those buffer features, or on a guest's walk that meets the
+  refusal on any device.
+- ANV on an Intel Iris Xe Graphics (RPL-P) serves `BGRA8Unorm`, `B5G6R5Unorm`, `BGR5A1Unorm` and
+  `BGR10A2Unorm` in their own views' buffer features as a uniform texel buffer, a storage texel
+  buffer and `VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT`, but lacks
+  `VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT` for them (jobs m3-max-81883 and
+  m3-max-82116), and its committed profile (`intel-irisxe-rplp-anv`) answers the same for
+  `RG11B10Float`, `RGB10A2Unorm` and `RGB10A2Uint`, as do `intel-irisxe-anv` and
+  `intel-uhd770-rpls-anv` for all seven (job m3-max-82025). There a texture buffer of one of the
+  seven made both to be read and to be written (or with unknown usage) is held as words, which a
+  function reads through `access::read_write` at a slot with no format's bit, and one made to be
+  read or written alone keeps its own view (`metal::format::texel_buffer_form` of its format and
+  usage). A texture buffer made to be read and written pays the words' cost on every access, read
+  and write alike: on that Iris Xe (ANV, Mesa 26.2.6) the harness rows `texel_buffer_bgra8_read`
+  and `texel_buffer_b5g6r5_read` take a GPU p50 of 11857.1 us and 12133.8 us as words against
+  9007.0 us and 9215.2 us as their own views, 31.6% and 31.7% more (the median of 8 rounds of 500
+  runs each, the two forms' builds alternating, the own views' build against itself within 0.1%;
+  job m3-max-82136).
 - An upload into a 32-bit float depth (`Depth32Float`, or the depth of `Depth32Float_Stencil8`)
   by `replace_region`, `upload_region` or a blit's `copy_from_buffer` is the device's copy into
   the depth aspect, on every device, under the static note `PrecisionNote::RestrictedDepthUpload`
@@ -4421,9 +4451,9 @@ cache is answered compile-required on both.
     test `tests::reflection_answers` reaches it with the translator's tile pipeline of
     `engine/k10ts_tile_grid`, which the identity domains refuse with that text, and compares the
     refusal's text across every make;
-  - with no symbol, a storage texture access without a format that the device's
-    `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does not take
-    and the formats' own bits do not grant: no test yet;
+  - with no symbol, a storage texture's access without a format, not a texture buffer's, that the
+    device's `shaderStorageImageReadWithoutFormat` or `shaderStorageImageWriteWithoutFormat` does
+    not take and the formats' own bits do not grant: no test yet;
   - a bicubic sample of a 1D texture ("a bicubic filter of a 1D texture"): the translator test
     `a_bicubic_kernel_reads_each_slots_format_treatment_from_its_pushed_field` asserts the text;
   - an argument buffer's texture of a type the identity arrays hold no element of (a texture
@@ -5549,10 +5579,11 @@ cache is answered compile-required on both.
   texture is a colour render target of `Private` storage, read from the fragment function; and their
   stepped draws (a WebGL stream's, at rates 2 and 3) are all at base instance 0.
 - A fetch (`[[color(n)]]`) orders the fragments of earlier draws before it, not the fragments of its
-  own draw that cover the same pixel, which Metal orders in primitive order: a fragment may read the
-  texel from before an earlier fragment of its draw wrote it
-  (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not overlap at a
-  pixel. A write the fragment function would compute over its own read of the attachment, where no
+  own draw that cover the same pixel, which Metal orders in primitive order: a fetch may read the
+  texel from before its draw, so overlapping read-modify-writes of one draw may leave one
+  application (`PrecisionNote::UnorderedFetchWithinDraw`). Exact for a draw whose primitives do not
+  overlap at a pixel. A write the fragment function would compute over its own read of the
+  attachment, where no
   Vulkan blend, write mask or logic operation gives Metal's, is not built: the translator refuses
   each such state at creation on every device, an `Error::Translation` (the conformance ledger's 22
   such rows). Each is built on the runtime's own fetch form, the attachment's pushed texture

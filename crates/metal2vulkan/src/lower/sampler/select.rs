@@ -1311,7 +1311,7 @@ fn select_slot(
 /// format `form`, through `sampler`: Metal's nearest or linear filter of the decoded texels,
 /// emulated by fetches of the raw texels on every device (`extended`). Built: a 2D or 2D array
 /// texture's sample or gradient sample without comparison (and a `BGR10_XR` or `BGRA10_XR`
-/// form's, or `_sRGB` twin's, 3D texture's under no mip filter or a nearest one), with a `float` or `half` result, a
+/// form's, or `_sRGB` twin's, 3D texture's sample), with a `float` or `half` result, a
 /// constant texel offset or none, no `min_lod_clamp`, and no observed residency, through a
 /// constexpr sampler with one filter for minification and magnification (nearest or linear), no
 /// anisotropy, and no mip filter, a nearest one, or a linear one of a form whose levels' blend is
@@ -1331,7 +1331,7 @@ fn select_slot(
 /// swizzled texture (not measured). Every other sampling of the slot is `NotImplemented(Format)`:
 /// a two-plane form's gather, or a padded form's `half` one, an LOD query, a comparison, a 1D or
 /// cube texture, another form's 3D texture, an anisotropic or mixed filter, a linear mip filter of
-/// another form or of a 3D texture, a constexpr sampler's level bias of its own or empty clamp,
+/// another form, a constexpr sampler's level bias of its own or empty clamp,
 /// and a dynamic offset.
 fn select_extended(
     cx: &mut SelectCx<'_>,
@@ -1510,11 +1510,6 @@ fn select_extended(
                     let Some(stated) = super::extended::Stated::of(&s, form) else {
                         return Err(refused());
                     };
-                    // A 3D texture's blend of two levels is not modelled (the XR mip probe's 3D
-                    // samples under a linear mip filter fit no rule tried).
-                    if volume && stated.linear {
-                        return Err(refused());
-                    }
                     // A level from derivatives or gradients is Vulkan's level of detail.
                     if matches!(at_level, LevelAt::Derived { .. }) {
                         cx.precision.insert(PrecisionNote::DeviceSampleLevel);
@@ -1552,8 +1547,7 @@ fn select_extended(
                 s.linear = true;
                 if gather.is_none() {
                     s.fetch_levels = true;
-                    // A 3D texture's linear mip filter is the binder's refusal.
-                    s.min_level |= form.blends_levels() && !volume;
+                    s.min_level |= form.blends_levels();
                     level = Level::Word {
                         sampler: n,
                         at: at_level,
@@ -1625,8 +1619,8 @@ fn select_extended(
             .insert(super::bicubic::routines::Routine::Plane);
         cx.precision.insert(PrecisionNote::BicubicFilterArithmetic);
     }
-    // A linear mip filter's blend of two levels (not a 3D texture's): a runtime sampler slot's
-    // where the word bound there states one.
+    // A linear mip filter's blend of two levels: a runtime sampler slot's where the word bound
+    // there states one.
     match level {
         Level::Base => {}
         Level::Stated { stated, .. } => {
@@ -1635,7 +1629,7 @@ fn select_extended(
             }
         }
         Level::Word { sampler, .. } => {
-            if form.blends_levels() && !volume {
+            if form.blends_levels() {
                 let [_, linear_mip] = super::linear::filtering_word(sampler);
                 let when = any_of([linear_mip]);
                 cx.note_when(PrecisionNote::BicubicFilterArithmetic, when, m)?;

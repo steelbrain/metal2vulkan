@@ -34,8 +34,9 @@
 //!   pixel where the pass has no fragment shading rate or density map.
 //!
 //! The test is structural and exact, never a name: a slot qualifies only where every use of each
-//! of its bindings (the texture's own, a combined image sampler's or a separate image's of it)
-//! is one of the operations above, a size, level or sample-count query, which reads no
+//! of its bindings (the texture's own, a combined image sampler's or a separate image's of it, or
+//! under the identity domains its element of a set-1 image array, below) is one of the operations
+//! above, a size, level or sample-count query, which reads no
 //! texel, or a load, `OpSampledImage`, `OpImage` or copy that carries the image on to those. A
 //! coordinate is traced through copies, bitcasts and conversions between integers of at least 16
 //! bits, extracts, shuffles and constructs, and the steps above. Anything else on the way (other
@@ -43,12 +44,26 @@
 //! a load of another variable, a constant lane) leaves the slot out, as does any other use of its
 //! image: a sample, a gather, a storage read or write, a texel pointer, a call, a store, a phi or
 //! select of the image.
+//!
+//! **Under the identity domains** no variable holds one slot's image: a slot's image is the
+//! element of its class's set-1 image array (`ResourceKind::Heap`) at the low word of its resource
+//! ID, which the slot's `PushField::SlotGuestBase` pushes (`lower::texture`'s `identity_image`):
+//! `OpAccessChain(array, CompositeExtract(OpLoad(OpAccessChain(push block, member)), 0))`. Each
+//! such access chain is a binding of the slot. The ID's parts must go nowhere else: the member's
+//! pointer only to its load, the ID only to an extract of its low word or of its word (the high
+//! word, which reads no texel), and the low word only to an access chain's first index into such
+//! an array or to an equality test (the slot's nil test), which reads no texel. Any other use (a store, a copy, arithmetic, a phi, a select, a call) leaves the slot
+//! out, as does a slot whose ID the stage reads from its parameter block in place of its push block
+//! (`PushLoc::ArgumentTable`), or whose levels a run of the array holds
+//! (`PushField::TextureLevelBase`, a storage slot read at its levels), since those reads reach the
+//! array by no binding the analysis follows.
 
 use std::collections::{BTreeSet, HashMap};
 
 use crate::budget::Meter;
 use crate::error::Error;
-use crate::pipeline::sym::ResourceKind;
+use crate::pipeline::interface::{PlacedField, PushLoc};
+use crate::pipeline::sym::{HandleClass, PushField, ResourceKind, SlotClass, SlotRef};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::Value;
 use crate::spirv::ir::{
@@ -90,24 +105,36 @@ enum Lane {
 }
 
 /// The texture slots of fragment module `m` whose every texel read is at the fragment's own pixel
-/// (the module docs), sorted; empty for a module of any other stage.
+/// (the module docs), sorted; empty for a module of any other stage. `placed` is the stage's push
+/// placement's fields (`PushPlacement::fields`), which say where each slot's resource ID is read
+/// from under the identity domains.
 ///
 /// It reads each instruction at most three times, whatever the order of the blocks. One pass lists
 /// the instructions that carry an image on (a load, `OpSampledImage`, `OpImage` or copy whose
 /// result is an image, a sampled image or a pointer to one), and a worklist over that list from
-/// the slots' variables finds every value that holds a slot's image. A second pass judges each
-/// use of them, stopping once every slot is out. At the first fetch it traces, a third pass
-/// places each instruction's result in its block, so the trace finds a defining instruction at
-/// once. Each value's slot is a table by value, so finding one is a step whatever the number of
-/// images. The list, the table and the places are charged to `meter` while held; what else it
-/// holds grows with the coordinates traced alone.
-pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>, Error> {
+/// the slots' variables, and under the identity domains from the slots' elements, finds every
+/// value that holds a slot's image. A second pass judges each use of them, and of the slots'
+/// resource IDs, stopping once every slot is out. A third pass places each instruction's result in
+/// its block, so a trace finds a defining instruction at once: at the first fetch it traces, or
+/// before the first pass where the push block holds a texture slot's resource ID, whose elements
+/// the first pass finds by their defining instructions. Each value's slot is a table by value, so
+/// finding one is a step whatever the number of images. The list, the table and the places are
+/// charged to `meter` while held; what else it holds grows with the coordinates traced and the
+/// push block's members alone.
+pub fn own_pixel_textures(
+    m: &TypedModule,
+    placed: &[PlacedField],
+    meter: &mut Meter,
+) -> Result<Vec<u32>, Error> {
     if m.entry().model != ExecModel::Fragment {
         return Ok(Vec::new());
     }
     let mut frag_coord = BTreeSet::new();
     // The slots' variables, and each one's slot.
     let mut seeds: Vec<(Value, u32)> = Vec::new();
+    // Under the identity domains: the set-1 image arrays, and the push block.
+    let mut arrays = BTreeSet::new();
+    let mut push_block = None;
     for g in m.globals() {
         match &g.kind {
             GlobalKind::BuiltIn {
@@ -115,6 +142,12 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
                 dir: IoDir::Input,
             } => {
                 frag_coord.insert(g.value);
+            }
+            GlobalKind::PushBlock => push_block = Some(g.value),
+            GlobalKind::Resource(slot)
+                if matches!(slot.kind, ResourceKind::Heap(HandleClass::Image(_))) =>
+            {
+                arrays.insert(g.value);
             }
             GlobalKind::Resource(slot) => {
                 let texture = match slot.kind {
@@ -131,10 +164,44 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
             _ => {}
         }
     }
-    let slots: BTreeSet<u32> = seeds.iter().map(|&(_, slot)| slot).collect();
+    // Under the identity domains, each texture slot's resource ID the push block holds, by its
+    // member: its slot.
+    let pushed: Vec<(u32, u32)> = match (push_block, arrays.is_empty()) {
+        (Some(_), false) => (m.push_members().iter())
+            .filter_map(|member| match member.field {
+                PushField::SlotGuestBase(slot) => Some((member.index, texture_index(slot)?)),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let slots: BTreeSet<u32> = (seeds.iter().map(|&(_, slot)| slot))
+        .chain(pushed.iter().map(|&(_, slot)| slot))
+        .collect();
     if slots.is_empty() {
         return Ok(Vec::new());
     }
+    // A slot whose resource ID the stage reads from its parameter block, or whose levels a run of
+    // a set-1 array holds, reaches the array by no binding the analysis follows (the module docs).
+    let mut out: BTreeSet<u32> = (placed.iter())
+        .filter_map(|f| match (f.field, f.loc) {
+            (PushField::SlotGuestBase(slot), PushLoc::ArgumentTable { .. })
+            | (PushField::TextureLevelBase(slot), _) => texture_index(slot),
+            _ => None,
+        })
+        .filter(|slot| slots.contains(slot))
+        .collect();
+    // The places come first where the first pass finds the slots' elements by their definitions.
+    let mut places: Option<Vec<u32>> = None;
+    if !pushed.is_empty() {
+        places = Some(placed_results(m, meter)?);
+    }
+    let ids = Ids {
+        m,
+        push_block,
+        arrays: &arrays,
+        pushed: &pushed,
+    };
     // Each value that holds a slot's image, by value: its slot, or `NONE`.
     let table = 4 * m.values().len();
     meter.charge(table)?;
@@ -147,11 +214,21 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
     // Then what carries one on: a load, `OpSampledImage`, `OpImage` or copy of it, whose result
     // holds an image, found from the instructions that carry one on, by the value each takes it
     // from, whatever the order of the blocks.
+    // Under the identity domains a slot's element of a set-1 array is a binding of the slot.
     let mut carriers: Vec<(Value, Value)> = Vec::new();
     for n in m.blocks().iter().flat_map(|b| &b.insts) {
         if let (Some(r), Some(from)) = (n.result, carried_on(&n.inst)) {
             if holds_image(m, r)? {
                 carriers.push((from, r));
+            }
+        }
+        let element = ids.element_of(places.as_deref().unwrap_or(&[]), &n.inst)?;
+        if let (Some(r), Some(slot)) = (n.result, element) {
+            if holds_image(m, r)? {
+                if let Some(c) = carried.get_mut(r.index()) {
+                    *c = slot;
+                }
+                seeds.push((r, slot));
             }
         }
     }
@@ -174,13 +251,13 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
     }
     drop(carriers);
     meter.release(listed);
-    let mut out: BTreeSet<u32> = BTreeSet::new();
     let mut memo = HashMap::new();
     let mut used = Vec::new();
-    let mut places: Option<Vec<u32>> = None;
+    let mut id_uses = Vec::new();
     let slot_of = |v: Value| carried.get(v.index()).copied().filter(|&slot| slot != NONE);
     'blocks: for b in m.blocks() {
-        // A phi or a return of the image leaves its slot out.
+        // A phi or a return of the image leaves its slot out, as does a phi of a resource ID's
+        // part or any terminator's use of one.
         let merged = b
             .phis
             .iter()
@@ -189,13 +266,32 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
             Terminator::ReturnValue(v) => Some(*v),
             _ => None,
         };
-        out.extend(merged.chain(returned).filter_map(slot_of));
+        out.extend(merged.clone().chain(returned).filter_map(slot_of));
+        if !pushed.is_empty() {
+            id_uses.extend(merged);
+            b.term.for_each_value(|v| id_uses.push(v));
+            for v in id_uses.drain(..) {
+                if let Some((_, slot)) = ids.part(places.as_deref().unwrap_or(&[]), v)? {
+                    out.insert(slot);
+                }
+            }
+        }
         for n in &b.insts {
             n.inst.for_each_value(|v| {
                 if let Some(slot) = slot_of(v) {
                     used.push((v, slot));
                 }
+                if !pushed.is_empty() {
+                    id_uses.push(v);
+                }
             });
+            for v in id_uses.drain(..) {
+                if let Some((part, slot)) = ids.part(places.as_deref().unwrap_or(&[]), v)? {
+                    if !ids.goes_on(part, v, &n.inst) {
+                        out.insert(slot);
+                    }
+                }
+            }
             for (v, slot) in used.drain(..) {
                 let own = match use_of(n, v) {
                     _ if out.contains(&slot) => true,
@@ -203,7 +299,7 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
                     Use::Elsewhere => false,
                     Use::Fetch { coord, ops } => {
                         if places.is_none() {
-                            places = Some(placed(m, meter)?);
+                            places = Some(placed_results(m, meter)?);
                         }
                         let trace = Trace {
                             m,
@@ -233,7 +329,7 @@ pub fn own_pixel_textures(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>
 
 /// Where each instruction's result lies in its block's instructions, by value (`u32::MAX` for a
 /// value no instruction defines), charged to `meter`.
-fn placed(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>, Error> {
+fn placed_results(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>, Error> {
     meter.charge(4 * m.values().len())?;
     let mut places = vec![u32::MAX; m.values().len()];
     for b in m.blocks() {
@@ -249,8 +345,133 @@ fn placed(m: &TypedModule, meter: &mut Meter) -> Result<Vec<u32>, Error> {
     Ok(places)
 }
 
+/// The instruction defining `v`, found in its block at its place in `places` ([`placed_results`]);
+/// `None` for any other value.
+fn defined<'m>(m: &'m TypedModule, places: &[u32], v: Value) -> Option<&'m Inst> {
+    let ValueOrigin::Inst(b) = m.value(v).ok()?.origin else {
+        return None;
+    };
+    let at = *places.get(v.index())?;
+    let n = m.blocks().get(b.index())?.insts.get(at as usize)?;
+    (n.result == Some(v)).then_some(&n.inst)
+}
+
+/// The index of texture slot `slot`; `None` for a slot of any other class.
+fn texture_index(slot: SlotRef) -> Option<u32> {
+    (slot.class == SlotClass::Texture).then_some(slot.index)
+}
+
+/// What a value is of a texture slot's resource ID under the identity domains (the module docs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdPart {
+    /// The pointer to the push block's member that holds it.
+    Member,
+    /// A pointer into that member's words, which no read of the slot's element takes.
+    Within,
+    /// The ID, loaded.
+    Id,
+    /// Its low word: the index of the slot's element of a set-1 image array.
+    Element,
+}
+
+/// The texture slots' resource IDs the push block holds, under the identity domains.
+struct Ids<'m> {
+    m: &'m TypedModule,
+    /// The push block's variable.
+    push_block: Option<Value>,
+    /// The set-1 image arrays' variables.
+    arrays: &'m BTreeSet<Value>,
+    /// Each texture slot's resource ID's member of the push block, and the slot; empty where the
+    /// module holds no such member, or no image array.
+    pushed: &'m [(u32, u32)],
+}
+
+impl Ids<'_> {
+    /// What `v` is of a slot's resource ID, and the slot, by its defining instructions
+    /// (`places`); `None` for anything else. An access chain into the push block names its
+    /// member by a constant (a structure's member index is one).
+    fn part(&self, places: &[u32], v: Value) -> BResult<Option<(IdPart, u32)>> {
+        if self.pushed.is_empty() {
+            return Ok(None);
+        }
+        let m = self.m;
+        Ok(match defined(m, places, v) {
+            Some(Inst::AccessChain { base, indices, .. }) if Some(*base) == self.push_block => {
+                let Some(first) = indices.first() else {
+                    return Ok(None);
+                };
+                let ValueOrigin::Const(c) = m.value(*first)?.origin else {
+                    return Ok(None);
+                };
+                let member = m.consts().scalar_bits(c).map(|bits| bits.0);
+                let slot = (self.pushed.iter())
+                    .find(|&&(index, _)| Some(u64::from(index)) == member)
+                    .map(|&(_, slot)| slot);
+                match indices.len() {
+                    1 => slot.map(|slot| (IdPart::Member, slot)),
+                    _ => slot.map(|slot| (IdPart::Within, slot)),
+                }
+            }
+            Some(Inst::Load { ptr, .. }) => match self.part(places, *ptr)? {
+                Some((IdPart::Member, slot)) => Some((IdPart::Id, slot)),
+                _ => None,
+            },
+            Some(Inst::CompositeExtract { composite, indices })
+                if matches!(indices.as_ref(), [0]) =>
+            {
+                match self.part(places, *composite)? {
+                    Some((IdPart::Id, slot)) => Some((IdPart::Element, slot)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether `inst`'s use of `v`, `part` of a slot's resource ID, is one the module docs follow:
+    /// the member's pointer loaded, the ID's low word or word extracted, the low word the first
+    /// index of an access chain into a set-1 image array, and nowhere else in it, or compared.
+    fn goes_on(&self, part: IdPart, v: Value, inst: &Inst) -> bool {
+        match (part, inst) {
+            (IdPart::Member, Inst::Load { ptr, .. }) => *ptr == v,
+            (IdPart::Id, Inst::CompositeExtract { composite, indices }) => {
+                *composite == v && matches!(indices.as_ref(), [0] | [1])
+            }
+            (IdPart::Element, Inst::AccessChain { base, indices, .. }) => {
+                self.arrays.contains(base)
+                    && indices.first() == Some(&v)
+                    && indices.get(1..).is_some_and(|rest| !rest.contains(&v))
+            }
+            // A slot's nil test (`is_null_texture`) compares the low word, reading no texel.
+            (
+                IdPart::Element,
+                Inst::Binary {
+                    op: BinOp::IEqual | BinOp::INotEqual,
+                    ..
+                },
+            ) => true,
+            _ => false,
+        }
+    }
+
+    /// The slot whose element of a set-1 image array `inst` points to: an access chain into one
+    /// whose first index is a slot's resource ID's low word.
+    fn element_of(&self, places: &[u32], inst: &Inst) -> BResult<Option<u32>> {
+        let Inst::AccessChain { base, indices, .. } = inst else {
+            return Ok(None);
+        };
+        let Some(first) = indices.first().filter(|_| self.arrays.contains(base)) else {
+            return Ok(None);
+        };
+        Ok(match self.part(places, *first)? {
+            Some((IdPart::Element, slot)) => Some(slot),
+            _ => None,
+        })
+    }
+}
+
 /// How an instruction uses a value that holds a slot's image.
-pub(super) enum Use<'n> {
+enum Use<'n> {
     /// It carries the image on, or queries its size, levels or samples: it reads no texel.
     NoTexel,
     /// `OpImageFetch` of it at `coord` with `ops`.
@@ -264,7 +485,7 @@ pub(super) enum Use<'n> {
 }
 
 /// How `n` uses `v`, which holds a slot's image.
-pub(super) fn use_of(n: &InstNode, v: Value) -> Use<'_> {
+fn use_of(n: &InstNode, v: Value) -> Use<'_> {
     match &n.inst {
         // What carries the image on: its result is the image, or one sampled.
         inst if carried_on(inst) == Some(v) && n.result.is_some() => Use::NoTexel,
@@ -282,7 +503,7 @@ pub(super) fn use_of(n: &InstNode, v: Value) -> Use<'_> {
 
 /// The value an instruction that carries an image on takes it from: a load, `OpSampledImage`,
 /// `OpImage`, or a copy; `None` for any other instruction.
-pub(super) fn carried_on(inst: &Inst) -> Option<Value> {
+fn carried_on(inst: &Inst) -> Option<Value> {
     match inst {
         Inst::Load { ptr: from, .. }
         | Inst::SampledImage { image: from, .. }
@@ -296,7 +517,7 @@ pub(super) fn carried_on(inst: &Inst) -> Option<Value> {
 }
 
 /// Whether `v` is an image, a sampled image, or a pointer to one.
-pub(super) fn holds_image(m: &TypedModule, v: Value) -> BResult<bool> {
+fn holds_image(m: &TypedModule, v: Value) -> BResult<bool> {
     let ty = match m.types().get(m.value(v)?.ty)? {
         Type::Pointer { pointee, .. } => m.types().get(*pointee)?,
         ty => ty,
@@ -316,19 +537,14 @@ struct Trace<'m> {
     carried: &'m [u32],
     /// The slot traced.
     slot: u32,
-    /// Where each instruction's result lies in its block ([`placed`]).
+    /// Where each instruction's result lies in its block ([`placed_results`]).
     places: &'m [u32],
 }
 
 impl<'m> Trace<'m> {
     /// The instruction defining `v`, found in its block at its place; `None` for any other value.
     fn def(&self, v: Value) -> Option<&'m Inst> {
-        let ValueOrigin::Inst(b) = self.m.value(v).ok()?.origin else {
-            return None;
-        };
-        let at = *self.places.get(v.index())?;
-        let n = self.m.blocks().get(b.index())?.insts.get(at as usize)?;
-        (n.result == Some(v)).then_some(&n.inst)
+        defined(self.m, self.places, v)
     }
 
     /// Whether `OpImageFetch` of `image` at `coord` with `ops` reads the fragment's own pixel of

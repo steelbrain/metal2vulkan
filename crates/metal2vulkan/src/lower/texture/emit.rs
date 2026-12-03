@@ -1492,11 +1492,12 @@ fn int_lanes(fb: &mut FunctionBuilder<'_>, elem: TypeId, lanes: &[u32]) -> BResu
 }
 
 /// The image texel (a `vec4` of the image's sampled type) of held AIR texel `v`; an 8-bit sRGB
-/// format's codes encoded by the device's conversion (`SrgbEncode`, [`srgb_codes`]).
+/// format's codes encoded by the device's conversion (`SrgbEncode`, [`srgb_codes`]); an
+/// `RGB9E5Float` word's mantissas rounded half up where `half_up` ([`rgb9e5_word`]).
 pub fn to_image(
     fb: &mut FunctionBuilder<'_>,
     decl: &ImageDecl,
-    form: TexelForm,
+    (form, half_up): (TexelForm, bool),
     v: SValue,
 ) -> BResult<SValue> {
     let signed = decl.texel == TexelClass::Sint;
@@ -1534,7 +1535,7 @@ pub fn to_image(
                 crate::spirv::error::TypeRule::FunctionSignature,
             ))
         }
-        StorageImageClass::SharedExponentBits => shared_exponent_word(fb, form, x)?,
+        StorageImageClass::SharedExponentBits => shared_exponent_word(fb, form, x, half_up)?,
     };
     match decl.x_channel && form.lanes == 4 {
         true => x_channel_write(fb, x),
@@ -1610,12 +1611,13 @@ pub(super) fn shared_exponent_texel(
 
 /// The `uvec4` a `SharedExponentBits` slot stores for held texel `x` (`f32` lanes of `form`, a
 /// `half` texel's widened exactly): the `RGB9E5Float` word Metal stores in its first lane
-/// (`StorageImageClass::SharedExponentBits`, [`rgb9e5_word`]); alpha is not stored. An integer
-/// texel is not one the format takes.
+/// (`StorageImageClass::SharedExponentBits`, [`rgb9e5_word`], its mantissas rounded half up where
+/// `half_up`); alpha is not stored. An integer texel is not one the format takes.
 fn shared_exponent_word(
     fb: &mut FunctionBuilder<'_>,
     form: TexelForm,
     x: SValue,
+    half_up: bool,
 ) -> BResult<SValue> {
     if form.lanes != 4 || !matches!(form.conv, TexelConv::F32 | TexelConv::F16) {
         return Err(crate::spirv::error::BuildError::Type(
@@ -1623,7 +1625,7 @@ fn shared_exponent_word(
         ));
     }
     let u = u32_ty(fb)?;
-    let word = rgb9e5_word(fb, x)?;
+    let word = rgb9e5_word(fb, x, half_up)?;
     let zero = fb.u32_const(0)?;
     let zero = fb.module().const_value(zero)?;
     let v4 = vec(fb, u, 4)?;
@@ -1636,7 +1638,20 @@ fn shared_exponent_word(
 /// negative value and `-0` 0; an infinity 65408), the exponent `e = max(⌊log2 m⌋, -16) + 16` from
 /// the largest clamped channel `m`'s exponent field, and each mantissa the clamped channel times
 /// `2^(24 - e)` (exact: a power of two, the product below 512) converted toward zero.
-pub(crate) fn rgb9e5_word(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SValue> {
+///
+/// Where `half_up` (a fragment function's write in a pipeline of `textureWriteRoundingMode` 2,
+/// `TextureWriteRoundingMode::NearestEven`), each mantissa is rounded half up instead, and where
+/// the largest channel's rounds to 512 the exponent moves up by one and every mantissa is rounded
+/// again under it: Metal's mode-2 word, Vulkan's own rule for the format (an Apple M3 Max under
+/// macOS 27.0.1, the conformance crate's probe `texture_write_rounding_storage`: every word of
+/// 65,536 texels of `float` and of `half` texels, `rgb9e5_words_are_metals_at_either_mode`). The
+/// product times `2^(25 - e)` is exact and below 1024, so its conversion toward zero keeps the
+/// half's bit, which one added and a shift right round in.
+pub(crate) fn rgb9e5_word(
+    fb: &mut FunctionBuilder<'_>,
+    x: SValue,
+    half_up: bool,
+) -> BResult<SValue> {
     let u = u32_ty(fb)?;
     let f = f32_ty(fb)?;
     let constant = |fb: &mut FunctionBuilder<'_>, v: u32| -> BResult<SValue> {
@@ -1670,18 +1685,48 @@ pub(crate) fn rgb9e5_word(fb: &mut FunctionBuilder<'_>, x: SValue) -> BResult<SV
     let floor = constant(fb, 111)?;
     let field = fb.glsl(GlslOp::UMax, &[field, floor])?;
     let e = fb.binary(BinOp::ISub, field, floor)?;
-    // `2^(24 - e)`: the `f32` of biased exponent `151 - e`.
-    let top_bias = constant(fb, 151)?;
-    let biased = fb.binary(BinOp::ISub, top_bias, e)?;
-    let scale = fb.binary(BinOp::ShiftLeftLogical, biased, twenty_three)?;
-    let scale = fb.convert(ConvOp::Bitcast, scale, f)?;
+    // `2^(24 - e)`, or `2^(25 - e)` where the mantissas round half up: the `f32` of biased
+    // exponent `151 - e` (`152 - e`).
+    let top_bias = constant(fb, if half_up { 152 } else { 151 })?;
+    let scale_of = |fb: &mut FunctionBuilder<'_>, e: SValue| -> BResult<SValue> {
+        let biased = fb.binary(BinOp::ISub, top_bias, e)?;
+        let scale = fb.binary(BinOp::ShiftLeftLogical, biased, twenty_three)?;
+        fb.convert(ConvOp::Bitcast, scale, f)
+    };
+    let one = constant(fb, 1)?;
+    // A mantissa: the clamped channel `bits` times `scale`, toward zero, then where `half_up` its
+    // half's bit added and shifted out.
+    let mantissa = |fb: &mut FunctionBuilder<'_>, bits: SValue, scale: SValue| -> BResult<SValue> {
+        let v = fb.convert(ConvOp::Bitcast, bits, f)?;
+        let scaled = fb.binary(BinOp::FMul, v, scale)?;
+        let m = fb.convert(ConvOp::ConvertFToU, scaled, u)?;
+        match half_up {
+            true => {
+                let m = fb.binary(BinOp::IAdd, m, one)?;
+                fb.binary(BinOp::ShiftRightLogical, m, one)
+            }
+            false => Ok(m),
+        }
+    };
+    let mut scale = scale_of(fb, e)?;
+    let e = match half_up {
+        // The largest channel's mantissa rounded to 512 moves the exponent up (never past 31:
+        // 65408 is 511 under it).
+        true => {
+            let m = mantissa(fb, largest, scale)?;
+            let nine = constant(fb, 9)?;
+            let carry = fb.binary(BinOp::ShiftRightLogical, m, nine)?;
+            let e = fb.binary(BinOp::IAdd, e, carry)?;
+            scale = scale_of(fb, e)?;
+            e
+        }
+        false => e,
+    };
     let most = constant(fb, 0x1ff)?;
     let exponent_at = constant(fb, 27)?;
     let mut word = fb.binary(BinOp::ShiftLeftLogical, e, exponent_at)?;
     for (c, bits) in clamped.into_iter().enumerate() {
-        let v = fb.convert(ConvOp::Bitcast, bits, f)?;
-        let scaled = fb.binary(BinOp::FMul, v, scale)?;
-        let m = fb.convert(ConvOp::ConvertFToU, scaled, u)?;
+        let m = mantissa(fb, bits, scale)?;
         let m = fb.glsl(GlslOp::UMin, &[m, most])?;
         let shift = constant(fb, 9 * c as u32)?;
         let m = fb.binary(BinOp::ShiftLeftLogical, m, shift)?;
@@ -3194,7 +3239,7 @@ fn write(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, w: &Write) -> BResul
     // An extended-range texel's raw code, encoded as Metal writes it.
     let texel = match w.extended {
         Some(form) => crate::lower::arith::extended_range::encode(fb, form, v)?,
-        None => to_image(fb, &decl, w.texel, v)?,
+        None => to_image(fb, &decl, (w.texel, w.half_up), v)?,
     };
     // An integer texel's lanes, saturated to the format's channels as Metal stores them.
     let texel = saturated(cx, fb, &decl, (w.saturate, w.texel), texel)?;
@@ -3395,7 +3440,7 @@ fn slice<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice) -> BR
             conv: s.texel.conv,
             lanes: 4,
         };
-        let texel = to_image(fb, &decl, form, held)?;
+        let texel = to_image(fb, &decl, (form, false), held)?;
         let ty = vec(fb, u, dims)?;
         let delta = if dims == 2 {
             fb.composite_construct(ty, &[x, y])?

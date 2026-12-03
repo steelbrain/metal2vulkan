@@ -3100,9 +3100,8 @@ fn lower_bounded<K>(
         return Err(crate::lower::stage_io::stencil_export_refused());
     }
     // A fragment function's texture slots read only at the fragment's own pixel.
-    let own_pixel_textures = crate::spirv::requirements::own_pixel_textures(&module, m)?;
-    // The levels of its bound view each texture slot's reads reach.
-    let level_reads = crate::spirv::requirements::level_reads(&module, m)?;
+    let own_pixel_textures =
+        crate::spirv::requirements::own_pixel_textures(&module, &plan.push.fields, m)?;
     // A `half` rounded through `OpQuantizeToF16` (`QuantizeForm::Device`): the module records the
     // native note on every profile, a result below the smallest normal half the device's.
     let mut precision = plan.precision.clone();
@@ -3137,8 +3136,9 @@ fn lower_bounded<K>(
     // 16-bit arithmetic, which they make Metal's too, or read from its bits by the device's
     // widening, which they make exact but for a NaN's bits: the entry declares them, and so
     // requires the device's float-controls properties for them, and no fact. A driver may fold
-    // the round trip whatever the entry declares (NVIDIA's does): the pair's rounding is then the
-    // device's, the static note recorded below, and the rest is Metal's under them.
+    // the round trip whatever the entry declares (NVIDIA's does), or compute the 16-bit arithmetic
+    // in `float` unrounded (Intel's Windows driver on a UHD Graphics 630 does): the rounding is
+    // then the device's, the static note recorded below, and the rest is Metal's under them.
     let declares_controls =
         controls && (widens || crate::lower::arith::narrow::computes_in_16_bits(&module) || fused);
     if declares_controls {
@@ -3154,14 +3154,20 @@ fn lower_bounded<K>(
     // takes its reconvergence mode only where the module holds one in a loop a back edge re-enters
     // from inside a selection.
     let reconvergence = crate::lower::simd::reentry::settle(&plan.families.simd, &mut module)?;
+    // A `half` `+`, `-`, `*`, `/` or fused multiply-add on the device's 16-bit instructions:
+    // Metal's by the Vulkan spec under the controls the entry declares, but a driver's compiler may
+    // compute it in `float` between its operands' narrowing and its result's widening and leave it
+    // unrounded (Intel's Windows driver on a UHD Graphics 630 does). The module records the native
+    // note on every device, a static note of the rounding.
+    let half_arithmetic = crate::lower::arith::narrow::computes_half_arithmetic(&module);
     // Native half rounding and widening: a module that rounds through the device's quantize or
-    // conversion, or widens a `half` by the device where that is not controlled to be Metal's,
-    // records each kind, and requires no fact.
+    // conversion, computes `half` on the device's 16-bit instructions, or widens a `half` by the
+    // device where that is not controlled to be Metal's, records each kind, and requires no fact.
     let native_half = [
         (widens, PrecisionNote::NativeNanEncoding),
         (device_quantize, PrecisionNote::NativeHalfQuantize),
         (
-            converts || native_widening || fused,
+            converts || native_widening || fused || half_arithmetic,
             PrecisionNote::NativeHalfConversion,
         ),
         (half_denormals, PrecisionNote::DeviceHalfDenormals),
@@ -3211,7 +3217,7 @@ fn lower_bounded<K>(
         &function_tables,
         (reaches_command_buffers, command_writes),
         (writes_textures, numbered_samplers),
-        (own_pixel_textures, level_reads),
+        own_pixel_textures,
         unbound,
     );
     let mut requirements = module.requirements.clone();
@@ -3386,7 +3392,7 @@ fn stage_interface(
     function_tables: &std::collections::BTreeSet<u32>,
     (reaches_command_buffers, command_writes): (bool, crate::pipeline::interface::CommandWrites),
     (writes_textures, numbered_samplers): (bool, Vec<crate::pipeline::interface::NumberedSampler>),
-    (own_pixel_textures, level_reads): (Vec<u32>, Vec<crate::pipeline::interface::LevelReads>),
+    own_pixel_textures: Vec<u32>,
     unbound: unbound::Unbound,
 ) -> StageInterface {
     use crate::pipeline::interface::{BufferKind, BufferSlot};
@@ -3452,7 +3458,6 @@ fn stage_interface(
         unbound_storage_textures: unbound.storage_textures,
         numbered_samplers,
         own_pixel_textures,
-        level_reads,
         private_bytes: plan.private_bytes,
         sampler_arrays: crate::lower::sampler::sampler_arrays(plan),
     }

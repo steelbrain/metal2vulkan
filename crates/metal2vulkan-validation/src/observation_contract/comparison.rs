@@ -1,20 +1,19 @@
 //! Comparison classes of authored observations.
 //!
-//! A candidate observation is compared with its Metal observation under one
-//! [`ComparisonClass`], derived mechanically from what the executed modules record: their
-//! `precision_notes` and `StrategyCensus` ([`ComparisonClass::derive`]). Nothing authors or
-//! chooses a class. Byte equality is a match under every class; a class only ever widens what
-//! counts as a match on lanes of a structurally known float format ([`ObservationLanes`]), and
-//! only by a bound that follows from the note ([`allowance`]). A note whose effect on a stored
-//! value no table bounds makes the class [`ComparisonClass::Unbounded`]. A difference is never a
-//! match: under such notes it is a noted difference, recorded with the notes that can explain it
-//! and counted apart (unless a C3 answer gap holds its case open), else a mismatch
+//! A candidate observation is compared with its Metal observation word by word
+//! ([`super::words::judge`]): an equal word matches, and a differing word is excused only by a note
+//! that reaches it and allows its difference. Each note's row of the derivation table
+//! ([`allowance`]) says what it allows: a bound on a word of a structurally known float lane, within
+//! which the word matches; no bound, under which the word is a noted difference, recorded with the
+//! notes that can explain it and counted apart (unless an answer gap holds its case open); or
+//! nothing, the note being only recorded. A word no reaching note excuses is a mismatch
 //! (`crate::observation::CandidateStatus`).
 //!
-//! The class is per observation, not per lane: every lane of the declared format gets the
-//! tolerance, including lanes the noted operation did not produce, and a tolerance says nothing
-//! about values computed further from the noted result. Both make a class looser than the note
-//! for some lanes; neither is used to absorb a difference the table does not state.
+//! The [`ComparisonClass`] summarizes the notes of an observation, derived mechanically from what
+//! the executed modules record: their `precision_notes` and `StrategyCensus`
+//! ([`ComparisonClass::derive`]). Nothing authors or chooses a class. A bound says nothing about
+//! values computed further from the noted result: the bound is checked at the word, whatever
+//! operations lie between the noted one and the store.
 
 use crate::case::{AuthoredCase, OutputSelection, TextureFormat};
 use metal2vulkan::pipeline::{PrecisionNote, StrategyCensus};
@@ -58,20 +57,46 @@ pub struct LaneTolerance {
     pub ulps: u32,
 }
 
-/// What one precision note allows on an observation: one row of the class derivation table.
+/// What one precision note allows on a word it reaches: one row of the class derivation table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Allowance {
     /// Lanes may differ as the table states.
     Lanes(UlpTable),
     /// A float reduction reassociates; the bound follows from the census ([`reduction_table`]).
     Reduction,
-    /// No bound on the stored value follows from the note.
+    /// A float lane may differ where Metal's lane and the device's are both a zero, a denormal or
+    /// the smallest normal of the lane's format (a magnitude of at most `2^-126` for `float`,
+    /// `2^-14` for `half`), of one sign unless one of them is a zero
+    /// ([`super::words::both_tiny`]). Nothing above that boundary is excused.
+    DenormalBoundary,
+    /// A float lane may differ where Metal's lane and the device's are both NaNs of the lane's
+    /// format: only the encoding differs.
+    BothNan,
+    /// A `half` lane may differ by one unit in its last place, or be the largest finite `half`
+    /// where the other is the infinity of its sign.
+    HalfTexel,
+    /// No bound on the stored value follows from the note: a word it reaches that differs is a
+    /// noted difference.
     Unbounded,
-    /// The note records a device behavior every computation of its format is exposed to: it
-    /// neither widens a lane nor explains a difference, and the class is derived as if it were
-    /// absent. Were it unbounded, every `float` observation would be explained by it and lose the
-    /// tolerance its other notes derive.
+    /// The note records a device behavior a word comparison does not excuse: it neither widens a
+    /// lane nor explains a difference, and the class is derived as if it were absent. A
+    /// difference stays a mismatch for review.
     Recorded,
+}
+
+impl Allowance {
+    /// Whether the note bounds the words it excuses (a match within the bound), as opposed to
+    /// explaining them without a bound or not at all.
+    pub fn is_bounded(self) -> bool {
+        matches!(
+            self,
+            Allowance::Lanes(_)
+                | Allowance::Reduction
+                | Allowance::DenormalBoundary
+                | Allowance::BothNan
+                | Allowance::HalfTexel
+        )
+    }
 }
 
 /// A little-endian IEEE lane format an observation can hold.
@@ -126,7 +151,8 @@ impl UlpTable {
         }
     }
 
-    fn lane(&self, format: FloatLane) -> LaneTolerance {
+    /// The tolerance of lanes of `format`.
+    pub fn lane(&self, format: FloatLane) -> LaneTolerance {
         match format {
             FloatLane::Half => self.half,
             FloatLane::Float => self.float,
@@ -191,48 +217,69 @@ impl UlpTable {
 /// - `CubeGradientFootprint`: unbounded: Apple's approximate length and truncated level against the
 ///   device's can select another level or filter near a boundary, which changes whole texels, not
 ///   lanes.
-/// - `HalfTexelConversion`: unbounded: a format whose conversion to `half` is not measured keeps
-///   the device's quantize of its `f32` texel, so a lane can differ from Metal's by any amount (an
-///   sRGB texel's decode).
+/// - `HalfTexelConversion`: [`Allowance::HalfTexel`]: the note's recorded bound, the device's
+///   `f32` texel rounded to nearest even within one `half` ulp of Metal's `half` result, and a
+///   32-bit float texel past `±65504`, which one side takes to the infinity of its sign and the
+///   other keeps at `±65504`.
 /// - `SrgbTexelDecode`: unbounded: an 8-bit sRGB texel the device decodes where Metal decodes its
 ///   raw code through a twelve-bit table; Vulkan bounds the device's decode only by its precision
 ///   rules, and Metal's `float` gathers of sRGB texels are not measured.
 /// - `QuadsCountedBeforeDiscard`: unbounded: a non-quad simdgroup operation before a discard, in a
 ///   shape whose placement by Metal's compiler is not known, takes, among its lanes, the quads the
 ///   discard drops, which moves a count, a ballot, or a reduction by whole lanes.
-/// - `DeviceInterpolation`: unbounded: the device's interpolation of a varying is measured up to
-///   about `3e-4` off Metal's on the probes (more where the varying's range is wider), and the
-///   interpolated value is ordinary data later words use, so no word's difference is bounded by
-///   it.
-/// - `ExtrapolatedInterpolation`: unbounded: the device's read of a perspective input at a sample
-///   or an offset is first-order, off by the input's curvature across the distance (up to about
-///   1.0 on the pull-model lane's geometry), and the value is ordinary data later words use.
-/// - `QuadsSplitByClipping`: unbounded: a quad a clipping seam crosses runs once per piece, which
-///   moves a count, a ballot, or a reduction by whole lanes.
-/// - `FragmentSimdgroupGrouping`: unbounded: a fragment function's simdgroup holds the pixels the
-///   device's rasterizer packs together, not Apple's, which moves a sum, a ballot, or a shuffle by
-///   whole pixels; and a quad of a function that discards holds every covered pixel where Apple's
-///   GPU may run some as helpers, which moves a ballot of a helper query by whole lanes.
+/// - `DeviceInterpolation`: [`Allowance::Recorded`]. The device's interpolation of a varying is
+///   measured up to about `3e-4` off Metal's on the probes (more where the varying's range is
+///   wider), and the interpolated value is ordinary data later words use: a difference is a
+///   mismatch for review, never accepted or explained by the note.
+/// - `ExtrapolatedInterpolation`: [`Allowance::Recorded`]. The device's read of a perspective input
+///   at a sample or an offset is first-order, off by the input's curvature across the distance (up
+///   to about 1.0 on the pull-model lane's geometry), and the value is ordinary data later words
+///   use: a difference is a mismatch for review.
+/// - `QuadsSplitByClipping`: [`Allowance::Recorded`]. A quad a clipping seam crosses runs once per
+///   piece, which moves a count, a ballot, or a reduction by whole lanes: a difference is a
+///   mismatch for review, which validation names as the answer gap of a case that meets it.
+/// - `FragmentSimdgroupGrouping`: [`Allowance::Recorded`]. A fragment function's simdgroup holds
+///   the pixels the device's rasterizer packs together, not Apple's, which moves a sum, a ballot,
+///   or a shuffle by whole pixels; and a quad of a function that discards holds every covered pixel
+///   where Apple's GPU may run some as helpers, which moves a ballot of a helper query by whole
+///   lanes: a difference is a mismatch for review, deferred until an exact path exists.
 /// - `VertexSimdgroupGrouping`: unbounded: a vertex function's simdgroup or quad holds the vertices
 ///   the device packs into a subgroup, not Apple's, which moves a sum, a vote, or a shuffle by
 ///   whole vertices.
-/// - `BlendedWriteRounding`: unbounded: a blended half-float channel under
+/// - `BlendedWriteRounding`: [`Allowance::Recorded`]. A blended half-float channel under
 ///   `textureWriteRoundingMode` 2 stores the device's rounding of the blend's result, which no
-///   Vulkan blend states, where Metal rounds it to nearest even.
-/// - `CoverageReadsRoundedAlpha`: unbounded: a fragment whose alpha lies near a coverage
-///   threshold may cover one sample more or fewer than Metal's, which moves every channel a
-///   resolve or a later blend reads there.
-/// - `DeviceAlphaCoverage`: unbounded: the device's alpha to coverage may cover other samples
-///   than Metal's, a whole fragment stored or dropped at one sample, which moves every channel a
-///   resolve or a later blend reads there.
-/// - `RotatedBlendRounding`: unbounded: an `ARGB8Unorm` attachment whose blend is not exact by
-///   construction may store a channel one code apart from Metal's, which moves every later word
-///   that reads it.
-/// - `DeviceDenormals`, `DeviceNanEncoding`: [`Allowance::Recorded`]. Metal flushes `float`
-///   denormals and canonicalizes NaNs, a device need not, and every `float` operation the device
-///   performs is exposed to both; a `half` texel's NaN is the device's decode where Metal hands
-///   back the texel's own: a difference they cause stays a mismatch for review, never accepted or
-///   explained by the class. C3 tells which differing values they cause ([`value_difference`]).
+///   Vulkan blend states, where Metal rounds it to nearest even: a difference is a mismatch for
+///   review, deferred until an exact path exists.
+/// - `CoverageReadsRoundedAlpha`: [`Allowance::Recorded`]. A fragment whose alpha lies near a
+///   coverage threshold may cover one sample more or fewer than Metal's, which moves every channel
+///   a resolve or a later blend reads there: a difference is a mismatch for review, deferred until
+///   an exact path exists.
+/// - `DeviceAlphaCoverage`: [`Allowance::Recorded`]. The device's alpha to coverage may cover
+///   other samples than Metal's, a whole fragment stored or dropped at one sample, which moves
+///   every channel a resolve or a later blend reads there: a difference is a mismatch for review.
+/// - `RotatedBlendRounding`: [`Allowance::Recorded`]. An `ARGB8Unorm` attachment whose blend is
+///   not exact by construction may store a channel one code apart from Metal's, which moves every
+///   later word that reads it: a difference is a mismatch for review, deferred until an exact path
+///   exists.
+/// - `HalfOutputPrecision`, `DevicePointSize`, `LoopedSampleOutputs`, `NativeLogicOperation` and
+///   `UnorderedFetchWithinDraw`: [`Allowance::Recorded`]. Each note's documentation keeps a
+///   difference a mismatch for review.
+/// - `DeviceDenormals`: [`Allowance::DenormalBoundary`]. The device's own arithmetic at the
+///   denormal boundary: Metal flushes before rounding on some operations (a product, a fused
+///   multiply-add, `dot` and `mix` whose exact result lies just below `2^-126` answer a zero,
+///   where a device that rounds first answers `2^-126`) and keeps a denormal on
+///   others (`sin`, `tan`, `asin`, `sinh`, `asinh`, `atanh`), and the device may answer either. A
+///   word where both answers lie at or below the smallest normal is excused; nothing above it is,
+///   though a flushed operand can carry its difference to any later value. [`value_difference`]
+///   tells which differing values it causes.
+/// - `NativeNanEncoding`: [`Allowance::BothNan`]. A NaN's sign and payload are the device's, in a
+///   result and in a payload moved through loads, stores and selects: a word where both answers
+///   are NaNs is excused, and no other.
+/// - `DeviceNanEncoding`: [`Allowance::Recorded`]. Metal canonicalizes NaNs, a device need not, and
+///   every `float` operation the device performs is exposed to it; a `half` texel's NaN is the
+///   device's decode where Metal hands back the texel's own: a difference it causes stays a
+///   mismatch for review, never accepted or explained by the class. C3 tells which differing
+///   values it causes ([`value_difference`]).
 /// - `FunctionStorageAssumed`: [`Allowance::Recorded`]. A vertex or fragment function's private
 ///   memory passes the floor of a device not measured, resting on no measurement; a difference is
 ///   a mismatch for review, never accepted or explained by the note.
@@ -248,12 +295,24 @@ impl UlpTable {
 /// - `DeviceInterpolationOffset`: [`Allowance::Recorded`]. Recorded at every read at an offset,
 ///   where only an offset past the device's range or off its grid reads otherwise than Metal; a
 ///   difference is a mismatch for review, never accepted or explained by the note.
-/// - Every other note, and any note this table does not know, bounds nothing on the stored
-///   value: Vulkan's transcendental and arithmetic precision is stated per operation and input
-///   range (absolute error for `sin`/`cos`, inherited bounds for `pow` and an unfused `Fma`, where
-///   cancellation makes the relative error unbounded), a device may drop denormals, signed
-///   zeros, infinities, and NaNs on inputs, and the sampling, footprint, and ordering notes have
-///   no numeric bound at all.
+/// - `NativeFma`, `NativeDot`, `NativeMix`, `NativeDivision`: unbounded at the word. Each states
+///   a bound over its operands (half an ulp of the product `a * b` beside half an ulp of the
+///   result, `sum |a_i * b_i|`, `|x * (1 - t)| + |y * t|`, a divisor in `[2^-126, 2^126]`), which a
+///   word does not carry: with cancellation the result's own ulps say nothing of it. The fixture
+///   knows its inputs, so a per-case bound from the operands is a later form.
+/// - `NativeHalfConversion`: unbounded at the word. A driver may fold the conversion pair, fuse
+///   the `float` operation into the narrowing, or compute the 16-bit arithmetic between the
+///   conversions in `float` and leave it unrounded, so a chain of `half` operations is the `float`
+///   chain rounded once at its store. With cancellation the two answers differ by more than the
+///   stored value's ulps say (40 codes of a `half` measured on a UHD Graphics 630), and how far
+///   rests on the chain's operands, which a word does not carry.
+/// - Every other note bounds nothing on the stored value: Vulkan's transcendental and
+///   arithmetic precision is stated per operation and input range (absolute error for
+///   `sin`/`cos`, inherited bounds for `pow`), a device may drop signed zeros, infinities, and
+///   NaNs on inputs, and the sampling, footprint, and ordering notes have no numeric bound at all.
+///
+/// A note reaches only the words its operations feed (`super::words::reach`): an unbounded note
+/// explains nothing else.
 pub fn allowance(note: PrecisionNote) -> Allowance {
     use PrecisionNote as N;
     match note {
@@ -261,13 +320,28 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
             Allowance::Lanes(UlpTable::half(LaneTolerance { ulps: 1 }))
         }
         N::ReductionOrder => Allowance::Reduction,
-        N::DeviceDenormals
-        | N::DeviceNanEncoding
-        | N::FunctionStorageAssumed
-        | N::ViewBaseTexelOffset => Allowance::Recorded,
+        N::DeviceDenormals => Allowance::DenormalBoundary,
+        N::NativeNanEncoding => Allowance::BothNan,
+        N::HalfTexelConversion => Allowance::HalfTexel,
+        N::DeviceNanEncoding | N::FunctionStorageAssumed | N::ViewBaseTexelOffset => {
+            Allowance::Recorded
+        }
         N::DeviceColorConversion => Allowance::Recorded,
         N::LinkedSamplerNumbering => Allowance::Recorded,
         N::DeviceInterpolationOffset => Allowance::Recorded,
+        N::DeviceInterpolation | N::QuadsSplitByClipping => Allowance::Recorded,
+        // Each note's documentation keeps a difference a mismatch for review.
+        N::ExtrapolatedInterpolation
+        | N::FragmentSimdgroupGrouping
+        | N::BlendedWriteRounding
+        | N::CoverageReadsRoundedAlpha
+        | N::DeviceAlphaCoverage
+        | N::RotatedBlendRounding
+        | N::HalfOutputPrecision
+        | N::DevicePointSize
+        | N::LoopedSampleOutputs
+        | N::UnorderedFetchWithinDraw
+        | N::NativeLogicOperation => Allowance::Recorded,
         N::GradFromBias
         | N::DeviceTranscendentals
         | N::PixelSamplerScaling
@@ -290,23 +364,11 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::SparseResidency
         | N::RestrictedDepthRange
         | N::CubeGradientFootprint
-        | N::HalfTexelConversion
         | N::SrgbTexelDecode
         | N::QuadsCountedBeforeDiscard
-        | N::DeviceInterpolation
-        | N::ExtrapolatedInterpolation
-        | N::QuadsSplitByClipping
-        | N::FragmentSimdgroupGrouping
-        | N::BlendedWriteRounding
-        | N::CoverageReadsRoundedAlpha
-        | N::DeviceAlphaCoverage
-        | N::RotatedBlendRounding
-        | N::HalfOutputPrecision
         | N::AnisotropicFilter
         | N::DeviceAnisotropicFilter
-        | N::DevicePointSize
         | N::ClippedCoverageSplit
-        | N::LoopedSampleOutputs
         | N::HalfOutputFastMathBlend
         | N::DeviceSampling
         | N::NativeTranscendentals
@@ -316,13 +378,10 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::DeviceVertexConversion
         | N::NativeHalfConversion
         | N::NativeHalfQuantize
-        | N::NativeNanEncoding
         | N::NativeMinMax
         | N::NativeDot
         | N::NativeMix
         | N::DevicePackConversion
-        | N::UnorderedFetchWithinDraw
-        | N::NativeLogicOperation
         | N::CappedLodBias
         | N::DeviceReconvergence
         | N::SimdgroupAccessOrder
@@ -465,7 +524,11 @@ pub fn reorder_ulps(terms: u32, format: FloatLane) -> u32 {
 
 impl ComparisonClass {
     /// The class of observations of modules that record `notes` and `strategies` (census
-    /// names): the union over every executed stage.
+    /// names): the union over every executed stage. `Exact` where no note excuses anything;
+    /// `Unbounded` naming every note that explains a difference without a bound; otherwise the
+    /// lane table of the bounded notes (equal bits for a note whose bound is structural, the
+    /// denormal boundary, a NaN's encoding or a `half` texel's conversion). The class summarizes:
+    /// a word is judged by the notes that reach it ([`super::words::judge`]).
     pub fn derive<'a>(
         notes: impl IntoIterator<Item = PrecisionNote>,
         strategies: impl IntoIterator<Item = &'a str>,
@@ -484,7 +547,10 @@ impl ComparisonClass {
                 Allowance::Unbounded => {
                     unbounded.insert(note);
                 }
-                Allowance::Recorded => {}
+                Allowance::DenormalBoundary
+                | Allowance::BothNan
+                | Allowance::HalfTexel
+                | Allowance::Recorded => {}
             }
         }
         if reduction {
@@ -506,56 +572,11 @@ impl ComparisonClass {
             ComparisonClass::UlpBounded(table)
         }
     }
-
-    /// The lane table of a class that has one.
-    fn table(&self) -> Option<&UlpTable> {
-        match self {
-            ComparisonClass::UlpBounded(table) | ComparisonClass::ReductionOrderTolerant(table) => {
-                Some(table)
-            }
-            ComparisonClass::Exact | ComparisonClass::Unbounded(_) => None,
-        }
-    }
-
-    /// Whether a class can accept bytes that differ (on typed float lanes).
-    pub fn tolerates_differences(&self) -> bool {
-        self.table().is_some()
-    }
-
-    /// Whether `candidate` matches `golden` under this class for an observation of `lanes`:
-    /// equal bytes always do; otherwise every lane must be of a float format this class has a
-    /// table for, and within it.
-    pub fn matches(&self, lanes: ObservationLanes, golden: &[u8], candidate: &[u8]) -> bool {
-        if golden == candidate {
-            return true;
-        }
-        let (Some(table), ObservationLanes::Float(format)) = (self.table(), lanes) else {
-            return false;
-        };
-        let width = match format {
-            FloatLane::Half => 2,
-            FloatLane::Float => 4,
-        };
-        if golden.len() != candidate.len() || !golden.len().is_multiple_of(width) {
-            return false;
-        }
-        let tolerance = table.lane(format);
-        golden
-            .chunks_exact(width)
-            .zip(candidate.chunks_exact(width))
-            .all(|(g, c)| lane_within(format, tolerance, bits(g), bits(c)))
-    }
 }
 
 /// The names of a census's strategies.
 pub fn census_names(census: &StrategyCensus) -> impl Iterator<Item = &str> {
     census.entries.keys().map(String::as_str)
-}
-
-fn bits(lane: &[u8]) -> u32 {
-    lane.iter()
-        .rev()
-        .fold(0, |bits, &byte| (bits << 8) | u32::from(byte))
 }
 
 /// Whether candidate lane `c` is within `tolerance` of Metal lane `g`, both raw bits of

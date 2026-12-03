@@ -569,6 +569,10 @@ pub struct Write {
     pub cross: Option<CrossWrite>,
     /// How an integer texel's lanes are saturated to the bound format's channels ([`int_range`]).
     pub saturate: IntRange,
+    /// A fragment function's write in a pipeline of `textureWriteRoundingMode` 2
+    /// ([`mode_rounded_write`]): an `RGB9E5Float` word the module computes rounds its mantissas
+    /// half up, as Metal's mode 2 stores it (`emit::rgb9e5_word`), else toward zero.
+    pub half_up: bool,
 }
 
 /// A write's declared texel and the bound format of a texture of another numeric class
@@ -2337,99 +2341,82 @@ pub(super) fn norm_storage_facts(cx: &mut SelectCx<'_>, image: ImageRef) -> Resu
 /// A fragment function's write of a texel of form `texel` to texture `image` (`extended`: an
 /// extended-range texture's raw texels, never such) that Apple's `textureWriteRoundingMode` 2
 /// stores otherwise than the default, under the pipeline's mode (`LoweringInputs::
-/// texture_write_rounding`; on an Apple M4 under macOS 27.0.1 and the M3 Max's
-/// package m3pkg-twr under macOS 26.7, alike): a `float` texel into a half-float texture (rounded
-/// to nearest even at mode 2) or a packed small-float one (`RG11B10Float`: rounded to nearest even,
-/// held at the largest finite value; `RGB9E5Float`: unmeasured), and a `half` texel into a packed
-/// small-float one (unmeasured). Kernel, vertex, object, mesh and tile functions write alike at
-/// every mode. The write is built under the default's rule alone, so: a write that may be such
-/// records the mode in `StageIo::texture_write_rounding`, for link to match against the pipeline's;
-/// under `NearestEven` one whose slot's storage choice declares such a format is refused
-/// `NotImplemented(PrivateRenderState(TextureWriteRounding))`, and one whose bound texture
-/// decides (a slot or texture buffer whose choice declares no format; a heap handle) states
-/// `RuntimeFact::StorageTextureWriteRounding` or `RuntimeFact::HeapWriteRounding`, which the
-/// binder refuses where such a texture is bound or reached. A write to any other texture draws
-/// as Metal's at either mode.
+/// texture_write_rounding`): a `float` texel into a half-float texture, and a `float` or `half`
+/// texel into a packed small-float one. Kernel, vertex, object, mesh and tile functions write alike
+/// at every mode. Measured (an Apple M3 Max under macOS 27.0.1, the conformance crate's probe
+/// `texture_write_rounding_storage`; and on an Apple M4 under macOS 27.0.1 for the half-float and
+/// `RG11B10Float` writes of a `float` texel): the default rounds every channel toward zero; mode 2
+/// rounds a half-float channel to nearest even (a finite value from the midpoint past 65504 to the
+/// infinity), an `RG11B10Float` one to nearest even held at the largest finite value, and an
+/// `RGB9E5Float` texel's mantissas half up under its shared exponent, moved up where the largest
+/// rounds to 512 (`emit::rgb9e5_word`). A write that may be such records the mode in
+/// `StageIo::texture_write_rounding`, for link to match against the pipeline's. Under
+/// `NearestEven` a half-float or `RG11B10Float` channel is the device's conversion, as at the
+/// default mode, which rounds toward zero on every measured driver
+/// (`PrecisionNote::DeviceColorConversion`: a half-float format's from `half_storage_facts`, which
+/// every `float` write runs, and `RG11B10Float`'s from here, where the write may store one), and an
+/// `RGB9E5Float` word, which the module computes, is Metal's mode-2 word. The function answers
+/// whether the write's `RGB9E5Float` words round half up (`Write::half_up`). A write to any other
+/// texture draws as Metal's at either mode.
 fn mode_rounded_write(
     cx: &mut SelectCx<'_>,
     image: ImageRef,
-    texel: TexelForm,
-    extended: bool,
-) -> Result<(), Error> {
+    (texel, extended): (TexelForm, bool),
+    m: &mut Meter,
+) -> Result<bool, Error> {
     use crate::metal::TextureWriteRoundingMode as Mode;
-    use crate::pipeline::facts::RuntimeFact;
     use crate::vk::Format as F;
-    // Where the write may go: a format the slot declares, or one the bound texture decides.
-    enum Target {
-        Declared { half: bool, small: bool },
-        Slot(SlotRef),
-        Heap,
-    }
-    let halves = match texel.conv {
+    let float = match texel.conv {
         TexelConv::F32 => true,
         TexelConv::F16 => false,
-        _ => return Ok(()),
+        _ => return Ok(false),
     };
     if cx.stage != crate::pipeline::sym::Stage::Fragment || extended {
-        return Ok(());
+        return Ok(false);
     }
-    let target = match image {
-        ImageRef::Heap { .. } => Target::Heap,
+    // Where the write may store a channel the device converts otherwise at mode 2: always (a
+    // declared `RG11B10Float`), never (a declared half-float, from `half_storage_facts`, or
+    // `RGB9E5Float`, whose word is the module's), or where the bound texture or the heap's member
+    // is a small float (`None`).
+    let device: Option<bool> = match image {
+        ImageRef::Heap { .. } => None,
         ImageRef::Slot(index) => {
             let slot = slot_of(cx, index)?.slot;
             match cx.inputs.storage_images.get(&slot) {
-                None => Target::Slot(slot),
+                None => None,
                 Some(c) => match c.class {
-                    StorageImageClass::Identity if c.vk_format == F::UNDEFINED => {
-                        Target::Slot(slot)
-                    }
-                    StorageImageClass::Identity => Target::Declared {
-                        half: matches!(
+                    StorageImageClass::Identity if c.vk_format == F::UNDEFINED => None,
+                    StorageImageClass::Identity => {
+                        let half = matches!(
                             c.vk_format,
                             F::R16_SFLOAT | F::R16G16_SFLOAT | F::R16G16B16A16_SFLOAT
-                        ),
-                        small: matches!(
-                            c.vk_format,
-                            F::B10G11R11_UFLOAT_PACK32 | F::E5B9G9R9_UFLOAT_PACK32
-                        ),
-                    },
-                    _ => Target::Declared {
-                        half: false,
-                        small: false,
-                    },
+                        );
+                        let rg11 = c.vk_format == F::B10G11R11_UFLOAT_PACK32;
+                        let e5 = c.vk_format == F::E5B9G9R9_UFLOAT_PACK32;
+                        if !(rg11 || e5 || (half && float)) {
+                            return Ok(false);
+                        }
+                        Some(rg11)
+                    }
+                    // `RGB9E5Float` through its word alias.
+                    StorageImageClass::SharedExponentBits => Some(false),
+                    _ => return Ok(false),
                 },
             }
         }
     };
-    if let Target::Declared { half, small } = target {
-        if !(small || (half && halves)) {
-            return Ok(());
-        }
-    }
     let mode = cx.inputs.texture_write_rounding;
     cx.families.stage_io.interface.texture_write_rounding = Some(mode);
     if mode == Mode::TowardZero {
-        return Ok(());
+        return Ok(false);
     }
-    match target {
-        Target::Declared { .. } => {
-            return Err(Unsupported::not_implemented(Feature::PrivateRenderState(
-                crate::error::PrivateRenderField::TextureWriteRounding,
-            ))
-            .into());
-        }
-        Target::Slot(slot) => {
-            cx.facts
-                .insert(RuntimeFact::StorageTextureWriteRounding { slot, halves });
-        }
-        Target::Heap => {
-            cx.facts.insert(RuntimeFact::HeapWriteRounding {
-                stage: cx.stage,
-                halves,
-            });
-        }
-    }
-    Ok(())
+    let when = match device {
+        Some(true) => vec![NoteClause::new()],
+        Some(false) => Vec::new(),
+        None => small_float_storage(cx, image)?,
+    };
+    cx.note_when(PrecisionNote::DeviceColorConversion, when, m)?;
+    Ok(true)
 }
 
 /// Where a write to `image` left to the device's conversion may store a half-float texel, as the
@@ -3340,7 +3327,7 @@ fn select_write(
     let guard = slot::write_guard(cx, shape.dim == ImageDim::Buffer);
     let extended = extended_range(cx, image)?;
     let class = storage_class(cx, image)?;
-    mode_rounded_write(cx, image, texel, extended.is_some())?;
+    let half_up = mode_rounded_write(cx, image, (texel, extended.is_some()), m)?;
     // Its alpha in red where the class is `A8Unorm`'s and the device holds such a texture so.
     let heap_alpha_red = heap_alpha_in_red(cx, image, shape, texel.conv);
     // A member's 8-bit sRGB codes, through its UNORM alias, encoded by the device's conversion
@@ -3389,6 +3376,7 @@ fn select_write(
         swizzle,
         cross,
         saturate,
+        half_up,
     }))
 }
 

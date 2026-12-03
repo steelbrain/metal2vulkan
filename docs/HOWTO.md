@@ -35,8 +35,7 @@ walks the flow in the order a consumer meets it:
    [a render pipeline](API.md#4-a-render-pipeline), under a `Budget`.
 4. [The interface](API.md#5-the-interface): the layout, what each slot binds, what a dispatch or
    draw needs.
-5. [At bind time](API.md#6-at-bind-time): a dispatch's regions, the levels a slot reads, and
-   indirect command buffers.
+5. [At bind time](API.md#6-at-bind-time): a dispatch's regions and indirect command buffers.
 
 Every `air.simd_*` operation keeps Metal's 32-lane simdgroup; there is no option to use the
 driver's subgroup width instead.

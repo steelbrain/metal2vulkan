@@ -50,6 +50,7 @@ fn executed_census_round_trips() {
         restricted_to: None,
         modules: vec![module(Stage::Kernel, pinned(32, true), &["simd.reduce"])],
         artifact: None,
+        output_words: None,
     };
     let json = serde_json::to_value(&census).unwrap();
     assert_eq!(json["device"], serde_json::json!({"host": 3}));
@@ -81,6 +82,7 @@ fn a_rate_mapped_pass_records_its_regions() {
         restricted_to: None,
         modules: vec![module(Stage::Fragment, FREE, &["arith.float"])],
         artifact: None,
+        output_words: None,
     };
     assert_eq!(census.comparison_class(), ComparisonClass::Exact);
     let json = serde_json::to_value(&census).unwrap();

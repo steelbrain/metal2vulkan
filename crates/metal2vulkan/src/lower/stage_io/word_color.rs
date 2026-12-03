@@ -107,7 +107,7 @@ pub(crate) fn encode(
         };
         let t = ty(fb, f3)?;
         let x3 = fb.composite_construct(t, &lanes)?;
-        return crate::lower::texture::rgb9e5_word(fb, x3);
+        return crate::lower::texture::rgb9e5_word(fb, x3, false);
     }
     if let WordAttachment::Srgb8 { .. } = word {
         // The output's four lanes (a lane it lacks 0), packed by the device's sRGB encode: red's byte

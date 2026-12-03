@@ -12,11 +12,12 @@
 //! and stores around it record none, but a `half` kernel's widening and rounding, which the module
 //! records once by the profile's own form: its rounding's note (`narrow::native_rounding`), and
 //! under the float controls `NativeHalfConversion` where the module rounds through the conversion
-//! pair (`narrow::rounds_by_conversion`), which the test sets aside, and a module's widening of a
-//! `half` from its bits or narrowing of one to them by the device (every profile), whose NaN's bits
-//! are the device's (`narrow::widens_bits`, `narrow::encodes_bits`, `NativeNanEncoding`), and
-//! without `shaderFloat16` its denormals too (`UnpackHalf2x16`, `PackHalf2x16`,
-//! `NativeHalfConversion`), which the test adds to the operation's notes.
+//! pair (`narrow::rounds_by_conversion`) or computes `half` arithmetic on the device's 16-bit
+//! instructions (`narrow::computes_half_arithmetic`), which the test sets aside, and a module's
+//! widening of a `half` from its bits or narrowing of one to them by the device (every profile),
+//! whose NaN's bits are the device's (`narrow::widens_bits`, `narrow::encodes_bits`,
+//! `NativeNanEncoding`), and without `shaderFloat16` its denormals too (`UnpackHalf2x16`,
+//! `PackHalf2x16`, `NativeHalfConversion`), which the test adds to the operation's notes.
 //!
 //! `llvm-as` assembles the modules; without it the test skips visibly.
 
@@ -325,11 +326,12 @@ fn exported_float_notes_are_the_ones_a_compile_records() {
                         }
                         let (_, m) = typed_module(&bitcode, &k.name, p)
                             .unwrap_or_else(|e| panic!("{what}: {e:?}"));
-                        // The module's rounding through the controlled conversion pair, noted on
-                        // every device.
+                        // The module's rounding through the controlled conversion pair, or its
+                        // `half` arithmetic on the 16-bit instructions, noted on every device.
                         let fused = form == crate::spirv::builder::QuantizeForm::Controlled
-                            && narrow::rounds_by_conversion(&m, &mut meter())
-                                .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                            && (narrow::rounds_by_conversion(&m, &mut meter())
+                                .unwrap_or_else(|e| panic!("{what}: {e:?}"))
+                                || narrow::computes_half_arithmetic(&m));
                         if fused && !want.contains(&PrecisionNote::NativeHalfConversion) {
                             got.remove(&PrecisionNote::NativeHalfConversion);
                         }

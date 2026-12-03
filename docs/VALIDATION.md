@@ -612,17 +612,59 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   case's facts, and no SPIR-V, status, subgroup shape, module containment or artifact. The comparison bounds `ReductionOrder` by the
   simdgroup float sums and products the case's AIR calls, the operations the translator's census
   names for that note.
-- **The verdict.** A row whose bytes equal Metal's, or differ within its comparison class's
-  bound, is a `Match`. A difference is never a match: under a class unbounded by precision notes
-  it is a `NotedDifference` (the notes can explain a difference; whether they explain this one is
-  not checked), counted in its own `noted_difference` column, and otherwise a `Mismatch`. A
-  difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
+- **The verdict.** A row's output is judged against Metal's one 32-bit little-endian word at a
+  time. An equal word matches. A differing word is excused only by a precision note that reaches
+  it. What reaches a word is read from the case's AIR: the float lanes the word holds, and the
+  operation families whose results feed it (float arithmetic, division, fused multiply-add, `dot`,
+  `mix`, minimum and maximum, other functions, packs, textures, group operations, stage inputs,
+  `half` operations and conversions to or from `half`, and a store another thread of the kernel
+  may make there). A buffer's words are read from the
+  stores that write it. A fragment function's render target's words are read from the colour it
+  returns for that target: each channel of a texel takes the families of the colour's lane it
+  holds, with those of the function's other outputs that decide whether or how the write lands (a
+  depth, a sample mask, a stencil reference, a second blend source) and, where a return or a
+  discard depends on a branch, every branch condition's. A note of the module whose entry writes
+  the output reaches the words its operations feed; a note of any other module reaches every
+  word, and so does every note of a word the scan cannot follow (a load of memory the function
+  writes, a call outside the intrinsic families, an output the scan does not trace: a render
+  target another stage or an imageblock writes, a depth or stencil attachment, a texture). A note
+  with a bound (a lane table, the
+  reassociation bound, the denormal boundary, two NaNs, a `half` texel's ulp) makes a word within
+  it a match; a note with no bound makes it a noted word. A row whose differing words are all
+  within bounds is a `Match`; one with a noted word and no unexcused word is a `NotedDifference`,
+  counted in its own `noted_difference` column; a word no reaching note excuses makes it a
+  `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets stays a
   `Mismatch`, its row and batch line naming the gap (`held_open_by`): the user's decision of
-  2026-10-06 keeps answer gaps open until an exact emulation exists.
+  2026-10-06 keeps answer gaps open until an exact emulation exists. Two gaps are decided by a
+  row's words, never listed by case: a mismatch whose every unexcused word is reached by
+  `FragmentSimdgroupGrouping`, or every one by `QuadsSplitByClipping`, is held open as
+  `helper_thread_words`, and one whose every unexcused word is reached by
+  `UnorderedFetchWithinDraw` as `ordered_fetch_within_draw`. None of these notes excuses a word.
+  In a case held as `helper_thread_words`, the words differ by four mechanisms, each giving a
+  Metal answer, not the reference's:
+  - *Apple's partial quads* (`FragmentSimdgroupGrouping`). Under a function that discards, the
+    M3 Max shades some quads as partial quads, each run naming the quad's other covered pixels as
+    helpers: 3 of the 16 quads of an 8x8 target, 2 to 4 of the 12 of a 7x5 one. lavapipe and the
+    Radeon 780M shade each quad whole and name none.
+  - *The clip seam* (`QuadsSplitByClipping`), lavapipe only. llvmpipe clips the full-screen
+    triangle to the viewport and draws two triangles that meet on the diagonal from (0, H) to
+    (W, 0). A quad that diagonal crosses runs once per piece, each run keeping all four lanes, so a
+    helper query in either run names the other piece's covered pixels as helpers: on an 8x8 target
+    the quad at pixel (6, 0) answers 0xe in one run and 0x1 in the other, where Metal answers 0x0.
+    The Radeon 780M does not split this triangle.
+  - *Lane order* (`FragmentSimdgroupGrouping`), the Radeon 780M. RADV's 32-lane fragment subgroup
+    holds the same 8x4 pixel block as Apple's simdgroup, but orders its quads by 4x4 tile (the
+    quads at (0, 0), (2, 0), (0, 2) and (2, 2), then the right-hand tile's) where Apple orders them
+    row by row, so a lane index, a shuffle or a scan reaches another pixel.
+  - *An 8-lane subgroup* (`FragmentSimdgroupGrouping`), lavapipe on x86. The fragment subgroup
+    holds 8 pixels, the pixels of Apple's lanes 0 to 7, so a fill from lanes 8 to 31 reads a lane
+    that holds no pixel, an inactive lane whose read Metal leaves undefined.
 - **Batches.** `--batch --out OUT` runs every selected case, one process per case, each killed
   whole after `--run-timeout`, resuming from `OUT/done.tsv`; `--batch-report` and
   `--batch-install STORE` read and install the results. A batch starts no GPU run while the
-  tripwire exists.
+  tripwire exists. The report prints, per case and in total, the words matched exactly, within
+  each note's bound and only noted, by note, the unexcused words, and the cases with a differing
+  word the scan could not follow.
 - **What counts.** An observation is current only for the product, executor and runtime versions
   it was made with: a row records the product fingerprint, the executor ABI and `RUNTIME_VERSION`,
   and a change of any makes it stale until it is rerun. A stored observation, a valid module or a

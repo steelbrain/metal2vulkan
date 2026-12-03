@@ -675,12 +675,11 @@ pub struct LoweringInputs {
     /// The render pipeline's `textureWriteRoundingMode` (Apple SPI), for a fragment function's
     /// texture writes that Metal's mode 2 stores otherwise than its default (a `float` texel into a
     /// half-float, `RG11B10Float` or `RGB9E5Float` texture, a `half` texel into one of the latter
-    /// two). Under `NearestEven` such a write the translation has not built is refused where its
-    /// slot's storage choice declares such a format, and stated where the bound texture decides
-    /// (`RuntimeFact::StorageTextureWriteRounding`, `RuntimeFact::HeapWriteRounding`), which the
-    /// binder refuses where one is bound. The function records the mode it compiled such writes
-    /// under (`StageIo::texture_write_rounding`), and link refuses one compiled under the other
-    /// mode as `NeedsInput(ColorWrites)`. `Device::compile_render_pipeline` sets it for a
+    /// two). Under `NearestEven` a half-float or `RG11B10Float` channel is the device's
+    /// conversion (`PrecisionNote::DeviceColorConversion`), and an `RGB9E5Float` word, which the
+    /// module computes, is Metal's mode-2 word. The function records the mode it compiled such
+    /// writes under (`StageIo::texture_write_rounding`), and link refuses one compiled under the
+    /// other mode as `NeedsInput(ColorWrites)`. `Device::compile_render_pipeline` sets it for a
     /// `Function` fragment stage from the descriptor. Any other function, and a fragment function
     /// that writes no such texel, compiles as without it.
     #[cfg_attr(feature = "serde", serde(default))]

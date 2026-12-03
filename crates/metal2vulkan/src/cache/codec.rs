@@ -43,10 +43,10 @@ use crate::pipeline::graphics::{
     LineBandState, TessellationState,
 };
 use crate::pipeline::interface::{
-    AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, LevelReads, NumberedSampler,
-    PatchDomain, PipelineInterface, PlacedField, PushLoc, PushPlacement, SampledLevels,
-    SamplerArray, SamplerSlot, SlotInterface, StageDescriptor, StageInterface, StageSpec,
-    TessellationStage, TextureAccess, TextureSlot, ThreadgroupArgument, Window,
+    AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler, PatchDomain,
+    PipelineInterface, PlacedField, PushLoc, PushPlacement, SamplerArray, SamplerSlot,
+    SlotInterface, StageDescriptor, StageInterface, StageSpec, TessellationStage, TextureAccess,
+    TextureSlot, ThreadgroupArgument, Window,
 };
 use crate::pipeline::layout::{
     BindingSource, DescriptorBinding, DescriptorSetLayout, PipelineLayout, PushConstantRange,
@@ -1110,12 +1110,10 @@ codec_struct! {
         stage, slots, threadgroup, push, descriptors, spec, needs_pointer_translation,
         needs_handle_translation, io, tessellation, writes_memory, payload, reaches_command_buffers, command_writes, writes_textures,
         reads_unbound_resources, writes_unbound_resources, unbound_storage_textures,
-        numbered_samplers, own_pixel_textures, level_reads,
+        numbered_samplers, own_pixel_textures,
         private_bytes, sampler_arrays,
     }
     SamplerArray { slot, samplers }
-    LevelReads { slot, any, named, lowest_read, sampled }
-    SampledLevels { sampler, highest_lod_bits, lowest_lod_bits, computed }
     TessellationStage { domain, control_points }
     TessellationDescriptor {
         max_tessellation_factor, partition_mode, factor_format, factor_step_function,
@@ -1247,8 +1245,6 @@ codec_enum! {
         CubicArgumentSampler { stage },
         HeapRawSamples { stage, sampler },
         CrossClassReads { slot },
-        StorageTextureWriteRounding { slot, halves },
-        HeapWriteRounding { stage, halves },
         HeapCrossClassNeutral { stage, class, every_member },
         HeapResidency { stage },
         HeapStorageReads { stage, class },
@@ -1327,7 +1323,7 @@ codec_struct! {
     StageModule {
         stage, entry_point, spirv, specialization, required_subgroup_size, stage_flags,
         reconvergence, precision_notes, strategies, constant_blob, rounded_colors,
-        specialized_notes, own_pixel_textures, level_reads,
+        specialized_notes, own_pixel_textures,
         private_bytes, stats,
     }
     SpecializedNote { note, when }

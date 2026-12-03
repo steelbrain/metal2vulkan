@@ -1197,7 +1197,7 @@ gives another `gpuResourceID` than the program saw (both in hex, `PLAYED` `none`
 runtime's getter raises), `id ID RECORDED PLAYED word WORD`, as the runtime lays its IDs
 out as [RESOURCE-ID.md](RESOURCE-ID.md) does: there the ID's low word, its index, is compared with
 the recording's, and its high word with `WORD`, the document's own function of the descriptor the
-object was made of (a texture's `TextureWord`, a texture buffer's `TextureWord::of_texture_buffer` of its format and width, a sampler state's `SamplerWord`), never with the
+object was made of (a texture's `TextureWord`, a texture buffer's `TextureWord::of_texture_buffer` of its format, width and usage, a sampler state's `SamplerWord`), never with the
 recording's high word, which is the recording runtime's own; `covered N: texture writes over other objects of a placement
 heap; C checks they covered not compared; B covers taken off by a binding,
 which may be a read` where a texture write covered

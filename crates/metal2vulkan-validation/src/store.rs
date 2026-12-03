@@ -1648,6 +1648,7 @@ mod tests {
             out_of_bounds: None,
             rate_map_pass: None,
             artifact: None,
+            output_words: None,
         });
         store.upsert_candidate(old).unwrap();
         store

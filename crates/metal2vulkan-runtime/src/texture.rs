@@ -2278,9 +2278,10 @@ impl Device {
             inner: Arc::new(inner),
             device: self.clone(),
         };
-        // In place over host memory's import, its move home, between the save of the bytes under
-        // it and their write-back, runs in the submit thread's next submission, the runtime's own
-        // or a group's, which the make waits for: Metal's make touches no bytes, and a CPU write to
+        // In place over host memory's import, its move home, between the save of the bytes under it
+        // and their write-back, runs in the submit thread's next submission, the runtime's own or,
+        // in a batch of its own ahead of the group's command buffers, a group's, and the make waits
+        // for that batch alone (`crate::submit`): Metal's make touches no bytes, and a CPU write to
         // them once the make returns is the program's, which no later submission, from any queue,
         // may revert. The submit thread makes that submission, so the make is refused in a
         // scheduled handler, which runs there.
@@ -4493,7 +4494,7 @@ impl Transfer {
 
 impl TextureInner {
     /// Whether it is a texture buffer held as words
-    /// (`metal2vulkan::metal::format::texel_buffer_form`), for which a draw or dispatch that binds
+    /// (`metal2vulkan::metal::format::texel_buffer_form` of its format and usage), for which a draw or dispatch that binds
     /// it where a function reaches it runs its words twin.
     pub(crate) fn held_as_words(&self) -> bool {
         matches!(&self.body, Body::Texels(texels) if texels.words)
@@ -6845,16 +6846,20 @@ impl TextureObject for Arc<TextureInner> {
 ///
 /// [`Buffer::new_texture_fenced`] and [`Buffer::new_texture_in_place_fenced`] take one. On a make
 /// that restores, on the make's thread and in this order, the make waits for the GPU work already
-/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and
-/// the write-back, to the upload of the next commit, has that upload go at once in the submit
-/// thread's next submission (its own, or a group's, ahead of the group's command buffers), waits
-/// for that submission, and calls [`after`](Self::after). Every save, move and write-back of the
-/// make lies between the two calls, so a caller that fences its host writers there loses no
-/// write to those bytes; a caller with no such writer gives no fence. A make that restores
-/// nothing (any other buffer, a discrete or virtual device, the counted copy, a texture buffer)
-/// calls neither, and so does a refusal ahead of the restore
-/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make
-/// is the same with a fence or without one.
+/// submitted, calls [`before`](Self::before), adds the image's move home, between the save and the
+/// write-back, to the upload of the next commit, has that upload go at once in the submit thread's
+/// next submission (its own, or a group's, in a batch of its own ahead of the group's command
+/// buffers, with a signal of its own), waits for that upload's batch, and calls
+/// [`after`](Self::after). The span between the two calls holds the save, the move and the
+/// write-back, the uploads of other threads that go with them, and the GPU work submitted ahead of
+/// them since the make's first wait, but none of a group's command buffers that go in the same
+/// submission behind them, unless an upload in that batch uses memory another API shares. Every
+/// save, move and write-back of the make lies between the two calls, so a caller that fences its
+/// host writers there loses no write to those bytes; a caller with no such writer gives no fence. A
+/// make that restores nothing (any other buffer, a discrete or virtual device, the counted copy, a
+/// texture buffer) calls neither, and so does a refusal ahead of the restore
+/// ([`Refusal::InScheduledHandler`], the descriptor's, [`Refusal::TextureNotInPlace`]). The make is
+/// the same with a fence or without one.
 pub trait RestoreFence {
     /// Opens the span: the runtime records the save only after this returns `Ok`. `Err(reason)`
     /// refuses the make ([`Refusal::RestoreFenceRefused`] with `reason`): nothing is saved, moved
@@ -6910,20 +6915,20 @@ impl Buffer {
     /// Over a buffer in host memory's import ([`Device::import_host_memory`]), the image is so on
     /// an integrated or CPU device ([`Device::has_unified_memory`]) where the device's external
     /// image query takes a linear image made for host memory's handle (importable, compatible and
-    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory,
-    /// and moved home once, inside the make, between a copy of the bytes under it into a block of
-    /// the runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
+    /// not dedicated-only): made undefined, as Vulkan requires of an image for imported memory, and
+    /// moved home once, inside the make, between a copy of the bytes under it into a block of the
+    /// runtime's and a copy of them back, since Vulkan lets a move out of the undefined layout
     /// discard them. The make has them go at once, in the submit thread's next submission (the
-    /// runtime's own, or a group's, ahead of its command buffers), after the GPU work already
-    /// submitted, and returns once it completed: one pair of copies in the texture's life,
-    /// counted in
+    /// runtime's own, or a group's, in a batch of their own ahead of its command buffers), after
+    /// the GPU work already submitted, and returns once that batch completed: one pair of copies in
+    /// the texture's life, counted in
     /// [`Metrics::over_copies_host_memory_restore`](crate::Metrics::over_copies_host_memory_restore)
     /// ([`OverCause::HostMemoryRestore`]), and none at its uses. A host write to those bytes from
     /// another thread while the make runs may be lost, and a host read of them then may see them
     /// undefined; one before the make or after it returns holds. A caller that can have such a
     /// writer makes the texture with [`Buffer::new_texture_fenced`], and the runtime calls the
-    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A
-    /// texture in place over either import counts in
+    /// caller's [`RestoreFence`] around that span. Metal copies nothing here. A texture in place
+    /// over either import counts in
     /// [`Metrics::textures_in_place_over_imports`](crate::Metrics::textures_in_place_over_imports).
     ///
     /// Where the device's linear image does not take the texture (another pitch, an offset off
@@ -7240,23 +7245,25 @@ struct TexelForm {
     reads: bool,
 }
 
-/// What a texture buffer of `pf` holds on the device of `core`, as
-/// `metal::format::texel_buffer_form` decides for the device: the format's own view, of one color
-/// texel an element, which the device holds directly as a uniform texel buffer, a storage texel
-/// buffer and a storage texel buffer written without a format, as its one view is of a buffer of
-/// both usages and its format takes both (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`);
-/// else words, a view of `R32_UINT`, which Vulkan requires as both texel buffers, whose texels
-/// shaders convert, and whose storage element is declared with that format, so neither its writes
-/// nor its reads ask a format's bits for a storage texel buffer without a format; else, for a
-/// format with no word layout, its own view of the two texel buffers alone, whose write without a
-/// format a dispatch then refuses ([`TexelForm`]'s `writes`).
+/// What a texture buffer of `pf` made with `usage` holds on the device of `core`, as
+/// `metal::format::texel_buffer_form` decides for the device, one answer per format and usage: the
+/// format's own view, of one color texel an element, which the device holds directly as a uniform
+/// texel buffer, a storage texel buffer and a storage texel buffer written without a format, and,
+/// made both to be read and to be written (`metal::format::texel_buffer_read_write`), read
+/// without a format, as its one view is of a buffer of both usages and its format takes both
+/// (`VUID-VkBufferViewCreateInfo-format-08778`, `-08779`); else words, a view of `R32_UINT`, which
+/// Vulkan requires as both texel buffers, whose texels shaders convert, and whose storage element
+/// is declared with that format, so neither its writes nor its reads ask a format's bits for a
+/// storage texel buffer without a format; else, for a format with no word layout, its own view of
+/// the two texel buffers alone, whose write or read without a format a dispatch then refuses
+/// where the format lacks it ([`TexelForm`]'s `writes` and `reads`).
 ///
 /// Err: [`Gap::TextureFormat`] for any other format.
-fn texel_form(core: &Core, pf: PixelFormat) -> Result<TexelForm, Error> {
+fn texel_form(core: &Core, pf: PixelFormat, usage: TextureUsage) -> Result<TexelForm, Error> {
     let gap = || Error::Unsupported(Gap::TextureFormat { pixel_format: pf });
     TextureWord::of(pf, TextureSwizzleChannels::DEFAULT).ok_or_else(gap)?;
     let profile = core.translator.profile();
-    match formats::texel_buffer_form(pf, profile).ok_or_else(gap)? {
+    match formats::texel_buffer_form(pf, usage, profile).ok_or_else(gap)? {
         formats::TexelBufferForm::Words(words) => Ok(TexelForm {
             format: words.element_format().into(),
             bytes: words.bytes,
@@ -7357,10 +7364,13 @@ fn texel_width(core: &Core, d: &TextureDescriptor, form: &TexelForm) -> Result<u
 impl Device {
     /// `minimumTextureBufferAlignmentForPixelFormat:`: what a texture buffer's offset in its
     /// buffer is a multiple of ([`Buffer::new_texture`]), the device's texel-buffer offset
-    /// alignment for the format's texel: for each of the uniform and the storage texel buffer,
-    /// Vulkan 1.3's `…TexelBufferOffsetAlignmentBytes`, or the texel's bytes where those are
-    /// less and the device's `…TexelBufferOffsetSingleTexelAlignment` says one texel suffices; the
-    /// larger of the two. The answer differs by device, as Metal's does by GPU, and is never more
+    /// alignment for the element of the format's view: for each of the uniform and the storage
+    /// texel buffer, Vulkan 1.3's `…TexelBufferOffsetAlignmentBytes`, or the element's bytes where
+    /// those are less and the device's `…TexelBufferOffsetSingleTexelAlignment` says one element
+    /// suffices; the larger of the two. Metal's query names no usage, and a texture buffer of the
+    /// format made both to be read and to be written may be held as words, a 4-byte element,
+    /// where one made otherwise is the format's own view (`metal::format::texel_buffer_form`), so
+    /// the answer is the larger of those two views' alignments. The answer differs by device, as Metal's does by GPU, and is never more
     /// than 256, Vulkan's bound on both, so it divides the multiple of 256 every buffer the
     /// consumer places by [`Device::heap_buffer_size_and_align`]'s rule starts at. No Vulkan call
     /// is made. Metal documents the alignment for the offset and the row's bytes; the runtime
@@ -7374,8 +7384,19 @@ impl Device {
         pixel_format: PixelFormat,
     ) -> Result<u64, Error> {
         let core = self.core();
-        let form = texel_form(core, pixel_format)?;
-        Ok(core.texels.alignment(u64::from(form.element)))
+        // The larger of the format's two forms' alignments: a texture buffer made both to be read
+        // and to be written may be words where one made to be read or written alone is the
+        // format's own view.
+        let usages = [
+            TextureUsage::SHADER_READ,
+            TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
+        ];
+        let mut alignment = 0;
+        for usage in usages {
+            let form = texel_form(core, pixel_format, usage)?;
+            alignment = alignment.max(core.texels.alignment(u64::from(form.element)));
+        }
+        Ok(alignment)
     }
 
     /// [`Device::heap_texture_size_and_align`] of a texture buffer: its texels' bytes, the width
@@ -7388,7 +7409,7 @@ impl Device {
     fn heap_texels_fit(&self, d: &TextureDescriptor) -> Result<SizeAndAlign, Error> {
         let core = self.core();
         texel_shape(d)?;
-        let form = texel_form(core, d.pixel_format)?;
+        let form = texel_form(core, d.pixel_format, d.usage)?;
         texel_width(core, d, &form)?;
         let texel = u64::from(form.bytes);
         Ok(SizeAndAlign {
@@ -7460,7 +7481,7 @@ impl Device {
             Reach::Index(index) => index,
             Reach::Views => None,
         };
-        let form = texel_form(core, d.pixel_format)?;
+        let form = texel_form(core, d.pixel_format, d.usage)?;
         let alignment = core.texels.alignment(u64::from(form.element));
         if !offset.is_multiple_of(alignment) {
             return refused(Refusal::TextureBufferAlignment {
@@ -7571,7 +7592,7 @@ impl Device {
                 block: [1, 1],
             }),
             index,
-            word: TextureWord::of_texture_buffer(d.pixel_format, d.width)
+            word: TextureWord::of_texture_buffer(d.pixel_format, d.width, d.usage)
                 .ok_or(Error::Unsupported(Gap::TextureFormat {
                     pixel_format: d.pixel_format,
                 }))?

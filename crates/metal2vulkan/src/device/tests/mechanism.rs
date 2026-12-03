@@ -149,11 +149,6 @@ fn every_fact() -> Vec<RuntimeFact> {
             sampler: Some(1),
         },
         RuntimeFact::CrossClassReads { slot },
-        RuntimeFact::StorageTextureWriteRounding { slot, halves: true },
-        RuntimeFact::HeapWriteRounding {
-            stage: Stage::Fragment,
-            halves: false,
-        },
         RuntimeFact::HeapCrossClassNeutral {
             stage: Stage::Kernel,
             class: crate::pipeline::sym::ImageHandleClass {
@@ -269,8 +264,6 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::CubicArgumentSampler { .. } => 62,
         RuntimeFact::HeapRawSamples { .. } => 66,
         RuntimeFact::CrossClassReads { .. } => 69,
-        RuntimeFact::StorageTextureWriteRounding { .. } => 70,
-        RuntimeFact::HeapWriteRounding { .. } => 71,
         RuntimeFact::HeapCrossClassNeutral { .. } => 72,
         RuntimeFact::AnisotropicSampler { .. } => 73,
         RuntimeFact::StorageTextureIntegerChannels { .. } => 74,
@@ -292,8 +285,8 @@ fn variant(f: &RuntimeFact) -> usize {
         RuntimeFact::AddressAlignment { .. } => 64,
         RuntimeFact::GridTiles => 50,
         RuntimeFact::PrivateArena { .. } => 68,
-        RuntimeFact::StencilBitDraws => 85,
-        RuntimeFact::RobustStorageBuffers => 86,
+        RuntimeFact::StencilBitDraws => 70,
+        RuntimeFact::RobustStorageBuffers => 71,
     }
 }
 
@@ -301,7 +294,7 @@ fn variant(f: &RuntimeFact) -> usize {
 fn mechanism_is_total_over_every_fact_and_profile() {
     let facts = every_fact();
     let covered: std::collections::BTreeSet<usize> = facts.iter().map(variant).collect();
-    assert_eq!(covered, (0..87).collect(), "every_fact misses a variant");
+    assert_eq!(covered, (0..85).collect(), "every_fact misses a variant");
     for (stem, _) in super::committed_profiles() {
         let dev = device(&stem);
         let p = dev.profile();
@@ -345,8 +338,6 @@ fn mechanism_is_total_over_every_fact_and_profile() {
                 | RuntimeFact::SparseTextureWrites { atomic: true, .. }
                 | RuntimeFact::CubicArgumentSampler { .. }
                 | RuntimeFact::HeapRawSamples { .. }
-                | RuntimeFact::StorageTextureWriteRounding { .. }
-                | RuntimeFact::HeapWriteRounding { .. }
                 | RuntimeFact::HeapCrossClassNeutral { .. }
                 | RuntimeFact::HeapResidency { .. }
                 | RuntimeFact::HeapStorageReads { .. }

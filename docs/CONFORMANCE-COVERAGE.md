@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1351 |
 | distinct SDK items the Metal leg reaches, of any status | 812 |
 | of those, reached only where this cannot name the family | 5 |
-| ledger rows (a case whose gap is recorded) | 7914 |
+| ledger rows (a case whose gap is recorded) | 8207 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 30 |
 
@@ -2365,6 +2365,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `compute-threadgroup-past-metals-limit` | An accepted difference: Metal documents the dispatch as invalid, and rt refuses it typed. MTLComputePipeline.h: maxTotalThreadsPerThreadgroup is "The maximum to… |
 | `compute-threadgroup-past-metals-limit` | An accepted difference: Metal documents the dispatch as invalid, and rt refuses it typed. MTLComputePipeline.h: maxTotalThreadsPerThreadgroup is "The maximum to… |
 | `compute-threadgroup-past-metals-limit` | An accepted difference: Metal documents the dispatch as invalid, and rt refuses it typed. MTLComputePipeline.h: maxTotalThreadsPerThreadgroup is "The maximum to… |
+| `compute-threadgroup-past-metals-limit` | An accepted difference: Metal documents the dispatch as invalid, and rt refuses it typed. MTLComputePipeline.h: maxTotalThreadsPerThreadgroup is "The maximum to… |
 | `depth16-texel-reads` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3b808081, ours 0x3b808080). Note `device-texel-conve… |
 | `depth16-texel-reads` | The device's own answer (rule 1): a 16-bit depth texel's decode to `float` is one ulp from Metal's (Metal 0x3b808081, ours 0x3b808080). Note `device-texel-conve… |
 | `depthstencil-depth-slot` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
@@ -3069,6 +3070,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-write-nans-r16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0xfe00. Note `device-nan-e… |
 | `half-write-nans-r16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0x7fff. Note `device-nan-e… |
 | `half-write-nans-r16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0x7fff. Note `device-nan-e… |
+| `half-write-nans-r16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0xfe00. Note `device-nan-e… |
 | `half-write-nans-r32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fc02000. Note `devi… |
 | `half-write-nans-r32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fc02000. Note `devi… |
 | `half-write-nans-r32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fffffff. Note `devi… |
@@ -3081,6 +3083,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-write-nans-rg16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0xfe00. Note `device-nan-e… |
 | `half-write-nans-rg16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0x7fff. Note `device-nan-e… |
 | `half-write-nans-rg16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0x7fff. Note `device-nan-e… |
+| `half-write-nans-rg16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0xfe00. Note `device-nan-e… |
 | `half-write-nans-rg32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fc02000. Note `devi… |
 | `half-write-nans-rg32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fc02000. Note `devi… |
 | `half-write-nans-rg32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fffffff. Note `devi… |
@@ -3089,6 +3092,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-write-nans-rgba16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0xfe00. Note `device-nan-e… |
 | `half-write-nans-rgba16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0x7fff. Note `device-nan-e… |
 | `half-write-nans-rgba16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0x7fff. Note `device-nan-e… |
+| `half-write-nans-rgba16f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7e00 at the first differing element; the device stores 0xfe00. Note `device-nan-e… |
 | `half-write-nans-rgba32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fc02000. Note `devi… |
 | `half-write-nans-rgba32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fc02000. Note `devi… |
 | `half-write-nans-rgba32f` | The device's own answer (rule 1): a written `half` texel's NaN. Metal stores 0x7fc00000 at the first differing element; the device stores 0x7fffffff. Note `devi… |
@@ -3099,8 +3103,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
 | `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage at one sample. Metal's covers the pixel only above an alpha of 1/2, so the draw's 0.5 covers nothing and the… |
+| `a2c-on-1-alpha-50` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2one-off-1-blend-source-alpha` | The device's own answer (rule 1): the device's fixed-function blend. The first differing element is red, the source's 0.25 blended over the destination's 1 at a… |
 | `a2one-on-1-blend-source-alpha` | The device's own answer (rule 1): with alpha-to-one the blend stores the source, whose green channel is 0.5, a tie between two 8-bit codes, stored by the device… |
+| `a2one-on-1-blend-source-alpha` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2one-on-1-mask-no-alpha` | The device's own answer (rule 1): with alpha-to-one and no alpha write, the stored green channel is 0.5, a tie between two 8-bit codes, stored by the device's c… |
 | `blit-generated-mipmaps` | `generateMipmapsForTexture:` of an 8x8 `RGBA8Unorm` texture of four levels is the device's own filter: its blit chain (`vkCmdBlitImage` with `VK_FILTER_LINEAR`)… |
 | `blit-generated-mipmaps` | `generateMipmapsForTexture:` of an 8x8 `RGBA8Unorm` texture of four levels is the device's own filter: its blit chain (`vkCmdBlitImage` with `VK_FILTER_LINEAR`)… |
@@ -3169,6 +3175,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `extended-swizzles-a1bgr5unorm` | The device's own answer (rule 1): a linear sample through the runtime sampler, clamp to border opaque white, of a packed 16-bit texture under the `rgba` swizzle… |
 | `extended-swizzles-a1bgr5unorm` | A linear sample of a packed 16-bit unorm texture through a swizzled view, by the device's own filter: the site's largest difference is a few thousand `f32` ulps… |
 | `extended-swizzles-a1bgr5unorm` | A read, nearest sample or gather (`rf`, `sn`, `g0` to `g3`) of a packed 16-bit unorm texel through a swizzled view and the device's own conversion: the site's e… |
+| `extended-swizzles-a1bgr5unorm` | KosmicKrisp makes no texture of the format for the usage (the device's format query), so this venue refuses it where Metal makes it. Waiting on the driver's for… |
 | `extended-swizzles-abgr4unorm` | A read, nearest sample or gather (`rf`, `sn`, `g0` to `g3`) of a packed 16-bit unorm texel through a swizzled view and the device's own conversion: the site's e… |
 | `extended-swizzles-abgr4unorm` | A read, nearest sample or gather (`rf`, `sn`, `g0` to `g3`) of a packed 16-bit unorm texel through a swizzled view and the device's own conversion: the site's e… |
 | `extended-swizzles-abgr4unorm` | A read, nearest sample or gather (`rf`, `sn`, `g0` to `g3`) of a packed 16-bit unorm texel through a swizzled view and the device's own conversion: the site's e… |
@@ -3486,7 +3493,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1000x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1000x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3550,6 +3559,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1366x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1366x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3618,8 +3628,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3682,8 +3695,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1440x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1440x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3746,8 +3762,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3814,8 +3833,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1536x1152` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1536x1152` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3882,8 +3904,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
+| `pixel-downscales-1920x1080` | Ours, not the device's: the downscale's linear sample through the texture slot's runtime pixel sampler (`slot`) passes the pixel coordinate to the device's norm… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
 | `pixel-downscales-1920x1080` | The device's own answer (rule 1), at every size alike. At `frac` the texture slot's runtime pixel sampler (`slot`) hands the device's normalized sampler the coo… |
@@ -3956,8 +3981,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba16f-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba16f-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba16f-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
@@ -4052,8 +4079,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours: one digest across `arg` and `slot`; `norm` its own. Metal's: one digest ac… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
 | `pixel-samplers-rgba8-linear-mirror` | The device's own answer (rule 1): `arg`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `norm` and `slot`. The device… |
+| `pixel-samplers-rgba8-linear-mirror` | Ours, not the device's: a linear `slot` or `arg` site passes the pixel coordinate to the device's normalized sampler as the coordinate over the size (`pixel-sam… |
 | `pixel-samplers-rgba8-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba8-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
 | `pixel-samplers-rgba8-linear-zero` | The device's own answer (rule 1), every source alike: one digest across `slot`, `arg`, `norm` and `const`, as Metal's is one. lavapipe's linear filter at the ca… |
@@ -4122,8 +4151,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
 | `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
 | `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
+| `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const` and `slot`; … |
 | `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
+| `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const` and `slot`; … |
 | `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
+| `pixel-samplers-subnormal-border` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg`, `const` and `slot`; … |
 | `pixel-samplers-subnormal-edge` | The device's own answer (rule 1), every source alike: one digest per answer across the sources, as Metal's. lavapipe converts the `RGBA8Unorm` texture's codes b… |
 | `pixel-samplers-subnormal-edge` | The device's own answer (rule 1), every source alike: one digest per answer across the sources, as Metal's. lavapipe converts the `RGBA8Unorm` texture's codes b… |
 | `pixel-samplers-subnormal-edge` | The device's own answer (rule 1), every source alike: one digest per answer across the sources, as Metal's. lavapipe converts the `RGBA8Unorm` texture's codes b… |
@@ -4147,8 +4179,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
+| `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg` and `slot`; `const` i… |
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
+| `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg` and `slot`; `const` i… |
 | `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const` and `slot` differ from Metal's (`norm` reads Metal's answer). Ours split as Metal's do: one digest across `arg`… |
+| `pixel-samplers-subnormal-zero` | The device's own answer (rule 1): `arg`, `const`, `norm` and `slot` differ from Metal's. Ours split as Metal's do: one digest across `arg` and `slot`; `const` i… |
 | `read-through-a8` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
 | `read-through-heap-border` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
 | `read-through-heap-sampler` | refused: no stream uses it yet (states-only play 11-19, m3-max-56371-56373, 56375, player 44668b439f: 32 streams, every render and compute pipeline state made).… |
@@ -4174,6 +4209,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
+| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | The device's own answer (rule 1): the device converts an 8-bit code by the reciprocal product, so a code's value is one `f32` ulp off Metal's. Note `device-texe… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads, through the argument buffer, a texture whose storage element this device cannot read without a … |
@@ -4186,6 +4222,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
+| `read-write-tier-held` | Known gap (rt README, Known gaps of textures): the kernel reads an 8-bit sRGB texture through the argument buffer's access::read_write member, with no use_resou… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-held` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes, s… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
@@ -4418,8 +4455,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `nearest-sample-positions` | The device's own answer (rule 1): a nearest sample a few units in the last place from a texel edge of the repeat axis lands on the device's texel: Metal reads 0… |
 | `pass-bound-clear-reach` | Not documented, so not emulated (rule 1): what a pass writes past a render area smaller than its attachment. Metal's documentation says "The GPU writes a value … |
 | `pass-bytes-half-tanh-regimes` | The device's own answer (rule 1): the device's `tanh` (Metal 0x357ffff0, ours 0x35800000 at the first differing element). Note `native-transcendentals`. |
+| `pass-bytes-half-tanh-regimes` | The device's own answer (rule 1): `fast::tanh` of a `float` by the device's own `Tanh`; the site's largest difference is past the sign bit. Note `native-transce… |
 | `pass-bytes-half-tanh-regimes` | The device's own answer (rule 1): where the `half` `tanh` answers a NaN, Metal answers the positive quiet NaN (0x7e007e00, two halves), ours the negative one (0… |
 | `pass-bytes-srgb-decode-all-bytes` | The device's own answer (rule 1): the device's sRGB decode of a byte (Metal 0x3dd18d19, ours 0x3dd1641d at the first differing element). Note `device-pack-conve… |
+| `pass-bytes-srgb-decode-all-bytes` | The device's own answer (rule 1): the device's sRGB decode of a byte (Metal 0x3dd18d19, ours 0x3dd1641d at the first differing element). Note `device-pack-conve… |
+| `pass-bytes-srgb-encode-sweep` | The device's own answer (rule 1): the device's sRGB encode lands one code from Metal's (Metal 0x20201, ours 0x20101 at the first differing element). Note `devic… |
 | `pass-bytes-srgb-encode-sweep` | The device's own answer (rule 1): the device's sRGB encode lands one code from Metal's (Metal 0x20201, ours 0x20101 at the first differing element). Note `devic… |
 | `render-then-sample-magnified-linear` | The device's own answer (rule 1): a linear magnified sample of a rendered 8-bit target lands a code from Metal's (Metal 0xe7, ours 0xe6 at the first differing e… |
 | `command-buffer-facts` | The consumer's, not a gap: a queue's label and a command buffer's `device` and `commandQueue` are the consumer's own objects and never reach the GPU, so metal2v… |
@@ -4496,9 +4536,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `stencil-output-loaded` | Follows from the refused draw 3 (the row above): the stencil holds draw 1's output, drawn by bits, and draw 2's increment, where Metal's draw 3 has applied its … |
 | `surface-fills-over-planes-and-buffers` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of a pixel format above 26… |
 | `surface-textures-420v-chroma-rg8` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
+| `surface-textures-420v-chroma-rg8` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `surface-textures-420v-luma-r8` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
+| `surface-textures-420v-luma-r8` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `surface-textures-x420-chroma-rg16` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
+| `surface-textures-x420-chroma-rg16` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `surface-textures-x420-luma-r16` | rt's own gap: this device lays the case's two-plane surface in place under neither the dma-buf nor the opaque fd (53626: 0 in place, 2 copied), so the surface t… |
+| `surface-textures-x420-luma-r16` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
 | `swizzled-storage-atomics` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, a texture atomic's slot among them, thou… |
 | `swizzled-storage-made-rgba8unorm` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture descriptor of Unknown usage). A swizz… |
 | `swizzled-storage-r32float` | Known gap (rt README, Known gaps of textures): a read_write slot bound to a swizzled texture is Gap::SwizzledReadWrite, as its read would answer the texel unswi… |
@@ -4903,6 +4947,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5038,6 +5085,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5142,6 +5192,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5203,6 +5258,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-masked-bgr10xr-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-srgb-blue-green` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The st… |
 | `xr-masked-bgr10xr-srgb-red` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The st… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -5211,12 +5267,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-masked-bgr10xr-srgb-red-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-masked-bgra10xr-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-masked-bgra10xr-srgb-rgb-over` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -5228,10 +5287,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-blend-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-destination-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-destination-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-max` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-multiply` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-premultiplied` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-reverse-subtract-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5240,8 +5302,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `argb8-targets-source-color` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-straight` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-straight-alpha-one` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
+| `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-straight-red-green-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
 | `argb8-targets-subtract-one-minus-alpha` | Metal's stored 8-bit blend code and ours differ at this site, and the row's count and bound are this venue's. The case's two formats move by the same count on e… |
@@ -5272,6 +5340,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-r32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5292,6 +5380,27 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rg32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5314,6 +5423,28 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba16f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
+| `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
 | `half-output-blends-rgba32f` | Metal's stored blend result and ours differ at this site, and the row's count and bound are this venue's. Metal's compiler folds the attachment's blend and its … |
@@ -5607,7 +5738,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-instance-step` | Format, not implemented (FloatRGB9E5): the rt README, Render pipeline states, "`FloatRGB9E5` on every device (`Format`, not implemented". |
 | `host-page-writes-kernel-store-read-only` | No read-only no-copy import (MTLResourceOptions bit 24): the rt README, Imported blocks, "The no-copy imports have no read-only form: ... over pages a consumer … |
 | `host-page-writes-visibility-read-only` | No read-only no-copy import (MTLResourceOptions bit 24): the rt README, Imported blocks, "The no-copy imports have no read-only form: ... over pages a consumer … |
-| `discard-quad-sum-placement` | The device lacks shaderQuadControl (vulkaninfo: KosmicKrisp on the Apple M3 Max, m3-max-61179; the UHD Graphics 630's Windows driver 101.2145, m3-max-61190; eve… |
 | `discard-quad-sum-placement` | The device lacks shaderQuadControl (vulkaninfo: KosmicKrisp on the Apple M3 Max, m3-max-61179; the UHD Graphics 630's Windows driver 101.2145, m3-max-61190; eve… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `buffer-textures-made` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
@@ -6942,6 +7072,15 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
+| `texture-pairs-usage-crossings` | refused: the consumer's own (cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents). rt's TextureDescriptor states none of them, and its consumer keeps wh… |
 | `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
 | `texture-shared-handles` | refused: the consumer's own (parentTexture, parentRelativeLevel, parentRelativeSlice, shareable). rt's view keeps the texture whose image it reads and no getter… |
@@ -7283,6 +7422,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vector-word-phases-8` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `vector-word-phases-vec16-4-8` | refused: the consumer's own (dispatchType). rt takes the dispatch type as the encoder's argument and keeps no getter. |
 | `a2c-off-4-alpha-50-shadermask-5` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
+| `a2c-on-4-alpha-00` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
+| `a2c-on-4-alpha-25` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-mask-no-alpha` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-shadermask-5` | A four-sample draw at an alpha of 0.5 under alpha-to-coverage and the fragment function's sample mask, resolved: the site's largest difference, 48, is a sample'… |
@@ -7291,19 +7432,26 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `a2c-on-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-mask-no-alpha` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50-shadermask-5` | A four-sample draw at an alpha of 0.5 under alpha-to-coverage and the fragment function's sample mask, resolved: the site's largest difference, 48, is a sample'… |
+| `a2c-on-4-alpha-50-shadermask-5` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-alpha-50-shadermask-a` | A four-sample draw at an alpha of 0.5 under alpha-to-coverage and the fragment function's sample mask, resolved: the site's largest difference, 48, is a sample'… |
+| `a2c-on-4-alpha-50-shadermask-a` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-off-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-off-4-alpha-50-shadermask-5` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-off-4-no-alpha-output` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-100` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-50` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
+| `a2c-on-4-alpha-50` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-alpha-50-mask-no-alpha` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `a2c-on-4-alpha-75` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
+| `a2c-on-4-alpha-75` | The device's own answer (rule 1): alpha-to-coverage, which KosmicKrisp (Mesa 26.3.1) computes in the fragment shader by NIR's `nir_lower_alpha_to_coverage` (its… |
 | `a2c-on-4-no-alpha-output` | The resolve of the case's four-sample target, a code apart. rt resolves by Vulkan's `AVERAGE` resolve in the pass's own rendering, whose rounding is the device'… |
 | `argument-encoder-cross-nested` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
 | `argument-encoder-cross-offsets` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
 | `argument-encoder-cross-type-mixtures` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
 | `argument-encoder-cross-type-sizes` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no argument encoder). The rt side of the suite a… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
+| `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
 | `astc-10x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x10_H… |
 | `astc-10x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-10x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_LDR with the usage the case asks, so rt makes no such … |
@@ -7314,6 +7462,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-10x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
+| `astc-10x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x5_HD… |
 | `astc-10x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_LDR with the usage the case asks, so rt makes no such t… |
@@ -7322,6 +7473,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x5_sRGB with the usage the case asks, so rt makes no such … |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
+| `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
 | `astc-10x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x6_HD… |
 | `astc-10x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_LDR with the usage the case asks, so rt makes no such t… |
@@ -7332,6 +7486,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x6_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
+| `astc-10x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_10x8_HD… |
 | `astc-10x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_LDR with the usage the case asks, so rt makes no such t… |
 | `astc-10x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_LDR with the usage the case asks, so rt makes no such t… |
@@ -7340,6 +7497,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-10x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_sRGB with the usage the case asks, so rt makes no such … |
 | `astc-10x8-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x8_sRGB with the usage the case asks, so rt makes no such … |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
+| `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
 | `astc-12x10-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x10_H… |
 | `astc-12x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x10-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_LDR with the usage the case asks, so rt makes no such … |
@@ -7350,6 +7510,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-12x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x10-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x10_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `astc-12x12-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
 | `astc-12x12-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x12-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_LDR with the usage the case asks, so rt makes no such … |
 | `astc-12x12-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_LDR with the usage the case asks, so rt makes no such … |
@@ -7358,6 +7521,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-12x12-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x12-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_sRGB with the usage the case asks, so rt makes no such… |
 | `astc-12x12-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_12x12_sRGB with the usage the case asks, so rt makes no such… |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
+| `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
 | `astc-4x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_4x4_HDR… |
 | `astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-4x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_LDR with the usage the case asks, so rt makes no such te… |
@@ -7368,6 +7534,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-4x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-4x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_4x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
+| `astc-5x4-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x4_HDR… |
 | `astc-5x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x4-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_LDR with the usage the case asks, so rt makes no such te… |
@@ -7376,6 +7545,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-5x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x4-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
+| `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
 | `astc-5x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_5x5_HDR… |
 | `astc-5x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-5x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_LDR with the usage the case asks, so rt makes no such te… |
@@ -7386,6 +7558,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-5x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-5x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
+| `astc-6x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x5_HDR… |
 | `astc-6x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_LDR with the usage the case asks, so rt makes no such te… |
@@ -7394,6 +7569,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-6x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x5_sRGB with the usage the case asks, so rt makes no such t… |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
+| `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
 | `astc-6x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_6x6_HDR… |
 | `astc-6x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-6x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_LDR with the usage the case asks, so rt makes no such te… |
@@ -7404,6 +7582,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-6x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-6x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_6x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
+| `astc-8x5-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x5_HDR… |
 | `astc-8x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x5-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_LDR with the usage the case asks, so rt makes no such te… |
@@ -7413,6 +7594,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x5-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x5_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
+| `astc-8x6-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x6_HDR… |
 | `astc-8x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x6-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_LDR with the usage the case asks, so rt makes no such te… |
@@ -7421,6 +7605,9 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `astc-8x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_sRGB with the usage the case asks, so rt makes no such t… |
 | `astc-8x6-srgb` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x6_sRGB with the usage the case asks, so rt makes no such t… |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
+| `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
 | `astc-8x8-hdr` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_8x8_HDR… |
 | `astc-8x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `astc-8x8-ldr` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
@@ -7447,8 +7634,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `buffer-depth-samples-d16-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-d16-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-d16-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
+| `buffer-depth-samples-d16-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-d16-54-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-s8-54-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
+| `buffer-depth-samples-s8-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-s8-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-s8-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
 | `buffer-depth-samples-s8-54-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no blit with a blit option). Known gap (rt READM… |
@@ -8157,6 +8346,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
+| `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatA8Unorm, so rt binds no such texture to a read_write or w… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
 | `read-write-tier-round-trip-float` | The device's own answer (rule 2): this device's format queries offer no storage image of MTLPixelFormatBGR10A2Unorm, so rt binds no such texture to a read_write… |
@@ -8336,6 +8526,7 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-d32-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-d32-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-d32-wide-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-d32s8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8347,8 +8538,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-rgba16f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba16f-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba32f-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
+| `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba32f-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8358,9 +8551,11 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `sample-fills-rgba8-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-rgba8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-s8-4` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-whole-2` | The device's own answer (rule 2): this device's framebuffer sample counts do not include 2, so rt makes no texture of that count (Error::Limit). |
+| `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `sample-fills-whole-2` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8667,8 +8862,20 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `sparse-tile-size-multisample` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no sparse texture, heap or tile call). The rt si… |
 | `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-groups` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
 | `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-fill-streams` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
 | `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | refused: this side's own gap: it answers no `fillTexture:level:slice:region:bytes:length:` yet (`Unavailable`), the program's first step, now that the runtime m… |
+| `texture-buffer-long-fills` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) reports a `minTexelBufferOffsetAlignment` of 16 bytes (`KK_MIN_TEXEL_BUFFER_ALIGNMENT`, without sing… |
 | `texture-fills-10` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-103` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-105` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8688,25 +8895,30 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
 | `texture-fills-170` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_R11Unorm with the usage the case asks, so rt makes no such te… |
 | `texture-fills-170` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-170` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-178` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatEAC_RGBA8 with the usage the case asks, so rt makes no such textu… |
+| `texture-fills-178` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-178` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatETC2_RGB8 with the usage the case asks, so rt makes no such textu… |
 | `texture-fills-180` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-180` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_5x4_sRGB with the usage the case asks, so rt makes no such t… |
 | `texture-fills-187` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-187` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
 | `texture-fills-198` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_10x10_sRGB with the usage the case asks, so rt makes no such… |
+| `texture-fills-198` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-198` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-20` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
@@ -8714,8 +8926,13 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-212` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatASTC_8x8_LDR with the usage the case asks, so rt makes no such te… |
 | `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-212` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-23` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatASTC_12x12_H… |
+| `texture-fills-236` | refused: this side's own gap. KosmicKrisp offers `textureCompressionASTC_HDR`, so rt makes the case's MTLPixelFormatASTC_12x12_HDR texture on this venue and the… |
 | `texture-fills-240` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatGBGR422). rt… |
 | `texture-fills-241` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no texture or view of MTLPixelFormatBGRG422). rt… |
 | `texture-fills-25` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8726,6 +8943,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-fills-30` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-40` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
+| `texture-fills-41` | The device's own answer (rule 2): KosmicKrisp makes no texture of A1BGR5Unorm for the usage (the device's format query), so the case is refused at its first res… |
 | `texture-fills-42` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-43` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
 | `texture-fills-53` | refused: no stream uses it yet (full selector census 11-19, m3-max-53207-53208, 53213, 53217-53221: 26 streams, no fillTexture call). The rt side of the suite a… |
@@ -8836,6 +9057,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
 | `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
 | `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
+| `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
+| `texture-pairs-usage-crossings` | The device's own answer (rule 2): this device's format queries offer no image of MTLPixelFormatBC1_RGBA with the usage the case asks, so rt makes no such textur… |
 | `texture-pairs-usage-crossings` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-pairs-usage-crossings` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
 | `texture-pairs-usage-crossings` | refused: the consumer's contract (the runtime's README, Textures). Metal's device's `newTextureWithDescriptor:` of a texture buffer's descriptor takes no buffer… |
@@ -8931,6 +9154,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -8945,6 +9170,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -8959,6 +9186,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgr10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -8973,6 +9202,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgra10xr-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgra10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -8987,6 +9218,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgra10xr-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9001,6 +9234,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-bgra10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgra10xr-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-bgra10xr-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9015,6 +9250,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9029,6 +9266,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-add` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9043,6 +9282,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-blend-planes-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-srgb-one-zero` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-blend-planes-srgb-premul` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9063,6 +9304,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9077,6 +9320,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9091,6 +9336,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9105,6 +9352,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-srgb-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-over-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9119,6 +9368,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-srgb-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-over-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-over-half-x4-stencil` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9133,6 +9384,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-srgb-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9147,6 +9400,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-srgb-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-srgb-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-srgb-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9161,6 +9416,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-straight-float-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-float-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9175,6 +9432,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gamut-bgra10xr-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-straight-half-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gamut-bgra10xr-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gamut-bgra10xr-straight-half-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9189,6 +9448,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gradient-bgra10xr-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gradient-bgra10xr-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9203,6 +9464,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `xr-gradient-bgra10xr-srgb-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gradient-bgra10xr-srgb-blended-x1` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
+| `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
 | `xr-gradient-bgra10xr-srgb-blended-x4` | refused: no stream uses it yet (rt play-report census 11-19: 158 rt reports across the matrix streams, no render pipeline refused for framebuffer fetch). The tr… |
@@ -9776,7 +10039,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3f48… |
+| `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3f48… |
+| `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-float4` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-float4` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-float4` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
@@ -9899,7 +10167,12 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3f48… |
+| `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3f48… |
+| `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-constant-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-constant-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-constant-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
@@ -9930,6 +10203,10 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3efe… |
+| `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3f48… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): the fixed-function conversion of a normalized vertex attribute, 1 ulp from Metal's correctly rounded value. Metal reads 0x3f48… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
 | `vertex-format-instance-step` | The device's own answer (rule 1): a NaN vertex attribute reaches the function in the device's encoding, where Metal reads the canonical NaN. Metal reads 0x7fc00… |
@@ -9940,11 +10217,17 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `tessellation-factor-scales` | Refused until built: `setTessellationFactorScale:` is no runtime method (the runtime README's known gaps of render encoders, "Not built, and so not methods"), s… |
 | `vertex-step-rate-instances` | Refused on a device without `supportsNonZeroFirstInstance` (lavapipe's): a draw at a base instance other than 0 through a state that steps a layout per instance… |
 | `indirect-range-gpu-written-at-zero` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-range-gpu-written-at-zero` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `indirect-range-gpu-written-past-zero` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-range-gpu-written-past-zero` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `indirect-range-written-by-an-earlier-draw` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-range-written-by-an-earlier-draw` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `indirect-range-gpu-written-plain-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-range-gpu-written-plain-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `indirect-range-gpu-written-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-range-gpu-written-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `indirect-range-gpu-written-indexed-patch-draws` | The device's own answer (rule 2): the Iris Xe (ANV, Mesa 26.2.6) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is … |
+| `indirect-range-gpu-written-indexed-patch-draws` | The device's own answer (rule 2): KosmicKrisp (Mesa 26.3.1) does not list `VK_EXT_device_generated_commands`, so an indirect command buffer's execution is refus… |
 | `pixel-samplers-rgba16f-nearest-border` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
 | `pixel-samplers-rgba16f-nearest-border` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
 | `pixel-samplers-rgba16f-nearest-border` | The device's own answer (rule 1): `norm` differs from Metal's (`arg`, `const` and `slot` read Metal's answer). The device's nearest filter at the normalized coo… |
@@ -10022,4 +10305,14 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `reconvergence-handle-choices` | The device's own answer (rule 1): llvmpipe's trilinear sample of the R16Float mip chain at a level of detail of q + log2(1.5) answers other bits than Metal's in… |
 | `reconvergence-handle-choices` | The device's own answer (rule 1): llvmpipe's trilinear sample of the R16Float mip chain at a level of detail of q + log2(1.5) answers other bits than Metal's in… |
 | `srgb-storage-writes` | Known gap (rt README, Known gaps of textures): Intel's Windows driver on the UHD 630 makes no extended image for an 8-bit sRGB texture made for shader writes (i… |
+| `fresh-pattern-41` | KosmicKrisp makes no texture of the format for the usage (the device's format query), so this venue refuses it where Metal makes it. Waiting on the driver's for… |
+| `lines-fill-past-the-viewport` | KosmicKrisp offers no fillModeNonSolid, which the triangle fill mode Lines needs (a pipeline's polygonMode LINE), so the draw is refused on this venue (rt's Dra… |
+| `render-state-facing` | KosmicKrisp offers no fillModeNonSolid, which the triangle fill mode Lines needs (a pipeline's polygonMode LINE), so the draw is refused on this venue (rt's Dra… |
+| `surface-textures-420v-chroma-rg8-nvidia` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-420v-luma-r8-nvidia` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-bgra-bgra8` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-rgha-rgba16f` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-x420-chroma-rg16-nvidia` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `surface-textures-x420-luma-r16-nvidia` | KosmicKrisp exports no memory as a dma-buf, an opaque fd or an opaque Win32 handle (the device's external memory query), so no surface is exported on this venue… |
+| `texture-round-trip-41` | KosmicKrisp makes no texture of the format for the usage (the device's format query), so this venue refuses it where Metal makes it. Waiting on the driver's for… |
 

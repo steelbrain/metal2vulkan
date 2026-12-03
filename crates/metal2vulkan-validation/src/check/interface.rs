@@ -324,6 +324,9 @@ pub struct AirInterface {
     /// The simdgroup float sums and products the entry and the functions it calls in its module
     /// call ([`float_reductions`]).
     pub float_reductions: BTreeSet<&'static str>,
+    /// What the entry's stores show of the buffers it writes
+    /// ([`super::output_words::Stores`]): `None` where the scan does not follow the entry.
+    pub stores: Option<super::output_words::Stores>,
 }
 
 /// How an entry reads its `[[vertex_id]]` argument. An indexed draw's index read past its buffer is
@@ -447,7 +450,9 @@ impl AirInterface {
             vertex_id: VertexIdUse::Unused,
             grid_reaches,
             float_reductions: float_reductions(module, [ep.func]),
+            stores: None,
         };
+        interface.stores = super::output_words::scan(module, ep.func, &interface.params, ep.stage);
         interface.vertex_id = vertex_id_use(module, ep.func, &interface.params);
         Uses::scan(module, ep.func)?.record(&mut interface);
         Ok(interface)
@@ -1810,6 +1815,7 @@ impl AirInterface {
             vertex_id: VertexIdUse::Unused,
             grid_reaches: Vec::new(),
             float_reductions: BTreeSet::new(),
+            stores: None,
         }
     }
 }

@@ -1838,8 +1838,6 @@ fn identity_unsourced(f: &RuntimeFact) -> bool {
             | RuntimeFact::CubicArgumentSampler { .. }
             | RuntimeFact::HeapRawSamples { .. }
             | RuntimeFact::CrossClassReads { .. }
-            | RuntimeFact::StorageTextureWriteRounding { .. }
-            | RuntimeFact::HeapWriteRounding { .. }
             | RuntimeFact::HeapCrossClassNeutral { .. }
             | RuntimeFact::HeapResidency { .. }
             | RuntimeFact::HeapStorageReads { .. }

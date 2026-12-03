@@ -585,7 +585,7 @@ fn a_read_through_a_sampler_of_a_texture_buffer_reads_the_words() {
     let mut holding = 0;
     for stem in PROFILES {
         let p = profile(stem, identity()).unwrap_or_else(|e| panic!("{e}"));
-        let held = crate::metal::format::texel_buffer_word_codes(&p) != 0;
+        let held = crate::metal::format::texel_buffer_word_codes(&p).any() != 0;
         holding += usize::from(held);
         for entry in ["rt_buffer", "rt_buffer_ow", "rt_arg_buffer"] {
             let (a, plan, _) =
@@ -4312,6 +4312,73 @@ fn a_storage_read_the_formats_bits_grant_is_formatless_under_the_identity_domain
         }
         other => panic!("the resident-table domains: {:?}", other.map(|_| ())),
     }
+}
+
+/// A texture buffer read and written at a slot (`engine/tb_word_formats`' `rw`,
+/// `access::read_write`), under the identity domains on a device that lacks
+/// `shaderStorageImageReadWithoutFormat` and whose formats' buffer features carry neither
+/// `STORAGE_READ_WITHOUT_FORMAT` nor `STORAGE_WRITE_WITHOUT_FORMAT` (the Iris Xe's profile with
+/// those bits cleared from every format's buffer features, as Intel's Windows driver 101.2145 on
+/// the UHD Graphics 630 answers), is declared without a format: the kernel compiles and passes L3,
+/// requires the SPIR-V capability and not the feature, plans the words' routines (every format
+/// with a word layout is held as words there), and its interface states the read-written slot
+/// and the written one formatless, so the binder checks each bound own view's bits at the
+/// dispatch. Its read-only slot stays a uniform texel buffer.
+#[test]
+fn a_texture_buffer_read_and_written_at_a_slot_is_formatless_where_no_buffer_format_reads_so() {
+    use crate::device::requirements::SpirvCapability;
+    use crate::pipeline::interface::SlotInterface;
+    const IRIS: &str = "intel-irisxe-rplp-anv";
+    const ENTRY: &str = "tb_word_formats";
+    let Some(bc) = assemble(ENTRY) else {
+        return;
+    };
+    let mut desc = crate::pipeline::testing::description(IRIS).unwrap_or_else(|e| panic!("{e}"));
+    let without = vk::FormatFeatureFlags2::STORAGE_READ_WITHOUT_FORMAT
+        | vk::FormatFeatureFlags2::STORAGE_WRITE_WITHOUT_FORMAT;
+    for props in desc.formats.formats.values_mut() {
+        props.buffer = props.buffer.difference(without);
+    }
+    let device = Device::from_queries(desc, identity()).unwrap_or_else(|e| panic!("{e}"));
+    let p = device.profile();
+    assert!(p.storage_reads_by_format_bits());
+    assert!(!p.supports_format(
+        vk::Format::R32_SFLOAT,
+        crate::device::FormatUsage::StorageTexelBufferReadWithoutFormat
+    ));
+    let (a, plan, _) = compile_kept(&bc, ENTRY, p).unwrap_or_else(|e| panic!("{ENTRY}: {e}"));
+    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{ENTRY}: L3: {e}"));
+    assert!(
+        !plan.families.texture.words.routines.is_empty(),
+        "no word routine planned"
+    );
+    let lib = Library::from_air(&bc).expect("library");
+    let f = lib.function(ENTRY).expect("entry");
+    let d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
+    let pipe = (device.compile_compute_pipeline(&d, &Budget::standard()))
+        .unwrap_or_else(|e| panic!("{ENTRY}: {e}"));
+    let capability = SpirvCapability::of(crate::spv::Capability::StorageImageReadWithoutFormat);
+    assert!(pipe.requirements.spirv_capabilities.contains(&capability));
+    assert!(!pipe
+        .requirements
+        .features
+        .contains(&VkFeature::ShaderStorageImageReadWithoutFormat));
+    let texture = |index: u32| {
+        let slot = SlotRef {
+            stage: Stage::Kernel,
+            class: SlotClass::Texture,
+            index,
+        };
+        match pipe.interface.slots.get(&slot) {
+            Some(SlotInterface::Texture(t)) => (t.storage, t.declared_format),
+            other => panic!("texture {index}: {other:?}"),
+        }
+    };
+    // `src` (read), `dst` (write) and `rw` (read_write): (storage, declared with a format).
+    assert_eq!(
+        [texture(0), texture(1), texture(2)],
+        [(false, false), (true, false), (true, false)]
+    );
 }
 
 /// The 32-bit floats `blob_words` reads of its `ushort3` constant as `half3`: 1.0, 2.5 and -0.75.
