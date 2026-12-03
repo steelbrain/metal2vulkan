@@ -120,7 +120,7 @@ fn a_mesh_draw_gives_metal_s_counts_and_regions() {
         ),
         (
             call(&alone, MeshGrid::Threads([3, 1, 1]), [0; 3]),
-            ([0, 1, 1], [0; 32], Launch::Direct([1; 3]), true),
+            ([0, 0, 1], [0; 32], Launch::Direct([1; 3]), true),
         ),
         (
             call(&object, MeshGrid::Threadgroups([3, 1, 1]), [4, 1, 1]),

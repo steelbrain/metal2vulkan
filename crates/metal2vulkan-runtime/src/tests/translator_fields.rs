@@ -95,6 +95,8 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
     ),
     ("sample_mask", Applied),
     ("logic_op", Applied),
+    ("max_total_threads_per_object_threadgroup", Applied),
+    ("max_total_threads_per_mesh_threadgroup", Applied),
 ];
 
 const RENDER_PIPELINE: &[(&str, Verdict)] = &[
