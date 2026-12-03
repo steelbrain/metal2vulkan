@@ -51,13 +51,22 @@ cpu_icd_tests() {
 
 cpu_icd_tests_128() {
     # The runtime's again, with llvmpipe at 128-bit vectors (subgroups of 4) and a Mesa shader cache
-    # of its own: llvmpipe keys its disk cache without the vector width.
+    # of its own: llvmpipe keys its disk cache without the vector width. As in ci.yml, vulkaninfo's
+    # device name and subgroup sizes are printed first, and the step fails unless they show 128
+    # bits and subgroups of 4.
     local cache="${CARGO_TARGET_DIR}-cpu-icd/mesa-shader-cache-128"
+    local info
     mkdir -p "$cache"
+    info=$(mktemp)
+    LP_NATIVE_VECTOR_WIDTH=128 vulkaninfo > "$info"
+    grep -E 'deviceName|subgroupSize|minSubgroupSize|maxSubgroupSize' "$info" | sort -u
+    grep -q 'deviceName *= llvmpipe .*128 bits' "$info"
+    grep -Eq 'maxSubgroupSize *= 4$' "$info"
+    rm -f "$info"
     CARGO_TARGET_DIR="${CARGO_TARGET_DIR}-cpu-icd" \
         RUSTFLAGS='-Dwarnings --cfg m2v_cpu_icd' LP_NUM_THREADS=1 LP_NATIVE_VECTOR_WIDTH=128 \
         MESA_SHADER_CACHE_DIR="$cache" \
-        cargo nextest run -p metal2vulkan-runtime --all-features --build-jobs "$jobs"
+        cargo nextest run -p metal2vulkan-runtime --all-features --build-jobs "$jobs" --no-fail-fast
 }
 
 feature_clippy() {
