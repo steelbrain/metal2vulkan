@@ -3437,8 +3437,9 @@ fn multisampled(texture_type: TextureType) -> bool {
 }
 
 /// Whether shaders reach a texture of `pf` and `usage` (Metal's unknown usage already its four
-/// bits), which takes an index exactly where they do ([`Refusal::TextureIndex`]): it is read or
-/// written, or it is a colour render target (a pixel format with no depth or stencil), which a
+/// bits, and the private bit `BlockWritesOnly` its `ShaderWrite`: [`usage_taken`]), which takes an
+/// index exactly where they do ([`Refusal::TextureIndex`]): it is read or written, or it is a
+/// colour render target (a pixel format with no depth or stencil), which a
 /// fragment function reads through its attachment, as Metal gives every texture a
 /// `gpuResourceID`. A depth or stencil target shaders neither read nor write is not reached.
 fn reached(pf: PixelFormat, usage: TextureUsage) -> bool {

@@ -554,7 +554,8 @@ pub enum Refusal {
     },
     /// A texture shaders reach made without an index, or one they do not reach made with one
     /// ([`Device::new_texture`](crate::Device::new_texture)). Shaders reach a texture made for
-    /// shader reads or writes, and a colour render target (a render-target usage of a pixel
+    /// shader reads or writes (the private bit `BlockWritesOnly`, `0x10000`, a write, as Metal
+    /// takes it), and a colour render target (a render-target usage of a pixel
     /// format with no depth or stencil), which a fragment function reads through its attachment;
     /// a depth or stencil target made for neither they do not. A texture shaders reach only
     /// through its views is made without one

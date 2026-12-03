@@ -207,11 +207,14 @@ impl RtDevice {
     }
 
     /// The next texture index ([`RtDevice::next_index`]) for a texture of `pf` and `usage` where a
-    /// shader reaches it (shader read or write, no bit, which the runtime takes as every usage, or
-    /// a colour render target, which a fragment function reads through its attachment), and
-    /// `None` where none does, as the runtime's texture makers take an index.
+    /// shader reaches it (shader read or write, the private bit `BlockWritesOnly`, which the
+    /// runtime takes as a write, no bit, which it takes as every usage, or a colour render target,
+    /// which a fragment function reads through its attachment), and `None` where none does, as the
+    /// runtime's texture makers take an index.
     fn texture_index(&self, pf: rt::PixelFormat, usage: rt::TextureUsage) -> Option<u32> {
-        let reached = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;
+        let reached = rt::TextureUsage::SHADER_READ
+            | rt::TextureUsage::SHADER_WRITE
+            | rt::TextureUsage::BLOCK_WRITES_ONLY;
         let color_target = usage.contains(rt::TextureUsage::RENDER_TARGET)
             && !metal2vulkan::metal::format::is_depth_stencil(pf);
         (usage.is_empty() || usage.intersects(reached) || color_target)
