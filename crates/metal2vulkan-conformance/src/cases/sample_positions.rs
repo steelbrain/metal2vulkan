@@ -49,15 +49,15 @@
 //! fatal shapes from the input's own shape, so a case cannot build one by accident.
 //!
 //! **Carried from a discrete Mac** — the `EIGHT` table, the family's pass at 8 samples. The oracle
-//! renders no 8 samples (an Apple M3 Max answers `supportsTextureSampleCount:` no for 8), and a Mac
-//! with an AMD GPU does: an AMD Radeon Pro 5300M under macOS 26.7.1 ran the family's pass at 8
-//! samples, plain and under Metal's API validation layer, which passed it (job 82284, the probe
-//! `sample_positions_8.m` of the usage-edges probes). Each row carries the resolved texel the probe
-//! read, so the bytes compare as a recorded row's do. Every row's coverage avoids a resolve that
-//! halves a code: where the 5300M's average lies halfway between two codes it rounds to the even
-//! one (4 of 8 samples: red 0, alpha 128), the M3 Max rounds a half up (2 of 4: red 1), and that
-//! rounding is the device's own (`PrecisionNote::DeviceRoundedResolve`), so a row there would
-//! compare two devices' rounding rather than where the samples are.
+//! renders no 8 samples (an Apple M3 Max under macOS 27.0.1 answers `supportsTextureSampleCount:`
+//! no for 8, job 82550), and a Mac with an AMD GPU does: an AMD Radeon Pro 5300M under macOS 26.7.1
+//! ran the family's pass at 8 samples, plain and under Metal's API validation layer, which passed
+//! it (job 82284, the probe `sample_positions_8.m` of the usage-edges probes). Each row carries the
+//! resolved texel the probe read, so the bytes compare as a recorded row's do. Every row's coverage
+//! avoids a resolve that halves a code: where the 5300M's average lies halfway between two codes it
+//! rounds to the even one (4 of 8 samples: red 0, alpha 128), the M3 Max rounds a half up (2 of 4:
+//! red 1), and that rounding is the device's own (`PrecisionNote::DeviceRoundedResolve`), so a row
+//! there would compare two devices' rounding rather than where the samples are.
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{answered, Abort, Case, Failure, Input, MetalSource, Side};

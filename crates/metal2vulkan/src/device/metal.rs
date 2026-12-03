@@ -77,10 +77,11 @@ pub(crate) mod apple_gpu {
 
 /// The sample counts `supportsTextureSampleCount:` may answer yes for, where the device renders
 /// them into a color, a depth and a stencil attachment: 1, 2, 4 and 8. A Mac's AMD GPU answers yes
-/// for each (an AMD Radeon Pro 5300M under macOS 26.7.1: yes for 1, 2, 4 and 8, no for 16), as
-/// Apple10 does ("Maximum sample count in render passes with MSAA" is 8 from Apple10), where the
-/// Apple9 GPUs the runtime otherwise answers as take 1, 2 and 4 alone (an Apple M3 Max under macOS
-/// 27.0.1 answers no for 8). Neither Mac answers yes for 16.
+/// for each (an AMD Radeon Pro 5300M under macOS 26.7.1: yes for 1, 2, 4 and 8, no for 16; job
+/// 82204), as Apple10 does ("Maximum sample count in render passes with MSAA" is 8 from Apple10),
+/// where the Apple9 GPUs the runtime otherwise answers as take 1, 2 and 4 alone (an Apple M3 Max
+/// under macOS 27.0.1: yes for 1, 2 and 4, no for 3, 5, 8, 16 and 32; job 82550). Neither Mac
+/// answers yes for 16.
 pub(crate) const TEXTURE_SAMPLE_COUNTS: vk::SampleCountFlags = vk::SampleCountFlags::COUNT_1
     .union(vk::SampleCountFlags::COUNT_2)
     .union(vk::SampleCountFlags::COUNT_4)
