@@ -2134,7 +2134,9 @@ made, with no lock, and never rewritten for layouts.
   `OverCause::HostMemoryRestore`. `Counters::over_copy_kinds(from)` names each kind of copied texture
   once, at its first copy (an `OverCopyKind`: its `OverCause`, pixel format, width, height and
   usage), the first 256 kinds in that order; once it holds 256, a copy of a kind not among them
-  counts in `Metrics::over_copies_unkept_kind`. When is decided by the buffer's storage:
+  counts in `Metrics::over_copies_unkept_kind`, and in its cause's field
+  (`over_copies_unkept_kind_pitch` and the others, one a cause). When is decided by the buffer's
+  storage:
   - Over a Shared buffer (or a Managed one without a device copy), once a submission: the upload
     that leads it copies the bytes into every such texture a segment of it uses before any command
     of the segment wrote the buffer, between one pair of barriers. Inside a segment a command that

@@ -902,8 +902,8 @@ struct Atomics {
     over_by_cause: [[AtomicU64; 2]; OVER_CAUSES],
     /// The first [`OVER_COPY_KINDS`] kinds copied, in that order ([`Counters::over_copy_kinds`]).
     over_kinds: Mutex<Vec<OverCopyKind>>,
-    over_copies_unkept_kind: AtomicU64,
-    /// Each [`OverCause`]'s copies of a kind not kept, at its index.
+    /// Each [`OverCause`]'s copies of a kind not kept, at its index; their sum is
+    /// [`Metrics::over_copies_unkept_kind`].
     over_unkept_by_cause: [AtomicU64; OVER_CAUSES],
     attachment_read_copies: AtomicU64,
     attachment_read_copy_bytes: AtomicU64,
@@ -1675,7 +1675,8 @@ impl Counters {
     /// (`class`, `None` for a Managed buffer's device copy), in
     /// [`Metrics::over_copy_bytes_private`] or [`Metrics::over_copy_bytes_shared`]; in the pair of
     /// the texture's cause; and its `kind` kept where it is new and fewer than
-    /// [`OVER_COPY_KINDS`] are kept, else, new, [`Metrics::over_copies_unkept_kind`].
+    /// [`OVER_COPY_KINDS`] are kept, else, new, in [`Metrics::over_copies_unkept_kind`] under its
+    /// cause.
     pub(crate) fn over_copied(
         &self,
         bytes: u64,
@@ -1708,7 +1709,7 @@ impl Counters {
         if kinds.len() < OVER_COPY_KINDS {
             kinds.push(kind);
         } else {
-            a.over_copies_unkept_kind.fetch_add(1, Relaxed);
+            a.over_unkept_by_cause[kind.cause as usize].fetch_add(1, Relaxed);
         }
     }
 
@@ -1716,7 +1717,8 @@ impl Counters {
     /// device copied into an image of its own and back ([`Metrics::over_copies`]), the first 256
     /// in the order first copied, from the `from`th on. A reader that passes the number it has
     /// read gets each kind once, as it is first copied. Once 256 are kept, a copy of a kind not
-    /// among them counts in [`Metrics::over_copies_unkept_kind`] instead.
+    /// among them counts in [`Metrics::over_copies_unkept_kind`] instead, and in its cause's
+    /// `over_copies_unkept_kind_` field.
     pub fn over_copy_kinds(&self, from: usize) -> Vec<OverCopyKind> {
         let kinds = (self.atomics.over_kinds.lock()).unwrap_or_else(PoisonError::into_inner);
         kinds.get(from..).unwrap_or_default().to_vec()
@@ -2090,6 +2092,9 @@ impl Counters {
             (a.over_by_cause[cause as usize].each_ref()).map(|n| n.load(Relaxed))
         };
         let unkept = |cause: OverCause| a.over_unkept_by_cause[cause as usize].load(Relaxed);
+        let unkept_kinds = (a.over_unkept_by_cause.iter())
+            .map(|n| n.load(Relaxed))
+            .sum();
         let stage = |stage: Stage| (a.stages[stage as usize].each_ref()).map(|n| n.load(Relaxed));
         let stage_nanos = |stage: Stage| a.stage_nanos[stage as usize].load(Relaxed);
         // A dispatch's barrier counts in one source, and each barrier in one cause; their sums
@@ -2309,7 +2314,7 @@ impl Counters {
             over_copy_bytes_alignment: over(OverCause::Alignment)[1],
             over_copies_image_memory: over(OverCause::ImageMemory)[0],
             over_copy_bytes_image_memory: over(OverCause::ImageMemory)[1],
-            over_copies_unkept_kind: a.over_copies_unkept_kind.load(Relaxed),
+            over_copies_unkept_kind: unkept_kinds,
             over_copies_unkept_kind_host_memory: unkept(OverCause::HostMemory),
             over_copies_unkept_kind_host_memory_restore: unkept(OverCause::HostMemoryRestore),
             over_copies_unkept_kind_dma_buf: unkept(OverCause::DmaBuf),
