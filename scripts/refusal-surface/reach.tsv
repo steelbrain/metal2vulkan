@@ -73,7 +73,6 @@ feature	DivergentInterpolation	rare	an interpolant read at a sample or an offset
 feature	PixelCoverageAtSampleRate	rare	coverage read at sample rate
 feature	InterfaceComponents	rare	too many varyings or attachments for a device
 feature	UnmatchedVarying	none	a Metal link error
-feature	KernelStageIn	rare	kernel stage-in combinations Metal leaves unestablished
 feature	VertexStepRate	app	instanced vertex layouts stepped at a rate above 1
 feature	VertexInputLayout	rare	vertex offsets or strides off their format's alignment, or past a device's limits
 feature	Tessellation	rare	tessellation

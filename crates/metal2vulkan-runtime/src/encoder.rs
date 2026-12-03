@@ -735,7 +735,7 @@ impl ComputeCommandEncoder {
     /// dispatch of the encoder as the origin and the size, each a `uvec4` with a zero `w`. Such an
     /// attribute's element is the region's origin plus the thread's position on the step's axis
     /// over the step rate, clamped to the region's size less 1 (a size of 0 clamps nothing); an
-    /// indexed step's is the origin plus the index its index buffer holds at the clamped position.
+    /// indexed step's is the origin plus the index its index buffer holds at that clamped quotient.
     /// A thread past the region, whose fetch Metal leaves undefined, so reads the region's last
     /// element. A dispatch of a kernel that reads the region on an encoder that set none is
     /// [`Gap::NoStageInRegion`].

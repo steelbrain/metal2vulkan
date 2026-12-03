@@ -360,8 +360,12 @@ pub enum Step {
     /// (`RuntimeFact::StageInRegion`).
     Grid { axis: u8, rate: u32 },
     /// A kernel stage-in step through the index buffer on `axis`: the index at the thread position
-    /// clamped to the region's last element, plus the region's origin.
-    Indexed { axis: u8, index: IndexRead },
+    /// divided by `rate` and clamped to the region's last element, plus the region's origin.
+    Indexed {
+        axis: u8,
+        rate: u32,
+        index: IndexRead,
+    },
     /// A per-vertex step in the de-indexed or private list form: the vertex the draw's index names
     /// (`super::CapturedIndex`), read once at entry.
     CapturedVertex,
@@ -373,9 +377,9 @@ pub enum Step {
     MergedInstance { rate: u32 },
 }
 
-/// The index read of an indexed kernel stage-in step: `bytes` (2 or 4) at the clamped thread
-/// position times `bytes` in the index buffer at Metal kernel buffer index `buffer`, an unsigned
-/// integer.
+/// The index read of an indexed kernel stage-in step: `bytes` (2 or 4) at the stepped and clamped
+/// thread position times `bytes` in the index buffer at Metal kernel buffer index `buffer`, an
+/// unsigned integer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct IndexRead {
     pub buffer: u32,
@@ -450,15 +454,16 @@ impl PulledRead {
                 lanes: 1,
                 ..self.form
             });
-        // A kernel step derives the thread position in the grid (the region arithmetic), clamps it
-        // to the stage-in region, reads its index the way it reads the attribute, and adds the
-        // region's origin. Every step with an element checks its reach.
+        // A kernel step derives the thread position in the grid (the region arithmetic), divides
+        // it by the step rate, clamps it to the stage-in region, reads its index the way it reads
+        // the attribute, and adds the region's origin. Every step with an element checks its
+        // reach.
         let element = match self.step {
             Step::Grid { .. } => {
                 GRID_POSITION_WORDS + REGION_AXIS_WORDS + REACH_WORDS + REACH_KEY_WORDS + 16
             }
             Step::Indexed { index, .. } => {
-                GRID_POSITION_WORDS + REGION_AXIS_WORDS + REACH_WORDS + index.leaf().cost() + 176
+                GRID_POSITION_WORDS + REGION_AXIS_WORDS + REACH_WORDS + index.leaf().cost() + 192
             }
             // The index read is the plan's, counted once (`super::CAPTURED_INDEX_WORDS`).
             Step::PerVertex { .. }
@@ -961,10 +966,23 @@ pub(super) fn load_builtin(
     fb.load(p, MemAccess::default())
 }
 
-/// Component `axis` of the kernel's thread position in the grid.
-fn grid_position(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, axis: u8) -> BResult<SValue> {
+/// Component `axis` of the kernel's thread position in the grid divided by step rate `rate`
+/// (`rate > 0`; a rate of 0 is an invalid descriptor, `super::stage_in`).
+fn stepped_position(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    axis: u8,
+    rate: u32,
+) -> BResult<SValue> {
     let p = dispatch::grid_position(cx, fb)?;
-    fb.composite_extract(p, &[u32::from(axis)])
+    let at = fb.composite_extract(p, &[u32::from(axis)])?;
+    match rate {
+        1 => Ok(at),
+        rate => {
+            let r = k32(fb, rate)?;
+            fb.binary(BinOp::UDiv, at, r)
+        }
+    }
 }
 
 /// The stage-in region's origin on `axis` and its last element's position from it, its size
@@ -990,22 +1008,15 @@ pub(super) fn emit(
 ) -> BResult<SValue> {
     let element = match r.step {
         Step::Grid { axis, rate } => {
-            let at = grid_position(cx, fb, axis)?;
-            let stepped = match rate {
-                1 => at,
-                rate => {
-                    let r = k32(fb, rate)?;
-                    fb.binary(BinOp::UDiv, at, r)?
-                }
-            };
+            let stepped = stepped_position(cx, fb, axis, rate)?;
             let (origin, last) = region_axis(cx, fb, axis)?;
             let within = fb.glsl(GlslOp::UMin, &[stepped, last])?;
             Some(fb.binary(BinOp::IAdd, origin, within)?)
         }
-        Step::Indexed { axis, index } => {
-            let at = grid_position(cx, fb, axis)?;
+        Step::Indexed { axis, rate, index } => {
+            let stepped = stepped_position(cx, fb, axis, rate)?;
             let (origin, last) = region_axis(cx, fb, axis)?;
-            let within = fb.glsl(GlslOp::UMin, &[at, last])?;
+            let within = fb.glsl(GlslOp::UMin, &[stepped, last])?;
             let n = k32(fb, index.bytes)?;
             let m = fb.binary(BinOp::IMul, within, n)?;
             let read = pulled::prepare(cx, fb, index.buffer, m, index.bytes)?;

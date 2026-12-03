@@ -1167,9 +1167,9 @@ impl crate::Device {
     /// naming the kernel; [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::ComputeCommands`] for a descriptor that sets
     /// `supportIndirectCommandBuffers`; [`Gap::KernelInput`] for a kernel that reads what the
-    /// compute encoder does not supply yet; [`Gap::StageIn`] for a `[[stage_in]]` attribute the kernel reads through a layout of a
-    /// dynamic stride ([`StageInKind::DynamicStride`]) or of an indexed step at a step rate past 1
-    /// ([`StageInKind::IndexedStepRate`]); [`Refusal::SamplerIds`] where
+    /// compute encoder does not supply yet; [`Gap::StageIn`] for a `[[stage_in]]` attribute the
+    /// kernel reads through a layout of a dynamic stride ([`StageInKind::DynamicStride`]);
+    /// [`Refusal::SamplerIds`] where
     /// `sampler_ids` answers another count; [`Refusal::IndicesNotGranted`] for a constexpr
     /// sampler's index; [`Limit::DeviceSamplers`](crate::Limit::DeviceSamplers);
     /// [`Error::StageUnfilled`], whose request the consumer's helper fills before it makes the
@@ -1754,27 +1754,23 @@ fn past_stage_bound(error: &Error) -> bool {
 /// The form of a kernel's `[[stage_in]]` the runtime does not build ([`Gap::StageIn`]) that
 /// `inputs` fetch by, the first in attribute order: `inputs` are the kernel's narrowed to the
 /// attributes it reads (`kernel_inputs_read`), so an attribute it never reads refuses nothing. A
-/// thread-position layout of `MTLBufferLayoutStrideDynamic` is [`StageInKind::DynamicStride`]
-/// and an indexed step at a step rate past 1 [`StageInKind::IndexedStepRate`]. What Metal's
-/// pipeline creation stops (a missing layout, a vertex step, a step rate of 0) is the
-/// translator's to refuse, and a constant step reads no stride.
+/// thread-position layout, plain or indexed, of `MTLBufferLayoutStrideDynamic` is
+/// [`StageInKind::DynamicStride`]. What Metal's pipeline creation stops (a missing layout, a
+/// vertex step, a step rate of 0) is the translator's to refuse, and a constant step reads no
+/// stride.
 fn unbuilt_stage_in(inputs: &LoweringInputs) -> Option<StageInKind> {
     use metal2vulkan::metal::StepFunction as S;
     let input = inputs.stage_input.as_ref()?;
     input.attributes.values().find_map(|attribute| {
         let layout = input.layouts.get(&attribute.buffer_index)?;
-        let indexed = match layout.step_function {
-            S::ThreadPositionInGridX | S::ThreadPositionInGridY => false,
-            S::ThreadPositionInGridXIndexed | S::ThreadPositionInGridYIndexed => true,
-            _ => return None,
-        };
-        if layout.stride.is_none() {
-            Some(StageInKind::DynamicStride)
-        } else if indexed && layout.step_rate > 1 {
-            Some(StageInKind::IndexedStepRate)
-        } else {
-            None
-        }
+        let by_position = matches!(
+            layout.step_function,
+            S::ThreadPositionInGridX
+                | S::ThreadPositionInGridY
+                | S::ThreadPositionInGridXIndexed
+                | S::ThreadPositionInGridYIndexed
+        );
+        (by_position && layout.stride.is_none()).then_some(StageInKind::DynamicStride)
     })
 }
 

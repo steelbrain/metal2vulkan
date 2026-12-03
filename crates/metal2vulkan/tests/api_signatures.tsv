@@ -8848,7 +8848,6 @@ variant	metal2vulkan-runtime::StageGap::NoCacheDirectory	NoCacheDirectory
 variant	metal2vulkan-runtime::StageGap::NoPipelineCache	NoPipelineCache
 variant	metal2vulkan-runtime::StageGap::RenderStage	RenderStage
 variant	metal2vulkan-runtime::StageInKind::DynamicStride	DynamicStride
-variant	metal2vulkan-runtime::StageInKind::IndexedStepRate	IndexedStepRate
 variant	metal2vulkan-runtime::StageInKind::IndirectRegion	IndirectRegion
 variant	metal2vulkan-runtime::StageSource::Compiled	Compiled(CompiledFunction)
 variant	metal2vulkan-runtime::StageSource::Function	Function(FunctionDescriptor)
@@ -9641,7 +9640,6 @@ variant	metal2vulkan::error::Feature::Int64Atomics	Int64Atomics
 variant	metal2vulkan::error::Feature::InterfaceComponents	InterfaceComponents
 variant	metal2vulkan::error::Feature::IntersectionFunctionTable	IntersectionFunctionTable
 variant	metal2vulkan::error::Feature::IrreducibleConvergent	IrreducibleConvergent
-variant	metal2vulkan::error::Feature::KernelStageIn	KernelStageIn
 variant	metal2vulkan::error::Feature::LayeredRendering	LayeredRendering
 variant	metal2vulkan::error::Feature::LibraryKind	LibraryKind(u8)
 variant	metal2vulkan::error::Feature::Linking	Linking

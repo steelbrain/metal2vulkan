@@ -733,9 +733,6 @@ pub enum Feature {
     InterfaceComponents,
     /// A fragment input without a vertex producer (a Metal link error).
     UnmatchedVarying,
-    /// Kernel `[[stage_in]]`: a stage-input descriptor combination whose Metal meaning is not
-    /// established.
-    KernelStageIn,
     /// A vertex buffer layout stepped per instance at a rate above 1, on a profile that fetches
     /// every attribute in fixed function (the identity domains, where the pulled fetch is not
     /// taken): fixed-function input divides the instance index only with

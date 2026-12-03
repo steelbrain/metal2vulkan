@@ -1316,15 +1316,12 @@ pub enum Gap {
         kind: KernelInputKind,
     },
     /// A form of a kernel's `[[stage_in]]` that is not built, `kind` naming which: a stage-in
-    /// region the GPU reads, a layout of `MTLBufferLayoutStrideDynamic` a read attribute steps
-    /// through, or an indexed step at a step rate other than 1. Metal's counterpart is
-    /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`, the
-    /// `setBuffer:offset:attributeStride:atIndex:` family, and the compute pipeline state's make of
-    /// such a `stageInputDescriptor`.
+    /// region the GPU reads, or a layout of `MTLBufferLayoutStrideDynamic` a read attribute steps
+    /// through. Metal's counterpart is `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`
+    /// and the `setBuffer:offset:attributeStride:atIndex:` family.
     ///
     /// Basis: ours (no replay stream makes a compute state with a stage-input descriptor or sets a
-    /// stage-in region indirectly; what Metal reads at an indexed step's rate past 1 is not
-    /// measured).
+    /// stage-in region indirectly).
     StageIn {
         /// The form, named where the runtime found it.
         kind: StageInKind,
@@ -2013,11 +2010,6 @@ pub enum StageInKind {
     /// counterpart is the `setBuffer:offset:attributeStride:atIndex:` family, which the compute
     /// encoder does not have.
     DynamicStride,
-    /// An attribute the kernel reads through a layout of an indexed step
-    /// (`MTLStepFunctionThreadPositionInGridXIndexed` or `...YIndexed`) at a step rate past 1, whose
-    /// Metal answer is not measured. Metal's counterpart is the compute pipeline state's make of
-    /// that `stageInputDescriptor`.
-    IndexedStepRate,
 }
 
 /// Which sample positions a render pass refuses ([`Refusal::SamplePositions`]).

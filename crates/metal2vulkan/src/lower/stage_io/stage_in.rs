@@ -13,11 +13,11 @@
 //!   region's origin to the thread position in the grid"), the quotient clamped to the region's
 //!   last element, its size less 1: a thread past the region reads the region's last element.
 //!   The size less 1 is a 32-bit difference, so a region of size 0 on the axis clamps nothing.
-//! - `...Indexed` at rate 1: the index the index buffer holds at the thread's position clamped
-//!   the same way, of the descriptor's `indexType` at its `indexBufferIndex`, plus the region's
-//!   origin (the origin is added after the lookup, as MoltenVK's tessellation relies on, and not
-//!   to the position looked up). An indexed step at a rate other than 1 is not implemented: how
-//!   the rate meets the index lookup is not established.
+//! - `...Indexed` at step rate `n`: the index the index buffer holds at the thread's position
+//!   divided by `n` and clamped the same way, of the descriptor's `indexType` at its
+//!   `indexBufferIndex`, plus the region's origin (the origin is added after the lookup, as
+//!   MoltenVK's tessellation relies on, and not to the position looked up). An M3 Max read the
+//!   index at `min(x / n, size - 1)` at rates 2 and 3 (job m3-max-68668).
 //! - A step rate of 0 on a thread-position step is an invalid descriptor (no element is every
 //!   0th thread), and so is a vertex or tessellation step in a compute layout
 //!   (`StageInFetch::of`): Metal's compute pipeline creation stops at an assertion for one.
@@ -53,7 +53,7 @@
 //! stage-in fetch and its fixed-function vertex fetch answer the same bits for.
 
 use crate::air::abi::{AbiInt, ParamBinding, Slot};
-use crate::error::{DescriptorError, Error, Feature, RuntimeInput, Unsupported};
+use crate::error::{DescriptorError, Error, RuntimeInput};
 use crate::lower::arith::Form;
 use crate::lower::dispatch::Projection;
 use crate::lower::emit::EmitCx;
@@ -167,9 +167,7 @@ fn select(
         }
         StepFunction::ThreadPositionInGridXIndexed | StepFunction::ThreadPositionInGridYIndexed => {
             let axis = u8::from(f.step_function == StepFunction::ThreadPositionInGridYIndexed);
-            if rate(f.step_rate)? != 1 {
-                return Err(Unsupported::not_implemented(Feature::KernelStageIn).into());
-            }
+            let rate = rate(f.step_rate)?;
             let Some((index_type, buffer)) = f.index else {
                 return Err(cx.invariant("an indexed stage-input fetch without its index buffer"));
             };
@@ -179,6 +177,7 @@ fn select(
             };
             Step::Indexed {
                 axis,
+                rate,
                 index: IndexRead { buffer, bytes },
             }
         }
