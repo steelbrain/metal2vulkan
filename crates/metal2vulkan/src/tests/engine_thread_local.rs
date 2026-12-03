@@ -19,7 +19,8 @@ const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16
 /// The threads of the one threadgroup the tests dispatch.
 const THREADS: u32 = 64;
 
-/// The kernel: thread `t` reads the thread-local global `@g` (initializer `init`) into `out[2t]`,
+/// The kernel: thread `t` (its index in the one threadgroup, which is its position in the grid)
+/// reads the thread-local global `@g` (initializer `init`) into `out[2t]`,
 /// stores `3t + 1` in it, crosses a threadgroup barrier, and reads it again through the helper
 /// `@readg` into `out[2t + 1]`.
 fn kernel(init: u32) -> String {
@@ -53,7 +54,7 @@ fn kernel(init: u32) -> String {
          !air.kernel = !{{!9}}\n!air.version = !{{!17}}\n!air.language_version = !{{!18}}\n\
          !9 = !{{ptr @k, !10, !11}}\n!10 = !{{}}\n!11 = !{{!12, !13}}\n\
          !12 = !{{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"out\"}}\n\
-         !13 = !{{i32 1, !\"air.thread_position_in_grid\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"tid\"}}\n\
+         !13 = !{{i32 1, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"tid\"}}\n\
          !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
     )
 }
