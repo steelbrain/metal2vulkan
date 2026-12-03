@@ -2348,7 +2348,8 @@ pub enum TextureBacking {
     Drawable,
 }
 
-/// A limit a call ran into, with what it was asked.
+/// No Metal counterpart: a limit of the device or of the runtime a call ran into, with what it was
+/// asked.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limit {

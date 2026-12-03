@@ -95,16 +95,16 @@ fn host_nanos(value: u64) -> Option<u64> {
     }
 }
 
-/// The host time domain of [`host_time`]'s clock, which the floor requires the device to
-/// calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which the floor requires
+/// the device to calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
 #[cfg(all(unix, not(target_os = "macos")))]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::CLOCK_MONOTONIC;
-/// The host time domain of [`host_time`]'s clock, which the floor requires the device to
-/// calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which the floor requires
+/// the device to calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
 #[cfg(target_os = "macos")]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::CLOCK_MONOTONIC_RAW;
-/// The host time domain of [`host_time`]'s clock, which the floor requires the device to
-/// calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
+/// No Metal counterpart: the host time domain of [`host_time`]'s clock, which the floor requires
+/// the device to calibrate with its own (`VK_TIME_DOMAIN_DEVICE_EXT`).
 #[cfg(windows)]
 pub const HOST_DOMAIN: vk::TimeDomainKHR = vk::TimeDomainKHR::QUERY_PERFORMANCE_COUNTER;
 

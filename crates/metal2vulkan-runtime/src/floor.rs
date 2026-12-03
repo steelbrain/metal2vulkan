@@ -12,15 +12,16 @@ use metal2vulkan::device::{EnableSet, VkExtension, VkFeature, KERNEL_BUFFER_BIND
 use std::ffi::{CStr, CString};
 use std::fmt;
 
-/// The Vulkan version the runtime requires of the instance and of every device.
+/// No Metal counterpart: the Vulkan version the runtime requires of the instance and of every
+/// device.
 pub const VERSION: u32 = vk::API_VERSION_1_3;
 
-/// The instance extensions the runtime requires: presenting goes through a swapchain on the
-/// runtime's own device.
+/// No Metal counterpart: the instance extensions the runtime requires: presenting goes through a
+/// swapchain on the runtime's own device.
 pub const INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::surface::NAME];
 
-/// The instance extensions instance creation enables where the loader offers them: the listing of
-/// portability devices, which the floor then checks as it checks any device.
+/// No Metal counterpart: the instance extensions instance creation enables where the loader offers
+/// them: the listing of portability devices, which the floor then checks as it checks any device.
 pub const OPTIONAL_INSTANCE_EXTENSIONS: &[&CStr] = &[ash::khr::portability_enumeration::NAME];
 
 /// The device extensions the runtime requires and device creation enables: presenting, null
@@ -34,8 +35,9 @@ pub const DEVICE_EXTENSIONS: &[&CStr] = &[
     ash::ext::line_rasterization::NAME,
 ];
 
-/// The time domains the floor requires the device to calibrate together: its own clock, and the
-/// host clock of [`host_time`](crate::host_time) ([`HOST_DOMAIN`](crate::HOST_DOMAIN)).
+/// No Metal counterpart: the time domains the floor requires the device to calibrate together: its
+/// own clock, and the host clock of [`host_time`](crate::host_time)
+/// ([`HOST_DOMAIN`](crate::HOST_DOMAIN)).
 pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2] =
     [vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN];
 
@@ -87,9 +89,10 @@ pub const OPTIONAL_EXTENSIONS: &[&CStr] = &[
     ash::ext::sample_locations::NAME,
 ];
 
-/// `VK_KHR_maintenance8`, which ash 0.38 does not bind: one of [`OPTIONAL_EXTENSIONS`], for its
-/// feature `maintenance8` ([`Maintenance8Features`]), through which a sample at a texel offset the
-/// shader computes takes the offset as its own `Offset` operand.
+/// No Metal counterpart: `VK_KHR_maintenance8`, which ash 0.38 does not bind: one of
+/// [`OPTIONAL_EXTENSIONS`], for its feature `maintenance8` ([`Maintenance8Features`]), through
+/// which a sample at a texel offset the shader computes takes the offset as its own `Offset`
+/// operand.
 pub const MAINTENANCE8: &CStr = c"VK_KHR_maintenance8";
 
 /// No Metal counterpart: `VkPhysicalDeviceMaintenance8FeaturesKHR`, of `VK_KHR_maintenance8`,
@@ -182,12 +185,13 @@ pub const INDIRECT_COMMANDS: &[&CStr] = &[crate::dgc::NAME, ash::khr::maintenanc
 
 pub use crate::dgc::DgcFeatures;
 
-/// What a device with [`INDIRECT_COMMANDS`] offers an indirect command buffer's execution: the
-/// most commands one execution runs, tokens a command takes, bytes into a command a token reads,
-/// and bytes of a command (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`'s
-/// `maxIndirectSequenceCount`, `maxIndirectCommandsTokenCount`,
-/// `maxIndirectCommandsTokenOffset` and `maxIndirectCommandsIndirectStride`), and whether its
-/// executions run the tessellation stages (its `supportedIndirectCommandsShaderStages`).
+/// No Metal counterpart: what a device with [`INDIRECT_COMMANDS`] offers an indirect command
+/// buffer's execution: the most commands one execution runs, tokens a command takes, bytes into a
+/// command a token reads, and bytes of a command
+/// (`VkPhysicalDeviceDeviceGeneratedCommandsPropertiesEXT`'s `maxIndirectSequenceCount`,
+/// `maxIndirectCommandsTokenCount`, `maxIndirectCommandsTokenOffset` and
+/// `maxIndirectCommandsIndirectStride`), and whether its executions run the tessellation stages
+/// (its `supportedIndirectCommandsShaderStages`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IndirectCommandLimits {
     /// `maxIndirectSequenceCount`.
@@ -291,9 +295,9 @@ pub(crate) const WORKGROUP_SIZE: [u32; 3] = [1024, 1024, 64];
 /// The least `timestampValidBits` Vulkan allows a queue family that has timestamps.
 pub(crate) const TIMESTAMP_BITS: u32 = 36;
 
-/// The usage every buffer the runtime makes is created with: each buffer usage Vulkan 1.3 defines,
-/// and device addresses. A memory type that holds a buffer of these usages holds a buffer of any
-/// subset of them.
+/// No Metal counterpart: the usage every buffer the runtime makes is created with: each buffer
+/// usage Vulkan 1.3 defines, and device addresses. A memory type that holds a buffer of these
+/// usages holds a buffer of any subset of them.
 pub const BUFFER_USAGE: vk::BufferUsageFlags = vk::BufferUsageFlags::from_raw(
     vk::BufferUsageFlags::TRANSFER_SRC.as_raw()
         | vk::BufferUsageFlags::TRANSFER_DST.as_raw()
@@ -368,8 +372,8 @@ pub(crate) const MEMORY_FLAG_NAMES: [(vk::MemoryPropertyFlags, &str); 9] = [
     ),
 ];
 
-/// The feature structures of Vulkan 1.3 that the floor reads and device creation enables, each
-/// without its `p_next` link.
+/// No Metal counterpart: the feature structures of Vulkan 1.3 that the floor reads and device
+/// creation enables, each without its `p_next` link.
 #[derive(Clone, Copy, Default)]
 pub struct Features {
     /// `VkPhysicalDeviceFeatures`.
@@ -962,7 +966,7 @@ pub(crate) struct Queried {
     pub(crate) generated_commands: crate::dgc::DgcProperties,
 }
 
-/// One item of the floor that a device lacks.
+/// No Metal counterpart: one item of the floor that a device lacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Missing {
