@@ -5,6 +5,7 @@ use crate::export::ExportHandle;
 use crate::floor::BelowFloor;
 use crate::import::ImportHandle;
 use crate::memory::{BlockId, MemoryClass};
+use crate::OverCause;
 use ash::vk;
 use metal2vulkan::metal::{
     PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureType,
@@ -851,6 +852,20 @@ pub enum Refusal {
         bytes_per_row: u64,
         /// The buffer's length.
         len: u64,
+    },
+    /// A texture over a buffer asked of
+    /// [`Buffer::new_texture_in_place`](crate::Buffer::new_texture_in_place) that
+    /// [`Buffer::new_texture`](crate::Buffer::new_texture) would make as the counted copy, an
+    /// image of its own that the device copies the bytes into and back: `cause` is why, the cause
+    /// its copies would count under, as
+    /// [`Buffer::texture_copy_cause`](crate::Buffer::texture_copy_cause) answers it. Metal makes
+    /// every texture over a buffer in place.
+    ///
+    /// Basis: ours (the call makes a texture in place or none, so that the consumer keeps the
+    /// bytes in a texture of its own where the device's linear image does not take them).
+    TextureNotInPlace {
+        /// Why `new_texture` would copy it.
+        cause: OverCause,
     },
     /// A texture buffer (`MTLTextureTypeTextureBuffer`) over a buffer
     /// ([`Buffer::new_texture`](crate::Buffer::new_texture)) whose offset is not a multiple of the
@@ -2988,6 +3003,10 @@ impl fmt::Display for Refusal {
             } => write!(
                 f,
                 "a texture buffer of {pixel_format:?} at offset {offset} is off the device's texture-buffer alignment of {alignment} bytes"
+            ),
+            Refusal::TextureNotInPlace { cause } => write!(
+                f,
+                "a texture over a buffer asked in place would be a counted copy here, for {cause:?}"
             ),
             Refusal::TextureBufferNotOverBuffer => f.write_str(
                 "a texture buffer is made over a buffer the consumer places (Buffer::new_texture)",

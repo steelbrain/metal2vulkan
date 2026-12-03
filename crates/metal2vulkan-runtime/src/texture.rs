@@ -6849,6 +6849,17 @@ impl Buffer {
         self.texture_over(descriptor, Reach::Index(index), offset, bytes_per_row)
     }
 
+    /// [`Buffer::new_texture`], in place alone.
+    pub fn new_texture_in_place(
+        &self,
+        descriptor: &TextureDescriptor,
+        index: Option<u32>,
+        offset: u64,
+        bytes_per_row: u64,
+    ) -> Result<Texture, Error> {
+        self.texture_over(descriptor, Reach::Index(index), offset, bytes_per_row)
+    }
+
     /// No Metal counterpart, as Metal makes every texture over a buffer in place: whether
     /// [`Buffer::new_texture`] of `descriptor` at `offset`, rows `bytes_per_row` apart, over this
     /// buffer makes the texture in place, answered as `new_texture` decides it: `None` where it

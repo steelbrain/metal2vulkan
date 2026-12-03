@@ -5946,6 +5946,7 @@ method	metal2vulkan-runtime::Buffer::did_modify_range	pub fn did_modify_range(&s
 method	metal2vulkan-runtime::Buffer::gpu_address	pub fn gpu_address(&self) -> u64
 method	metal2vulkan-runtime::Buffer::length	pub fn length(&self) -> u64
 method	metal2vulkan-runtime::Buffer::new_texture	pub fn new_texture(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
+method	metal2vulkan-runtime::Buffer::new_texture_in_place	pub fn new_texture_in_place(&self, descriptor: &TextureDescriptor, index: Option<u32>, offset: u64, bytes_per_row: u64) -> Result<Texture, Error>
 method	metal2vulkan-runtime::Buffer::offset	pub fn offset(&self) -> u64
 method	metal2vulkan-runtime::Buffer::texture_copy_cause	pub fn texture_copy_cause(&self, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
 method	metal2vulkan-runtime::ClearColor::new	pub fn new(red: f64, green: f64, blue: f64, alpha: f64) -> ClearColor
@@ -8727,6 +8728,7 @@ variant	metal2vulkan-runtime::Refusal::TextureCubeNotSquare	TextureCubeNotSquare
 variant	metal2vulkan-runtime::Refusal::TextureExtentForType	TextureExtentForType
 variant	metal2vulkan-runtime::Refusal::TextureIndex	TextureIndex { index: Option<u32> }
 variant	metal2vulkan-runtime::Refusal::TextureLevelCount	TextureLevelCount { levels: u32, max: u32 }
+variant	metal2vulkan-runtime::Refusal::TextureNotInPlace	TextureNotInPlace { cause: OverCause }
 variant	metal2vulkan-runtime::Refusal::TextureRegion	TextureRegion { level: u32, slice: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureSampleCount	TextureSampleCount { sample_count: u32 }
 variant	metal2vulkan-runtime::Refusal::TextureSwizzleWithWrites	TextureSwizzleWithWrites

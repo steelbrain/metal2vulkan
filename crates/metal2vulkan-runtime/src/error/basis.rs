@@ -70,6 +70,7 @@ impl Refusal {
             Refusal::TextureCopyMismatch { .. } => RefusalBasis::MetalMeasured,
             Refusal::ManagedTextureBytes { .. } => RefusalBasis::Ours,
             Refusal::BufferTextureLayout { .. } => RefusalBasis::Ours,
+            Refusal::TextureNotInPlace { .. } => RefusalBasis::Ours,
             Refusal::TextureBufferAlignment { .. } => RefusalBasis::MetalDocumented,
             Refusal::TextureBufferNotOverBuffer => RefusalBasis::Ours,
             Refusal::HeapTexturePlace { .. } => RefusalBasis::Ours,
